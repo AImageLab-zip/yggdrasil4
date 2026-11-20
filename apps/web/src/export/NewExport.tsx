@@ -423,7 +423,9 @@ function Section({
       data-guide={guide}
     >
       <h2 className="px-4 pt-4 pb-2 text-sm font-semibold">{title}</h2>
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4">{children}</div>
+      <div className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4">
+        {children}
+      </div>
       {footer && <div className="flex flex-col gap-2 border-t border-line px-4 py-3">{footer}</div>}
     </section>
   );
@@ -1193,7 +1195,7 @@ export function NewExport({
           )}
           <Button
             variant="primary"
-            className="self-start"
+            className="h-auto min-h-control max-w-full shrink self-start py-1 text-start whitespace-normal"
             isDisabled={!ready || busy || pendingRow !== undefined}
             isPending={start.isPending}
             onPress={() => start.mutate()}

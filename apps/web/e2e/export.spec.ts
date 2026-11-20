@@ -489,7 +489,8 @@ test("export: choose, disclose, start, download signed out, revoke and expire", 
   await test.step("a protected link: the code is asked for, checked and sent", async () => {
     const zip = new Uint8Array(await (await fetch(`${WEB_URL}/x/${token}/1`)).arrayBuffer());
     const row = admin.locator(`[data-guide="export-row"][data-export="${first}"]`);
-    await row.locator('[data-guide="export-replace-link"]').click();
+    await row.locator('[data-guide="export-more"]').click();
+    await admin.locator('[data-guide="export-replace-link"]').click();
     const replace = admin.locator('[data-guide="export-replace-dialog"]');
     await replace.getByText("Require a code", { exact: true }).click();
     await admin.locator('[data-guide="export-replace-confirm"]').click();
@@ -555,7 +556,8 @@ test("export: choose, disclose, start, download signed out, revoke and expire", 
   await test.step("revoke: the link page says so and the parts are gone", async () => {
     expect(storedParts(project.id, first).length).toBe(1);
     const row = admin.locator(`[data-guide="export-row"][data-export="${first}"]`);
-    await row.locator('[data-guide="export-revoke"]').click();
+    await row.locator('[data-guide="export-more"]').click();
+    await admin.locator('[data-guide="export-revoke"]').click();
     await expect(admin.locator('[data-guide="export-revoke-dialog"]')).toContainText(
       "files are deleted",
     );

@@ -14,9 +14,13 @@ import {
   cn,
   Dialog,
   EmptyState,
+  IconButton,
+  Menu,
+  MenuItem,
+  MenuTrigger,
   Modal,
 } from "@yggdrasil/ui";
-import { Link2 } from "lucide-react";
+import { Ellipsis, Link2 } from "lucide-react";
 import { useState } from "react";
 import {
   defineMessage,
@@ -55,11 +59,6 @@ const messages = defineMessages({
   },
   live: { id: "export.list.live", defaultMessage: "Live data" },
   frozenUnknown: { id: "export.list.frozenUnknown", defaultMessage: "A snapshot" },
-  columnRelease: { id: "export.list.columnRelease", defaultMessage: "Release" },
-  columnContents: { id: "export.list.columnContents", defaultMessage: "Packaged" },
-  columnSize: { id: "export.list.columnSize", defaultMessage: "Size" },
-  columnStatus: { id: "export.list.columnStatus", defaultMessage: "Status" },
-  columnActions: { id: "export.list.columnActions", defaultMessage: "Actions" },
   none: { id: "export.list.none", defaultMessage: "No releases yet." },
   noneNext: {
     id: "export.list.noneNext",
@@ -171,6 +170,10 @@ const frozenMessage = defineMessage<{ name: string }>({
 const workerMessage = defineMessage<{ name: string }>({
   id: "export.list.worker",
   defaultMessage: "Decrypted by {name}",
+});
+const moreMessage = defineMessage<{ when: string }>({
+  id: "export.list.more",
+  defaultMessage: "More actions: release of {when}",
 });
 
 type Action = { kind: "link" | "replace" | "revoke" | "cancel" | "delete"; row: ExportRow };
@@ -313,8 +316,6 @@ function SourceName({ project, snapshot }: { project: Project; snapshot: string 
   return <FrozenName project={project} row={row} />;
 }
 
-const TH = "px-3 py-2 text-start font-medium whitespace-nowrap";
-
 export function ExportsList({ project, className }: { project: Project; className?: string }) {
   const intl = useIntl();
   const exports = useQuery(exportsQuery(project.id));
@@ -363,185 +364,153 @@ export function ExportsList({ project, className }: { project: Project; classNam
           data-guide="export-list-empty"
         />
       ) : (
-        <div className="-mx-4 min-h-0 overflow-auto border-t border-line">
-          <table className="w-full text-sm" aria-label={intl.formatMessage(messages.title)}>
-            <thead className="sticky top-0 z-10 border-b border-line-strong bg-surface text-xs text-fg-muted">
-              <tr>
-                <th scope="col" className={TH}>
-                  <FormattedMessage {...messages.columnRelease} />
-                </th>
-                <th scope="col" className={cn(TH, "max-xl:hidden")}>
-                  <FormattedMessage {...messages.columnContents} />
-                </th>
-                <th scope="col" className={TH}>
-                  <FormattedMessage {...messages.columnSize} />
-                </th>
-                <th scope="col" className={TH}>
-                  <FormattedMessage {...messages.columnStatus} />
-                </th>
-                <th scope="col" className={cn(TH, "text-end")}>
-                  <span className="sr-only">
-                    <FormattedMessage {...messages.columnActions} />
+        <ul
+          className="-mx-4 flex min-h-0 flex-col overflow-y-auto border-t border-line"
+          aria-label={intl.formatMessage(messages.title)}
+        >
+          {rows.map((row) => {
+            const unfinished = UNFINISHED.has(row.status);
+            // A draft another tab (or this one) is still filling, not an interrupted one.
+            const creating = draftInProgress(row);
+            const name = names.get(row.worker) ?? row.worker.slice(0, 8);
+            const linkable =
+              row.status === "ready" && row.destination === "host" && row.link !== null;
+            return (
+              <li
+                key={row.id}
+                className="flex flex-wrap items-start gap-x-4 gap-y-2 border-b border-line px-4 py-2 text-sm last:border-0 hover:bg-subtle"
+                data-guide="export-row"
+                data-export={row.id}
+                data-status={row.status}
+              >
+                <div className="flex min-w-48 flex-1 flex-col gap-0.5">
+                  <span className="font-medium">
+                    <SourceName project={project} snapshot={row.snapshot} />
                   </span>
-                </th>
-              </tr>
-            </thead>
-            {rows.map((row) => {
-              const unfinished = UNFINISHED.has(row.status);
-              // A draft another tab (or this one) is still filling, not an interrupted one.
-              const creating = draftInProgress(row);
-              const name = names.get(row.worker) ?? row.worker.slice(0, 8);
-              const linkable =
-                row.status === "ready" && row.destination === "host" && row.link !== null;
-              return (
-                <tbody
-                  key={row.id}
-                  className="border-b border-line last:border-0 hover:bg-subtle"
-                  data-guide="export-row"
-                  data-export={row.id}
-                  data-status={row.status}
-                >
-                  <tr className="align-top">
-                    <td className="px-3 py-2">
-                      <div className="flex w-72 max-w-72 flex-col gap-0.5">
-                        <span className="font-medium">
-                          <SourceName project={project} snapshot={row.snapshot} />
-                        </span>
-                        <span className="truncate text-xs text-fg-muted">
-                          {intl.formatMessage(startedBy, {
-                            when: when(row.created),
-                            who: emails.get(row.createdBy) ?? row.createdBy.slice(0, 8),
-                          })}
-                        </span>
-                        <span className="truncate text-xs text-fg-muted">
-                          {intl.formatMessage(workerMessage, { name })} ·{" "}
-                          {intl.formatMessage(
-                            row.destination === "host" ? messages.host : messages.workerStorage,
-                          )}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="px-3 py-2 text-xs whitespace-nowrap text-fg-muted max-xl:hidden">
-                      {row.status !== "draft" && (
-                        <span data-guide="export-progress-counts">
-                          {intl.formatMessage(progressMessage, {
-                            done: row.progress.objects,
-                            total: row.totals.objects,
-                            bytes: formatBytes(intl, row.progress.bytes),
-                            of: formatBytes(intl, row.totals.bytes),
-                          })}
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-3 py-2 text-xs whitespace-nowrap text-fg-muted">
-                      {row.parts.length > 0 ? (
-                        <span data-guide="export-size">
-                          {intl.formatMessage(sizeMessage, {
-                            size: formatBytes(intl, row.size),
-                            parts: row.parts.length,
-                          })}
-                        </span>
-                      ) : (
-                        "—"
-                      )}
-                    </td>
-                    <td className="px-3 py-2">
-                      <div className="flex flex-col items-start gap-1">
-                        <div className="flex flex-wrap gap-1">
-                          <Badge
-                            tone={creating ? "info" : TONES[row.status]}
-                            data-guide="export-status"
-                          >
-                            {intl.formatMessage(
-                              creating ? creatingMessage : statusMessages[row.status],
-                            )}
-                          </Badge>
-                          {row.operatorVisible && (
-                            <Badge tone="warn" data-guide="export-operator-visible">
-                              {intl.formatMessage(messages.operatorVisible)}
-                            </Badge>
-                          )}
-                          {row.linkProtected && row.destination === "host" && (
-                            <Badge tone="info" data-guide="export-link-protected">
-                              {intl.formatMessage(messages.protectedBadge)}
-                            </Badge>
-                          )}
-                        </div>
-                        <span className="flex flex-wrap gap-x-2 text-xs text-fg-muted">
-                          {row.expires && (
-                            <span data-guide="export-expires">
-                              {intl.formatMessage(expiresMessage, { date: when(row.expires) })}
-                            </span>
-                          )}
-                          {row.destination === "host" && row.ready && (
-                            <span data-guide="export-downloads">
-                              {intl.formatMessage(downloadsMessage, { count: row.downloads })}
-                            </span>
-                          )}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="px-3 py-2">
-                      <div className="flex flex-wrap justify-end gap-1.5">
-                        {linkable && (
-                          <>
-                            <Button
-                              variant="primary"
-                              onPress={() => setShown({ row })}
-                              data-guide="export-copy-link"
-                            >
-                              <Link2 aria-hidden />
-                              <FormattedMessage {...messages.copyLink} />
-                            </Button>
-                            <Button
-                              onPress={() => setAction({ kind: "replace", row })}
-                              data-guide="export-replace-link"
-                            >
-                              <FormattedMessage {...messages.replaceLink} />
-                            </Button>
-                          </>
-                        )}
-                        {row.status === "ready" && (
-                          <Button
-                            variant="danger"
-                            onPress={() => setAction({ kind: "revoke", row })}
-                            data-guide="export-revoke"
-                          >
-                            <FormattedMessage {...messages.revoke} />
-                          </Button>
-                        )}
-                        {unfinished && (
-                          <Button
-                            variant="danger"
-                            onPress={() => setAction({ kind: "cancel", row })}
-                            data-guide="export-cancel"
-                          >
-                            <FormattedMessage {...messages.cancel} />
-                          </Button>
-                        )}
-                        {row.status === "draft" && !creating && (
-                          <Button
-                            onPress={() => setAction({ kind: "delete", row })}
-                            data-guide="export-delete"
-                          >
-                            <FormattedMessage {...messages.delete} />
-                          </Button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                  {row.status === "failed" && (
-                    <tr>
-                      <td colSpan={5} className="px-3 pb-2">
-                        <FailureDetails project={project} row={row} />
-                      </td>
-                    </tr>
+                  <span className="text-xs text-fg-muted">
+                    {intl.formatMessage(startedBy, {
+                      when: when(row.created),
+                      who: emails.get(row.createdBy) ?? row.createdBy.slice(0, 8),
+                    })}
+                  </span>
+                  <span className="text-xs text-fg-muted">
+                    {intl.formatMessage(workerMessage, { name })} ·{" "}
+                    {intl.formatMessage(
+                      row.destination === "host" ? messages.host : messages.workerStorage,
+                    )}
+                  </span>
+                  {row.parts.length > 0 ? (
+                    <span className="text-xs text-fg-muted" data-guide="export-size">
+                      {intl.formatMessage(sizeMessage, {
+                        size: formatBytes(intl, row.size),
+                        parts: row.parts.length,
+                      })}
+                    </span>
+                  ) : (
+                    row.status !== "draft" && (
+                      <span className="text-xs text-fg-muted" data-guide="export-progress-counts">
+                        {intl.formatMessage(progressMessage, {
+                          done: row.progress.objects,
+                          total: row.totals.objects,
+                          bytes: formatBytes(intl, row.progress.bytes),
+                          of: formatBytes(intl, row.totals.bytes),
+                        })}
+                      </span>
+                    )
                   )}
-                </tbody>
-              );
-            })}
-          </table>
-        </div>
+                </div>
+                <div className="flex flex-col items-start gap-1">
+                  <div className="flex flex-wrap gap-1">
+                    <Badge tone={creating ? "info" : TONES[row.status]} data-guide="export-status">
+                      {intl.formatMessage(creating ? creatingMessage : statusMessages[row.status])}
+                    </Badge>
+                    {row.operatorVisible && (
+                      <Badge tone="warn" data-guide="export-operator-visible">
+                        {intl.formatMessage(messages.operatorVisible)}
+                      </Badge>
+                    )}
+                    {row.linkProtected && row.destination === "host" && (
+                      <Badge tone="info" data-guide="export-link-protected">
+                        {intl.formatMessage(messages.protectedBadge)}
+                      </Badge>
+                    )}
+                  </div>
+                  <span className="flex flex-wrap gap-x-2 text-xs text-fg-muted">
+                    {row.expires && (
+                      <span data-guide="export-expires">
+                        {intl.formatMessage(expiresMessage, { date: when(row.expires) })}
+                      </span>
+                    )}
+                    {row.destination === "host" && row.ready && (
+                      <span data-guide="export-downloads">
+                        {intl.formatMessage(downloadsMessage, { count: row.downloads })}
+                      </span>
+                    )}
+                  </span>
+                </div>
+                <div className="ms-auto flex flex-wrap justify-end gap-1.5">
+                  {linkable && (
+                    <Button
+                      variant="primary"
+                      onPress={() => setShown({ row })}
+                      data-guide="export-copy-link"
+                    >
+                      <Link2 aria-hidden />
+                      <FormattedMessage {...messages.copyLink} />
+                    </Button>
+                  )}
+                  {row.status === "ready" && (
+                    <MenuTrigger>
+                      <IconButton
+                        icon={Ellipsis}
+                        variant="secondary"
+                        label={intl.formatMessage(moreMessage, { when: when(row.created) })}
+                        data-guide="export-more"
+                      />
+                      <Menu
+                        placement="bottom end"
+                        onAction={(key) =>
+                          setAction({ kind: key === "replace" ? "replace" : "revoke", row })
+                        }
+                      >
+                        {linkable ? (
+                          <MenuItem id="replace" data-guide="export-replace-link">
+                            {intl.formatMessage(messages.replaceLink)}
+                          </MenuItem>
+                        ) : null}
+                        <MenuItem id="revoke" danger data-guide="export-revoke">
+                          {intl.formatMessage(messages.revoke)}
+                        </MenuItem>
+                      </Menu>
+                    </MenuTrigger>
+                  )}
+                  {unfinished && (
+                    <Button
+                      variant="danger"
+                      onPress={() => setAction({ kind: "cancel", row })}
+                      data-guide="export-cancel"
+                    >
+                      <FormattedMessage {...messages.cancel} />
+                    </Button>
+                  )}
+                  {row.status === "draft" && !creating && (
+                    <Button
+                      onPress={() => setAction({ kind: "delete", row })}
+                      data-guide="export-delete"
+                    >
+                      <FormattedMessage {...messages.delete} />
+                    </Button>
+                  )}
+                </div>
+                {row.status === "failed" && (
+                  <div className="basis-full wrap-anywhere">
+                    <FailureDetails project={project} row={row} />
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
       )}
       {action && (
         <ConfirmDialog

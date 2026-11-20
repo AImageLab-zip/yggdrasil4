@@ -144,11 +144,19 @@ function Page({
         </TabList>
         {views.includes("releases") && (
           <TabPanel id="releases" className={PANEL} data-guide="export-page">
-            <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(24rem,32rem)_minmax(0,1fr)]">
-              <NewExport project={project} manifest={manifest} snapshot={snapshot} />
-              <div className="grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)_auto] gap-4">
+            {/*
+              The releases come first in the DOM (and on top below lg): their status and links are
+              a few Tab stops from the tabs, not after the whole form. From lg the form takes the
+              start column. The workers panel has a fixed height there, so the list does not jump
+              when the workers arrive.
+            */}
+            <div className="grid min-h-0 flex-1 gap-4 max-lg:flex-none lg:grid-cols-[minmax(20rem,26rem)_minmax(0,1fr)]">
+              <div className="grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)_auto] gap-4 lg:col-start-2 lg:row-start-1">
                 <ExportsList project={project} />
-                <WorkersPanel project={project} className="max-h-72" />
+                <WorkersPanel project={project} className="max-h-72 lg:h-72" />
+              </div>
+              <div className="grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)] lg:col-start-1 lg:row-start-1">
+                <NewExport project={project} manifest={manifest} snapshot={snapshot} />
               </div>
             </div>
           </TabPanel>
