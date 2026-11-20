@@ -156,10 +156,7 @@ async def send_invitation_email(
     sign_key = "first.sign-in" if first else "sign-in"
     sign_in = texts[sign_key].format(url=url)
     lines = [sign_in, texts["first-visit"]] if first_visit else [sign_in]
-    text = "
-
-".join([invited, *lines, texts["ignore"]]) + "
-"
+    text = "\n\n".join([invited, *lines, texts["ignore"]]) + "\n"
     # The URL goes in as a link: the rest of the sentence is escaped around it.
     before, _, after = texts[sign_key].partition("{url}")
     link = f'<a href="{html.escape(url)}">{html.escape(url)}</a>'
