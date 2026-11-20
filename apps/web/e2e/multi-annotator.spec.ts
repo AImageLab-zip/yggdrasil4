@@ -161,6 +161,8 @@ test("a third member sees both opinions and records their consensus", async ({ b
   await card.locator('[data-guide="consensus-record"]').click();
   const recorded = card.locator('[data-guide="consensus-recorded"]');
   await expect(recorded).toBeVisible({ timeout: 30_000 });
+  // The write can be taken back for a few seconds.
+  await expect(card.locator('[data-guide="consensus-undo"]')).toBeVisible();
   await expect(recorded.getByRole("radio", { name: "High" })).toBeChecked();
   await expect(recorded.locator('[data-guide="consensus-inputs"]')).toContainText(first.email);
   await expect(recorded.locator('[data-guide="consensus-inputs"]')).toContainText(second.email);
