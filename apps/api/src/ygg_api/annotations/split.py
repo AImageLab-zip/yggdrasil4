@@ -645,17 +645,31 @@ router = APIRouter(prefix="/projects/{project_id}/splits", tags=["annotations"])
 
 
 async def _loads(
-    db: AsyncSession, project: Project, task: tasks.Json, stage: str
+    db: AsyncSession,
+    project: Project,
+    task: tasks.Json,
+    stage: str,
+    site_id: uuid.UUID | None = None,
 ) -> tuple[list[ReaderLoad], set[uuid.UUID]]:
     """Per annotator of ``stage``: the items the split gives them and how many they finished;
-    and the items with one."""
+    and the items with one. With ``site_id`` (a member limited to a site), that site's items
+    only."""
     loads: dict[uuid.UUID, int] = {}
     targets: set[uuid.UUID] = set()
+    scope: list[Any] = []
+    if site_id is not None:
+        model = _MODELS[task["level"]]
+        scope.append(
+            ItemAssignment.target_id.in_(
+                select(model.id).where(model.project_id == project.id, model.site_id == site_id)
+            )
+        )
     for target, user in await db.execute(
         select(ItemAssignment.target_id, ItemAssignment.user_id).where(
             ItemAssignment.project_id == project.id,
             ItemAssignment.task_id == task["id"],
             ItemAssignment.stage == stage,
+            *scope,
         )
     ):
         loads[user] = loads.get(user, 0) + 1
@@ -679,6 +693,7 @@ async def _loads(
             Annotation.reference.is_(False),
             Annotation.reading == FIRST_READING,
             Annotation.status == AnnotationStatus.SUBMITTED,
+            *scope,
         )
         .group_by(ItemAssignment.user_id)
     )
@@ -693,7 +708,8 @@ async def _loads(
 async def list_splits(
     access: Annotated[ProjectAccess, allowed(Permission.PROJECT_READ)], db: Session
 ) -> Splits:
-    """How the current manifest's split tasks share their items among annotators."""
+    """How the current manifest's split tasks share their items among annotators: for a member
+    limited to a site, that site's items only (audit SEC-08)."""
     project = access.project
     document = await tasks.manifest(db, project.id, project.manifest_version or 0)
     if await ensure_all(db, project, document):
@@ -702,8 +718,11 @@ async def list_splits(
     for task in tasks.tasks_of(document).values():
         if split_of(task) is None:
             continue
-        readers, targets = await _loads(db, project, task, READER)
-        correctors = (await _loads(db, project, task, CORRECTOR))[0] if correctors_of(task) else []
+        scope = access.site_scope
+        readers, targets = await _loads(db, project, task, READER, scope)
+        correctors = (
+            (await _loads(db, project, task, CORRECTOR, scope))[0] if correctors_of(task) else []
+        )
         result.append(
             TaskSplitOut(
                 task=task["id"], items=len(targets), readers=readers, correctors=correctors
