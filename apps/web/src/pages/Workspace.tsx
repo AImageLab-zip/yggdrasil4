@@ -113,13 +113,21 @@ import { DemoBanner } from "../projects/demo.tsx";
 import { usePublishedManifest } from "../projects/manifest.ts";
 import { ProjectForgotten } from "../projects/ProjectForgotten.tsx";
 import { AccountMenu } from "../shell/Layout.tsx";
+import { AdjudicateButton } from "../workspace/AdjudicateButton.tsx";
 import { DerivedFrom, useDerivedNames } from "../workspace/DerivedFrom.tsx";
 import { fieldTypes, formFilterControls, type UrlFormFilters } from "../workspace/formFilters.ts";
 import { loadCounter } from "../workspace/loadProgress.ts";
 import { modalityName, seriesName, studyMessage, studyName } from "../workspace/names.ts";
 import { SeriesThumbnail } from "../workspace/SeriesThumbnail.tsx";
 import { Worklist, type WorklistView } from "../workspace/Worklist.tsx";
-import { type Located, locate } from "../workspace/worklist.ts";
+import {
+  matches,
+  type StatusFilter,
+  useConsensusItems,
+  useRowWork,
+  workQuery,
+} from "../workspace/work.ts";
+import { firstSeriesOf, itemsInOrder, type Located, locate } from "../workspace/worklist.ts";
 
 const route = getRouteApi("/app/keys/projects/$projectId/workspace");
 
@@ -132,15 +140,15 @@ const messages = defineMessages({
   back: { id: "workspace.back", defaultMessage: "Projects" },
   breadcrumb: { id: "workspace.breadcrumb", defaultMessage: "Open item" },
   decrypting: { id: "workspace.decrypting", defaultMessage: "Decrypting index…" },
-  selectSeries: {
-    id: "workspace.selectSeries",
-    defaultMessage: "Select a study or series.",
-  },
   notInProject: {
     id: "workspace.notInProject",
     defaultMessage: "This item is not in the project (removed, or outside your sites).",
   },
   noStudies: { id: "workspace.noStudies", defaultMessage: "No studies for this patient yet." },
+  noImages: {
+    id: "workspace.noImages",
+    defaultMessage: "No images here. The tasks are in the task panel.",
+  },
   noViewer: {
     id: "workspace.noViewer",
     defaultMessage: "No viewer for this series.",
@@ -294,13 +302,14 @@ function ViewerArea({
         index={index}
         study={study}
         entries={entries}
+        onOpenItem={onOpenItem}
       />
     );
   }
   if (!series) {
     return (
       <CanvasNote>
-        <FormattedMessage {...messages.selectSeries} />
+        <FormattedMessage {...messages.noItemNext} />
       </CanvasNote>
     );
   }
@@ -332,19 +341,32 @@ function PatientOverview({
   patientId,
   entries,
   onOpenItem,
+  studyId,
 }: {
   projectId: string;
   index: ProjectIndex;
   patientId: string;
   entries: ReadonlyMap<string, ManifestModality>;
   onOpenItem: (id: string) => void;
+  /** One study of the patient only (a study whose series no layout shows). */
+  studyId?: string;
 }) {
   const intl = useIntl();
-  const studies = index.studiesOf(patientId);
+  const studies = index
+    .studiesOf(patientId)
+    .filter((study) => studyId === undefined || study.id === studyId);
   if (studies.length === 0) {
     return (
       <CanvasNote>
         <FormattedMessage {...messages.noStudies} />
+      </CanvasNote>
+    );
+  }
+  // A forms-only project (or a visit without images): nothing to pick, the tasks are the work.
+  if (studies.every((study) => index.seriesOf(study.id).length === 0)) {
+    return (
+      <CanvasNote>
+        <FormattedMessage {...messages.noImages} />
       </CanvasNote>
     );
   }
@@ -397,11 +419,13 @@ function StudyViewer({
   index,
   study,
   entries,
+  onOpenItem,
 }: {
   projectId: string;
   index: ProjectIndex;
   study: StudyEntry;
   entries: ReadonlyMap<string, ManifestModality>;
+  onOpenItem: (id: string) => void;
 }) {
   const all = useMemo(() => index.seriesOf(study.id), [index, study.id]);
   const entry = [...entries.values()].find(({ id }) => all.some((s) => s.modality === id));
@@ -429,10 +453,16 @@ function StudyViewer({
         })),
     [all, entry, sequences],
   );
+  // No layout shows the study: its series, each a press away (or, without any, the note).
   const select = (
-    <CanvasNote>
-      <FormattedMessage {...messages.selectSeries} />
-    </CanvasNote>
+    <PatientOverview
+      projectId={projectId}
+      index={index}
+      patientId={study.patientId}
+      studyId={study.id}
+      entries={entries}
+      onOpenItem={onOpenItem}
+    />
   );
   if (!entry || !plugin) return select;
   return (
@@ -761,22 +791,37 @@ type WorkspaceSearch = {
   mode?: "annotate";
   repeat?: RepeatReading;
   frame?: number;
+  status?: StatusFilter;
+  site?: string;
 };
 
 function Workspace({ project, userId }: { project: Project; userId: string }) {
   const intl = useIntl();
-  const { item, asset, volume, form, mode: urlMode, repeat, frame } = route.useSearch();
+  const {
+    item,
+    asset,
+    volume,
+    form,
+    mode: urlMode,
+    repeat,
+    frame,
+    status: statusFilter,
+    site,
+  } = route.useSearch();
   const routeNavigate = route.useNavigate();
   // The pop-out window shows decrypted work: a Lock or sign-out closes it with the keys (after
   // `beforeLock`, so its answers have reached their device drafts).
   useEffect(() => onLock(() => closePopOut()), []);
-  // Every move keeps the worklist's clinical form filters (`?form=`) and annotation mode, as the
-  // address has it when the move happens (a move may be one scheduled before the mode changed).
+  // Every move keeps the worklist's filters (clinical form `?form=`, `status`, `site`) and
+  // annotation mode, as the address has it when the move happens (a move may be one scheduled
+  // before the mode changed).
   const navigate = ({ search, replace }: { search: WorkspaceSearch; replace?: boolean }) =>
     routeNavigate({
       search: (previous) => ({
         ...search,
         ...(form && { form }),
+        ...(previous.status && { status: previous.status }),
+        ...(previous.site && { site: previous.site }),
         ...(previous.mode && { mode: previous.mode }),
       }),
       ...(replace && { replace }),
@@ -806,6 +851,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     return { ...located, assetId, ...(reading && { repeat: reading }) };
   }, [located, asset, repeat, manifest]);
   const visitor = isVisitor(project);
+  const queryClient = useQueryClient();
   const { session, sync, recorder, masks } = useAnnotationSession(project.id, userId, visitor);
   // The task sheet's choice on a phone; on a desktop, the side bar's Opinions panel.
   const [panelMode, setPanelMode] = useState<PanelMode>("annotate");
@@ -828,6 +874,28 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     project.status === "active" && (permissions.includes("annotations.write") || visitor);
   // Annotation mode (spec §12): readers who may annotate change answers only in it.
   const annotating = canWrite && urlMode === "annotate";
+  // Admins record consensuses (permission `annotations.consensus`).
+  const decides = project.status === "active" && permissions.includes("annotations.consensus");
+  // The worklist's marks: the member's own work, and the items waiting for a consensus.
+  const tracksWork = canWrite && !visitor;
+  const work = useRowWork(project, tracksWork);
+  const consensusItems = useConsensusItems(project, decides && !visitor);
+  // Another item, or leaving annotation mode: the marks catch up with what was just done.
+  useEffect(() => {
+    if (tracksWork)
+      void queryClient.invalidateQueries({ queryKey: workQuery(project.id).queryKey });
+  }, [item, annotating]);
+  const statusKeep = useCallback(
+    (id: string) =>
+      statusFilter !== undefined && matches(statusFilter, work.get(id), consensusItems.get(id)),
+    [statusFilter, work, consensusItems],
+  );
+  const adjudicating = decides && statusFilter === "consensus";
+  const adjudicationOrder = useMemo(
+    () =>
+      adjudicating && index.data ? itemsInOrder(index.data, (id) => consensusItems.has(id)) : [],
+    [adjudicating, index.data, consensusItems],
+  );
   const mode: PanelMode = annotating
     ? "annotate"
     : compact
@@ -907,7 +975,6 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   useEffect(() => undo.use(undoScope), [undo, undoScope]);
   useEffect(() => undo.onStep((step) => logProcess({ type: step })), [undo]);
   const openPath = useMemo(() => pathOf(open), [open]);
-  const queryClient = useQueryClient();
   // Label colours this reader chose on this device, in place of the manifest's.
   const colours = useLabelColours(project.id);
   // Videos: the player's position for temporal fields and tracked shapes, the frames it steps
@@ -1219,7 +1286,14 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
       (ref) => manifest?.tasks.find((task) => task.id === ref.split("@")[0])?.level === "region",
     );
     setSelectPending(regionTask ? next.target.id : null);
-    const id = next.seriesId ?? next.studyId ?? next.patientId;
+    // A patient- or study-level task is answered over an image: a series under its target opens
+    // (the panel lists the questions of every level on the open item's path), and the queue's
+    // place stays the target's.
+    const id =
+      next.seriesId ??
+      (index.data && firstSeriesOf(index.data, next)) ??
+      next.studyId ??
+      next.patientId;
     // A second reading (hidden repeat item): its target and tasks, which the panel alone shows.
     const reading =
       next.reading === 2
@@ -1249,7 +1323,6 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
         label: intl.formatMessage(railMessages.answers),
         "data-guide": "rail-answers",
       });
-      const decides = project.status === "active" && permissions.includes("annotations.consensus");
       if (decides || seesOpinions(project, manifest)) {
         items.push({
           id: "opinions",
@@ -1276,7 +1349,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
       });
     }
     return items;
-  }, [intl, manifest, annotating, project, permissions, visitor]);
+  }, [intl, manifest, annotating, project, decides, visitor]);
   const railShown = railItems.some(({ id }) => id === railOpen) ? railOpen : null;
 
   let worklist: ReactNode;
@@ -1307,13 +1380,47 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
         onRefresh={() => void index.refetch()}
         thumbnail={(seriesId) => <SeriesThumbnail projectId={project.id} seriesId={seriesId} />}
         processorName={processorName}
+        site={{
+          value: site ?? "",
+          onChange: (next) =>
+            void routeNavigate({
+              search: (previous) => {
+                const { site: _, ...rest } = previous;
+                return next ? { ...rest, site: next } : rest;
+              },
+              replace: true,
+            }),
+        }}
+        {...((tracksWork || decides) && {
+          status: {
+            work: (id) => work.get(id),
+            consensus: (id) => (decides ? consensusItems.get(id) : undefined),
+            filter: statusFilter,
+            filters: [
+              ...(tracksWork ? (["todo", "draft", "done"] as const) : []),
+              ...(decides ? (["consensus"] as const) : []),
+            ],
+            onFilterChange: (next) =>
+              void routeNavigate({
+                search: (previous) => {
+                  const { status: _, ...rest } = previous;
+                  return next ? { ...rest, status: next } : rest;
+                },
+                replace: true,
+              }),
+            keep: statusKeep,
+          },
+        })}
         form={{
           controls: formControls,
           types: formTypes,
           filters: form,
           onFiltersChange: (next) =>
             void routeNavigate({
-              search: { item, asset, volume, ...(next && { form: next }) },
+              search: (previous) => {
+                const { form: _, ...rest } = previous;
+                return next ? { ...rest, form: next } : rest;
+              },
               replace: true,
             }),
         }}
@@ -1350,18 +1457,29 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                           }
                           // In annotation mode "Next item" is the task panel's last step.
                           next={
-                            canWrite &&
-                            !visitor &&
-                            !annotating &&
-                            manifest && (
-                              <NextItemButton
-                                projectId={project.id}
-                                session={session}
-                                queueAfter={
-                                  queued && queued.target === onScreen ? queued.after : undefined
-                                }
-                                onOpen={openQueued}
+                            adjudicating && !annotating ? (
+                              <AdjudicateButton
+                                order={adjudicationOrder}
+                                current={item}
+                                onOpen={(id) => {
+                                  void navigate({ search: { item: id } });
+                                  setRailOpen("opinions");
+                                }}
                               />
+                            ) : (
+                              canWrite &&
+                              !visitor &&
+                              !annotating &&
+                              manifest && (
+                                <NextItemButton
+                                  projectId={project.id}
+                                  session={session}
+                                  queueAfter={
+                                    queued && queued.target === onScreen ? queued.after : undefined
+                                  }
+                                  onOpen={openQueued}
+                                />
+                              )
                             )
                           }
                         />
@@ -1430,6 +1548,9 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                       {...(canWrite && {
                         annotate: {
                           active: annotating,
+                          // Nothing open: the worklist stays beside the task panel.
+                          needsItem:
+                            item === undefined || (index.data !== undefined && !located.patient),
                           onChange: setAnnotating,
                           tool: annotationTool,
                           // Escape discards a smart segment prompt, cancels picking a value from

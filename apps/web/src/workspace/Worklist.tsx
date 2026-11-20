@@ -2,6 +2,7 @@ import type { AnnotationTypePlugin } from "@yggdrasil/plugin-api";
 import type { ManifestModality, Name } from "@yggdrasil/specs";
 import {
   Button,
+  cn,
   EmptyState,
   NumberField,
   Select,
@@ -11,12 +12,13 @@ import {
   TreeItem,
 } from "@yggdrasil/ui";
 import { ToolAction, useShell } from "@yggdrasil/viewer-shell";
-import { Filter, RefreshCw, Search } from "lucide-react";
+import { Filter, RefreshCw, Search, UserCheck } from "lucide-react";
 import { type ReactNode, useId, useMemo } from "react";
 import { Collection, Input, type Key, SearchField } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import type { Schemas } from "../api/client.ts";
 import type { ProjectIndex } from "../data/projectIndex.ts";
+import type { ConsensusState } from "../projects/needs.ts";
 import { DerivedBadge } from "./DerivedFrom.tsx";
 import {
   type FormFilterControl,
@@ -25,6 +27,7 @@ import {
   withUrlFilter,
 } from "./formFilters.ts";
 import { modalityName, seriesName, studyMessage, studyName } from "./names.ts";
+import type { RowWork, StatusFilter } from "./work.ts";
 import { ancestorKeys, locate, type WorklistNode, worklistTree } from "./worklist.ts";
 
 const messages = defineMessages({
@@ -45,6 +48,40 @@ const messages = defineMessages({
   yes: { id: "workspace.worklist.yes", defaultMessage: "Yes" },
   no: { id: "workspace.worklist.no", defaultMessage: "No" },
   clearFilters: { id: "workspace.worklist.clearFilters", defaultMessage: "Clear filters" },
+  status: { id: "workspace.worklist.status", defaultMessage: "Status" },
+  statusAll: { id: "workspace.worklist.status.all", defaultMessage: "All" },
+  assigned: { id: "workspace.worklist.assigned", defaultMessage: "Assigned to you" },
+});
+
+/** A row's status, in words (never colour alone). */
+const statusWords = defineMessages({
+  todo: { id: "workspace.worklist.status.todo", defaultMessage: "To do" },
+  draft: { id: "workspace.worklist.status.draft", defaultMessage: "Draft" },
+  done: { id: "workspace.worklist.status.done", defaultMessage: "Done" },
+  waiting: { id: "workspace.worklist.status.consensus", defaultMessage: "Needs consensus" },
+  outdated: { id: "workspace.worklist.status.outdated", defaultMessage: "Consensus outdated" },
+});
+/** The status filter's choices. */
+const filterWords = defineMessages({
+  todo: { id: "workspace.worklist.filter.todo", defaultMessage: "To do" },
+  draft: { id: "workspace.worklist.filter.draft", defaultMessage: "Drafts" },
+  done: { id: "workspace.worklist.filter.done", defaultMessage: "Done" },
+  consensus: { id: "workspace.worklist.filter.consensus", defaultMessage: "Needs consensus" },
+});
+const STATUS_TONE: Record<keyof typeof statusWords, string> = {
+  todo: "text-fg-muted",
+  draft: "text-warn-fg",
+  done: "text-ok-fg",
+  waiting: "text-info-fg",
+  outdated: "text-warn-fg",
+};
+const progressMessage = defineMessage<{ done: number; total: number }>({
+  id: "workspace.worklist.progress",
+  defaultMessage: "{done} of {total}",
+});
+const progressLabel = defineMessage<{ done: number; total: number }>({
+  id: "workspace.worklist.progressLabel",
+  defaultMessage: "{done} of {total, plural, one {# item} other {# items}} done",
 });
 
 const filtersMessage = defineMessage<{ count: number }>({
@@ -129,6 +166,72 @@ export interface WorklistProps {
   processorName?: (registrationId: string) => string;
   /** The manifest's modality entries, by ID: series are named by their sequences and names. */
   entries?: ReadonlyMap<string, ManifestModality>;
+  /** The site filter, kept by the page (in the URL); else in `view`. */
+  site?: { readonly value: string; readonly onChange: (siteId: string) => void };
+  /** The member's work per row and its filter; none for a member who does not annotate. */
+  status?: WorklistStatus;
+}
+
+/** Status marks and the status filter (`work.ts`). */
+export interface WorklistStatus {
+  readonly work: (id: string) => RowWork | undefined;
+  /** Items waiting for a consensus, for members who record one. */
+  readonly consensus: (id: string) => ConsensusState | undefined;
+  readonly filter: StatusFilter | undefined;
+  /** The choices offered (`consensus` only to members who record one). */
+  readonly filters: readonly StatusFilter[];
+  readonly onFilterChange: (filter: StatusFilter | undefined) => void;
+  /** Whether a row matches the filter. */
+  readonly keep: (id: string) => boolean;
+}
+
+/** A row's marks: assigned, its status in words, a patient's or study's "n of m". */
+function StatusMarks({
+  id,
+  status,
+  counts,
+}: {
+  id: string;
+  status: WorklistStatus;
+  counts: boolean;
+}) {
+  const intl = useIntl();
+  const work = status.work(id);
+  const consensus = status.consensus(id);
+  const word = consensus ?? work?.status;
+  return (
+    <>
+      {work?.assigned && (
+        <span className="flex shrink-0 text-fg-muted" title={intl.formatMessage(messages.assigned)}>
+          <UserCheck aria-hidden className="size-3.5" />
+          <span className="sr-only">{intl.formatMessage(messages.assigned)}</span>
+        </span>
+      )}
+      {counts && work && work.total > 0 && (
+        <span
+          className="shrink-0 font-mono text-[0.6875rem] text-fg-muted tabular-nums"
+          title={intl.formatMessage(progressLabel, { done: work.done, total: work.total })}
+          data-guide="worklist-progress"
+        >
+          <span aria-hidden>
+            {intl.formatMessage(progressMessage, { done: work.done, total: work.total })}
+          </span>
+          <span className="sr-only">
+            {intl.formatMessage(progressLabel, { done: work.done, total: work.total })}
+          </span>
+        </span>
+      )}
+      {word && (
+        <span
+          className={`shrink-0 text-[0.6875rem] ${STATUS_TONE[word]}`}
+          data-guide="worklist-status"
+          data-status={word}
+        >
+          {intl.formatMessage(statusWords[word])}
+        </span>
+      )}
+    </>
+  );
 }
 
 const NO_ENTRIES: ReadonlyMap<string, ManifestModality> = new Map();
@@ -148,6 +251,8 @@ export function Worklist({
   thumbnail,
   processorName,
   entries = NO_ENTRIES,
+  site,
+  status,
 }: WorklistProps) {
   const intl = useIntl();
   const { dismissPanels } = useShell();
@@ -158,7 +263,8 @@ export function Worklist({
     formText: {},
     filtersOpen: null,
   };
-  const { text, siteId, expanded, formText } = current;
+  const { text, expanded, formText } = current;
+  const siteId = site ? site.value : current.siteId;
   const update = (change: Partial<WorklistView>) => onViewChange({ ...current, ...change });
   const siteNames = new Map(sites.map((site) => [site.id, site.name]));
   const filterable = scopedSiteId === null && sites.length > 1;
@@ -172,9 +278,10 @@ export function Worklist({
   const activeFilters = Object.keys(predicates).length;
   const filtersOpen = current.filtersOpen ?? activeFilters > 0;
   const filtersId = useId();
+  const keep = status?.filter ? status.keep : undefined;
   const nodes = useMemo(
-    () => worklistTree(index, { text, siteId: siteId || undefined, form: predicates }),
-    [index, text, siteId, predicates],
+    () => worklistTree(index, { text, siteId: siteId || undefined, form: predicates }, keep),
+    [index, text, siteId, predicates, keep],
   );
 
   const renderNode = (node: WorklistNode): ReactNode => {
@@ -196,6 +303,13 @@ export function Worklist({
               {filterable && (
                 <span className="ms-auto min-w-0 truncate text-xs text-fg-muted">
                   {siteNames.get(node.entry.siteId)}
+                </span>
+              )}
+              {status && (
+                <span
+                  className={cn("flex shrink-0 items-center gap-1.5", !filterable && "ms-auto")}
+                >
+                  <StatusMarks id={node.id} status={status} counts />
                 </span>
               )}
             </span>
@@ -224,6 +338,16 @@ export function Worklist({
               {meta.date && meta.date !== name && (
                 <span className="ms-auto shrink-0 font-mono text-[0.6875rem] tabular-nums">
                   {meta.date}
+                </span>
+              )}
+              {status && (
+                <span
+                  className={cn(
+                    "flex shrink-0 items-center gap-1.5",
+                    !(meta.date && meta.date !== name) && "ms-auto",
+                  )}
+                >
+                  <StatusMarks id={node.id} status={status} counts={false} />
                 </span>
               )}
             </span>
@@ -269,6 +393,7 @@ export function Worklist({
               {/* The count in words, for assistive technology and the row's text. */}
               <span className="sr-only">{images}</span>
             </span>
+            {status && <StatusMarks id={node.id} status={status} counts={false} />}
           </span>
         }
       />
@@ -331,7 +456,11 @@ export function Worklist({
           <Select
             label={intl.formatMessage(messages.site)}
             selectedKey={siteId}
-            onSelectionChange={(key) => update({ siteId: typeof key === "string" ? key : "" })}
+            onSelectionChange={(key) => {
+              const next = typeof key === "string" ? key : "";
+              if (site) site.onChange(next);
+              else update({ siteId: next });
+            }}
             className="min-w-0 flex-1 flex-row items-center gap-2 [&>button]:h-7.5 [&>button]:min-w-0 [&>button]:flex-1"
             data-guide="worklist-site"
           >
@@ -339,6 +468,28 @@ export function Worklist({
             {sites.map((site) => (
               <SelectItem key={site.id} id={site.id}>
                 {site.name}
+              </SelectItem>
+            ))}
+          </Select>
+        </div>
+      )}
+      {status && (
+        <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line px-3">
+          <Select
+            label={intl.formatMessage(messages.status)}
+            selectedKey={status.filter ?? ""}
+            onSelectionChange={(key) =>
+              status.onFilterChange(
+                typeof key === "string" && key !== "" ? (key as StatusFilter) : undefined,
+              )
+            }
+            className="min-w-0 flex-1 flex-row items-center gap-2 [&>button]:h-7.5 [&>button]:min-w-0 [&>button]:flex-1"
+            data-guide="worklist-status-filter"
+          >
+            <SelectItem id="">{intl.formatMessage(messages.statusAll)}</SelectItem>
+            {status.filters.map((filter) => (
+              <SelectItem key={filter} id={filter}>
+                {intl.formatMessage(filterWords[filter])}
               </SelectItem>
             ))}
           </Select>

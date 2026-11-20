@@ -146,6 +146,11 @@ export interface WorkspaceShellProps {
     readonly cancel?: () => boolean;
     /** The tool of the page's tasks armed now, which holds the primary button; null for none. */
     readonly tool?: { readonly disarm: () => void } | null;
+    /**
+     * Nothing is open to annotate: the worklist shows beside the task panel until something is
+     * (otherwise annotation mode shows it only when the reader asks).
+     */
+    readonly needsItem?: boolean;
   };
 }
 
@@ -300,6 +305,9 @@ export function WorkspaceShell({
   const [focusMode, setFocusMode] = useState(false);
   // On a tablet in portrait the worklist starts hidden: the viewer needs the width.
   const [worklistOpen, setWorklistOpen] = useState(() => !matchesNow(NARROW_QUERY));
+  // In annotation mode the task panel takes the worklist's place; the reader can show the
+  // worklist beside it (spec §12).
+  const [annotateWorklist, setAnnotateWorklist] = useState(false);
   const [tasksOpen, setTasksOpen] = useState(true);
   const [worklistWidth, setWorklistWidth] = usePanelWidth(WORKLIST_WIDTH);
   const [annotateWidth, setAnnotateWidth] = usePanelWidth(ANNOTATE_WIDTH);
@@ -362,7 +370,8 @@ export function WorkspaceShell({
   const Main = embedded ? "section" : "main";
   const Aside = embedded ? "section" : "aside";
   const annotating = annotate?.active === true;
-  const worklistShown = !focusMode && worklistOpen && !annotating;
+  const annotateWorklistShown = annotateWorklist || annotate?.needsItem === true;
+  const worklistShown = !focusMode && (annotating ? annotateWorklistShown : worklistOpen);
   // In annotation mode the task panel takes the worklist's place; outside it, its parts are the
   // side bar's panels. A page without a side bar (the wizard's preview) shows it at the end.
   const tasksAtStart = annotating;
@@ -533,25 +542,36 @@ export function WorkspaceShell({
           >
             {/* The panel at the start: the worklist, or the task panel in annotation mode. */}
             {compact ? (
-              annotating ? null : (
-                <IconButton
-                  icon={ListTree}
-                  label={intl.formatMessage(messages.worklist)}
-                  onPress={() => setSheet("worklist")}
-                  data-guide="open-worklist"
-                />
-              )
+              <IconButton
+                icon={ListTree}
+                label={intl.formatMessage(messages.worklist)}
+                onPress={() => setSheet("worklist")}
+                data-guide="open-worklist"
+              />
             ) : annotating ? (
-              !tasksAway && (
+              <>
                 <ToolAction
-                  icon={tasksOpen ? PanelLeftClose : PanelLeftOpen}
-                  label={intl.formatMessage(tasksOpen ? messages.hideTasks : messages.showTasks)}
-                  aria-expanded={tasksOpen}
-                  aria-controls={tasksId}
-                  onPress={() => setTasksOpen((open) => !open)}
-                  data-guide="toggle-tasks"
+                  icon={ListTree}
+                  label={intl.formatMessage(
+                    annotateWorklistShown ? messages.hideWorklist : messages.showWorklist,
+                  )}
+                  aria-expanded={annotateWorklistShown}
+                  aria-controls={worklistId}
+                  isDisabled={annotate?.needsItem === true}
+                  onPress={() => setAnnotateWorklist((open) => !open)}
+                  data-guide="toggle-worklist"
                 />
-              )
+                {!tasksAway && (
+                  <ToolAction
+                    icon={tasksOpen ? PanelLeftClose : PanelLeftOpen}
+                    label={intl.formatMessage(tasksOpen ? messages.hideTasks : messages.showTasks)}
+                    aria-expanded={tasksOpen}
+                    aria-controls={tasksId}
+                    onPress={() => setTasksOpen((open) => !open)}
+                    data-guide="toggle-tasks"
+                  />
+                )}
+              </>
             ) : (
               <ToolAction
                 icon={worklistOpen ? PanelLeftClose : PanelLeftOpen}
@@ -676,7 +696,7 @@ export function WorkspaceShell({
         {compact && (
           <>
             <Sheet
-              isOpen={sheet === "worklist" && !annotating}
+              isOpen={sheet === "worklist"}
               onOpenChange={(open) => !open && setSheet(null)}
               data-guide="worklist-sheet"
             >

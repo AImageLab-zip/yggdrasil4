@@ -262,10 +262,15 @@ describe("WorkspaceShell", () => {
     await userEvent.click(screen.getByRole("radio", { name: "Annotate" }));
     expect(zone("workspace")?.dataset.annotating).toBe("true");
     expect(zone("worklist-place")?.hidden).toBe(true);
-    expect(zone("toggle-worklist")).toBeNull();
-    // The task panel takes the worklist's place; the same header button folds it.
+    // The task panel takes the worklist's place; a header button folds it, another shows the
+    // worklist beside it.
     expect(zone("workspace-task-panel")?.hidden).toBe(false);
     expect(zone("toggle-tasks")).not.toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Show the worklist" }));
+    expect(zone("worklist-place")?.hidden).toBe(false);
+    expect(zone("workspace-task-panel")?.hidden).toBe(false);
+    await userEvent.click(screen.getByRole("button", { name: "Hide the worklist" }));
+    expect(zone("worklist-place")?.hidden).toBe(true);
     expect(zone("point-list")).toBeNull();
     // The tools stay in the toolbar, above the image; focus mode floats them.
     const toolbar = zone("viewer-toolbar");
@@ -283,6 +288,12 @@ describe("WorkspaceShell", () => {
     expect(zone("workspace")?.dataset.annotating).toBe("true");
     await userEvent.click(screen.getByRole("radio", { name: "View" }));
     expect(zone("workspace")?.dataset.annotating).toBeUndefined();
+  });
+
+  test("annotation mode with nothing open keeps the worklist", () => {
+    renderShell(<Shell annotate={{ active: true, onChange: () => {}, needsItem: true }} />);
+    expect(zone("worklist-place")?.hidden).toBe(false);
+    expect(zone("workspace-task-panel")?.hidden).toBe(false);
   });
 
   test("keys typed into a field are not shortcuts", async () => {

@@ -129,14 +129,25 @@ export function consensusTasks(
     .map(({ task, readers }) => ({ task, readers }));
 }
 
+/** What an item waits for from whoever records consensuses. */
+export type ConsensusState = "waiting" | "outdated";
+
+/** Statuses of the annotations a consensus combines (as `annotate/consensus.ts` has them). */
+const OPINION = new Set<AnnotationRow["status"]>(["submitted", "proposal"]);
+
 /**
- * Targets (per video frame) of one task with at least `readers` readers' submitted annotations
- * and no live consensus yet, from the annotations list's plaintext columns; with the first one.
+ * Targets (per video frame) of one task waiting for a consensus, from the annotations list's
+ * plaintext columns: at least `readers` readers' submitted annotations and no live consensus yet
+ * (`waiting`), or a live consensus that no longer names the opinions as they are (`outdated`: an
+ * opinion added, removed or revised since, as the consensus card's `upToDate` says). Returns the
+ * waiting count and the first waiting target, as Home shows them, and every worklist item (the
+ * target's series, else its study, else its patient) with its state, outdated winning.
  * Corrections, known answers and second readings of a repeat are no opinions.
  */
 export function pendingConsensus(
   rows: readonly Pick<
     AnnotationRow,
+    | "id"
     | "target"
     | "frame"
     | "status"
@@ -146,36 +157,69 @@ export function pendingConsensus(
     | "reference"
     | "reading"
     | "deletedAt"
+    | "modified"
+    | "patientId"
+    | "studyId"
+    | "seriesId"
   >[],
   readers: number,
-): { count: number; first?: AnnotationRow["target"] } {
-  const opinions = new Map<string, { target: AnnotationRow["target"]; readers: Set<string> }>();
-  const done = new Set<string>();
+): {
+  count: number;
+  first?: AnnotationRow["target"];
+  items: ReadonlyMap<string, ConsensusState>;
+} {
+  type Entry = {
+    target: AnnotationRow["target"];
+    item: string;
+    readers: Set<string>;
+    opinions: { id: string; modified: string }[];
+  };
+  const entries = new Map<string, Entry>();
+  const recorded = new Map<string, { inputs: readonly string[]; modified: string }>();
   for (const row of rows) {
     if (row.deletedAt) continue;
     const key = `${row.target.id}|${row.frame ?? ""}`;
     if (row.consensus) {
-      done.add(key);
+      recorded.set(key, { inputs: row.provenance.derivedFrom ?? [], modified: row.modified });
       continue;
     }
-    if (row.correction || row.reference || row.reading === 2 || row.status !== "submitted")
-      continue;
-    let entry = opinions.get(key);
+    if (row.correction || row.reference || row.reading === 2 || !OPINION.has(row.status)) continue;
+    let entry = entries.get(key);
     if (!entry) {
-      entry = { target: row.target, readers: new Set() };
-      opinions.set(key, entry);
+      entry = {
+        target: row.target,
+        item: row.seriesId ?? row.studyId ?? row.patientId,
+        readers: new Set(),
+        opinions: [],
+      };
+      entries.set(key, entry);
     }
+    entry.opinions.push({ id: row.id, modified: row.modified });
+    if (row.status !== "submitted") continue;
     const { actor } = row.provenance;
     entry.readers.add(`${actor.kind}:${actor.id}`);
   }
   let count = 0;
   let first: AnnotationRow["target"] | undefined;
-  for (const [key, entry] of opinions) {
-    if (done.has(key) || entry.readers.size < readers) continue;
+  const items = new Map<string, ConsensusState>();
+  for (const [key, entry] of entries) {
+    const consensus = recorded.get(key);
+    if (consensus) {
+      const inputs = new Set(consensus.inputs);
+      const upToDate =
+        inputs.size === entry.opinions.length &&
+        entry.opinions.every(
+          ({ id, modified }) => inputs.has(id) && modified <= consensus.modified,
+        );
+      if (!upToDate) items.set(entry.item, "outdated");
+      continue;
+    }
+    if (entry.readers.size < readers) continue;
     count++;
     first ??= entry.target;
+    if (items.get(entry.item) !== "outdated") items.set(entry.item, "waiting");
   }
-  return first ? { count, first } : { count };
+  return first ? { count, first, items } : { count, items };
 }
 
 /** The lines in the box's order: by kind, then by project title. */
@@ -245,7 +289,7 @@ const readyQuery = (projectId: string) =>
   });
 
 /** A task's annotation rows, up to {@link CONSENSUS_ROWS}; null past that (too many to count). */
-async function taskRows(projectId: string, task: string): Promise<AnnotationRow[] | null> {
+export async function taskRows(projectId: string, task: string): Promise<AnnotationRow[] | null> {
   const rows: AnnotationRow[] = [];
   let cursor: string | null = null;
   do {

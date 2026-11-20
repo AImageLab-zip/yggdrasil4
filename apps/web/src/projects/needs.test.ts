@@ -15,8 +15,14 @@ import {
 
 type Row = Parameters<typeof pendingConsensus>[0][number];
 
+let rowIds = 0;
 const row = (reader: string, target: string, extra: Partial<Row> = {}): Row => ({
+  id: `r${++rowIds}`,
   target: { id: target, kind: "series" },
+  patientId: "p",
+  studyId: "s",
+  seriesId: target,
+  modified: "2026-11-01T00:00:00Z",
   frame: null,
   status: "submitted",
   provenance: { actor: { kind: "user", id: reader } } as Row["provenance"],
@@ -55,10 +61,13 @@ describe("pendingConsensus", () => {
       row("a", "t4"),
       row("a", "t4"),
     ];
-    expect(pendingConsensus(rows, 2)).toEqual({
-      count: 1,
-      first: { id: "t1", kind: "series" },
-    });
+    const pending = pendingConsensus(rows, 2);
+    expect(pending).toMatchObject({ count: 1, first: { id: "t1", kind: "series" } });
+    // t2's consensus names none of its opinions: outdated.
+    expect([...pending.items]).toEqual([
+      ["t1", "waiting"],
+      ["t2", "outdated"],
+    ]);
   });
 
   it("leaves out corrections, known answers, second readings and deleted rows", () => {
@@ -69,7 +78,7 @@ describe("pendingConsensus", () => {
       row("d", "t1", { reading: 2 }),
       row("e", "t1", { deletedAt: "2026-11-02T00:00:00Z" }),
     ];
-    expect(pendingConsensus(rows, 2)).toEqual({ count: 0 });
+    expect(pendingConsensus(rows, 2)).toEqual({ count: 0, items: new Map() });
   });
 
   it("keeps video frames apart, and a deleted consensus does not count", () => {
@@ -87,6 +96,28 @@ describe("pendingConsensus", () => {
       }),
     ];
     expect(pendingConsensus(rows, 2).count).toBe(2);
+  });
+
+  it("finds a consensus outdated once an opinion is revised, added or removed", () => {
+    const a = row("a", "t");
+    const b = row("b", "t");
+    const consensus = (inputs: string[], modified = "2026-11-02T00:00:00Z") =>
+      row("x", "t", {
+        consensus: "majority-vote" as Row["consensus"],
+        modified,
+        provenance: { actor: { kind: "user", id: "x" }, derivedFrom: inputs } as Row["provenance"],
+      });
+    const state = (rows: Row[]) => pendingConsensus(rows, 2).items.get("t");
+    expect(state([a, b, consensus([a.id, b.id])])).toBeUndefined();
+    expect(state([a, { ...b, modified: "2026-11-03T00:00:00Z" }, consensus([a.id, b.id])])).toBe(
+      "outdated",
+    );
+    expect(state([a, b, row("c", "t"), consensus([a.id, b.id])])).toBe("outdated");
+    expect(state([a, consensus([a.id, b.id])])).toBe("outdated");
+    // The item a target lies in: an image's series.
+    const image = row("a", "img", { target: { id: "img", kind: "asset" }, seriesId: "s1" });
+    const other = row("b", "img", { target: { id: "img", kind: "asset" }, seriesId: "s1" });
+    expect([...pendingConsensus([image, other], 2).items]).toEqual([["s1", "waiting"]]);
   });
 });
 
