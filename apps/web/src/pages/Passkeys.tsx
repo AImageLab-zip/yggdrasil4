@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Badge, Button, Dialog, DialogTrigger, EmptyState, Modal, TextField } from "@yggdrasil/ui";
 import { KeyRound, Plus } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 import { Form } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { Card } from "../account/Card.tsx";
@@ -49,12 +49,13 @@ const messages = defineMessages({
   },
   addedNoPrf: {
     id: "passkeys.addedNoPrf",
-    defaultMessage: "Passkey added for sign-in only (no PRF support).",
+    defaultMessage:
+      "Passkey added. It can sign in but cannot open data (its authenticator lacks the feature).",
   },
   addedLocked: {
     id: "passkeys.addedLocked",
     defaultMessage:
-      "Passkey added for sign-in only (keys were locked). Unlock, then add it in Security.",
+      "Passkey added for sign-in only: your keys were locked. Unlock them, then choose “Unlock keys with it” here.",
   },
   listLabel: { id: "passkeys.listLabel", defaultMessage: "Registered passkeys" },
   empty: { id: "passkeys.empty", defaultMessage: "No passkeys yet." },
@@ -64,8 +65,8 @@ const messages = defineMessages({
   },
   unnamed: { id: "passkeys.unnamed", defaultMessage: "Unnamed passkey" },
   synced: { id: "passkeys.synced", defaultMessage: "Synced" },
-  prf: { id: "passkeys.prf", defaultMessage: "Unlocks keys" },
-  prfNoSlot: { id: "passkeys.prfNoSlot", defaultMessage: "Supports unlocking" },
+  prf: { id: "passkeys.prf", defaultMessage: "Signs in and opens data" },
+  prfNoSlot: { id: "passkeys.prfNoSlot", defaultMessage: "Signs in only" },
   addSlot: { id: "passkeys.addSlot", defaultMessage: "Unlock keys with it" },
   slotAdded: {
     id: "passkeys.slotAdded",
@@ -73,7 +74,8 @@ const messages = defineMessages({
   },
   slotNoPrf: {
     id: "passkeys.slotNoPrf",
-    defaultMessage: "No PRF: this passkey can't unlock.",
+    defaultMessage:
+      "This passkey can sign in but cannot open data (its authenticator lacks the feature).",
   },
   delete: { id: "passkeys.delete", defaultMessage: "Delete" },
   deleteTitle: { id: "passkeys.deleteTitle", defaultMessage: "Delete this passkey?" },
@@ -87,7 +89,8 @@ const messages = defineMessages({
   lockedUnlock: { id: "passkeys.lockedUnlock", defaultMessage: "Unlock your keys" },
   notRemovable: {
     id: "passkeys.notRemovable",
-    defaultMessage: "Sign in with an unlocking passkey to delete passkeys.",
+    defaultMessage:
+      "Passkeys can be deleted only after signing in with one that opens data. Lost it? Remove what it unlocks in Security, then ask this server's operator to delete it.",
   },
 });
 
@@ -122,6 +125,7 @@ export function PasskeysPage() {
   const bundle = useQuery({ ...keysQuery(me?.id ?? ""), enabled: !!me && !required });
   const keyStatus = useQuery(keyStatusQuery);
   const locked = !!bundle.data && keyStatus.data?.unlocked === false;
+  const warning = useRef<string | undefined>(undefined);
 
   // With the keys unlocked here, the same ceremony also adds the passkey's key slot.
   const register = useMutation({
@@ -132,7 +136,7 @@ export function PasskeysPage() {
       if (added === "unlocks" || added === "sign-in") {
         toasts.add({ title, tone: "ok" }, { timeout: 5000 });
       } else {
-        toasts.add({ title, tone: "warn" });
+        warning.current = toasts.add({ title, tone: "warn" }, { timeout: 10_000 });
       }
       await queryClient.invalidateQueries({ queryKey: passkeysQuery.queryKey });
     },
@@ -147,12 +151,14 @@ export function PasskeysPage() {
     mutationFn: (passkey: PasskeyCredential) =>
       addPasskeySlot(queryClient, me?.id ?? "", fromBase64(passkey.credentialId)),
     onSuccess: (added) => {
+      // The earlier "sign-in only" warning no longer holds.
+      if (added && warning.current) toasts.close(warning.current);
       toasts.add(
         {
           title: intl.formatMessage(added ? messages.slotAdded : messages.slotNoPrf),
           tone: added ? "ok" : "warn",
         },
-        { timeout: 5000 },
+        { timeout: added ? 5000 : 10_000 },
       );
     },
     onError: (error) => toasts.add({ title: errorMessage(intl, error), tone: "error" }),
@@ -320,7 +326,7 @@ export function PasskeysPage() {
                         <FormattedMessage {...messages.prf} />
                       </Badge>
                     )}
-                    {passkey.prf && bundle.data && !slotted.has(passkey.credentialId) && (
+                    {bundle.data && !slotted.has(passkey.credentialId) && (
                       <Badge data-guide="passkey-no-slot">
                         <FormattedMessage {...messages.prfNoSlot} />
                       </Badge>

@@ -30,13 +30,13 @@ import { toasts } from "../toasts.ts";
 const messages = defineMessages({
   intro: {
     id: "security.intro",
-    defaultMessage: "Each method unlocks your keys on a browser.",
+    defaultMessage: "Each of these opens your data on a browser.",
   },
   details: { id: "security.details", defaultMessage: "Details" },
   identityTitle: { id: "security.identityTitle", defaultMessage: "Identity fingerprint" },
   identityText: {
     id: "security.identityText",
-    defaultMessage: "Safety codes derive from this. Changes only on key reset.",
+    defaultMessage: "Admins' safety codes come from this. It changes only if you start over.",
   },
   slotsTitle: { id: "security.slotsTitle", defaultMessage: "Ways to unlock" },
   oneWay: {
@@ -61,7 +61,8 @@ const messages = defineMessages({
   },
   passkeyUnsupported: {
     id: "security.passkeyUnsupported",
-    defaultMessage: "Added for sign-in only (no PRF support).",
+    defaultMessage:
+      "Passkey added. It can sign in but cannot open data (its authenticator lacks the feature).",
   },
   trustDevice: { id: "security.trustDevice", defaultMessage: "Trust this device" },
   trusted: { id: "security.trusted", defaultMessage: "This device now unlocks your keys" },
@@ -116,7 +117,10 @@ export function SecurityPage() {
     onSuccess: (canUnlock) =>
       canUnlock
         ? done(messages.passkeyAdded)()
-        : toasts.add({ title: intl.formatMessage(messages.passkeyUnsupported), tone: "warn" }),
+        : toasts.add(
+            { title: intl.formatMessage(messages.passkeyUnsupported), tone: "warn" },
+            { timeout: 10_000 },
+          ),
     onError: fail,
   });
   const trustDevice = useMutation({
