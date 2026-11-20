@@ -25,7 +25,7 @@ import { ApiError } from "../api/client.ts";
 import { registry } from "../plugins.ts";
 import { sitesQuery } from "../projects/data.ts";
 import { membersQuery } from "../projects/members.ts";
-import { type Change, hasChanges, type ItemChange, manifestDiff } from "./diff.ts";
+import { type Change, hasChanges, type ItemChange, manifestDiff, settingChanges } from "./diff.ts";
 import { useText } from "./items.tsx";
 import { ManifestPanel } from "./ManifestPanel.tsx";
 import { MigrationDialog } from "./MigrationDialog.tsx";
@@ -118,6 +118,10 @@ const messages = defineMessages({
   tasks: { id: "wizard.review.tasks", defaultMessage: "Tasks" },
   settings: { id: "wizard.review.settings", defaultMessage: "Settings" },
   alsoChanged: { id: "wizard.review.alsoChanged", defaultMessage: "Also changed" },
+  retentionName: { id: "wizard.review.retentionName", defaultMessage: "Retention" },
+  ethicsName: { id: "wizard.review.ethicsName", defaultMessage: "Ethics approval reference" },
+  submissionName: { id: "wizard.review.submissionName", defaultMessage: "Submission" },
+  processLogName: { id: "wizard.review.processLogName", defaultMessage: "Process log" },
 });
 
 const publishMessage = defineMessage<{ version: number }>({
@@ -134,6 +138,11 @@ const unregisteredMessage = defineMessage<{ count: number }>({
 const publishedMessage = defineMessage<{ version: number }>({
   id: "wizard.review.live",
   defaultMessage: "Version {version} is live, published and signed.",
+});
+
+const settingChangeMessage = defineMessage<{ name: string; before: string; after: string }>({
+  id: "wizard.review.settingChange",
+  defaultMessage: "{name}: {before} → {after}",
 });
 
 const changesTitleMessage = defineMessage<{ version: number }>({
@@ -311,6 +320,22 @@ export function ManifestChanges({ before, after }: { before: string; after: stri
     processors: intl.formatMessage(stepMessages.processors),
     guides: intl.formatMessage(stepMessages.guides),
   };
+  // Settings are listed one by one, in words; the other members as a whole.
+  const settings = settingChanges(before, after);
+  const other = diff.other.filter((key) => key !== "settings");
+  const settingNames: Readonly<Record<string, string>> = {
+    retentionMonths: intl.formatMessage(messages.retentionName),
+    ethicsReference: intl.formatMessage(messages.ethicsName),
+    submission: intl.formatMessage(messages.submissionName),
+    processLog: intl.formatMessage(messages.processLogName),
+  };
+  const settingValue = (key: string, value: unknown): string => {
+    if (value === undefined) return intl.formatMessage(messages.none);
+    if (key === "retentionMonths" && typeof value === "number")
+      return intl.formatMessage(retentionMessage, { months: value });
+    if (typeof value === "string" || typeof value === "number") return String(value);
+    return intl.formatMessage(messages.encrypted);
+  };
   const empty =
     diff.modalities.length + diff.tasks.length + diff.other.length + diff.reordered.length === 0;
   return empty ? (
@@ -333,12 +358,28 @@ export function ManifestChanges({ before, after }: { before: string; after: stri
             </div>
           ),
       )}
-      {diff.other.length > 0 && (
+      {settings.length > 0 && (
+        <div className="flex flex-col gap-1" data-guide="changes-settings">
+          <h4 className="font-medium">{intl.formatMessage(messages.settings)}</h4>
+          <ul className="flex flex-col gap-0.5">
+            {settings.map((change) => (
+              <li key={change.key}>
+                {intl.formatMessage(settingChangeMessage, {
+                  name: settingNames[change.key] ?? change.key,
+                  before: settingValue(change.key, change.before),
+                  after: settingValue(change.key, change.after),
+                })}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {other.length > 0 && (
         <p data-guide="changes-other">
           <span className="font-medium">
             <FormattedMessage {...messages.alsoChanged} />
           </span>{" "}
-          {diff.other.map((key) => otherNames[key] ?? key).join(", ")}
+          {other.map((key) => otherNames[key] ?? key).join(", ")}
         </p>
       )}
     </div>
