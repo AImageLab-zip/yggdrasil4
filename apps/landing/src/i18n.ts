@@ -76,6 +76,8 @@ const en = {
       "A looping video of the Yggdrasil viewer on public data: a chest CT in axial, sagittal and coronal views, swept through the lungs with a processor's lung segmentation in green and blue; its volume rendering turning; a glioblastoma MRI in four sequences scrolled through the tumour; and a dermoscopy lesion outlined point by point with the polygon tool.",
     caption:
       "The viewer on public data: a CT with a processor's lung segmentation, its volume rendering, a four-sequence brain MRI, and a lesion outlined by hand.",
+    pause: "Pause video",
+    play: "Play video",
     credits: "Images from public research datasets:",
     datasets: [
       {
@@ -241,7 +243,7 @@ const en = {
   cite: {
     title: "How to cite",
     noPaper: "No paper describes Yggdrasil 4 yet. Until one does, cite the software.",
-    repository: "Source code:",
+    repository: "The source code repository",
   },
   team: {
     title: "Team, partners and sponsors",
@@ -318,6 +320,8 @@ const it: Dictionary = {
       "Un video in loop del visualizzatore di Yggdrasil su dati pubblici: una TC del torace nelle viste assiale, sagittale e coronale, percorsa attraverso i polmoni con la segmentazione dei polmoni di un processore in verde e blu; il suo rendering volumetrico che ruota; una RM cerebrale di un glioblastoma in quattro sequenze, scorsa attraverso il tumore; e una lesione dermatoscopica contornata punto per punto con lo strumento poligono.",
     caption:
       "Il visualizzatore su dati pubblici: una TC con la segmentazione dei polmoni di un processore, il suo rendering volumetrico, una RM cerebrale in quattro sequenze e una lesione contornata a mano.",
+    pause: "Metti in pausa il video",
+    play: "Riproduci il video",
     credits: "Immagini da dataset di ricerca pubblici:",
     datasets: [
       {
@@ -491,7 +495,7 @@ const it: Dictionary = {
     title: "Come citare",
     noPaper:
       "Nessun articolo descrive ancora Yggdrasil 4. Finché non ce n'è uno, cita il software.",
-    repository: "Codice sorgente:",
+    repository: "Il repository del codice sorgente",
   },
   team: {
     title: "Team, partner e sponsor",

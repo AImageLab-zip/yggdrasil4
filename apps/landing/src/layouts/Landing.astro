@@ -17,9 +17,11 @@ interface Props {
   lang: Lang;
   title: string;
   description: string;
+  /** A picture for link previews (Open Graph), a same-site path. */
+  image?: string;
 }
 
-const { lang, title, description } = Astro.props;
+const { lang, title, description, image } = Astro.props;
 const m = t(lang);
 const canonical = new URL(Astro.url.pathname, Astro.site);
 const alternates = languages.map((other) => ({
@@ -33,12 +35,14 @@ const others = languages
     name: languageNames[other],
     href: translatePath(Astro.url.pathname, other),
   }));
+// The section links fit from tablet width on; Docs, the way to the rest of the site, stays on phones.
 const nav = [
-  { href: "#privacy", label: m.layout.nav.privacy },
-  { href: "#how-it-works", label: m.layout.nav.howItWorks },
-  { href: "#modalities", label: m.layout.nav.modalities },
-  { href: localePath(lang, "/docs/"), label: m.layout.nav.docs },
+  { href: "#privacy", label: m.layout.nav.privacy, phone: false },
+  { href: "#how-it-works", label: m.layout.nav.howItWorks, phone: false },
+  { href: "#modalities", label: m.layout.nav.modalities, phone: false },
+  { href: localePath(lang, "/docs/"), label: m.layout.nav.docs, phone: true },
 ];
+const imageUrl = image ? new URL(image, Astro.site).href : undefined;
 const switchClass =
   "rounded-control text-fg-muted underline underline-offset-2 hover:text-fg focus-visible:focus-ring";
 ---
@@ -53,6 +57,14 @@ const switchClass =
     <link rel="canonical" href={canonical} />
     {alternates.map((alt) => <link rel="alternate" hreflang={alt.lang} href={alt.href} />)}
     <link rel="alternate" hreflang="x-default" href={alternates[0]?.href} />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Yggdrasil" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:locale" content={lang === "it" ? "it_IT" : "en_GB"} />
+    {imageUrl && <meta property="og:image" content={imageUrl} />}
+    <meta name="twitter:card" content={imageUrl ? "summary_large_image" : "summary"} />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <meta name="color-scheme" content="light dark" />
     <meta name="referrer" content="no-referrer" />
@@ -78,7 +90,13 @@ const switchClass =
         <nav aria-label={m.layout.mainNav} class="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
           {
             nav.map((item) => (
-              <a href={item.href} class="hidden rounded-control text-fg-muted hover:text-fg focus-visible:focus-ring md:inline">
+              <a
+                href={item.href}
+                class:list={[
+                  "min-h-6 items-center rounded-control text-fg-muted hover:text-fg focus-visible:focus-ring",
+                  item.phone ? "inline-flex" : "hidden md:inline-flex",
+                ]}
+              >
                 {item.label}
               </a>
             ))

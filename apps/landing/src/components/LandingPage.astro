@@ -65,7 +65,7 @@ const secondaryButton =
 const card = "flex flex-col gap-1 rounded-panel border border-line bg-surface p-5";
 ---
 
-<Landing lang={lang} title={m.meta.title} description={m.meta.description}>
+<Landing lang={lang} title={m.meta.title} description={m.meta.description} image={heroPoster.src}>
   <section aria-labelledby="hero-title" class="hero overflow-hidden border-b border-line bg-surface">
     <div class="mx-auto grid max-w-6xl gap-12 px-4 pt-12 pb-16 sm:px-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-center lg:pt-20 lg:pb-24">
       <div class="flex flex-col gap-6">
@@ -89,23 +89,43 @@ const card = "flex flex-col gap-1 rounded-panel border border-line bg-surface p-
         </p>
       </div>
       <figure class="flex min-w-0 flex-col gap-3">
-        {/* Muted, so browsers autoplay it; paused for readers who ask for reduced motion. */}
-        <video
-          class="hero-video frame shadow-overlay"
-          width={heroPoster.width}
-          height={heroPoster.height}
-          poster={heroPoster.src}
-          aria-label={m.hero.shotAlt}
-          autoplay
-          muted
-          loop
-          playsinline
-          preload="auto"
-        >
-          {/* H.264 first: the smaller file; VP9 for browsers without it. */}
-          <source src={heroMp4} type="video/mp4" />
-          <source src={heroWebm} type="video/webm" />
-        </video>
+        {/*
+          Muted, so browsers autoplay it; paused for readers who ask for reduced motion. The button
+          pauses and plays it (WCAG 2.2.2): it stays hidden without the script that runs it.
+        */}
+        <div class="hero-player relative">
+          <video
+            class="hero-video frame shadow-overlay"
+            width={heroPoster.width}
+            height={heroPoster.height}
+            poster={heroPoster.src}
+            aria-label={m.hero.shotAlt}
+            autoplay
+            muted
+            loop
+            playsinline
+            preload="metadata"
+          >
+            {/* H.264 first: the smaller file; VP9 for browsers without it. */}
+            <source src={heroMp4} type="video/mp4" />
+            <source src={heroWebm} type="video/webm" />
+          </video>
+          <button
+            type="button"
+            class="hero-toggle absolute end-3 bottom-3 inline-flex min-h-9 items-center gap-2 rounded-control border border-line-strong bg-surface px-3 text-sm font-medium text-fg shadow-overlay hover:bg-subtle focus-visible:focus-ring"
+            data-pause={m.hero.pause}
+            data-play={m.hero.play}
+            hidden
+          >
+            <svg class="hero-toggle-pause" aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="currentColor">
+              <rect x="2" y="1" width="3" height="10" /><rect x="7" y="1" width="3" height="10" />
+            </svg>
+            <svg class="hero-toggle-play" aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="currentColor">
+              <path d="M2 1 L11 6 L2 11 Z" />
+            </svg>
+            <span class="hero-toggle-label">{m.hero.pause}</span>
+          </button>
+        </div>
         <figcaption class="flex flex-col gap-1 text-sm text-fg-muted">
           <span>{m.hero.caption}</span>
           <span class="text-xs">
@@ -113,7 +133,7 @@ const card = "flex flex-col gap-1 rounded-panel border border-line bg-surface p-
             {m.hero.datasets.map((d, i) => (
               <>
                 {i > 0 && ", "}
-                <a href={d.href} class={linkClass}>{d.name}</a> ({d.licence})
+                <a href={d.href} class:list={[linkClass, "inline-block py-1"]}>{d.name}</a> ({d.licence})
               </>
             ))}.
           </span>
@@ -291,7 +311,7 @@ const card = "flex flex-col gap-1 rounded-panel border border-line bg-surface p-
       <div class="flex flex-col gap-3 text-fg-muted">
         <p>{m.cite.noPaper}</p>
         <p>
-          {m.cite.repository} <a href={sourceUrl} class={linkClass}>{sourceUrl}</a>
+          <a href={sourceUrl} class={linkClass}>{m.cite.repository}</a>
         </p>
       </div>
       <pre
@@ -313,7 +333,7 @@ const card = "flex flex-col gap-1 rounded-panel border border-line bg-surface p-
             team.map((person) => (
               <li>
                 {person.href ? (
-                  <a href={person.href} class={linkClass}>
+                  <a href={person.href} class:list={[linkClass, "inline-block py-0.5"]}>
                     {person.name}
                   </a>
                 ) : (
@@ -404,20 +424,50 @@ const card = "flex flex-col gap-1 rounded-panel border border-line bg-surface p-
 </Landing>
 
 <script>
-  // Autoplay ignores the reader's motion setting: stop the hero's loop on its first frame.
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    for (const video of document.querySelectorAll<HTMLVideoElement>(".hero-video")) {
+  // The hero's video loops by itself: a button pauses and plays it (WCAG 2.2.2, Pause, Stop, Hide),
+  // and a reader who asks for reduced motion gets it paused on its first frame. Autoplay ignores
+  // that setting, so the script stops it, now and whenever the setting changes.
+  const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  for (const player of document.querySelectorAll<HTMLElement>(".hero-player")) {
+    const video = player.querySelector("video");
+    const button = player.querySelector<HTMLButtonElement>(".hero-toggle");
+    const label = button?.querySelector(".hero-toggle-label");
+    if (!video || !button || !label) continue;
+    const show = () => {
+      const paused = video.paused;
+      label.textContent = (paused ? button.dataset.play : button.dataset.pause) ?? "";
+      button.dataset.state = paused ? "paused" : "playing";
+    };
+    const stopForMotion = () => {
+      if (!reduceMotion.matches) return;
       video.removeAttribute("autoplay");
       video.pause();
-      video.controls = true;
-    }
+    };
+    button.addEventListener("click", () => {
+      if (video.paused) void video.play().catch(() => undefined);
+      else video.pause();
+    });
+    video.addEventListener("play", show);
+    video.addEventListener("pause", show);
+    reduceMotion.addEventListener("change", stopForMotion);
+    stopForMotion();
+    show();
+    button.hidden = false;
   }
 </script>
 
 <style>
   .hero-video {
+    display: block;
     width: 100%;
     height: auto;
+  }
+  .hero-toggle[hidden] {
+    display: none;
+  }
+  .hero-toggle[data-state="playing"] .hero-toggle-play,
+  .hero-toggle[data-state="paused"] .hero-toggle-pause {
+    display: none;
   }
   @media (min-width: 64rem) {
     .step:nth-child(even) {
