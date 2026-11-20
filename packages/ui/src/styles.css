@@ -156,9 +156,9 @@
   }
 }
 
-/* The guide-amber focus ring, around a dark core so it also reads on light surfaces. */
+/* The focus ring: the guide amber (darker in light, `--ygg-focus-ring`) around a dark core. */
 @utility focus-ring {
-  outline: 2px solid var(--ygg-guide-amber);
+  outline: 2px solid var(--ygg-focus-ring);
   outline-offset: 1px;
   box-shadow: 0 0 0 1px var(--ygg-focus-core);
 }

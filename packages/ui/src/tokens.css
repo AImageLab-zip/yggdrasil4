@@ -55,10 +55,12 @@
   /* Walkthrough highlight and focus ring only. The dark core keeps the ring visible on light surfaces. */
   --ygg-guide-amber: #f5a524;
   --ygg-focus-core: #0b0f0e;
+  /* The focus outline: the guide amber, darker in the light theme so the outline alone is 3:1. */
+  --ygg-focus-ring: light-dark(#b86e00, #f5a524);
 
   /* Status: the base hue for icons, borders and tints; `-fg` is safe for text on surfaces. */
   --ygg-ok: light-dark(#1f9d55, #4cc27f);
-  --ygg-warn: light-dark(#d98e04, #f2b33d);
+  --ygg-warn: light-dark(#b87503, #f2b33d);
   --ygg-error: light-dark(#d93f3f, #f07070);
   --ygg-info: light-dark(#2f6fdb, #6b9cf0);
   --ygg-ok-fg: light-dark(#167a41, #5bd08d);

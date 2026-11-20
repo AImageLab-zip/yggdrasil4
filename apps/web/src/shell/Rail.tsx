@@ -31,12 +31,7 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { Focusable } from "react-aria-components";
-import {
-  defineMessage,
-  defineMessages,
-  type MessageDescriptor,
-  useIntl,
-} from "react-intl";
+import { defineMessage, defineMessages, type MessageDescriptor, useIntl } from "react-intl";
 import { consoleSettingsQuery } from "../admin/settings.ts";
 import { meQuery } from "../auth/session.ts";
 import { openFeedbackQuery } from "../feedback/data.ts";
@@ -464,7 +459,7 @@ export function Rail({
         <Link
           to="/"
           aria-label={intl.formatMessage(messages.home)}
-          className="self-start rounded-control outline-none focus-visible:focus-ring"
+          className="inline-flex min-h-6 items-center self-start rounded-control outline-none focus-visible:focus-ring"
         >
           {collapsed ? <Logo size={20} /> : <Lockup size="sm" />}
         </Link>

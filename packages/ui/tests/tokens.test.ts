@@ -83,6 +83,8 @@ describe.each(themes)("%s theme", (theme) => {
     for (const bg of ["surface", "canvas"]) {
       expect(contrast(c("line-strong"), c(bg)), `line-strong on ${bg}`).toBeGreaterThanOrEqual(3);
       expect(contrast(c("ash-600"), c(bg)), `ash-600 on ${bg}`).toBeGreaterThanOrEqual(3);
+      // The warning icon often stands alone.
+      expect(contrast(c("warn"), c(bg)), `warn on ${bg}`).toBeGreaterThanOrEqual(3);
     }
   });
 
@@ -91,6 +93,8 @@ describe.each(themes)("%s theme", (theme) => {
     for (const bg of surfaces) {
       const best = Math.max(contrast(c("guide-amber"), c(bg)), contrast(c("focus-core"), c(bg)));
       expect(best, bg).toBeGreaterThanOrEqual(3);
+      // The 2 px outline alone, not only its 1 px core (WCAG 1.4.11).
+      expect(contrast(c("focus-ring"), c(bg)), `focus-ring on ${bg}`).toBeGreaterThanOrEqual(3);
     }
   });
 });
