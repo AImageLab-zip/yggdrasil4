@@ -88,6 +88,7 @@ const messages = defineMessages({
   part: { id: "download.part", defaultMessage: "Part" },
   size: { id: "download.size", defaultMessage: "Size" },
   sha256: { id: "download.sha256", defaultMessage: "SHA-256" },
+  verify: { id: "download.verify", defaultMessage: "Verify the file" },
   download: { id: "download.download", defaultMessage: "Download" },
   checksums: {
     id: "download.checksums",
@@ -252,15 +253,20 @@ function Index({ token, index, code }: { token: string; index: LinkIndex; code: 
               </span>
               <span className="text-fg-muted">{formatBytes(intl, part.size)}</span>
               <PartDownload url={part.url} code={code} />
-              <span className="basis-full break-all font-mono text-xs text-fg-muted">
-                <FormattedMessage {...messages.sha256} />: {part.sha256}
-              </span>
+              <details className="basis-full text-xs text-fg-muted" data-guide="download-verify">
+                <summary className="cursor-default rounded-control outline-none hover:text-fg focus-visible:focus-ring">
+                  <FormattedMessage {...messages.verify} />
+                </summary>
+                <p className="mt-1 break-all font-mono">
+                  <FormattedMessage {...messages.sha256} />: {part.sha256}
+                </p>
+                <p className="mt-1">
+                  <FormattedMessage {...messages.checksums} />
+                </p>
+              </details>
             </li>
           ))}
         </ul>
-        <p className="text-xs text-fg-muted">
-          <FormattedMessage {...messages.checksums} />
-        </p>
       </section>
       <section className="flex flex-col gap-2" data-guide="download-curl">
         <LinkFields link={link} parts={index.parts.length} code={code} />

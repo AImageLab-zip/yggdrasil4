@@ -370,7 +370,8 @@ test("export: choose, disclose, start, download signed out, revoke and expire", 
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("application/octet-stream");
     const zip = new Uint8Array(await response.arrayBuffer());
-    const shown = await anyone.locator('[data-guide="download-part"]').innerText();
+    // The checksum sits under "Verify the file": in the text, folded.
+    const shown = (await anyone.locator('[data-guide="download-part"]').textContent()) ?? "";
     expect(shown).toContain(sha256(zip));
     const path = testInfo.outputPath("export.zip");
     writeFileSync(path, zip);

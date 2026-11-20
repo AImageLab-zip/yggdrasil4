@@ -1036,6 +1036,7 @@
   "download.title": "Export download",
   "download.tooMany": "Too many attempts. Wait a minute.",
   "download.unknown": "Unknown link. Check it was copied whole.",
+  "download.verify": "Verify the file",
   "errors.accountSuspended": "This account is suspended.",
   "errors.alreadyMember": "Already a member or invited.",
   "errors.catalogDuplicate": "Already in the catalog.",

@@ -1036,6 +1036,7 @@
   "download.title": "Download dell’esportazione",
   "download.tooMany": "Troppi tentativi. Attendi un minuto.",
   "download.unknown": "Link sconosciuto. Verifica di averlo copiato per intero.",
+  "download.verify": "Verifica il file",
   "errors.accountSuspended": "Questo account è sospeso.",
   "errors.alreadyMember": "Già membro o già invitato.",
   "errors.catalogDuplicate": "Già nel catalogo.",
