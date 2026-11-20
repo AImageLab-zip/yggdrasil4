@@ -1150,7 +1150,7 @@ export function TaskPanel({
     if (section.level === "series") {
       return [levelName.series, item.series?.meta.description].filter(Boolean).join(" · ");
     }
-    return assetIndex >= 0
+    return assetIndex >= 0 && assetList.length > 1
       ? intl.formatMessage(imageLabel, { n: assetIndex + 1, total: assetList.length })
       : levelName.asset;
   };
@@ -1205,8 +1205,14 @@ export function TaskPanel({
     const parent = parentFor(section);
     return parent && ((file: File) => attachFile(queryClient, project.id, parent, file));
   };
+  // Nothing to pick on a series of one image once it is the one shown.
+  const onlyImage = assetList.length === 1 && assetList[0]?.row.id === item.assetId;
   const imagePicker =
-    series && manifest && hasAssetTasks(manifest, series.modality) && assetList.length > 0 ? (
+    series &&
+    manifest &&
+    hasAssetTasks(manifest, series.modality) &&
+    assetList.length > 0 &&
+    !onlyImage ? (
       <Select
         label={intl.formatMessage(messages.image)}
         selectedKey={item.assetId ?? null}
