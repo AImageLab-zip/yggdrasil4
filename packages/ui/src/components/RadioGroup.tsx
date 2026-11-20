@@ -49,7 +49,8 @@ export function Radio({ className, children, ...props }: RadioProps) {
       {...props}
       className={withClassName(
         className,
-        "group inline-flex min-h-control items-center gap-2 text-sm text-fg cursor-default data-disabled:opacity-50",
+        // `relative`: keeps the visually hidden input inside its pane (see Checkbox).
+        "group relative inline-flex min-h-control items-center gap-2 text-sm text-fg cursor-default data-disabled:opacity-50",
       )}
     >
       {(renderProps) => (

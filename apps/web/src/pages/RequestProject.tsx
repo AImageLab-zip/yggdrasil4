@@ -422,7 +422,7 @@ function Shell({ children }: { children: ReactNode }) {
         <div className="max-xl:order-2 xl:min-h-0">
           <Hero />
         </div>
-        <section className="rounded-panel border border-line bg-surface p-4 max-xl:order-1 sm:p-6 xl:min-h-0 xl:overflow-y-auto">
+        <section className="relative rounded-panel border border-line bg-surface p-4 max-xl:order-1 sm:p-6 xl:min-h-0 xl:overflow-y-auto">
           <div className="mx-auto flex h-full max-w-3xl flex-col gap-5">{children}</div>
         </section>
         <div className="max-xl:order-3 xl:min-h-0">

@@ -137,7 +137,14 @@ export function Layout() {
       >
         <Rail collapsed={collapsed} onToggle={toggle} offer={!phone} />
       </aside>
-      <main id="content" className="min-h-0 min-w-0 flex-1 overflow-auto px-4 py-5 lg:px-6">
+      {/* `relative`: absolutely positioned descendants (sr-only text) are contained by the
+          page's scroller instead of stretching the document. `tabIndex={-1}`: the skip link and
+          route changes move focus here. */}
+      <main
+        id="content"
+        tabIndex={-1}
+        className="relative min-h-0 min-w-0 flex-1 overflow-auto px-4 py-5 outline-none lg:px-6"
+      >
         {keysReplaced && <KeysReplacedNotice key={keysReplaced} at={keysReplaced} />}
         {welcome ? (
           <Suspense fallback={null}>
