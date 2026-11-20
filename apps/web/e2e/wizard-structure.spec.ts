@@ -109,10 +109,21 @@ async function exported(page: Page): Promise<unknown> {
   return JSON.parse(readFileSync(await (await download).path(), "utf8"));
 }
 
-/** The draft has no problems left, and exports as `expected`. */
+/**
+ * The structure, modalities and tasks steps leave no problems, and the draft exports as
+ * `expected`. A fresh shell still lacks what Basics adds: a site (blocking) and an ethics
+ * reference (a warning).
+ */
 async function expectDraft(page: Page, expected: unknown): Promise<void> {
   await goToStep(page, "review", "Review and publish");
-  await expect(page.locator('[data-guide="wizard-problems"]')).toContainText("No problems found");
+  const problems = page.locator('[data-guide="wizard-problems"]');
+  await expect(problems.locator('[data-guide="wizard-site-needed"]')).toContainText(
+    "Add at least one site.",
+  );
+  await expect(problems.locator('[data-guide="wizard-warnings"] > li')).toHaveText([
+    /^No ethics approval reference\./,
+  ]);
+  await expect(problems.locator('[data-guide="manifest-problems"]')).toHaveCount(0);
   expect(await exported(page)).toEqual(expected);
 }
 
@@ -245,8 +256,11 @@ test("the workspace preview follows the draft, on sample images only", async ({ 
   }
 
   // Editing the task updates the panel at once.
+  // The ID typed was the one the name makes, so it follows the new name (unpublished task).
   await grade.getByRole("textbox", { name: "Name", exact: true }).first().fill("Tumour grade");
-  await expect(panel.locator('[data-guide="preview-task-grade"]')).toContainText("Tumour grade");
+  await expect(panel.locator('[data-guide="preview-task-tumour-grade"]')).toContainText(
+    "Tumour grade",
+  );
   await fillRows(group(grade, "Options"), "Add", [
     ["Low grade", "low"],
     ["High grade", "high"],

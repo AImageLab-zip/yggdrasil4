@@ -484,7 +484,7 @@ test("wizard: an entry and a task from the descriptor, registered without choosi
   // device: the dialog offers it, hash-checked, and asks only for the keys.
   await page.locator('[data-guide="manifest-publish"]').click();
   await expect(page.locator('[data-guide="manifest-published"]')).toContainText(
-    "Version 2 of the manifest is published and signed.",
+    "Version 2 is live, published and signed.",
   );
   const keysFile = testInfo.outputPath("processor-keys.json");
   yggProcessor(["keygen", "--keys", keysFile]);
@@ -768,7 +768,7 @@ test("catalog: a superadmin offers a processor; a project adds, registers and ru
   await page.locator('[data-guide="wizard-step-review"]').click();
   await page.locator('[data-guide="manifest-publish"]').click();
   await expect(page.locator('[data-guide="manifest-published"]')).toContainText(
-    "Version 2 of the manifest is published and signed.",
+    "Version 2 is live, published and signed.",
   );
 
   // Registered as any processor: the catalog's exact bytes (kept on this device when picked)
@@ -823,7 +823,11 @@ test("catalog: a superadmin offers a processor; a project adds, registers and ru
   });
   await offeredEntry.locator('[data-guide="console-catalog-withdraw"]').click();
   await consolePage.locator('[data-guide="catalog-withdraw-confirm"]').click();
+  // The view widens to every entry, so the withdrawn one stays in sight, marked.
+  await expect(offeredEntry).toHaveAttribute("data-state", "withdrawn");
   // The console lists what is on offer unless asked for withdrawn entries.
+  await consolePage.getByRole("button", { name: /\bShow\b/ }).click();
+  await consolePage.getByRole("option", { name: "Offered" }).click();
   await expect(offeredEntry).toHaveCount(0);
   await consolePage.getByRole("button", { name: /\bShow\b/ }).click();
   await consolePage.getByRole("option", { name: "Withdrawn" }).click();
@@ -876,7 +880,7 @@ test("catalog: a processor the installation runs is registered by publishing and
   await page.locator('[data-guide="wizard-step-review"]').click();
   await page.locator('[data-guide="manifest-publish"]').click();
   await expect(page.locator('[data-guide="manifest-published"]')).toContainText(
-    "Version 2 of the manifest is published and signed.",
+    "Version 2 is live, published and signed.",
   );
   // Publishing registered it: nothing waits for the register dialog.
   await expect(page.locator('[data-guide="processors-unregistered"]')).toHaveCount(0);
