@@ -8,10 +8,10 @@ import {
   Bone,
   Brain,
   ChevronDown,
-  Contrast,
   HeartPulse,
   type LucideIcon,
   SunMedium,
+  SunMoon,
   Wind,
 } from "lucide-react";
 import { Button as RACButton } from "react-aria-components";
@@ -169,7 +169,7 @@ export function InvertButton({
   const intl = useIntl();
   return (
     <ToolButton
-      icon={Contrast}
+      icon={SunMoon}
       label={intl.formatMessage(names.invert)}
       isSelected={inverted}
       onChange={onChange}

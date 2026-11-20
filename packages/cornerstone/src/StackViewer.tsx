@@ -170,7 +170,12 @@ interface Overlay {
 
 type Status =
   | { kind: "loading" }
-  | { kind: "ready"; modality?: string }
+  | {
+      kind: "ready";
+      modality?: string;
+      /** A colour picture: no window, so Pan holds the primary button and there is no Invert. */
+      colour?: boolean;
+    }
   | { kind: "error"; message: "failed" | "empty" | "noWebcodecs" }
   | { kind: "codec"; codec: string }
   | { kind: "unsupported"; format: string };
@@ -547,7 +552,14 @@ function StackView({ target, assets, read, onRetry }: ViewerProps & { onRetry: (
         viewport.getCurrentImageId(),
       )?.modality as string | undefined;
       update();
-      setStatus({ kind: "ready", modality });
+      const colour = viewport.getCornerstoneImage()?.color === true;
+      if (colour) {
+        const primary = { mouseButton: MouseBindings.Primary };
+        toolGroup.setToolPassive("WindowLevel", { removeAllBindings: [primary] });
+        toolGroup.setToolActive("Pan", { bindings: [primary] });
+        setTool("pan");
+      }
+      setStatus({ kind: "ready", modality, colour });
       setCines(timing);
       exposeViewer(target.id, viewport, imageIds, host);
       if (link) {
@@ -873,7 +885,7 @@ function StackView({ target, assets, read, onRetry }: ViewerProps & { onRetry: (
     run,
   });
   useShortcut(
-    controls
+    controls && !(status.kind === "ready" && status.colour)
       ? shortcut("window-level", "w", intl.formatMessage(messages.windowLevel), () =>
           selectTool("window-level"),
         )
@@ -917,8 +929,18 @@ function StackView({ target, assets, read, onRetry }: ViewerProps & { onRetry: (
   }
 
   const presets = windowPresets(status.kind === "ready" ? status.modality : undefined);
+  const colour = status.kind === "ready" && status.colour === true;
   const tools: [Tool, typeof Contrast, keyof typeof messages, string][] = [
-    ["window-level", Contrast, "windowLevel", "W"],
+    ...(colour
+      ? []
+      : [
+          ["window-level", Contrast, "windowLevel", "W"] as [
+            Tool,
+            typeof Contrast,
+            keyof typeof messages,
+            string,
+          ],
+        ]),
     ["pan", Hand, "pan", "H"],
     ["zoom", ZoomIn, "zoom", "Z"],
     ["magnify", Search, "magnify", "M"],
@@ -991,7 +1013,7 @@ function StackView({ target, assets, read, onRetry }: ViewerProps & { onRetry: (
             onApply={applyPreset}
             guide="stack"
           />
-          <InvertButton inverted={inverted} onChange={invert} guide="stack" />
+          {!colour && <InvertButton inverted={inverted} onChange={invert} guide="stack" />}
           <ToolAction
             icon={RotateCcw}
             label={intl.formatMessage(messages.reset)}
