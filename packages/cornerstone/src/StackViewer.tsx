@@ -101,6 +101,8 @@ const messages = defineMessages({
   next: { id: "stackViewer.next", defaultMessage: "Next image" },
   loading: { id: "stackViewer.loading", defaultMessage: "Loading the images…" },
   failed: { id: "stackViewer.failed", defaultMessage: "Images failed to load." },
+  failedOne: { id: "stackViewer.failedOne", defaultMessage: "The image failed to load." },
+  failedVideo: { id: "stackViewer.failedVideo", defaultMessage: "The video failed to load." },
   retry: { id: "stackViewer.retry", defaultMessage: "Try again" },
   someFailed: {
     id: "stackViewer.someFailed",
@@ -675,6 +677,13 @@ function StackView({ target, assets, read, onRetry }: ViewerProps & { onRetry: (
   }, [target.id, assets, read, unsupportedAsset, link, placedSeries, transformOf]);
 
   const ready = status.kind === "ready";
+  // A load that failed is tried again by itself once the connection is back.
+  const failedLoad = (status.kind === "error" && status.message === "failed") || loadFailed;
+  useEffect(() => {
+    if (!failedLoad) return;
+    window.addEventListener("online", onRetry);
+    return () => window.removeEventListener("online", onRetry);
+  }, [failedLoad, onRetry]);
   // In a hanging protocol, only the active cell's viewer has the toolbar and the keys.
   const controls = ready && active;
 
@@ -1009,7 +1018,10 @@ function StackView({ target, assets, read, onRetry }: ViewerProps & { onRetry: (
           ))}
         </svg>
       )}
-      {ready && <Overlays overlay={overlay} video={loop !== null} />}
+      {/* A single image that failed has no position, window or scale to show. */}
+      {ready && !(loadFailed && overlay.count === 1) && (
+        <Overlays overlay={overlay} video={loop !== null} />
+      )}
       {ready && loop && (
         <VideoBar
           seriesId={target.id}
@@ -1029,7 +1041,7 @@ function StackView({ target, assets, read, onRetry }: ViewerProps & { onRetry: (
           className="absolute inset-x-0 top-0 bg-surface px-3 py-1 text-sm text-warn-fg"
           data-guide="stack-load-failed"
         >
-          {intl.formatMessage(messages.someFailed)}{" "}
+          {intl.formatMessage(overlay.count === 1 ? messages.failedOne : messages.someFailed)}{" "}
           <Button variant="ghost" className="ms-2" onPress={onRetry}>
             {intl.formatMessage(messages.retry)}
           </Button>
@@ -1048,7 +1060,15 @@ function StackView({ target, assets, read, onRetry }: ViewerProps & { onRetry: (
             action: <Button onPress={onRetry}>{intl.formatMessage(messages.retry)}</Button>,
           })}
         >
-          {intl.formatMessage(messages[status.message])}
+          {intl.formatMessage(
+            status.message !== "failed"
+              ? messages[status.message]
+              : assets.length === 1 && assets[0]?.meta.video
+                ? messages.failedVideo
+                : stackImages(assets).length === 1
+                  ? messages.failedOne
+                  : messages.failed,
+          )}
         </Note>
       )}
       {status.kind === "codec" && (

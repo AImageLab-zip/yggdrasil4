@@ -3040,6 +3040,8 @@
   "stackViewer.codec": "Codec not supported ({codec}).",
   "stackViewer.empty": "No readable images.",
   "stackViewer.failed": "Images failed to load.",
+  "stackViewer.failedOne": "The image failed to load.",
+  "stackViewer.failedVideo": "The video failed to load.",
   "stackViewer.group": "Image viewer",
   "stackViewer.image": "Image",
   "stackViewer.loading": "Loading the images…",

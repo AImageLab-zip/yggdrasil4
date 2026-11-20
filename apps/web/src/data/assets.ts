@@ -55,6 +55,10 @@ const HEADER_BYTES = 37;
 const TAG_BYTES = 16;
 /** The API's batch limit for download URLs. */
 const MAX_DOWNLOADS = 1000;
+/** Times a failed Range request is tried again, after 0.5 s, then 1 s. */
+const FETCH_RETRIES = 2;
+const pause = (retry: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, 500 * 2 ** retry));
 
 export interface AssetGeometry {
   readonly chunkSize: number;
@@ -317,15 +321,32 @@ export class AssetLoader {
     return header;
   }
 
-  /** Container bytes `[start, end)` by one Range request; an expired URL is renewed once. */
+  /**
+   * Container bytes `[start, end)` by one Range request; an expired URL is renewed once, and a
+   * lost connection or a storage error (5xx) is tried again after a pause, up to
+   * {@link FETCH_RETRIES} times, so one dropped request does not fail a whole series.
+   */
   private async fetchRange(asset: AssetSource, start: number, end: number): Promise<Uint8Array> {
     await this.slot();
     try {
-      for (let attempt = 0; ; attempt++) {
+      let renewed = false;
+      for (let retry = 0; ; retry++) {
         const { url } = await this.url(asset.id);
-        const response = await fetch(url, { headers: { Range: `bytes=${start}-${end - 1}` } });
-        if (response.status === 403 && attempt === 0) {
+        let response: Response;
+        try {
+          response = await fetch(url, { headers: { Range: `bytes=${start}-${end - 1}` } });
+        } catch (error) {
+          if (retry >= FETCH_RETRIES) throw error;
+          await pause(retry);
+          continue;
+        }
+        if (response.status === 403 && !renewed) {
+          renewed = true;
           this.urls.delete(asset.id);
+          continue;
+        }
+        if (response.status >= 500 && retry < FETCH_RETRIES) {
+          await pause(retry);
           continue;
         }
         if (response.status !== 206) throw new Error(`range request answered ${response.status}`);

@@ -1006,6 +1006,13 @@ function VolumeViews({
   }, [target.id, assets, read, layout, link, order, volumeIndex, canonical]);
 
   const ready = status.kind === "ready";
+  // A load that failed is tried again by itself once the connection is back.
+  const failedLoad = (status.kind === "error" && status.message === "failed") || loadFailed;
+  useEffect(() => {
+    if (!failedLoad) return;
+    window.addEventListener("online", onRetry);
+    return () => window.removeEventListener("online", onRetry);
+  }, [failedLoad, onRetry]);
 
   // The rendering shows the scan in grey and the shown masks of the series as surfaces (the
   // owner's review of 10 November 2026: the scan always shows, there is no toggle).

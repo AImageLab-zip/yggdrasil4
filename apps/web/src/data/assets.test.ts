@@ -178,3 +178,31 @@ describe("AssetLoader download URLs", () => {
     expect(downloads).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("AssetLoader failed requests", () => {
+  it("tries a lost or failed Range request again before giving up", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    try {
+      const plaintext = Uint8Array.from({ length: 100 }, (_, i) => i);
+      const stored = container(plaintext);
+      let calls = 0;
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (_url: string, init?: RequestInit) => {
+          calls++;
+          if (calls === 1) throw new TypeError("network error");
+          if (calls === 2) return new Response(null, { status: 503 });
+          const range = new Headers(init?.headers).get("Range") ?? "";
+          const [, from, to] = /bytes=(\d+)-(\d+)/.exec(range) ?? [];
+          return new Response(stored.slice(Number(from), Number(to) + 1), { status: 206 });
+        }),
+      );
+      const reading = new AssetLoader("project").read(rowFor(stored));
+      await vi.runAllTimersAsync();
+      expect(await reading).toEqual(plaintext);
+      expect(calls).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
