@@ -3715,6 +3715,7 @@
   "video.jumpBack10": "−10 s",
   "video.jumpForward1": "+1 s",
   "video.jumpForward10": "+10 s",
+  "video.loop": "Loop",
   "video.next": "Next annotation frame",
   "video.nextFrame": "Next frame",
   "video.pause": "Pause",

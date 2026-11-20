@@ -9,7 +9,7 @@
 import { parseTimePosition } from "@yggdrasil/plugin-api";
 import { Menu, MenuItem, MenuTrigger } from "@yggdrasil/ui";
 import { annotationFrames, frameAt, timecode, useShortcut } from "@yggdrasil/viewer-shell";
-import { Gauge, Hash, Pause, Play, StepBack, StepForward } from "lucide-react";
+import { Gauge, Hash, Pause, Play, Repeat, StepBack, StepForward } from "lucide-react";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import {
   Input,
@@ -18,6 +18,7 @@ import {
   SliderThumb,
   SliderTrack,
   TextField,
+  ToggleButton,
 } from "react-aria-components";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
 import { PhaseTimeline } from "./PhaseTimeline.tsx";
@@ -39,6 +40,7 @@ const messages = defineMessages({
     defaultMessage: "Frame (125) or time (1:02.5).",
   },
   rate: { id: "video.rate", defaultMessage: "Playback rate" },
+  loop: { id: "video.loop", defaultMessage: "Loop" },
   position: { id: "video.position", defaultMessage: "Position in the video" },
 });
 const where = defineMessage<{ time: string; duration: string; frame: number; frames: number }>({
@@ -110,7 +112,7 @@ export function VideoBar({
   locked = false,
 }: VideoBarProps) {
   const intl = useIntl();
-  const { playing, rate } = useSyncExternalStore(playback.subscribe, playback.snapshot);
+  const { playing, rate, loop } = useSyncExternalStore(playback.subscribe, playback.snapshot);
   const marks = useMemo(() => annotationFrames(times, frameRate), [times, frameRate]);
   const count = times.length;
 
@@ -155,8 +157,9 @@ export function VideoBar({
         }
       : null,
   );
+  // Annotation frames mean something only while a task annotates some (annotation mode).
   useShortcut(
-    controls
+    controls && frameRate
       ? {
           id: "video.previous",
           keys: "pageup",
@@ -167,7 +170,7 @@ export function VideoBar({
       : null,
   );
   useShortcut(
-    controls
+    controls && frameRate
       ? {
           id: "video.next",
           keys: "pagedown",
@@ -312,7 +315,7 @@ export function VideoBar({
           </RACButton>
         ))}
         <RACButton
-          aria-label={intl.formatMessage(messages.previous)}
+          aria-label={intl.formatMessage(frameRate ? messages.previous : messages.previousFrame)}
           className={button}
           onPress={() => step(-1)}
           data-guide="video-previous"
@@ -320,7 +323,7 @@ export function VideoBar({
           <StepBack aria-hidden className="size-4" />
         </RACButton>
         <RACButton
-          aria-label={intl.formatMessage(messages.next)}
+          aria-label={intl.formatMessage(frameRate ? messages.next : messages.nextFrame)}
           className={button}
           onPress={() => step(1)}
           data-guide="video-next"
@@ -338,6 +341,15 @@ export function VideoBar({
             {intl.formatMessage(jumps[seconds].text)}
           </RACButton>
         ))}
+        <ToggleButton
+          aria-label={intl.formatMessage(messages.loop)}
+          className={`${button} data-selected:bg-white/25`}
+          isSelected={loop}
+          onChange={(on) => playback.setLoop(on)}
+          data-guide="video-loop"
+        >
+          <Repeat aria-hidden className="size-4" />
+        </ToggleButton>
         <MenuTrigger>
           <RACButton
             aria-label={intl.formatMessage(messages.rate)}

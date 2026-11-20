@@ -960,7 +960,8 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   );
   const videoLayer = useMemo(
     (): VideoLayer => ({
-      ...(frameRate !== undefined && { frameRate }),
+      // Annotation frames (the bar's marks, steps and note) only where something is annotated.
+      ...(annotating && frameRate !== undefined && { frameRate }),
       ...(seek && { seek }),
       onFrame: (position) => {
         // A step or a jump of the reader's, in the process log (annotation mode holds the frame).
