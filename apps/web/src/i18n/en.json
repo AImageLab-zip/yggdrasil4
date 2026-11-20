@@ -982,7 +982,6 @@
   "devices.revoked": "Device signed out",
   "devices.signedIn": "Signed in",
   "devices.signedOutOthers": "Other sessions signed out",
-  "devices.signOut": "Sign out",
   "devices.signOutOthers": "Sign out everywhere else",
   "devices.thisDevice": "This device",
   "devices.title": "Devices",

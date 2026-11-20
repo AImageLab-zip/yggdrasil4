@@ -1,11 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
 import { Badge, Button, Cell, Column, Row, Table, TableBody, TableHeader } from "@yggdrasil/ui";
 import { LogOut } from "lucide-react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { browserName } from "../account/browser.ts";
 import { api, type Schemas, unwrap } from "../api/client.ts";
-import { sessionsQuery, signOut } from "../auth/session.ts";
+import { sessionsQuery } from "../auth/session.ts";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
@@ -24,7 +23,6 @@ const messages = defineMessages({
   unknownNetwork: { id: "devices.unknownNetwork", defaultMessage: "unknown" },
   revoke: { id: "devices.revoke", defaultMessage: "Revoke" },
   revoked: { id: "devices.revoked", defaultMessage: "Device signed out" },
-  signOut: { id: "devices.signOut", defaultMessage: "Sign out" },
   loading: { id: "devices.loading", defaultMessage: "Loading devices…" },
   device: { id: "devices.device", defaultMessage: "Device" },
   method: { id: "devices.method", defaultMessage: "Signed in with" },
@@ -54,7 +52,6 @@ type DeviceSession = Schemas["DeviceSession"];
 export function DevicesPage() {
   usePageGuide(TOURS.devices);
   const intl = useIntl();
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const sessions = useQuery(sessionsQuery);
 
@@ -80,10 +77,6 @@ export function DevicesPage() {
     },
     onError: (error) => toasts.add({ title: errorMessage(intl, error), tone: "error" }),
   });
-  const leave = async () => {
-    await signOut(queryClient);
-    await navigate({ to: "/sign-in" });
-  };
 
   const when = (value: string) =>
     intl.formatDate(value, { dateStyle: "medium", timeStyle: "short" });
@@ -177,11 +170,8 @@ export function DevicesPage() {
                     {session.ipPrefix ?? intl.formatMessage(messages.unknownNetwork)}
                   </Cell>
                   <Cell className="py-2 pe-3 text-end align-middle">
-                    {session.current ? (
-                      <Button onPress={() => void leave()} className="h-7 px-2 text-xs">
-                        <FormattedMessage {...messages.signOut} />
-                      </Button>
-                    ) : (
+                    {/* This browser signs out from the account's header. */}
+                    {session.current ? null : (
                       <Button
                         variant="danger"
                         onPress={() => revoke.mutate(session.id)}

@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { Button, TextField } from "@yggdrasil/ui";
 import { Check, X } from "lucide-react";
 import { type FormEvent, useState } from "react";
@@ -63,6 +64,7 @@ const messages = defineMessages({
 export function ApproveDevice({ userId, initialCode }: { userId: string; initialCode?: string }) {
   const intl = useIntl();
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const [typed, setTyped] = useState(initialCode ?? "");
   const [request, setRequest] = useState<Approval>();
   const [code, setCode] = useState<string>();
@@ -107,6 +109,8 @@ export function ApproveDevice({ userId, initialCode }: { userId: string; initial
     onSuccess: () => {
       reset();
       setTyped("");
+      // The QR link's code is spent: a reload must not fill it in again.
+      void navigate({ to: "/account/security", search: {}, replace: true });
       toasts.add({ title: intl.formatMessage(messages.approved), tone: "ok" }, { timeout: 5000 });
     },
   });
@@ -147,9 +151,11 @@ export function ApproveDevice({ userId, initialCode }: { userId: string; initial
       <h2 className="text-sm font-semibold">
         <FormattedMessage {...messages.title} />
       </h2>
-      <p className="text-xs text-fg-muted">
-        <FormattedMessage {...messages.text} />
-      </p>
+      {!request && (
+        <p className="text-xs text-fg-muted">
+          <FormattedMessage {...messages.text} />
+        </p>
+      )}
       {!request && (
         <Form onSubmit={onFind} className="flex flex-wrap items-end gap-2">
           <TextField

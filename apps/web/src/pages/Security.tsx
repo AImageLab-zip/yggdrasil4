@@ -284,7 +284,7 @@ export function SecurityPage() {
               <FormattedMessage {...messages.identityTitle} />
             </span>
             <p
-              className="font-mono text-xs break-all"
+              className="font-mono text-xs break-words"
               data-guide="identity-fingerprint"
               translate="no"
             >

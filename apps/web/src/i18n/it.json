@@ -982,7 +982,6 @@
   "devices.revoked": "Dispositivo disconnesso",
   "devices.signedIn": "Accesso",
   "devices.signedOutOthers": "Altre sessioni disconnesse",
-  "devices.signOut": "Esci",
   "devices.signOutOthers": "Esci ovunque tranne qui",
   "devices.thisDevice": "Questo dispositivo",
   "devices.title": "Dispositivi",

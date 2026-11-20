@@ -156,9 +156,9 @@ export function AccountMenu({
           </MenuItem>
         )}
         {!me.passkeyRequired && (
-          <MenuItem id="devices" data-guide="menu-devices">
-            <MonitorSmartphone aria-hidden />
-            <FormattedMessage {...messages.devices} />
+          <MenuItem id="security" data-guide="menu-security">
+            <ShieldCheck aria-hidden />
+            <FormattedMessage {...messages.security} />
           </MenuItem>
         )}
         <MenuItem id="passkeys" data-guide="menu-passkeys">
@@ -166,9 +166,9 @@ export function AccountMenu({
           <FormattedMessage {...messages.passkeys} />
         </MenuItem>
         {!me.passkeyRequired && (
-          <MenuItem id="security" data-guide="menu-security">
-            <ShieldCheck aria-hidden />
-            <FormattedMessage {...messages.security} />
+          <MenuItem id="devices" data-guide="menu-devices">
+            <MonitorSmartphone aria-hidden />
+            <FormattedMessage {...messages.devices} />
           </MenuItem>
         )}
         {keyStatus?.unlocked && (
