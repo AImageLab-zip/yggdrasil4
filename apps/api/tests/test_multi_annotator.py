@@ -204,3 +204,33 @@ async def test_assigned_tasks_take_only_their_assignees(lab: Lab, sign_in: SignI
     assert (await lab.admin.get(url)).json() == {"items": []}
     events = (await lab.admin.get(f"{lab.url}/audit")).json()
     assert "task.assign" in [event["action"] for event in events]
+
+
+async def test_another_readers_mask_stays_hidden_until_submitted(lab: Lab) -> None:  # noqa: F811
+    """Audit SEC-07: a derived asset (a reader's mask) follows the independence of the
+    annotation naming it, on the asset routes too."""
+    tasks = [{**task, "independent": True} if task["id"] == "mask" else task for task in TASKS]
+    published = await lab.publish(3, tasks)
+    assert published.status_code == 201, published.text
+    series = (await lab.tree()).series[0]
+    mask = await lab.asset(series, role="derived", http=lab.annotator.http)
+    await lab.annotate(
+        lab.annotator.http, "mask", "series", series, version=3, assets=[mask], status="submitted"
+    )
+
+    async def readable(http: Any) -> bool:
+        single = await http.get(f"{lab.url}/assets/{mask}")
+        downloads = await http.post(f"{lab.url}/assets/downloads", json={"ids": [mask]})
+        assert (single.status_code == 200) == (downloads.status_code == 200)
+        return bool(single.status_code == 200)
+
+    assert await readable(lab.annotator.http)
+    assert await readable(lab.admin)
+    assert not await readable(lab.other.http)
+    # Once the other reader submitted their own, they see the first one's mask.
+    own = await lab.asset(series, role="derived", http=lab.other.http)
+    assert await readable(lab.annotator.http) is True
+    await lab.annotate(
+        lab.other.http, "mask", "series", series, version=3, assets=[own], status="submitted"
+    )
+    assert await readable(lab.other.http)
