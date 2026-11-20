@@ -929,6 +929,52 @@ async def test_next_item_queue(lab: Lab) -> None:
     assert (bad.status_code, problem_type(bad)) == (422, "invalid-cursor")
 
 
+async def test_work_status(lab: Lab) -> None:
+    tree = await lab.tree()
+    other_site = await lab.tree(site=1)
+    http = lab.annotator.http
+
+    async def work(member: Member) -> dict[tuple[str, str], dict[str, Any]]:
+        response = await member.http.get(f"{lab.url}/annotations/work")
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["truncated"] is False
+        return {(item["task"], item["target"]["id"]): item for item in body["items"]}
+
+    # Nothing done: the queue's open work, placed in the hierarchy.
+    before = await work(lab.annotator)
+    assert before[("grade", tree.patient)]["status"] == "todo"
+    finding = before[("finding", tree.series[0])]
+    assert (finding["status"], finding["patientId"], finding["studyId"], finding["seriesId"]) == (
+        "todo",
+        tree.patient,
+        tree.studies[0],
+        tree.series[0],
+    )
+    assert "assigned" not in finding
+
+    # The caller's own annotations: a draft, a submitted answer.
+    await lab.annotate(http, "grade", "patient", tree.patient)
+    await lab.annotate(http, "visit", "study", tree.studies[0], status="submitted")
+    after = await work(lab.annotator)
+    assert after[("grade", tree.patient)]["status"] == "draft"
+    assert after[("visit", tree.studies[0])]["status"] == "submitted"
+    assert after[("finding", tree.series[0])]["status"] == "todo"
+
+    # Others' work never shows as theirs: another reader's answer is not listed for the caller,
+    # and the other reader sees only their own.
+    await lab.annotate(lab.other.http, "finding", "series", tree.series[0], status="submitted")
+    mine = await work(lab.annotator)
+    assert mine[("finding", tree.series[0])]["status"] == "todo"
+    theirs = await work(lab.other)
+    assert theirs[("finding", tree.series[0])]["status"] == "submitted"
+
+    # The caller's site only.
+    scoped = await work(lab.scoped)
+    assert {key[1] for key in scoped} >= {other_site.patient}
+    assert tree.patient not in {key[1] for key in scoped}
+
+
 async def test_region_tasks_in_queue_and_progress(
     lab: Lab, sessionmaker: async_sessionmaker[AsyncSession]
 ) -> None:

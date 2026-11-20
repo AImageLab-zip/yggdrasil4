@@ -15208,6 +15208,117 @@
         "title": "VisitManifest",
         "type": "object"
       },
+      "Work": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "Per task and target: the caller's own work and the queue's open work for them, in no\nparticular order. Hidden repeat items (second readings) are never listed.",
+            "items": {
+              "$ref": "#/components/schemas/WorkItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "manifestVersion": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manifestversion"
+          },
+          "truncated": {
+            "description": "More rows than `WORK_LIMIT`: the list is cut.",
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "manifestVersion",
+          "items",
+          "truncated"
+        ],
+        "title": "Work",
+        "type": "object"
+      },
+      "WorkItem": {
+        "additionalProperties": false,
+        "properties": {
+          "assigned": {
+            "default": false,
+            "description": "Present (true) when a split names the caller among the target's readers or correctors.",
+            "title": "Assigned",
+            "type": "boolean"
+          },
+          "patientId": {
+            "format": "uuid",
+            "title": "Patientid",
+            "type": "string"
+          },
+          "seriesId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seriesid"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "todo",
+                  "draft",
+                  "submitted"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`todo` when the queue still offers the target to the caller for this task; else the\ncaller's own annotations of it: `draft` when one of them is a draft, else `submitted`; null\nfor a target only assigned to them.",
+            "title": "Status"
+          },
+          "studyId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Studyid"
+          },
+          "target": {
+            "$ref": "#/components/schemas/Target"
+          },
+          "task": {
+            "description": "The task's ID in the current manifest.",
+            "title": "Task",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task",
+          "target",
+          "patientId",
+          "studyId",
+          "seriesId",
+          "status"
+        ],
+        "title": "WorkItem",
+        "type": "object"
+      },
       "Wrap": {
         "additionalProperties": false,
         "properties": {
@@ -23936,6 +24047,60 @@
           }
         },
         "summary": "Get Stages",
+        "tags": [
+          "annotations"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/annotations/work": {
+      "get": {
+        "description": "The caller's own work per task and target, for the worklist's status marks and filter\n(spec \u00a712): open work as the queue has it, their annotations' status, their assignments.\nPlaintext columns only (spec \u00a74); other readers' answers are never involved.",
+        "operationId": "annotations_get_work",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Work"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Get Work",
         "tags": [
           "annotations"
         ]

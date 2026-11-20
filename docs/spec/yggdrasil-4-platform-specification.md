@@ -168,6 +168,8 @@ The hierarchy is **Project → Site → Patient → Study → Series → Asset**
 
 Every patient, study, series and asset row also carries its project ID, the key epoch and key mode of its encrypted fields (with the object key sealed to the epoch key when a processor wrote it), the revision its encrypted metadata is bound to (YGG1 1.1), and its update and deletion times.
 
+**Work status** (owner decision, 20 Nov 2026): the worklist's status marks read a summary the server computes from the plaintext columns above and nothing else (`GET …/annotations/work`, members who annotate): per task and target, the caller's own annotation status (draft or submitted), whether "Next item" still offers it to them, and whether a split assigns it to them. It names no other member's work, so independent reading stays blind; it adds no column.
+
 The plaintext columns are what superadmins see: sizes, counts, timing, modality types and task progress. This **metadata leakage is deliberate and documented** to users. It lets the admin console and progress bars work without decryption.
 
 **Consequences of encrypting content**

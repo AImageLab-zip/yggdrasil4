@@ -2582,6 +2582,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects/{project_id}/annotations/work": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Work
+         * @description The caller's own work per task and target, for the worklist's status marks and filter
+         *     (spec §12): open work as the queue has it, their annotations' status, their assignments.
+         *     Plaintext columns only (spec §4); other readers' answers are never involved.
+         */
+        get: operations["annotations_get_work"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects/{project_id}/annotations/{annotation_id}": {
         parameters: {
             query?: never;
@@ -11803,6 +11825,53 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** Work */
+        Work: {
+            /**
+             * Items
+             * @description Per task and target: the caller's own work and the queue's open work for them, in no
+             *     particular order. Hidden repeat items (second readings) are never listed.
+             */
+            items: components["schemas"]["WorkItem"][];
+            /** Manifestversion */
+            manifestVersion: number | null;
+            /**
+             * Truncated
+             * @description More rows than `WORK_LIMIT`: the list is cut.
+             */
+            truncated: boolean;
+        };
+        /** WorkItem */
+        WorkItem: {
+            /**
+             * Assigned
+             * @description Present (true) when a split names the caller among the target's readers or correctors.
+             * @default false
+             */
+            assigned: boolean;
+            /**
+             * Patientid
+             * Format: uuid
+             */
+            patientId: string;
+            /** Seriesid */
+            seriesId: string | null;
+            /**
+             * Status
+             * @description `todo` when the queue still offers the target to the caller for this task; else the
+             *     caller's own annotations of it: `draft` when one of them is a draft, else `submitted`; null
+             *     for a target only assigned to them.
+             */
+            status: ("todo" | "draft" | "submitted") | null;
+            /** Studyid */
+            studyId: string | null;
+            target: components["schemas"]["Target"];
+            /**
+             * Task
+             * @description The task's ID in the current manifest.
+             */
+            task: string;
+        };
         /** Wrap */
         Wrap: {
             /**
@@ -17567,6 +17636,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ItemStages"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    annotations_get_work: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Work"];
                 };
             };
             /** @description Client error */
