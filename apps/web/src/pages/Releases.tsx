@@ -112,6 +112,8 @@ function Page({
               ...previous,
               view: next === "releases" ? undefined : next,
             }),
+            // A tab is not a page: arrow keys through the tabs must not fill the history.
+            replace: true,
           });
         }}
         className="min-h-0 flex-1"

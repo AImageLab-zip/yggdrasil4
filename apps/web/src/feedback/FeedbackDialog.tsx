@@ -51,7 +51,12 @@ function usePageContext(): FeedbackContext {
   const match = useRouterState({ select: (state) => state.matches.at(-1) });
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const { projectId } = useParams({ strict: false });
-  const project = useQuery({ ...projectQuery(projectId ?? ""), enabled: !!projectId });
+  // Not in the console, whose project pages are not the member's (the members' API: 404).
+  const inConsole = /^\/admin(\/|$)/.test(pathname);
+  const project = useQuery({
+    ...projectQuery(projectId ?? ""),
+    enabled: !!projectId && !inConsole,
+  });
   const route = match?.fullPath ?? "";
   const projectFacts = projectId && project.data;
   return useMemo(

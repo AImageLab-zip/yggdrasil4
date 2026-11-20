@@ -118,6 +118,20 @@ test("a pending invitee sees the invitation and no project data", async ({ page 
   await page.goto(`/projects/${projectId}`);
   await expect(page.locator('[data-guide="project-not-found"]')).toBeVisible();
   await expect(page.locator('[data-guide="project-protocol"]')).toHaveCount(0);
+
+  // The gated pages show the same state and ask for the project once, not in a loop.
+  for (const sub of ["statistics", "workspace"]) {
+    let asked = 0;
+    const count = (request: { url(): string }) => {
+      if (new URL(request.url()).pathname === `/v1/projects/${projectId}`) asked++;
+    };
+    page.on("request", count);
+    await page.goto(`/projects/${projectId}/${sub}`);
+    await expect(page.locator('[data-guide="project-not-found"]')).toBeVisible();
+    await page.waitForTimeout(2_000);
+    page.off("request", count);
+    expect(asked).toBeLessThanOrEqual(3);
+  }
 });
 
 // --- Data access: the seed's rows decrypt in the page's worker -----------------------

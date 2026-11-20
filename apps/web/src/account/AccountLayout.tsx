@@ -78,16 +78,30 @@ export function AccountLayout() {
     await navigate({ to: "/sign-in" });
   };
   return (
-    <div className="mx-auto flex h-full w-full max-w-[110rem] flex-col gap-4">
-      <header className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <h1 className="text-2xl font-semibold">
-            <FormattedMessage {...messages.title} />
-          </h1>
-          <p className="truncate text-sm text-fg-muted" data-guide="account-who">
-            {name ? `${name} · ${me.email}` : me.email}
-          </p>
-        </div>
+    // The actions follow the section tabs in the DOM (keyboard order: navigation before Sign
+    // out) and sit at the header's end on screen.
+    <div className="mx-auto grid h-full w-full max-w-[110rem] grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_auto_minmax(0,1fr)] gap-x-4 gap-y-4">
+      <header className="col-start-1 row-start-1 flex min-w-0 flex-col gap-1">
+        <h1 className="text-2xl font-semibold">
+          <FormattedMessage {...messages.title} />
+        </h1>
+        <p className="truncate text-sm text-fg-muted" data-guide="account-who">
+          {name ? `${name} · ${me.email}` : me.email}
+        </p>
+      </header>
+      <nav
+        aria-label={intl.formatMessage(messages.sections)}
+        className="col-span-2 row-start-2 flex shrink-0 gap-1 overflow-x-auto border-b border-line"
+        data-guide="account-tabs"
+      >
+        {tabs.map(({ to, icon: Icon, label, guide }) => (
+          <Link key={guide} to={to} className={tabClasses} data-guide={guide}>
+            <Icon aria-hidden />
+            <FormattedMessage {...label} />
+          </Link>
+        ))}
+      </nav>
+      <div className="col-start-2 row-start-1 flex flex-wrap items-center justify-end gap-2 self-center">
         {keyStatus?.unlocked && (
           <Button onPress={() => void lockKeys(queryClient, "manual")} data-guide="account-lock">
             <Lock aria-hidden />
@@ -98,20 +112,8 @@ export function AccountLayout() {
           <LogOut aria-hidden />
           <FormattedMessage {...messages.signOut} />
         </Button>
-      </header>
-      <nav
-        aria-label={intl.formatMessage(messages.sections)}
-        className="flex shrink-0 gap-1 overflow-x-auto border-b border-line"
-        data-guide="account-tabs"
-      >
-        {tabs.map(({ to, icon: Icon, label, guide }) => (
-          <Link key={guide} to={to} className={tabClasses} data-guide={guide}>
-            <Icon aria-hidden />
-            <FormattedMessage {...label} />
-          </Link>
-        ))}
-      </nav>
-      <div className="min-h-0 flex-1">
+      </div>
+      <div className="col-span-2 row-start-3 min-h-0">
         <Outlet />
       </div>
     </div>

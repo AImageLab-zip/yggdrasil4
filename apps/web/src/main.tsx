@@ -3,6 +3,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";
 import { loadCatalogPlugins } from "./catalogPlugins.ts";
+import { localeReady } from "./i18n/index.ts";
 import { registry } from "./plugins.ts";
 import { applyTheme } from "./theme.ts";
 
@@ -14,8 +15,9 @@ if (!root) {
   throw new Error("index.html is missing the #root element");
 }
 
-// The installation's catalog plugins join the registry before anything reads it.
-await loadCatalogPlugins(registry);
+// The installation's catalog plugins join the registry before anything reads it; the interface
+// language's catalog is in before the first render.
+await Promise.all([loadCatalogPlugins(registry), localeReady()]);
 
 createRoot(root).render(
   <StrictMode>

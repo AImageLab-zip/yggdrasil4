@@ -1,6 +1,6 @@
 // Development gallery: every component, side by side in the light and dark themes.
 // Its text is sample content, not product copy, so it does not go through catalogs.
-import { Copy, FolderOpen, Pencil, Plus, Trash2, Upload } from "lucide-react";
+import { Copy, FolderOpen, Lock, Pencil, Plus, Trash2, Upload } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import {
   Badge,
@@ -29,6 +29,7 @@ import {
   Meter,
   Modal,
   NumberField,
+  PageState,
   Popover,
   PopoverTrigger,
   ProgressBar,
@@ -439,6 +440,15 @@ function Showcase() {
           data-guide="gallery-empty"
         />
         <EmptyState size="compact" title="Nothing left in your queue." />
+      </Section>
+
+      <Section title="PageState">
+        <PageState
+          icon={Lock}
+          title="No access to this project"
+          description="It does not exist, or you are not a member. Ask a project admin for an invitation."
+          action={<Button variant="secondary">Back to projects</Button>}
+        />
       </Section>
 
       <Section title="GuideHighlight">

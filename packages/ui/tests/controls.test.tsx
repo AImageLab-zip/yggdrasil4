@@ -6,11 +6,14 @@ import { describe, expect, test, vi } from "vitest";
 import { Gallery } from "../gallery/Gallery.tsx";
 import {
   Button,
+  Checkbox,
   ColorPicker,
   ComboBox,
   IconButton,
   Popover,
   PopoverTrigger,
+  Radio,
+  RadioGroup,
   SelectItem,
   Slider,
   Tooltip,
@@ -252,4 +255,21 @@ describe("Gallery", () => {
     expect(document.querySelectorAll('[data-theme="light"], [data-theme="dark"]')).toHaveLength(2);
     await expectNoAxeViolations();
   }, 60_000);
+});
+
+describe("Checkbox and Radio", () => {
+  test("their label contains the visually hidden input (no document overflow from inner panes)", () => {
+    render(
+      <>
+        <Checkbox>Pixels checked</Checkbox>
+        <RadioGroup label="Kind" defaultValue="a">
+          <Radio value="a">A</Radio>
+        </RadioGroup>
+      </>,
+    );
+    for (const input of document.querySelectorAll("input")) {
+      // jsdom computes no layout: this guards the class; the E2E sweep guards the effect.
+      expect(input.closest("label")?.classList.contains("relative")).toBe(true);
+    }
+  });
 });

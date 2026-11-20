@@ -461,12 +461,10 @@ export function ProjectsPage() {
       <h1 className="text-2xl font-semibold">
         <FormattedMessage {...messages.title} />
       </h1>
-      <div className="grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_22rem] lg:grid-rows-1">
-        <NeedsYou
-          projects={projects.data ?? []}
-          className="lg:order-2 lg:max-h-full lg:self-start"
-        />
-        <div className="flex min-h-0 min-w-0 flex-col gap-3 lg:order-1">
+      {/* The list comes first in the DOM, as on screen from `lg` (keyboard order); narrower, Needs
+          you is shown above it. One column that never grows wider than the screen. */}
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_22rem] lg:grid-rows-1">
+        <div className="flex min-h-0 min-w-0 flex-col gap-3">
           {projects.isPending && (
             <p role="status" className="text-sm text-fg-muted">
               <FormattedMessage {...messages.loading} />
@@ -496,6 +494,10 @@ export function ProjectsPage() {
           )}
           {!!projects.data?.length && <ProjectList projects={projects.data} />}
         </div>
+        <NeedsYou
+          projects={projects.data ?? []}
+          className="min-w-0 max-lg:order-first lg:max-h-full lg:self-start"
+        />
       </div>
     </div>
   );

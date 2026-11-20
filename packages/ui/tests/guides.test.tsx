@@ -9,6 +9,7 @@ import {
   GuideHighlight,
   type GuideStep,
   guideElement,
+  PageState,
 } from "../src/index.ts";
 import { expectNoAxeViolations } from "./axe.ts";
 
@@ -50,6 +51,22 @@ describe("EmptyState", () => {
     expect(status.textContent).toContain("No patients yet.");
     expect(status.textContent).toContain("Uploaders add patients");
     expect(screen.getByRole("button", { name: "Upload data" })).toBeDefined();
+    await expectNoAxeViolations();
+  });
+});
+
+describe("PageState", () => {
+  test("is the page's heading, the reason and the way on", async () => {
+    render(
+      <PageState
+        title="No access to this project"
+        description="Ask a project admin."
+        action={<Button>Back to projects</Button>}
+        data-guide="state"
+      />,
+    );
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("No access to this project");
+    expect(screen.getByRole("button", { name: "Back to projects" })).toBeDefined();
     await expectNoAxeViolations();
   });
 });

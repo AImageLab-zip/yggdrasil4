@@ -62,13 +62,19 @@ function Page({ projectId }: { projectId: string }) {
   const search = route.useSearch();
   const navigate = route.useNavigate();
   const view: ProcessorView = search.view ?? "pipeline";
-  const show = (next: ProcessorView, filters: { processor?: string; status?: string } = {}) =>
+  /** Another view; `replace` for the tabs themselves, so arrow keys do not fill the history. */
+  const show = (
+    next: ProcessorView,
+    filters: { processor?: string; status?: string } = {},
+    replace = false,
+  ) =>
     void navigate({
       search: (previous) => ({
         ...previous,
         ...filters,
         view: next === "pipeline" ? undefined : next,
       }),
+      replace,
     });
   if (project.error instanceof ApiError && project.error.status === 404) {
     return (
@@ -104,7 +110,7 @@ function Page({ projectId }: { projectId: string }) {
         selectedKey={view}
         onSelectionChange={(key) => {
           const next = PROCESSOR_VIEWS.find((v) => v === key);
-          if (next) show(next);
+          if (next) show(next, {}, true);
         }}
       >
         <TabList aria-label={intl.formatMessage(messages.views)} data-guide="processors-views">

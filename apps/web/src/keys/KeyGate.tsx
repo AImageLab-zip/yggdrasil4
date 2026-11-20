@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Outlet } from "@tanstack/react-router";
+import { Link, Outlet } from "@tanstack/react-router";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { meQuery } from "../auth/session.ts";
 import { keyStatusQuery, keysQuery } from "../crypto/keys.ts";
@@ -10,7 +10,21 @@ import { Unlock } from "./Unlock.tsx";
 
 const messages = defineMessages({
   loading: { id: "keys.loading", defaultMessage: "Loading keys…" },
+  console: { id: "keys.superadminConsole", defaultMessage: "The Console needs no keys." },
+  openConsole: { id: "keys.openConsole", defaultMessage: "Open the Console" },
 });
+
+/** A superadmin's way out of the key screens: the console reads plaintext metadata only. */
+function ConsoleWayOut() {
+  return (
+    <p className="mx-auto mb-4 max-w-2xl text-sm text-fg-muted" data-guide="keys-console">
+      <FormattedMessage {...messages.console} />{" "}
+      <Link to="/admin" className="text-ash-600 underline focus-visible:focus-ring">
+        <FormattedMessage {...messages.openConsole} />
+      </Link>
+    </p>
+  );
+}
 
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
   return a.length === b.length && a.every((byte, i) => byte === b[i]);
@@ -41,13 +55,28 @@ export function KeyGate() {
       </p>
     );
   }
-  if (keys.data === null) return <KeySetup userId={userId} />;
+  const wayOut = !!me?.isSuperadmin && !me.passkeyRequired && <ConsoleWayOut />;
+  if (keys.data === null) {
+    return (
+      <>
+        {wayOut}
+        <KeySetup userId={userId} />
+      </>
+    );
+  }
   // Keys of another identity (replaced from another session) count as locked.
   const current =
     status.data.unlocked &&
     status.data.userId === userId &&
     sameBytes(status.data.x25519, keys.data.x25519);
-  if (!current) return <Unlock bundle={keys.data} />;
+  if (!current) {
+    return (
+      <>
+        {wayOut}
+        <Unlock bundle={keys.data} />
+      </>
+    );
+  }
   return (
     <>
       <AutoAdmit />

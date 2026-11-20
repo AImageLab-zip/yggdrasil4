@@ -22,13 +22,16 @@ import {
   type MessageDescriptor,
   useIntl,
 } from "react-intl";
-import { ApiError } from "../api/client.ts";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
 import { type Project, projectQuery, sitesQuery } from "../projects/data.ts";
 import { EncryptionBadge, StatusBadge } from "../projects/ProjectBadges.tsx";
-import { ProjectForgotten } from "../projects/ProjectForgotten.tsx";
+import {
+  ProjectRestricted,
+  ProjectUnavailable,
+  projectUnavailable,
+} from "../projects/ProjectState.tsx";
 import { toasts } from "../toasts.ts";
 import { BasicsStep } from "../wizard/BasicsStep.tsx";
 import { manifestDiff } from "../wizard/diff.ts";
@@ -73,13 +76,9 @@ const route = getRouteApi("/app/keys/projects/$projectId/setup");
 
 const messages = defineMessages({
   loading: { id: "projectSetup.loading", defaultMessage: "Loading the project…" },
-  notFound: {
-    id: "projectSetup.notFound",
-    defaultMessage: "No such project, or you are not an active member of it.",
-  },
   notAdmin: {
     id: "projectSetup.notAdmin",
-    defaultMessage: "Only the project's admins set it up.",
+    defaultMessage: "Only admins change the settings",
   },
   steps: { id: "projectSetup.steps", defaultMessage: "Setup steps" },
   sections: { id: "projectSetup.sections", defaultMessage: "Settings sections" },
@@ -641,15 +640,8 @@ export function ProjectSetupPage() {
   const { step = "basics" } = route.useSearch();
   const project = useQuery(projectQuery(projectId));
   usePageGuide(TOURS[`setup.${step}`], "setup");
-  if (project.error instanceof ApiError && project.error.status === 404) {
-    return (
-      <div className="mx-auto flex max-w-4xl flex-col gap-2">
-        <p role="alert" className="mx-auto max-w-4xl text-sm">
-          <FormattedMessage {...messages.notFound} />
-        </p>
-        <ProjectForgotten projectId={projectId} />
-      </div>
-    );
+  if (projectUnavailable(project.error)) {
+    return <ProjectUnavailable projectId={projectId} error={project.error} />;
   }
   if (project.isError) return <Failure error={project.error} />;
   if (!project.data) {
@@ -661,9 +653,10 @@ export function ProjectSetupPage() {
   }
   if (!project.data.membership?.permissions.includes("manifest.edit")) {
     return (
-      <p role="alert" className="mx-auto max-w-4xl text-sm">
-        <FormattedMessage {...messages.notAdmin} />
-      </p>
+      <ProjectRestricted
+        projectId={projectId}
+        title={<FormattedMessage {...messages.notAdmin} />}
+      />
     );
   }
   return <Wizard project={project.data} step={step} />;

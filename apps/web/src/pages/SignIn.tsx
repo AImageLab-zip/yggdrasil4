@@ -7,6 +7,7 @@ import { Form } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { api, type Me, unwrap } from "../api/client.ts";
 import { instanceQuery } from "../api/instance.ts";
+import { safeRedirect } from "../auth/redirect.ts";
 import { meQuery, signInWithPasskey } from "../auth/session.ts";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
@@ -72,7 +73,7 @@ export function SignInPage() {
   const finish = async (me: Me) => {
     queryClient.setQueryData(meQuery.queryKey, me);
     // A superadmin's start page is the console.
-    await navigate({ href: redirect ?? (me.isSuperadmin ? "/admin" : "/") });
+    await navigate({ href: safeRedirect(redirect) ?? (me.isSuperadmin ? "/admin" : "/") });
   };
 
   const requestCode = useMutation({

@@ -226,12 +226,15 @@ test("a project's end and a terms change are announced to admins by email", asyn
   await terms.getByRole("button", { name: "Cancel" }).click();
 });
 
-test("non-superadmins are sent away from the console", async ({ page }) => {
+test("non-superadmins are told the console is not theirs", async ({ page }) => {
   const email = createUser(uniqueEmail());
   await signInWithOtp(page, email);
   await page.goto("/admin/projects");
-  await expect(page).toHaveURL("/");
+  await expect(page.getByRole("heading", { name: "The Console is for superadmins" })).toBeVisible();
+  await expect(page.locator('[data-guide="console-projects"]')).toHaveCount(0);
   await expect(page.locator('[data-guide="nav-console"]')).toHaveCount(0);
+  await page.getByRole("link", { name: "Go to the start page" }).click();
+  await expect(page).toHaveURL("/");
 });
 
 // Request notices, revocation and the paged table.

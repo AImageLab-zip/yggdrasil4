@@ -126,6 +126,22 @@ async function visit(page: Page, path: string, ready: Locator): Promise<void> {
   await expectNoViolations(page);
   // Work autosaves (CLAUDE.md's invariant): no route has a Save button.
   await expect(page.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
+  // Every page names itself in the document title (WCAG 2.4.2): "People · Project · Yggdrasil".
+  await expect(page).toHaveTitle(/^.+ · Yggdrasil$/);
+  await expectNoPageScroll(page);
+}
+
+/**
+ * The page never scrolls as a whole at a desktop size: its panes do. Hidden inputs and `sr-only`
+ * text escaping an unpositioned scroller would stretch the document into an empty canvas.
+ */
+async function expectNoPageScroll(page: Page): Promise<void> {
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight))
+    .toBeLessThanOrEqual(0);
+  if (size) await page.setViewportSize(size);
 }
 
 for (const language of LANGUAGES) {

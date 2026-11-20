@@ -23,7 +23,7 @@ export function DevelopedBy({ className = "" }: { className?: string }) {
       href={AIMAGELAB_URL}
       target="_blank"
       rel="noreferrer noopener"
-      className={`rounded-control text-fg-muted underline-offset-2 outline-none hover:underline focus-visible:focus-ring ${className || "text-sm"}`}
+      className={`inline-flex min-h-6 items-center rounded-control text-fg-muted underline-offset-2 outline-none hover:underline focus-visible:focus-ring ${className || "text-sm"}`}
       data-guide="developed-by"
     >
       <FormattedMessage {...messages.developedBy} />
