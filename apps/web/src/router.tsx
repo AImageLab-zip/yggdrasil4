@@ -25,7 +25,7 @@ import type { ProjectStatus } from "./projects/data.ts";
 import { parseReleasesSearch } from "./releases/search.ts";
 import { Layout } from "./shell/Layout.tsx";
 import { MaintenanceBanner } from "./shell/MaintenanceBanner.tsx";
-import { NotFound, RouteError } from "./shell/RouteStates.tsx";
+import { ConsoleRestricted, NotFound, RouteError } from "./shell/RouteStates.tsx";
 import { RouteTitle } from "./shell/RouteTitle.tsx";
 import type { TitleKey } from "./shell/titles.ts";
 import { parseStatsSearch } from "./stats/tabs.ts";
@@ -426,8 +426,8 @@ const oldSecurityRoute = createRoute({
 });
 
 /**
- * The superadmin console (spec §13): plaintext metadata only, so it needs no keys. Others are sent
- * to their start page.
+ * The superadmin console (spec §13): plaintext metadata only, so it needs no keys. Others see
+ * that it is for superadmins (a console link someone was sent), and nothing of it loads.
  */
 const adminRoute = createRoute({
   staticData: { title: "console" },
@@ -435,10 +435,17 @@ const adminRoute = createRoute({
   path: "admin",
   beforeLoad: async ({ context }) => {
     const me = await context.queryClient.ensureQueryData(meQuery);
-    if (!me?.isSuperadmin) throw redirect({ to: "/" });
+    return { superadmin: !!me?.isSuperadmin };
   },
-  component: lazyRouteComponent(() => import("./admin/AdminLayout.tsx"), "AdminLayout"),
+  component: AdminGate,
 });
+
+const AdminLayout = lazyRouteComponent(() => import("./admin/AdminLayout.tsx"), "AdminLayout");
+
+function AdminGate() {
+  const { superadmin } = adminRoute.useRouteContext();
+  return superadmin ? <AdminLayout /> : <ConsoleRestricted />;
+}
 
 /** The console's start page: what needs a superadmin now. */
 const adminIndexRoute = createRoute({

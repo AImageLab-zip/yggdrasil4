@@ -12,6 +12,7 @@ import { keyStatusQuery } from "../crypto/keys.ts";
 import { GuideOffer } from "../guides/GuideContext.tsx";
 import { KeysReplacedNotice, useKeysReplaced } from "../keys/KeysReplaced.tsx";
 import { Rail } from "./Rail.tsx";
+import { InLayout } from "./RouteStates.tsx";
 
 export { AccountMenu } from "./AccountMenu.tsx";
 
@@ -145,14 +146,16 @@ export function Layout() {
         tabIndex={-1}
         className="relative min-h-0 min-w-0 flex-1 overflow-auto px-4 py-5 outline-none lg:px-6"
       >
-        {keysReplaced && <KeysReplacedNotice key={keysReplaced} at={keysReplaced} />}
-        {welcome ? (
-          <Suspense fallback={null}>
-            <Welcome />
-          </Suspense>
-        ) : (
-          <Outlet />
-        )}
+        <InLayout value={true}>
+          {keysReplaced && <KeysReplacedNotice key={keysReplaced} at={keysReplaced} />}
+          {welcome ? (
+            <Suspense fallback={null}>
+              <Welcome />
+            </Suspense>
+          ) : (
+            <Outlet />
+          )}
+        </InLayout>
       </main>
     </div>
   );
