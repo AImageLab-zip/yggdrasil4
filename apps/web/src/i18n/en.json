@@ -1313,6 +1313,8 @@
   "export.workers.removeText": "Removes and revokes it. Finished exports stay.",
   "export.workers.revoke": "Revoke",
   "export.workers.revoked": "Revoked",
+  "export.workers.revokedOn": "Revoked {date}",
+  "export.workers.revokedSummary": "Revoked ({count})",
   "export.workers.revokeText": "Stops now and cancels unfinished exports. Final.",
   "export.workers.stale": "Worker changed: register it again.",
   "export.workers.title": "Export workers",

@@ -644,6 +644,15 @@ function WorkerCheck({ project, worker }: { project: Project; worker: ExportWork
   );
 }
 
+const revokedSummary = defineMessage<{ count: number }>({
+  id: "export.workers.revokedSummary",
+  defaultMessage: "Revoked ({count})",
+});
+const revokedOn = defineMessage<{ date: string }>({
+  id: "export.workers.revokedOn",
+  defaultMessage: "Revoked {date}",
+});
+
 function Row({ children }: { children: ReactNode }) {
   return (
     <li
@@ -669,6 +678,72 @@ export function WorkersPanel({ project, className }: { project: Project; classNa
   const hasBundled = list.some(
     (w) => w.status === "active" && w.deployment === "bundled" && !w.stale,
   );
+  // Revoked registrations stay listed for the record, folded away from the live ones.
+  const active = list.filter((w) => w.status === "active");
+  const revoked = list.filter((w) => w.status !== "active");
+  const renderWorker = (worker: ExportWorker) => {
+    const isActive = worker.status === "active";
+    return (
+      <Row key={worker.id}>
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5" title={worker.id}>
+          <WorkerName project={project} worker={worker} />
+        </div>
+        <DeploymentBadge project={project} worker={worker} />
+        <Badge tone={isActive ? "ok" : "neutral"} data-guide="export-worker-status">
+          {isActive
+            ? intl.formatMessage(messages.active)
+            : worker.revokedAt
+              ? intl.formatMessage(revokedOn, {
+                  date: intl.formatDate(worker.revokedAt, { dateStyle: "medium" }),
+                })
+              : intl.formatMessage(messages.revoked)}
+        </Badge>
+        {canManage && isActive && (
+          <div className="flex flex-wrap gap-2">
+            {worker.deployment === "external" && (
+              <Button
+                onPress={() => setAction({ kind: "token", worker })}
+                data-guide="export-worker-new-token"
+              >
+                <FormattedMessage {...messages.newToken} />
+              </Button>
+            )}
+            <Button
+              onPress={() => setAction({ kind: "revoke", worker })}
+              data-guide="export-worker-revoke"
+            >
+              <FormattedMessage {...messages.revoke} />
+            </Button>
+            {canRemove && (
+              <Button
+                variant="danger"
+                onPress={() => setAction({ kind: "remove", worker })}
+                data-guide="export-worker-remove"
+              >
+                <FormattedMessage {...messages.remove} />
+              </Button>
+            )}
+          </div>
+        )}
+        {isActive && worker.stale && (
+          <div
+            role="alert"
+            className="flex basis-full flex-wrap items-center gap-2 text-sm text-warn-fg"
+            data-guide="export-worker-stale"
+          >
+            <ShieldAlert aria-hidden className="size-4 shrink-0" />
+            <FormattedMessage {...messages.stale} />
+            {canManage && bundled.data && bundledKeys && !hasBundled && (
+              <Button onPress={() => setRegistering("bundled")}>
+                <FormattedMessage {...messages.registerAgain} />
+              </Button>
+            )}
+          </div>
+        )}
+        {isActive && <WorkerCheck project={project} worker={worker} />}
+      </Row>
+    );
+  };
   return (
     <section
       className={cn(
@@ -715,7 +790,7 @@ export function WorkersPanel({ project, className }: { project: Project; classNa
         </p>
       ) : (
         <ul className="-me-2 flex min-h-0 flex-col gap-2 overflow-y-auto pe-2">
-          {list.length === 0 && (
+          {active.length === 0 && (
             <li>
               <EmptyState
                 size="compact"
@@ -725,63 +800,17 @@ export function WorkersPanel({ project, className }: { project: Project; classNa
               />
             </li>
           )}
-          {list.map((worker) => {
-            const active = worker.status === "active";
-            return (
-              <Row key={worker.id}>
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5" title={worker.id}>
-                  <WorkerName project={project} worker={worker} />
-                </div>
-                <DeploymentBadge project={project} worker={worker} />
-                <Badge tone={active ? "ok" : "neutral"} data-guide="export-worker-status">
-                  {intl.formatMessage(active ? messages.active : messages.revoked)}
-                </Badge>
-                {canManage && active && (
-                  <div className="flex flex-wrap gap-2">
-                    {worker.deployment === "external" && (
-                      <Button
-                        onPress={() => setAction({ kind: "token", worker })}
-                        data-guide="export-worker-new-token"
-                      >
-                        <FormattedMessage {...messages.newToken} />
-                      </Button>
-                    )}
-                    <Button
-                      onPress={() => setAction({ kind: "revoke", worker })}
-                      data-guide="export-worker-revoke"
-                    >
-                      <FormattedMessage {...messages.revoke} />
-                    </Button>
-                    {canRemove && (
-                      <Button
-                        variant="danger"
-                        onPress={() => setAction({ kind: "remove", worker })}
-                        data-guide="export-worker-remove"
-                      >
-                        <FormattedMessage {...messages.remove} />
-                      </Button>
-                    )}
-                  </div>
-                )}
-                {active && worker.stale && (
-                  <div
-                    role="alert"
-                    className="flex basis-full flex-wrap items-center gap-2 text-sm text-warn-fg"
-                    data-guide="export-worker-stale"
-                  >
-                    <ShieldAlert aria-hidden className="size-4 shrink-0" />
-                    <FormattedMessage {...messages.stale} />
-                    {canManage && bundled.data && bundledKeys && !hasBundled && (
-                      <Button onPress={() => setRegistering("bundled")}>
-                        <FormattedMessage {...messages.registerAgain} />
-                      </Button>
-                    )}
-                  </div>
-                )}
-                {active && <WorkerCheck project={project} worker={worker} />}
-              </Row>
-            );
-          })}
+          {active.map(renderWorker)}
+          {revoked.length > 0 && (
+            <li>
+              <details className="text-sm" data-guide="export-workers-revoked">
+                <summary className="cursor-default rounded-control text-fg-muted outline-none hover:text-fg focus-visible:focus-ring">
+                  {intl.formatMessage(revokedSummary, { count: revoked.length })}
+                </summary>
+                <ul className="mt-2 flex flex-col gap-2">{revoked.map(renderWorker)}</ul>
+              </details>
+            </li>
+          )}
         </ul>
       )}
       {registering === "bundled" && bundled.data && (

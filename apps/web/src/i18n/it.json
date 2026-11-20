@@ -1313,6 +1313,8 @@
   "export.workers.removeText": "Lo rimuove e lo revoca. Le esportazioni concluse restano.",
   "export.workers.revoke": "Revoca",
   "export.workers.revoked": "Revocato",
+  "export.workers.revokedOn": "Revocato il {date}",
+  "export.workers.revokedSummary": "Revocati ({count})",
   "export.workers.revokeText": "Si ferma subito e annulla le esportazioni in corso. Definitivo.",
   "export.workers.stale": "Worker cambiato: registralo di nuovo.",
   "export.workers.title": "Worker di esportazione",
