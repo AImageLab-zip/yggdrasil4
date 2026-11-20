@@ -67,7 +67,7 @@ import {
   useDraft,
 } from "./model.ts";
 import { describeProblem, ProblemList } from "./ProblemList.tsx";
-import { Notice, ReadOnly, Section, type WizardState } from "./parts.tsx";
+import { GoToStep, Notice, ReadOnly, Section, type WizardState } from "./parts.tsx";
 import { WorkspacePreview } from "./preview/WorkspacePreview.tsx";
 import { templateNames } from "./TemplateActions.tsx";
 import { TypeHelp } from "./TypeHelp.tsx";
@@ -1203,6 +1203,7 @@ export function TasksStep({ wizard }: { wizard: WizardState }) {
           {draft.modalities.length === 0 && (
             <Notice>
               <FormattedMessage {...messages.noModalities} />
+              <GoToStep step="modalities" />
             </Notice>
           )}
           {draft.tasks.length === 0 ? (

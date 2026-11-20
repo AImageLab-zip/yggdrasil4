@@ -39,7 +39,7 @@ import {
   useDraft,
 } from "./model.ts";
 import { fieldError, ProblemList } from "./ProblemList.tsx";
-import { ReadOnly, Section, type WizardState } from "./parts.tsx";
+import { GoToStep, ReadOnly, Section, type WizardState } from "./parts.tsx";
 import { WorkspacePreview } from "./preview/WorkspacePreview.tsx";
 
 const messages = defineMessages({
@@ -251,6 +251,7 @@ function RequiredSeries({ wizard }: { wizard: WizardState }) {
       {draft.modalities.length === 0 ? (
         <p className="text-sm text-fg-muted">
           <FormattedMessage {...messages.noModalities} />
+          <GoToStep step="modalities" />
         </p>
       ) : (
         <Button

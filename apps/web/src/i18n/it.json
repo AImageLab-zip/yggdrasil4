@@ -4080,6 +4080,7 @@
   "wizard.describe.use": "Usa questa bozza",
   "wizard.describe.used": "Bozza sostituita; rivedila nei passaggi",
   "wizard.describe.working": "In corso…",
+  "wizard.goToStep": "Vai a {step}",
   "wizard.guides.addExample": "Aggiungi un’immagine di esempio",
   "wizard.guides.addingExample": "Cifratura e caricamento dell’esempio…",
   "wizard.guides.assetSection": "Immagine di {entry}",

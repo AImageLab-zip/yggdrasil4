@@ -4080,6 +4080,7 @@
   "wizard.describe.use": "Use this draft",
   "wizard.describe.used": "Draft replaced; review it in the steps",
   "wizard.describe.working": "Working…",
+  "wizard.goToStep": "Go to {step}",
   "wizard.guides.addExample": "Add an example image",
   "wizard.guides.addingExample": "Encrypting and uploading the example…",
   "wizard.guides.assetSection": "Image of {entry}",

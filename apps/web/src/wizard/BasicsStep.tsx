@@ -42,7 +42,7 @@ import {
 import { BannerEditor } from "./BannerEditor.tsx";
 import { BasicsAutosave, type BasicsBackend, type FieldState } from "./basics.ts";
 import { editManifest, parseManifest } from "./manifest.ts";
-import { Failure, Notice, Section, type WizardState } from "./parts.tsx";
+import { Failure, GoToStep, Notice, Section, type WizardState } from "./parts.tsx";
 
 const messages = defineMessages({
   publicTitle: { id: "wizard.basics.publicTitle", defaultMessage: "Public details" },
@@ -400,6 +400,7 @@ function PrivateDetails({ project, store }: { project: Project; store: BasicsAut
       ) : (
         <Notice>
           <FormattedMessage {...messages.privateLater} />
+          <GoToStep step="keys" />
         </Notice>
       )}
     </Section>
