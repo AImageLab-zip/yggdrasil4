@@ -24,7 +24,7 @@ from typing import Annotated, Literal
 
 import procrastinate
 from fastapi import APIRouter, Query, Request
-from pydantic import Field, StringConstraints
+from pydantic import AfterValidator, Field, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -51,8 +51,25 @@ admin_router = APIRouter(prefix="/admin/project-requests", tags=["admin"])
 OPEN = frozenset({RequestStatus.PENDING, RequestStatus.DETAILS_REQUESTED})
 """Requests a superadmin can still approve, decline or ask about."""
 
-Line = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
-Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=5000)]
+_BIDI = dict.fromkeys(map(ord, "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"))
+"""Bidirectional embedding, override and isolate controls: they can make a title read backwards
+in the console and in mail clients."""
+
+
+def _without_bidi(value: str) -> str:
+    stripped = value.translate(_BIDI).strip()
+    if not stripped:
+        raise ValueError("The text is empty without its direction controls.")
+    return stripped
+
+
+NoBidi = AfterValidator(_without_bidi)
+Line = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200), NoBidi
+]
+Text = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=5000), NoBidi
+]
 Modality = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 
 
@@ -105,7 +122,7 @@ class ProjectRequestIn(ApiModel):
     """From `POST /v1/auth/otp/verify` with purpose `verify-email`; proves the address."""
     requester_name: Line
     institution: Line
-    project_title: Title
+    project_title: Annotated[Title, NoBidi]
     summary: Text
     """What the project studies and what it needs from the platform."""
     modalities: Annotated[list[Modality], Field(max_length=30)]

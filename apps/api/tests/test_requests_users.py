@@ -946,3 +946,19 @@ async def test_public_keys_are_for_co_members_and_invitees(
         await db.commit()
     assert (await setup.admin.get(invitee_keys)).status_code == 404
     assert (await invitee.get(admin_keys)).status_code == 404
+
+
+async def test_direction_controls_are_dropped_from_requests(
+    client: httpx2.AsyncClient, superadmin: httpx2.AsyncClient, queued_code: CodeReader
+) -> None:
+    sent = await submit(
+        client,
+        queued_code,
+        projectTitle="Knee ‮IRM‬ study",
+        requesterName="Ada ⁧Rossi⁩",
+    )
+    stored = (await superadmin.get(f"/v1/admin/project-requests/{sent['id']}")).json()
+    assert (stored["projectTitle"], stored["requesterName"]) == ("Knee IRM study", "Ada Rossi")
+    token = await verification_token(client, queued_code, new_email())
+    refused = await client.post("/v1/project-requests", json=form(token, projectTitle="‮‬"))
+    assert refused.status_code == 422
