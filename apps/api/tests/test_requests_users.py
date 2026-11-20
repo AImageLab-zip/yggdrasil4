@@ -17,7 +17,7 @@ from ygg_api.auth.models import KeySlot, OtpChallenge, SlotKind, User
 from ygg_api.auth.sessions import get_app_settings
 from ygg_api.instance import requests as project_requests
 from ygg_api.projects.models import Membership, MembershipState
-from ygg_api.settings import Settings
+from ygg_api.settings import Settings, get_settings
 
 MAILPIT = "http://127.0.0.1:8025/api/v1"
 
@@ -473,6 +473,39 @@ async def test_asking_for_details_and_declining_email_the_requester(
     assert "Knee &lt;MRI&gt;" in ask["HTML"]
     assert "Out of scope." in decline["Text"]
     assert "We cannot offer it." in quiet_decline["Text"]
+    # A question names where answers go; a decision asks for no answer.
+    reply_to = get_settings().project_requests_reply_to
+    assert reply_to and [a["Address"] for a in ask["ReplyTo"]] == [reply_to]
+    assert "Reply to this email to answer." in ask["Text"]
+    for declined_mail in (decline, quiet_decline):
+        assert declined_mail["ReplyTo"] == []
+        assert "Reply to this email" not in declined_mail["Text"]
+
+
+async def test_asking_needs_a_reply_address(
+    app: FastAPI,
+    superadmin: httpx2.AsyncClient,
+    client: httpx2.AsyncClient,
+    queued_code: CodeReader,
+    settings: Settings,
+) -> None:
+    sent = await submit(client, queued_code)
+    url = f"/v1/admin/project-requests/{sent['id']}"
+    app.dependency_overrides[get_app_settings] = lambda: settings.model_copy(
+        update={"project_requests_reply_to": None}
+    )
+    try:
+        me = await superadmin.get("/v1/admin/me")
+        assert me.json()["requestReplyTo"] is None
+        refused = await superadmin.post(f"{url}/ask", json={"message": "Which scanners?"})
+        assert (refused.status_code, problem_type(refused)) == (409, "no-reply-address")
+    finally:
+        app.dependency_overrides.pop(get_app_settings)
+    unchanged = await superadmin.get(url)
+    assert (unchanged.json()["status"], unchanged.json()["reply"]) == ("pending", None)
+    me = await superadmin.get("/v1/admin/me")
+    assert me.json()["requestReplyTo"] == settings.project_requests_reply_to
+    assert me.json()["openRequests"] >= 1
 
 
 async def test_the_requester_gets_a_copy_of_the_request(

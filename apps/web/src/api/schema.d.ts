@@ -143,7 +143,9 @@ export interface paths {
         /**
          * Schedule Maintenance
          * @description Schedule a maintenance window; refused (409 `maintenance-open`) while one is open.
-         *     Audited `maintenance.scheduled`.
+         *     Audited `maintenance.scheduled`. A start in the past is refused (422 `start-in-past`): the
+         *     console starts a window at once only through Start now; past-means-now stays the command
+         *     line's and `PATCH`'s (architecture §42).
          */
         post: operations["admin_schedule_maintenance"];
         delete?: never;
@@ -202,7 +204,8 @@ export interface paths {
         };
         /**
          * Get Console Settings
-         * @description Whether the caller gets request notices, and how many requests they have not seen.
+         * @description Whether the caller gets request notices, how many requests they have not seen and how
+         *     many wait, and where requesters' answers go.
          */
         get: operations["admin_get_console_settings"];
         put?: never;
@@ -476,7 +479,8 @@ export interface paths {
         /**
          * Ask For Details
          * @description Ask the requester for more details by email. The request stays open; the requester
-         *     answers by replying to the email.
+         *     answers by replying to the email, which goes to `YGG_PROJECT_REQUESTS_REPLY_TO` (409
+         *     `no-reply-address` while it is unset).
          */
         post: operations["admin_ask_for_details"];
         delete?: never;
@@ -5984,6 +5988,11 @@ export interface components {
          */
         ConsoleSettings: {
             /**
+             * Openrequests
+             * @description Requests waiting for a decision (pending or details requested): the rail's count.
+             */
+            openRequests: number;
+            /**
              * Requestdigest
              * @description Those emails come as one daily digest instead of one per request.
              */
@@ -5993,6 +6002,12 @@ export interface components {
              * @description Emailed when a verified project request arrives.
              */
             requestNotices: boolean;
+            /**
+             * Requestreplyto
+             * @description Where requesters' answers go (`YGG_PROJECT_REQUESTS_REPLY_TO`); asking for details is
+             *     refused while it is unset.
+             */
+            requestReplyTo: string | null;
             /**
              * Unreadrequests
              * @description Pending requests that arrived after this superadmin last opened the inbox.
@@ -10443,7 +10458,7 @@ export interface components {
             /**
              * Startsat
              * Format: date-time
-             * @description A time in the past starts the window now.
+             * @description Not in the past (a minute of clock skew is allowed): Start now begins a window at once.
              */
             startsAt: string;
         };

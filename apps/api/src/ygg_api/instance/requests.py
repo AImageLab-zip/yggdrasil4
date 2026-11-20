@@ -9,7 +9,8 @@ Submissions are rate-limited per client IP and per address.
 Superadmins handle them in the inbox (``/v1/admin/project-requests``): approving creates the
 project shell with the requester as its first admin (``projects.routes.create_shell``, which
 creates the account if needed and emails the invitation); declining and asking for details
-email the requester the superadmin's message. Each decision is audited on the instance chain.
+email the requester the superadmin's message (a question with `YGG_PROJECT_REQUESTS_REPLY_TO`
+as its Reply-To, so the answer reaches someone). Each decision is audited on the instance chain.
 
 Requests are plaintext (spec §4): superadmins must read them. They are about a project, never
 patient data.
@@ -248,13 +249,19 @@ async def send_request_email(
     subject = texts[f"{kind}.subject"].format(title=title)
     opening = texts[f"{kind}.opening"].format(title=title)
     quoted = f"\n\n{message}" if message else ""
-    text = f"{opening}{quoted}\n\n{texts['reply']}\n"
+    # Only a question asks for an answer, and only where answers are read: the setting is read
+    # when the job runs, so a question queued before it was removed promises nothing.
+    reply_to = settings.project_requests_reply_to if kind == "ask" else None
+    text = f"{opening}{quoted}\n\n{texts['reply']}\n" if reply_to else f"{opening}{quoted}\n"
     page = f"<p>{html.escape(opening)}</p>"
     if message:
         paragraphs = (html.escape(p).replace("\n", "<br>") for p in message.split("\n\n"))
         page += "".join(f"<blockquote><p>{p}</p></blockquote>" for p in paragraphs)
-    page += f"<p>{html.escape(texts['reply'])}</p>"
+    if reply_to:
+        page += f"<p>{html.escape(texts['reply'])}</p>"
     msg = mail.message(settings, to=to, subject=subject, text=text, html=page, locale=chosen)
+    if reply_to:
+        msg["Reply-To"] = reply_to
     await mail.send(settings, msg)
     logger.info("Project request email sent", extra={"kind": kind})
 
@@ -458,10 +465,17 @@ async def _reply(
 
 @admin_router.post("/{request_id}/ask")
 async def ask_for_details(
-    request_id: uuid.UUID, body: Reply, auth: Superadmin, db: Session
+    request_id: uuid.UUID, body: Reply, auth: Superadmin, db: Session, settings: AppSettings
 ) -> ProjectRequestOut:
     """Ask the requester for more details by email. The request stays open; the requester
-    answers by replying to the email."""
+    answers by replying to the email, which goes to `YGG_PROJECT_REQUESTS_REPLY_TO` (409
+    `no-reply-address` while it is unset)."""
+    if settings.project_requests_reply_to is None:
+        raise ProblemError(
+            409,
+            "no-reply-address",
+            "Set YGG_PROJECT_REQUESTS_REPLY_TO to the mailbox that reads requesters' answers.",
+        )
     row = await _open(db, request_id)
     await _reply(db, row, "ask", body.message)
     return await _handled(

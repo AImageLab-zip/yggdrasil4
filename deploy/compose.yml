@@ -49,6 +49,7 @@ x-api-env: &api-env
   YGG_SMTP_USERNAME: ${YGG_SMTP_USERNAME:-}
   YGG_SMTP_FROM: ${YGG_SMTP_FROM:?set YGG_SMTP_FROM in deploy/.env}
   YGG_PROJECT_REQUESTS: ${YGG_PROJECT_REQUESTS:-}
+  YGG_PROJECT_REQUESTS_REPLY_TO: ${YGG_PROJECT_REQUESTS_REPLY_TO:-}
   # Public sign-up of demo accounts (off unless set), and its daily limits.
   YGG_PUBLIC_SIGN_UP: ${YGG_PUBLIC_SIGN_UP:-}
   YGG_SIGN_UP_PER_IP: ${YGG_SIGN_UP_PER_IP:-}
