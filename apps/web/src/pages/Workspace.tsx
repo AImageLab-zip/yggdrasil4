@@ -766,6 +766,9 @@ function TopBar({
       )}
       {!isVisitor(project) && <FullAccessBadges project={project} />}
       <div className="min-w-2 flex-1" />
+      {/* Before the mode switch, so the switch stays in place when Next item leaves the bar
+          (annotation mode has it in the task panel). */}
+      {next}
       {sync}
       <RunProcessorButton project={project} manifest={manifest} located={located} iconOnly />
       <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-line" />
@@ -780,7 +783,6 @@ function TopBar({
           <span className="sr-only">: {intl.formatMessage(messages.viewOnlyHint)}</span>
         </span>
       )}
-      {next}
       {/* No tour offer here: the bar's Guide button starts the same tour, and a sparkle and a bare
           X beside the mode switch read as an AI feature and as "leave". */}
       {/* The app's own buttons, at the top bar's height. */}
