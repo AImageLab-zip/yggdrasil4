@@ -130,9 +130,9 @@ export function DevicesPage() {
               <Column isRowHeader className="ps-4">
                 {intl.formatMessage(messages.device)}
               </Column>
-              <Column>{intl.formatMessage(messages.method)}</Column>
+              <Column className="max-sm:hidden">{intl.formatMessage(messages.method)}</Column>
               <Column className="max-lg:hidden">{intl.formatMessage(messages.signedIn)}</Column>
-              <Column>{intl.formatMessage(messages.lastActive)}</Column>
+              <Column className="max-sm:hidden">{intl.formatMessage(messages.lastActive)}</Column>
               <Column className="max-xl:hidden">{intl.formatMessage(messages.network)}</Column>
               <Column>
                 <span className="sr-only">{intl.formatMessage(messages.actions)}</span>
@@ -152,8 +152,19 @@ export function DevicesPage() {
                         </Badge>
                       )}
                     </span>
+                    {/* At phone width the method and last activity move under the name, so
+                        the row's action stays on screen. */}
+                    <span className="block text-xs text-fg-muted sm:hidden">
+                      <FormattedMessage
+                        {...(session.method === "passkey"
+                          ? messages.methodPasskey
+                          : messages.methodOtp)}
+                      />
+                      {" · "}
+                      {when(session.lastSeenAt)}
+                    </span>
                   </Cell>
-                  <Cell className="py-2 align-middle whitespace-nowrap">
+                  <Cell className="py-2 align-middle whitespace-nowrap max-sm:hidden">
                     <FormattedMessage
                       {...(session.method === "passkey"
                         ? messages.methodPasskey
@@ -163,7 +174,7 @@ export function DevicesPage() {
                   <Cell className="py-2 align-middle whitespace-nowrap max-lg:hidden">
                     {when(session.createdAt)}
                   </Cell>
-                  <Cell className="py-2 align-middle whitespace-nowrap">
+                  <Cell className="py-2 align-middle whitespace-nowrap max-sm:hidden">
                     {when(session.lastSeenAt)}
                   </Cell>
                   <Cell className="py-2 align-middle font-mono text-xs max-xl:hidden">

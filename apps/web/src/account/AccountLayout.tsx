@@ -95,7 +95,7 @@ export function AccountLayout() {
       </header>
       <nav
         aria-label={intl.formatMessage(messages.sections)}
-        className="col-span-2 row-start-2 flex shrink-0 gap-1 overflow-x-auto border-b border-line"
+        className="col-span-2 row-start-2 flex shrink-0 flex-wrap gap-x-1 border-b border-line"
         data-guide="account-tabs"
       >
         {tabs.map(({ to, icon: Icon, label, guide }) => (
