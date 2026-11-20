@@ -38,6 +38,7 @@ import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
 import { RoleName, StatusBadge } from "../projects/ProjectBadges.tsx";
 import { toasts } from "../toasts.ts";
+import { browserName } from "./browser.ts";
 import { ConsolePage } from "./ConsolePage.tsx";
 import {
   type AdminUserDetail,
@@ -224,6 +225,11 @@ const messages = defineMessages({
   details: { id: "admin.user.details", defaultMessage: "Details" },
   identity: { id: "admin.user.identity", defaultMessage: "Identity" },
   accountId: { id: "admin.user.accountId", defaultMessage: "Account ID" },
+  noOpenSessions: { id: "admin.user.noOpenSessions", defaultMessage: "No open sessions." },
+  operatorsSee: {
+    id: "admin.user.operatorsSee",
+    defaultMessage: "Operators see account and usage data only, never images, annotations or keys.",
+  },
   noKeysToReset: {
     id: "admin.user.noKeysToReset",
     defaultMessage: "No identity keys to reset.",
@@ -302,6 +308,7 @@ function StatusDialog({
       guide="console-user-status-dialog"
       alert={suspend}
     >
+      <p className="text-sm font-medium break-all">{user.email}</p>
       <p className="text-sm">
         <FormattedMessage {...(suspend ? messages.suspendText : messages.reinstateText)} />
       </p>
@@ -395,6 +402,7 @@ function ResetDialog({ user, close }: { user: AdminUserDetail; close: () => void
       alert
       className="max-h-[90dvh] overflow-y-auto"
     >
+      <p className="text-sm font-medium break-all">{user.email}</p>
       <p className="text-sm">
         <FormattedMessage {...messages.resetWhen} />
       </p>
@@ -455,6 +463,7 @@ function SignOutDialog({ user, close }: { user: AdminUserDetail; close: () => vo
       guide="console-sign-out-dialog"
       alert
     >
+      <p className="text-sm font-medium break-all">{user.email}</p>
       <p className="text-sm">
         <FormattedMessage {...messages.signOutText} />
       </p>
@@ -563,8 +572,10 @@ function UserActions({ user }: { user: AdminUserDetail }) {
         className="flex flex-col gap-2 [&>button]:justify-start"
         data-guide="console-user-actions"
       >
+        {/* Outlined: the solid red belongs to the confirmation, not to every healthy account. */}
         <Button
-          variant={active ? "danger" : "primary"}
+          variant={active ? "secondary" : "primary"}
+          className={active ? "text-error-fg" : undefined}
           onPress={() => setOpen("status")}
           data-guide={active ? "console-user-suspend" : "console-user-reinstate"}
         >
@@ -613,6 +624,11 @@ function UserActions({ user }: { user: AdminUserDetail }) {
       {!user.hasKeys && (
         <p className="text-xs text-fg-muted">
           <FormattedMessage {...messages.noKeysToReset} />
+        </p>
+      )}
+      {!user.sessions.some((session) => session.active) && (
+        <p className="text-xs text-fg-muted">
+          <FormattedMessage {...messages.noOpenSessions} />
         </p>
       )}
       {open === "status" && (
@@ -787,8 +803,8 @@ function Sessions({ user }: { user: AdminUserDetail }) {
                   {session.ipPrefix ?? unknown}
                 </Cell>
                 <Cell>
-                  <span className="line-clamp-2 max-w-80 text-xs" title={session.userAgent ?? ""}>
-                    {session.userAgent ?? unknown}
+                  <span className="text-xs whitespace-nowrap" title={session.userAgent ?? ""}>
+                    {session.userAgent ? browserName(session.userAgent) : unknown}
                   </span>
                 </Cell>
                 <Cell>
@@ -899,6 +915,9 @@ export function AdminUserPage() {
                 {formatWhen(intl, user.keysUpdatedAt, never)}
               </Fact>
             </dl>
+            <p className="py-1 text-xs text-fg-muted" data-guide="console-user-boundary">
+              <FormattedMessage {...messages.operatorsSee} />
+            </p>
             <details className="py-2 text-xs" data-guide="console-user-details">
               <summary className="w-fit cursor-pointer rounded-control text-fg-muted underline underline-offset-2 outline-none focus-visible:focus-ring">
                 <FormattedMessage {...messages.details} />

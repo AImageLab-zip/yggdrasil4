@@ -46,6 +46,27 @@ const route = getRouteApi("/app/admin/projects/$projectId");
 
 const TABS = ["usage", "members", "processors", "audit"] as const;
 
+const jobStatusMessages = defineMessages({
+  queued: { id: "admin.project.job.queued", defaultMessage: "Queued" },
+  claimed: { id: "admin.project.job.claimed", defaultMessage: "Claimed" },
+  running: { id: "admin.project.job.running", defaultMessage: "Running" },
+  uploading: { id: "admin.project.job.uploading", defaultMessage: "Uploading" },
+  succeeded: { id: "admin.project.job.succeeded", defaultMessage: "Succeeded" },
+  failed: { id: "admin.project.job.failed", defaultMessage: "Failed" },
+  expired: { id: "admin.project.job.expired", defaultMessage: "Expired" },
+  cancelled: { id: "admin.project.job.cancelled", defaultMessage: "Cancelled" },
+});
+
+const processorStatusMessages = defineMessages({
+  active: { id: "admin.project.processor.active", defaultMessage: "Active" },
+  revoked: { id: "admin.project.processor.revoked", defaultMessage: "Revoked" },
+});
+
+const operatorsSee = defineMessage({
+  id: "admin.project.operatorsSee",
+  defaultMessage: "Operators see usage and membership only, never images, annotations or keys.",
+});
+
 const messages = defineMessages({
   back: { id: "admin.project.back", defaultMessage: "Projects" },
   loading: { id: "admin.project.loading", defaultMessage: "Loading the project…" },
@@ -104,7 +125,11 @@ const messages = defineMessages({
   job: { id: "admin.project.job", defaultMessage: "Job" },
   created: { id: "admin.project.created", defaultMessage: "Created" },
   updated: { id: "admin.project.updated", defaultMessage: "Updated" },
-  expiries: { id: "admin.project.expiries", defaultMessage: "Lease expiries" },
+  expiries: { id: "admin.project.expiries", defaultMessage: "Retries" },
+  expiriesHelp: {
+    id: "admin.project.expiriesHelp",
+    defaultMessage: "Times the processor's lease ran out and the job went back to the queue.",
+  },
   noJobs: { id: "admin.project.noJobs", defaultMessage: "No jobs." },
   chain: { id: "admin.project.chain", defaultMessage: "Audit chain" },
   site: { id: "admin.project.site", defaultMessage: "Site" },
@@ -476,7 +501,7 @@ function Processors({ project }: { project: AdminProjectDetail }) {
                   </Cell>
                   <Cell>
                     <Badge tone={processor.status === "active" ? "ok" : "neutral"}>
-                      {processor.status}
+                      {intl.formatMessage(processorStatusMessages[processor.status])}
                     </Badge>
                   </Cell>
                   <Cell className="text-xs">
@@ -504,7 +529,11 @@ function Processors({ project }: { project: AdminProjectDetail }) {
               <Column>{intl.formatMessage(messages.status)}</Column>
               <Column>{intl.formatMessage(messages.created)}</Column>
               <Column>{intl.formatMessage(messages.updated)}</Column>
-              <Column className="text-end">{intl.formatMessage(messages.expiries)}</Column>
+              <Column className="text-end">
+                <span title={intl.formatMessage(messages.expiriesHelp)}>
+                  {intl.formatMessage(messages.expiries)}
+                </span>
+              </Column>
             </TableHeader>
             <TableBody
               items={project.recentJobs}
@@ -528,7 +557,7 @@ function Processors({ project }: { project: AdminProjectDetail }) {
                             : "neutral"
                       }
                     >
-                      {job.status}
+                      {intl.formatMessage(jobStatusMessages[job.status])}
                     </Badge>
                   </Cell>
                   <Cell className="whitespace-nowrap">
@@ -583,19 +612,18 @@ function Audit({ project }: { project: AdminProjectDetail }) {
 
 const notKeyed = defineMessage({
   id: "admin.projects.notSetUp",
-  defaultMessage: "Re-share: not set up yet",
+  defaultMessage: "Key holders: no key yet",
 });
 
 const recoveryMessage = defineMessage<{ count: number }>({
   id: "admin.projects.recoveryState",
-  defaultMessage:
-    "Re-share: {count, plural, =0 {no admin holds the key} one {# admin holds the key} other {# admins hold the key}}",
+  defaultMessage: "Key holders: {count, plural, =0 {no admin} one {# admin} other {# admins}}",
 });
 
 const openRecoveryMessage = defineMessage<{ count: number }>({
   id: "admin.projects.openRecoveryState",
   defaultMessage:
-    "Re-share: the server holds the key; {count, plural, =0 {no admin} one {# admin} other {# admins}}",
+    "Key holders: the server and {count, plural, =0 {no admin} one {# admin} other {# admins}}",
 });
 
 /**
@@ -711,6 +739,9 @@ export function AdminProjectPage() {
       }
       guide="console-project"
     >
+      <p className="-mt-1 text-xs text-fg-muted" data-guide="console-project-boundary">
+        <FormattedMessage {...operatorsSee} />
+      </p>
       <Tabs
         selectedKey={tab}
         onSelectionChange={(key) =>
