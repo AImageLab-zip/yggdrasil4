@@ -1126,7 +1126,7 @@
   "export.list.again": "Rifai",
   "export.list.cancel": "Annulla",
   "export.list.close": "Chiudi",
-  "export.list.copyLink": "Copia il link",
+  "export.list.copyLink": "Link…",
   "export.list.delete": "Elimina",
   "export.list.downloads": "{count, plural, =0 {Nessun download} one {# download} other {# download}}",
   "export.list.expires": "Scade il {date}",

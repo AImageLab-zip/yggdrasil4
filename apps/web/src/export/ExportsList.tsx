@@ -67,7 +67,7 @@ const messages = defineMessages({
     defaultMessage: "Progress and links appear here.",
   },
   loading: { id: "export.list.loading", defaultMessage: "Loading the exports…" },
-  copyLink: { id: "export.list.copyLink", defaultMessage: "Copy link" },
+  copyLink: { id: "export.list.copyLink", defaultMessage: "Link…" },
   replaceLink: { id: "export.list.replaceLink", defaultMessage: "Replace link" },
   revoke: { id: "export.list.revoke", defaultMessage: "Revoke" },
   cancel: { id: "export.list.cancel", defaultMessage: "Cancel" },

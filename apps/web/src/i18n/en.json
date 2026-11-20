@@ -1126,7 +1126,7 @@
   "export.list.again": "Make again",
   "export.list.cancel": "Cancel",
   "export.list.close": "Close",
-  "export.list.copyLink": "Copy link",
+  "export.list.copyLink": "Link…",
   "export.list.delete": "Delete",
   "export.list.downloads": "{count, plural, =0 {No downloads} one {# download} other {# downloads}}",
   "export.list.expires": "Expires {date}",
