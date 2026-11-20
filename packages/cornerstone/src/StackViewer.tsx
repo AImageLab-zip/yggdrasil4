@@ -34,7 +34,7 @@ import {
   useVideoLayer,
   useViewerCell,
 } from "@yggdrasil/viewer-shell";
-import { Contrast, Hand, RotateCcw, Search, ZoomIn } from "lucide-react";
+import { ChevronDown, ChevronUp, Contrast, Hand, RotateCcw, Search, ZoomIn } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ToggleButtonGroup } from "react-aria-components";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
@@ -957,6 +957,25 @@ function StackView({ target, assets, read, onRetry }: ViewerProps & { onRetry: (
               />
             ))}
           </ToggleButtonGroup>
+          {/* A stack's other images are a press away, not only a wheel or a key. */}
+          {loop === null && overlay.count > 1 && (
+            <>
+              <ToolAction
+                icon={ChevronUp}
+                label={intl.formatMessage(messages.previous)}
+                shortcut="stack.previous"
+                onPress={() => step(-1)}
+                data-guide="stack-previous"
+              />
+              <ToolAction
+                icon={ChevronDown}
+                label={intl.formatMessage(messages.next)}
+                shortcut="stack.next"
+                onPress={() => step(1)}
+                data-guide="stack-next"
+              />
+            </>
+          )}
         </ToolbarGroup>
       )}
       {controls && (
