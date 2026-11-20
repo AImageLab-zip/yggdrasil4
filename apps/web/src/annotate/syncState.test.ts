@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { WorkingState } from "./labelmaps.ts";
 import type { SlotState } from "./session.ts";
-import { type SyncInput, summarize } from "./syncState.ts";
+import { ApiError } from "../api/client.ts";
+import { type SyncInput, summarize, transientKind } from "./syncState.ts";
 
 const slot = (state: Partial<SlotState>): SlotState => ({
   info: {
@@ -34,6 +35,18 @@ const input = (part: Partial<SyncInput>): SyncInput => ({
 });
 
 describe("summarize", () => {
+  it("tells a failing server from a lost connection", () => {
+    expect(transientKind(new TypeError("Failed to fetch"))).toBe("offline");
+    expect(transientKind(new ApiError(new Response(null, { status: 503 }), null))).toBe("server");
+    const failing = slot({ dirty: true, error: "server" });
+    expect(summarize(input({ slots: [failing] })).kind).toBe("server");
+    expect(summarize(input({ masks: [mask({ dirty: true, error: "server" })] })).kind).toBe(
+      "server",
+    );
+    // No network says more than a failing server.
+    expect(summarize(input({ slots: [failing], online: false })).kind).toBe("offline");
+  });
+
   it("is synced with nothing pending", () => {
     expect(summarize(input({ slots: [slot({})], masks: [mask({})] })).kind).toBe("synced");
   });

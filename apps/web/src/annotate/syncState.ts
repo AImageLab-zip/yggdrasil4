@@ -1,13 +1,25 @@
 /**
  * Where the reader's work stands, as the workspace's sync cloud shows it (spec §12): everything
- * on the server, being saved, kept on this device while offline, or a problem the reader must
+ * on the server, being saved, kept on this device while offline or while the server answers
+ * errors (two states: the reader's connection, or the server), or a problem the reader must
  * look at. One summary over the annotation session's slots, the masks' working copies and the
  * background sync of device drafts.
  */
 import type { WorkingState } from "./labelmaps.ts";
 import type { SlotState } from "./session.ts";
 
-export type SyncKind = "synced" | "syncing" | "offline" | "problem";
+export type SyncKind = "synced" | "syncing" | "offline" | "server" | "problem";
+
+/**
+ * Why a save that may succeed later failed: `offline` when no answer came (no network), `server`
+ * when the server answered an error that may pass (5xx, 408, 429).
+ */
+export function transientKind(error: unknown): "offline" | "server" {
+  return error instanceof TypeError ||
+    !(typeof error === "object" && error !== null && "status" in error)
+    ? "offline"
+    : "server";
+}
 
 export interface SyncSummary {
   readonly kind: SyncKind;
@@ -34,16 +46,19 @@ export function summarize(input: SyncInput): SyncSummary {
   const errors = new Set<string>();
   let conflicts = 0;
   let offline = !input.online;
+  let server = false;
   let pending = input.running;
   for (const slot of input.slots) {
     if (slot.conflict) conflicts++;
     if (slot.error === "offline") offline = true;
+    else if (slot.error === "server") server = true;
     // A refused value is listed among the problems; a waiting region answer is pending.
     else if (slot.error && !slot.stuck) errors.add(slot.error);
     if (slot.saving || slot.dirty) pending = true;
   }
   for (const mask of input.masks) {
     if (mask.error === "offline") offline = true;
+    else if (mask.error === "server") server = true;
     else if (mask.error && !MASK_WAITS.has(mask.error)) errors.add(mask.error);
     if (mask.saving || mask.dirty) pending = true;
   }
@@ -52,8 +67,10 @@ export function summarize(input: SyncInput): SyncSummary {
       ? "problem"
       : offline
         ? "offline"
-        : pending
-          ? "syncing"
-          : "synced";
+        : server
+          ? "server"
+          : pending
+            ? "syncing"
+            : "synced";
   return { kind, errors: [...errors].sort(), conflicts };
 }
