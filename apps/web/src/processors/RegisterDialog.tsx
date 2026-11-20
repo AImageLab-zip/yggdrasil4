@@ -80,7 +80,10 @@ const messages = defineMessages({
     id: "processors.register.noEntry",
     defaultMessage: "All entries registered. Add one in Settings first.",
   },
-  openWizard: { id: "processors.register.openWizard", defaultMessage: "Open the Processors step" },
+  openWizard: {
+    id: "processors.register.openWizard",
+    defaultMessage: "Open Processors in Settings",
+  },
   register: { id: "processors.register.submit", defaultMessage: "Sign and register" },
   cancel: { id: "processors.register.cancel", defaultMessage: "Cancel" },
   notJson: { id: "processors.register.notJson", defaultMessage: "Not JSON text." },

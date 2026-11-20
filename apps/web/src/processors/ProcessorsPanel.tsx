@@ -112,7 +112,7 @@ const messages = defineMessages({
   },
   catalogWizard: {
     id: "processors.catalog.wizard",
-    defaultMessage: "Add in the setup wizard",
+    defaultMessage: "Add in Settings",
   },
   descriptorUnverified: {
     id: "processors.panel.descriptorUnverified",

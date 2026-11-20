@@ -85,7 +85,7 @@ const messages = defineMessages({
     id: "processors.inspector.changeHelp",
     defaultMessage: "Edit in Settings.",
   },
-  editTask: { id: "processors.inspector.editTask", defaultMessage: "Edit tasks in the setup" },
+  editTask: { id: "processors.inspector.editTask", defaultMessage: "Edit tasks in Settings" },
   connection: { id: "processors.inspector.connection", defaultMessage: "Connection and token" },
   register: { id: "processors.inspector.register", defaultMessage: "Register" },
   runOne: {

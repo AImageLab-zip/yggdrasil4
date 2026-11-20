@@ -109,6 +109,7 @@ export {
   ViewSlices,
 } from "./slices.ts";
 export {
+  layoutLabel,
   SidePanel,
   type SidePanelProps,
   ToolbarGroup,

@@ -135,7 +135,7 @@ test("the brain tumour MRI template, built in the wizard", async ({ browser }) =
   await toggle(mri, "NRRD", false);
   await toggle(mri, "Keep shifted dates", true);
   await toggle(mri, "Keep age and sex", true);
-  await pick(mri, "Default layout", "mpr");
+  await pick(mri, "Default layout", "Three planes");
   await expectNoViolations(page);
 
   await goToStep(page, "structure", "Data structure");
@@ -209,7 +209,7 @@ test("the workspace preview follows the draft, on sample images only", async ({ 
     ["T2", "t2"],
     ["FLAIR", "flair"],
   ]);
-  await pick(mri, "Default hanging protocol", "t1-t1c-t2-flair");
+  await pick(mri, "Default hanging protocol", "T1, T1c, T2 and FLAIR side by side");
 
   await goToStep(page, "tasks", "Annotation tasks");
   const grade = await addTask(page, "Single choice", "Grade", "grade");
@@ -302,7 +302,7 @@ test("the dental CBCT template, built in the wizard", async ({ browser }) => {
   await toggle(cbct, "NIfTI", false);
   await toggle(cbct, "NRRD", false);
   await toggle(cbct, "Keep age and sex", true);
-  await pick(cbct, "Default layout", "mpr");
+  await pick(cbct, "Default layout", "Three planes");
 
   await goToStep(page, "structure", "Data structure");
   await fillRows(group(page.locator("main"), "Timepoints"), "Add timepoint", [
