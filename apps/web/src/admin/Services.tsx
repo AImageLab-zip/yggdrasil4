@@ -13,7 +13,9 @@ import { healthQuery, type InstanceHealth } from "./data.ts";
 
 const messages = defineMessages({
   loading: { id: "admin.health.loading", defaultMessage: "Checking the services…" },
-  ok: { id: "admin.health.ok", defaultMessage: "All checks pass" },
+  // Reachability is what is checked: capacity and backups are not, so the badge says no more.
+  ok: { id: "admin.health.ok", defaultMessage: "Services reachable" },
+  warnings: { id: "admin.health.warnings", defaultMessage: "Reachable, with warnings" },
   degraded: { id: "admin.health.degraded", defaultMessage: "Degraded" },
   probeOk: { id: "admin.health.probeOk", defaultMessage: "OK" },
   probeFailed: { id: "admin.health.probeFailed", defaultMessage: "Unavailable" },
@@ -44,7 +46,8 @@ const milliseconds = defineMessage<{ ms: number }>({
 
 const emailLine = defineMessage<{ sent: number; retried: number; failed: number }>({
   id: "admin.health.emailLine",
-  defaultMessage: "{sent, number} sent · {retried, number} retried · {failed, number} failed, 24 h",
+  defaultMessage:
+    "{sent, number} sent · {retried, number} retried · {failed, number} failed, 24\u00a0h",
 });
 
 const queueLine = defineMessage<{
@@ -60,21 +63,31 @@ const queueLine = defineMessage<{
 
 const queueLate = defineMessage<{ seconds: number; failed: number }>({
   id: "admin.health.queueLate",
-  defaultMessage: "Oldest due {seconds, number, ::.} s · {failed, number} failed, 24 h",
+  defaultMessage: "Oldest due {seconds, number, ::.} s · {failed, number} failed, 24\u00a0h",
 });
 
 const queueFailed = defineMessage<{ failed: number }>({
   id: "admin.health.queueFailed",
-  defaultMessage: "{failed, number} failed, 24 h",
+  defaultMessage: "{failed, number} failed, 24\u00a0h",
 });
 
-/** The overall state as a badge: all checks pass, or degraded. */
+/** Jobs due for longer than this make the queue a warning, though a worker is live. */
+const LATE_SECONDS = 600;
+
+/** Whether reachable services still need a look: late or failed jobs, failed emails. */
+export function healthWarnings(health: InstanceHealth): boolean {
+  const { queue, email } = health;
+  return (queue.oldestDueSeconds ?? 0) > LATE_SECONDS || queue.failed24H > 0 || email.failed24H > 0;
+}
+
+/** The overall state as a badge: reachable, reachable with warnings, or degraded. */
 export function HealthBadge({ health }: { health: InstanceHealth }) {
   const ok = health.status === "ok";
+  const warn = ok && healthWarnings(health);
   return (
-    <Badge tone={ok ? "ok" : "error"} data-guide="console-health-status">
-      {ok ? <CircleCheck aria-hidden /> : <CircleAlert aria-hidden />}
-      <FormattedMessage {...(ok ? messages.ok : messages.degraded)} />
+    <Badge tone={ok ? (warn ? "warn" : "ok") : "error"} data-guide="console-health-status">
+      {ok && !warn ? <CircleCheck aria-hidden /> : <CircleAlert aria-hidden />}
+      <FormattedMessage {...(ok ? (warn ? messages.warnings : messages.ok) : messages.degraded)} />
     </Badge>
   );
 }

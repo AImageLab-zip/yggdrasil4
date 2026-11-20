@@ -35,8 +35,8 @@ const messages = defineMessages({
   },
   projects: { id: "admin.overview.projects", defaultMessage: "Projects" },
   online: { id: "admin.overview.online", defaultMessage: "Online now" },
-  jobs: { id: "admin.overview.jobs", defaultMessage: "Failed jobs, 24 h" },
-  email: { id: "admin.overview.email", defaultMessage: "Emails sent, 24 h" },
+  jobs: { id: "admin.overview.jobs", defaultMessage: "Failed jobs, 24\u00a0h" },
+  email: { id: "admin.overview.email", defaultMessage: "Emails sent, 24\u00a0h" },
   requests: { id: "admin.overview.requests", defaultMessage: "Project requests" },
   allRequests: { id: "admin.overview.allRequests", defaultMessage: "All requests" },
   noRequests: {
