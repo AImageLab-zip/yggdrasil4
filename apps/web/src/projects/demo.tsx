@@ -9,6 +9,7 @@ import { Presentation, UserPlus } from "lucide-react";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { api, type Schemas, unwrap } from "../api/client.ts";
 import { errorMessage } from "../errors.ts";
+import { toasts } from "../toasts.ts";
 import { nameOf } from "../upload/StudyAssignment.tsx";
 import { isVisitor, type Project, projectQuery, projectsQuery } from "./data.ts";
 import { usePublishedManifest } from "./manifest.ts";
@@ -30,6 +31,11 @@ const messages = defineMessages({
     defaultMessage: "Visitors see these annotations (not drafts), anonymously.",
   },
   encryptedName: { id: "demo.encryptedName", defaultMessage: "Encrypted name" },
+  demoOn: { id: "demo.on", defaultMessage: "Demo on: every demo account can open this project." },
+  demoOff: {
+    id: "demo.off",
+    defaultMessage: "Demo off: demo accounts no longer see this project.",
+  },
   choice: {
     id: "demo.choice",
     defaultMessage:
@@ -121,6 +127,13 @@ export function DemoChoice({ project }: { project: Project }) {
       ),
     onSuccess: (updated: Schemas["ProjectOut"]) => {
       queryClient.setQueryData(projectQuery(project.id).queryKey, updated);
+      toasts.add(
+        {
+          title: intl.formatMessage(updated.demo ? messages.demoOn : messages.demoOff),
+          tone: "ok",
+        },
+        { timeout: 5000 },
+      );
       return queryClient.invalidateQueries({ queryKey: projectsQuery.queryKey, exact: true });
     },
   });

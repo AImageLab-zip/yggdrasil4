@@ -7,7 +7,7 @@
  * the tasks whose annotations its visitors see.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Checkbox } from "@yggdrasil/ui";
+import { Button, Checkbox, Dialog, Modal } from "@yggdrasil/ui";
 import { KeyRound, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { Radio, RadioGroup } from "react-aria-components";
@@ -48,6 +48,18 @@ const messages = defineMessages({
       "Your app creates the project's key pair and signs its public key. An end-to-end encrypted project's private key reaches the server only wrapped to each member.",
   },
   create: { id: "wizard.keys.create", defaultMessage: "Create the project key" },
+  createE2e: { id: "wizard.keys.createE2e", defaultMessage: "Create an end-to-end key" },
+  createOpen: { id: "wizard.keys.createOpen", defaultMessage: "Create a server-held key" },
+  confirmOpenTitle: {
+    id: "wizard.keys.confirmOpenTitle",
+    defaultMessage: "Server encrypted, for good?",
+  },
+  confirmOpenText: {
+    id: "wizard.keys.confirmOpenText",
+    defaultMessage:
+      "The server keeps this project's key, so the operator can read everything in it. Public data only. This cannot be changed once the key exists.",
+  },
+  cancel: { id: "wizard.keys.cancel", defaultMessage: "Cancel" },
   readers: { id: "wizard.keys.readers", defaultMessage: "Who can read the data?" },
   e2e: { id: "wizard.keys.e2e", defaultMessage: "End-to-end encrypted" },
   e2eText: {
@@ -179,6 +191,8 @@ function ProjectKey({ wizard }: { wizard: WizardState }) {
   const queryClient = useQueryClient();
   const { project } = wizard;
   const [open, setOpen] = useState(false);
+  // The server-held choice is confirmed in a dialog before the key exists.
+  const [confirming, setConfirming] = useState(false);
   const escrow = useQuery({ ...escrowKeyQuery(project.id), enabled: project.epoch === 0 });
   const create = useMutation({
     mutationFn: () => keyProject(queryClient, project.id, { open }),
@@ -231,11 +245,39 @@ function ProjectKey({ wizard }: { wizard: WizardState }) {
             variant="primary"
             isDisabled={!wizard.declared}
             isPending={create.isPending}
-            onPress={() => create.mutate()}
+            onPress={() => (open ? setConfirming(true) : create.mutate())}
+            data-guide="project-key-create"
           >
             <KeyRound aria-hidden />
-            <FormattedMessage {...messages.create} />
+            <FormattedMessage
+              {...(!escrow.data
+                ? messages.create
+                : open
+                  ? messages.createOpen
+                  : messages.createE2e)}
+            />
           </Button>
+          <Modal isOpen={confirming} onOpenChange={setConfirming}>
+            <Dialog title={intl.formatMessage(messages.confirmOpenTitle)} role="alertdialog">
+              <p className="text-sm">
+                <FormattedMessage {...messages.confirmOpenText} />
+              </p>
+              <div className="flex justify-end gap-2">
+                <Button variant="ghost" onPress={() => setConfirming(false)}>
+                  <FormattedMessage {...messages.cancel} />
+                </Button>
+                <Button
+                  variant="primary"
+                  onPress={() => {
+                    setConfirming(false);
+                    create.mutate();
+                  }}
+                >
+                  <FormattedMessage {...messages.createOpen} />
+                </Button>
+              </div>
+            </Dialog>
+          </Modal>
         </div>
       )}
     </Section>

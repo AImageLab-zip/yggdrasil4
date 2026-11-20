@@ -80,7 +80,7 @@ test("a shell becomes an active project with a signed first manifest", async ({ 
 
   // Declarations, then the key.
   await goToStep(page, "keys", "Declarations and keys");
-  const create = page.getByRole("button", { name: "Create the project key" });
+  const create = page.locator('[data-guide="project-key-create"]');
   await expect(create).toBeDisabled();
   // React Aria checkboxes: the label takes the click for the visually hidden input.
   for (const name of [/only properly anonymized data/, /nobody can recover the data/]) {
@@ -186,7 +186,11 @@ test("a project made open before its key is open for good, and says so", async (
   await page.getByText(/Public data only: the server holds the key/).click();
   await expect(page.getByRole("radio", { name: open })).toBeChecked();
   await expectNoViolations(page);
-  await page.getByRole("button", { name: "Create the project key" }).click();
+  // The button names the outcome, and the server-held key is confirmed first.
+  await page.getByRole("button", { name: "Create a server-held key" }).click();
+  const confirm = page.getByRole("alertdialog", { name: "Server encrypted, for good?" });
+  await expectNoViolations(page);
+  await confirm.getByRole("button", { name: "Create a server-held key" }).click();
   await expect(page.locator('[data-guide="project-keyed"]')).toBeVisible();
   await expect(page.locator('[data-guide="project-open"]')).toContainText(
     "Not end-to-end encrypted",
@@ -237,7 +241,7 @@ test("the first version needs a site; ethics and tasks are warnings; upload expl
     await page.getByText(name).click();
   }
   await page.getByRole("button", { name: "Record declarations" }).click();
-  await page.getByRole("button", { name: "Create the project key" }).click();
+  await page.locator('[data-guide="project-key-create"]').click();
   await expect(page.locator('[data-guide="project-keyed"]')).toBeVisible();
 
   await goToStep(page, "review", "Review and publish");

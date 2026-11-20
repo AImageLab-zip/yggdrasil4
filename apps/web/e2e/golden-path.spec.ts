@@ -270,7 +270,7 @@ test("golden path: request, approve, set up, invite, upload, annotate, process",
       await requester.getByText(name).click();
     }
     await requester.getByRole("button", { name: "Record declarations" }).click();
-    await requester.getByRole("button", { name: "Create the project key" }).click();
+    await requester.locator('[data-guide="project-key-create"]').click();
     await expect(requester.locator('[data-guide="project-keyed"]')).toHaveText(
       "The project key exists.",
     );
