@@ -158,8 +158,8 @@ const en = {
         alt: "The Processors page: a registered lung segmentation processor with per-job access, and its job on a CT series, succeeded.",
       },
       export: {
-        name: "Export",
-        text: "An export worker the project trusts decrypts what an admin chooses into open formats such as DICOM SEG, NIfTI, nnU-Net and COCO, with a dataset card, behind a link that expires.",
+        name: "Release",
+        text: "An admin freezes a citable snapshot or releases a chosen part of the data: an export worker the project trusts decrypts it into open formats such as DICOM SEG, NIfTI, nnU-Net and COCO, with a dataset card, behind a link that expires.",
         alt: "The Export page: this server's export worker registered, and the form to choose patients, tasks and labels for a new export.",
       },
     },
@@ -402,8 +402,8 @@ const it: Dictionary = {
         alt: "La pagina Processori: un processore di segmentazione dei polmoni registrato con accesso per singolo job, e il suo job su una serie TC, completato.",
       },
       export: {
-        name: "Esporta",
-        text: "Un worker di esportazione di cui il progetto si fida decifra ciò che un amministratore sceglie in formati aperti come DICOM SEG, NIfTI, nnU-Net e COCO, con una dataset card, dietro un link che scade.",
+        name: "Rilascia",
+        text: "Un amministratore congela uno snapshot citabile o rilascia una parte scelta dei dati: un worker di esportazione di cui il progetto si fida la decifra in formati aperti come DICOM SEG, NIfTI, nnU-Net e COCO, con una dataset card, dietro un link che scade.",
         alt: "La pagina Esportazione: il worker di esportazione di questo server registrato, e il modulo per scegliere pazienti, attività ed etichette per una nuova esportazione.",
       },
     },
