@@ -73,8 +73,8 @@ export function appliedPreset(
 
 /**
  * The window presets as one dropdown of the Image group: its button shows the window on screen
- * (`W 400 L 40`), its menu the presets with their values, the one applied ticked. With no presets
- * for the modality there is no dropdown.
+ * (`W 400 L 40`), its menu the image's own window and the presets with their values, the one
+ * applied ticked. With no presets for the modality, the image's own window is the one entry.
  */
 export function WindowPresetButtons({
   presets,
@@ -94,7 +94,9 @@ export function WindowPresetButtons({
   readonly guide: string;
 }) {
   const intl = useIntl();
-  if (presets.length === 0) return null;
+  // Without presets (an MR, a radiograph) the dropdown still shows the window and goes back to
+  // the image's own; with neither (a colour picture) there is nothing to show.
+  if (presets.length === 0 && !shown) return null;
   const label = intl.formatMessage(names.group);
   const values = (window: ShownWindow) =>
     intl.formatMessage(windowValues, { width: window.width, center: window.center });

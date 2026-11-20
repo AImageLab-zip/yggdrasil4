@@ -87,6 +87,7 @@ import {
   type ShapeView,
   useShapeEditing,
 } from "./ShapeOverlay.tsx";
+import { type Slab, SlabButton } from "./Slab.tsx";
 import StackViewer from "./StackViewer.tsx";
 import {
   edgeLabels,
@@ -570,6 +571,7 @@ function VolumeViews({
   armed.current = annotationTool !== null;
   const [plane, setPlane] = useState<Plane>("axial");
   const [loadFailed, setLoadFailed] = useState(false);
+  const [slab, setSlab] = useState<Slab | null>(null);
   /** Every slice is in; DICOM slices keep streaming in after the views appear. */
   const [complete, setComplete] = useState(false);
   const [shapeViews, setShapeViews] = useState<ReadonlyMap<string, ShapeView>>(new Map());
@@ -1006,6 +1008,24 @@ function VolumeViews({
   }, [target.id, assets, read, layout, link, order, volumeIndex, canonical]);
 
   const ready = status.kind === "ready";
+  // The slab (a projection through a thickness) of the slice views, kept across layouts.
+  useEffect(() => {
+    const current = session.current;
+    if (!ready || !current) return;
+    const blend = slab
+      ? {
+          mip: Enums.BlendModes.MAXIMUM_INTENSITY_BLEND,
+          minip: Enums.BlendModes.MINIMUM_INTENSITY_BLEND,
+          mean: Enums.BlendModes.AVERAGE_INTENSITY_BLEND,
+        }[slab.mode]
+      : Enums.BlendModes.COMPOSITE;
+    for (const viewport of current.viewports.values()) {
+      viewport.setBlendMode(blend);
+      if (slab) viewport.setSlabThickness(slab.thickness);
+      else viewport.resetSlabThickness();
+      viewport.render();
+    }
+  }, [ready, slab]);
   // A load that failed is tried again by itself once the connection is back.
   const failedLoad = (status.kind === "error" && status.message === "failed") || loadFailed;
   useEffect(() => {
@@ -1361,6 +1381,7 @@ function VolumeViews({
                 onApply={applyPreset}
                 guide="volume"
               />
+              <SlabButton slab={slab} onChange={setSlab} />
               <InvertButton inverted={inverted} onChange={invert} guide="volume" />
             </>
           )}
