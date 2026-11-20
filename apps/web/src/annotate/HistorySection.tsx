@@ -32,6 +32,17 @@ import {
 } from "./history.ts";
 import type { AnnotationSession } from "./session.ts";
 
+/**
+ * A session not ended whose last heartbeat is older than this has no one working in it now (a
+ * closed tab, a crash): the server ends it after 30 minutes.
+ */
+const IDLE_MS = 3 * 60_000;
+
+/** Whether an open session has not been seen for a while. */
+export function idle(entry: { lastSeenAt: string; endedAt: string | null }, now = Date.now()) {
+  return entry.endedAt === null && now - Date.parse(entry.lastSeenAt) > IDLE_MS;
+}
+
 const messages = defineMessages({
   title: { id: "history.title", defaultMessage: "History" },
   loading: { id: "history.loading", defaultMessage: "Loading the history…" },
@@ -39,6 +50,12 @@ const messages = defineMessages({
   you: { id: "history.you", defaultMessage: "You" },
   someone: { id: "history.someone", defaultMessage: "Another member" },
   open: { id: "history.open", defaultMessage: "In progress" },
+  idle: { id: "history.idle", defaultMessage: "Idle" },
+  idleHint: {
+    id: "history.idleHint",
+    defaultMessage:
+      "No activity for a while: its tab was closed, or left. It ends after 30 minutes.",
+  },
   discarded: { id: "history.discarded", defaultMessage: "Deleted" },
   preview: { id: "history.preview", defaultMessage: "Preview" },
   hidePreview: { id: "history.hidePreview", defaultMessage: "Hide preview" },
@@ -205,11 +222,18 @@ export function HistorySection({
                     minutes: Math.max(1, Math.round(entry.activeSeconds / 60)),
                   })}
                 </span>
-                {entry.endedAt === null && (
-                  <Badge tone="info">
-                    <FormattedMessage {...messages.open} />
-                  </Badge>
-                )}
+                {entry.endedAt === null &&
+                  (idle(entry) ? (
+                    <Badge tone="ash" data-guide="history-idle">
+                      <span title={intl.formatMessage(messages.idleHint)}>
+                        <FormattedMessage {...messages.idle} />
+                      </span>
+                    </Badge>
+                  ) : (
+                    <Badge tone="info">
+                      <FormattedMessage {...messages.open} />
+                    </Badge>
+                  ))}
                 {entry.discardedAt !== null && (
                   <Badge tone="ash" data-guide="history-discarded">
                     <FormattedMessage {...messages.discarded} />

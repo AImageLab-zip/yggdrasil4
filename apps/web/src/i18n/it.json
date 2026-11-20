@@ -1688,6 +1688,8 @@
   "history.discarded": "Eliminata",
   "history.empty": "Nessuna sessione",
   "history.hidePreview": "Nascondi anteprima",
+  "history.idle": "Inattiva",
+  "history.idleHint": "Nessuna attività da un po’: la sua scheda è stata chiusa o lasciata. Termina dopo 30 minuti.",
   "history.keep": "Mantienila",
   "history.loading": "Caricamento della cronologia…",
   "history.open": "In corso",

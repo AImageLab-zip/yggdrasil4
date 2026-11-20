@@ -1688,6 +1688,8 @@
   "history.discarded": "Deleted",
   "history.empty": "No sessions yet",
   "history.hidePreview": "Hide preview",
+  "history.idle": "Idle",
+  "history.idleHint": "No activity for a while: its tab was closed, or left. It ends after 30 minutes.",
   "history.keep": "Keep it",
   "history.loading": "Loading the history…",
   "history.open": "In progress",
