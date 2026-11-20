@@ -2432,7 +2432,7 @@
   "processors.trigger.onUpload": "Si esegue al caricamento",
   "processors.unverifiedName": "Processore {entry} (non verificato)",
   "processorsPage.connections": "Connessioni",
-  "processorsPage.failed": "{count} non riusciti in 7 giorni",
+  "processorsPage.failed": "{count, plural, one {# non riuscito} other {# non riusciti}} in 7 giorni",
   "processorsPage.jobs": "Job",
   "processorsPage.loading": "Caricamento del progetto…",
   "processorsPage.notFound": "Progetto non trovato o accesso negato.",

@@ -39,7 +39,7 @@ const messages = defineMessages({
 
 const failedMessage = defineMessage<{ count: number }>({
   id: "processorsPage.failed",
-  defaultMessage: "{count} failed in 7 days",
+  defaultMessage: "{count, plural, one {# failed} other {# failed}} in 7 days",
 });
 
 /** The jobs tab's mark: the last week's failures, when there are any. */
