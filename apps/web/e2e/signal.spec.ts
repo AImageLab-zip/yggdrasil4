@@ -169,7 +169,9 @@ test("upload an ECG record, mark intervals and events, reload", async ({ page },
     const chooser = page.waitForEvent("filechooser");
     await page.locator('[data-guide="upload-choose-folder"]').click();
     await (await chooser).setFiles(root);
-    await expect(page.locator('[data-guide="upload-scan"]')).toContainText("3 files: 1 series");
+    await expect(page.locator('[data-guide="upload-scan"]')).toContainText(
+      "2 files, 1 left out: 1 series",
+    );
     const refused = page.locator('[data-guide="upload-rejected-reason"]');
     await expect(refused).toHaveCount(1);
     await expect(refused).toHaveAttribute("data-reason", "signal");

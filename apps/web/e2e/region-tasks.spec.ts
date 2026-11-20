@@ -405,8 +405,9 @@ test("opinions mode lists each box's region answers under it, read-only", async 
       "Submitted",
     );
   }
-  await expect(region(page, good).getByRole("radio", { name: "Cyst" })).toBeChecked();
-  await expect(region(page, bad).getByRole("radio", { name: "Solid" })).toBeChecked();
+  // Answers read as text.
+  await expect(region(page, good).locator('[data-guide="field-answer"]')).toHaveText("Cyst");
+  await expect(region(page, bad).locator('[data-guide="field-answer"]')).toHaveText("Solid");
   await expect(page.getByRole("button", { name: /^(Accept|Reject)$/ })).toHaveCount(0);
   const statuses = Object.fromEntries(
     (await project.annotationsOf({ task: "kind" }))

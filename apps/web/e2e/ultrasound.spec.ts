@@ -259,29 +259,34 @@ test("upload ultrasound stills and cine loops, play them, measure in the region,
     });
   });
 
-  await test.step("the DICOM cine plays at its frame time and steps between annotated frames", async () => {
+  await test.step("the DICOM cine plays at its frame time and steps through its frames", async () => {
     // The player plays outside annotation mode.
     await open(page, series.cine, false);
     const time = page.locator('[data-guide="video-time"]');
     await expect(time).toHaveText("0:00.000 / 0:02.000 · frame 1 of 20");
-    await expect(page.locator('[data-guide="video-rate-note"]')).toHaveText(
-      "Annotating 2 frames/s",
-    );
+    // In View mode nothing is annotated: no rate note, and Page Down jumps ten frames, as it
+    // does through any stack (annotation mode steps between annotated frames, below).
+    await expect(page.locator('[data-guide="video-rate-note"]')).toHaveCount(0);
     await expect(page.locator('[data-guide="stack-regions"] polygon')).toHaveCount(1);
     await expectFrame(page, series.cine, 0);
     await page.locator('[data-guide="workspace-viewer"]').hover();
     await page.keyboard.press("PageDown");
-    await expectFrame(page, series.cine, 5);
-    await expect(time).toHaveText("0:00.500 / 0:02.000 · frame 6 of 20");
+    await expectFrame(page, series.cine, 10);
+    await expect(time).toHaveText("0:01.000 / 0:02.000 · frame 11 of 20");
     await page.keyboard.press("ArrowDown");
-    await expectFrame(page, series.cine, 6);
+    await expectFrame(page, series.cine, 11);
     await page.keyboard.press("PageUp");
-    await expectFrame(page, series.cine, 5);
+    await expectFrame(page, series.cine, 1);
     await page.keyboard.press("ArrowRight");
-    await expectFrame(page, series.cine, 6);
+    await expectFrame(page, series.cine, 2);
     await page.keyboard.press("ArrowLeft");
-    await expectFrame(page, series.cine, 5);
+    await expectFrame(page, series.cine, 1);
     const play = page.locator('[data-guide="video-play"]');
+    // A short clip loops by default; without the loop it plays once and stops.
+    const loop = page.locator('[data-guide="video-loop"]');
+    await expect(loop).toHaveAttribute("aria-pressed", "true");
+    await loop.click();
+    await expect(loop).toHaveAttribute("aria-pressed", "false");
     await play.click();
     await expect.poll(() => viewerHook(page, series.cine).index()).toBeGreaterThan(8);
     // The loop stops on its last frame. Pausing with the button would race with that end: once
@@ -295,6 +300,10 @@ test("upload ultrasound stills and cine loops, play them, measure in the region,
 
   await test.step("a line in the scan region measures in millimetres; a mask on frame 6", async () => {
     await annotate(page);
+    // Annotation mode annotates the cine at the task's rate.
+    await expect(page.locator('[data-guide="video-rate-note"]')).toHaveText(
+      "Annotating 2 frames/s",
+    );
     await drawLine(page, series.cine);
     await expect
       .poll(async () => (await line(page)).measurements)
