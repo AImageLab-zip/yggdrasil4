@@ -63,8 +63,9 @@ export function projectPages(project: Project): ProjectPageKey[] {
     processors: data && manifest > 0,
     export: data && can(project, "data.export"),
     snapshots: data && can(project, "data.export") && manifest > 0,
-    // Edits after publishing go through the setup wizard too.
-    manifest: project.status === "active" && manifest > 0 && can(project, "manifest.edit"),
+    // Edits after publishing go through the setup wizard too; a read-only project keeps admin
+    // writes, an archived one shows its settings read-only (architecture §7).
+    manifest: data && manifest > 0 && can(project, "manifest.edit"),
     archive: data && manifest > 1,
   };
   return (Object.keys(shown) as ProjectPageKey[]).filter((key) => shown[key]);

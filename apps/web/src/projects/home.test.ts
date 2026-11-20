@@ -66,11 +66,13 @@ describe("the project's home", () => {
     ]);
   });
 
-  test("a read-only project offers no upload and no manifest edit", () => {
+  test("a read-only project offers no upload; its settings stay (admin writes are allowed)", () => {
     const pages = projectPages(project({ status: "read-only" }, ADMIN));
     expect(pages).not.toContain("upload");
-    expect(pages).not.toContain("manifest");
+    expect(pages).toContain("manifest");
     expect(pages).toContain("export");
+    // Archived: the settings open read-only, still reachable from the rail.
+    expect(projectPages(project({ status: "archived" }, ADMIN))).toContain("manifest");
   });
 
   test("before setup, admins set the project up and others only read key changes", () => {

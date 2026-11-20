@@ -32,6 +32,7 @@ import {
   ProjectUnavailable,
   projectUnavailable,
 } from "../projects/ProjectState.tsx";
+import { StatusNotice } from "../projects/StatusNotice.tsx";
 import { toasts } from "../toasts.ts";
 import { BasicsStep } from "../wizard/BasicsStep.tsx";
 import { manifestDiff } from "../wizard/diff.ts";
@@ -416,7 +417,7 @@ function writePanel(shown: boolean): void {
 }
 
 /** Settings' version state and its actions: edit, discard, publish. */
-function VersionActions({ wizard }: { wizard: WizardState }) {
+function VersionActions({ wizard, frozen }: { wizard: WizardState; frozen: boolean }) {
   const intl = useIntl();
   const version = wizard.project.manifestVersion ?? 0;
   const changes = useMemo(() => {
@@ -452,7 +453,7 @@ function VersionActions({ wizard }: { wizard: WizardState }) {
             {intl.formatMessage(publishLinkMessage, { version: version + 1 })}
           </Link>
         </>
-      ) : (
+      ) : frozen ? null : (
         <Button
           variant="primary"
           isDisabled={wizard.base === undefined}
@@ -489,7 +490,9 @@ function Wizard({ project, step }: { project: Project; step: StepId }) {
     problems: readonly DraftProblem[];
   } | null>(null);
   const stored = draft.data ?? null;
-  const editing = published && stored !== null;
+  // An archived project allows reads only (architecture §7): its settings open read-only.
+  const frozen = project.status === "archived";
+  const editing = published && stored !== null && !frozen;
   const readOnly = published && !editing;
   const base = published && opened.data ? opened.data.text : undefined;
   const text = stored
@@ -603,7 +606,7 @@ function Wizard({ project, step }: { project: Project; step: StepId }) {
           )}
         </div>
         {!published && <div className="flex-1" />}
-        {loaded && published && <VersionActions wizard={wizard} />}
+        {loaded && published && <VersionActions wizard={wizard} frozen={frozen} />}
         {loaded && <TemplateActions wizard={wizard} />}
         {published && (
           <Tooltip content={intl.formatMessage(messages.showManifest)}>
@@ -635,6 +638,7 @@ function Wizard({ project, step }: { project: Project; step: StepId }) {
           </Link>
         )}
       </header>
+      <StatusNotice project={project} className="rounded-none border-x-0 border-t-0" />
       <Failure error={draft.error ?? publishedText.error ?? opened.error ?? declared.error} />
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         {published ? (

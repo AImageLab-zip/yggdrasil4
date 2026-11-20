@@ -3367,6 +3367,8 @@
   "statsPage.intro": "Calcolate in questo browser. Nulla viene inviato.",
   "statsPage.loading": "Caricamento del progetto…",
   "statsPage.title": "Statistiche",
+  "statusNotice.archived": "Archiviato dall’operatore: tutto si può ancora vedere ed esportare; nulla si può modificare. Il lavoro svolto finora è conservato.",
+  "statusNotice.readOnly": "Sola lettura, impostata dall’operatore: visualizzazione, statistiche e rilasci funzionano, e gli admin possono ancora modificare impostazioni e membri; caricamento, annotazione e processori sono chiusi. Il lavoro svolto finora è conservato.",
   "syncState.conflicts": "Conflitto: scegli una versione nel pannello task.",
   "syncState.offline": "Offline. Le modifiche si sincronizzano al ritorno online.",
   "syncState.problem": "Alcune modifiche non sincronizzate.",

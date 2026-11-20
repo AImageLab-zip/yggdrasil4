@@ -3367,6 +3367,8 @@
   "statsPage.intro": "Computed in this browser. Nothing is sent.",
   "statsPage.loading": "Loading the project…",
   "statsPage.title": "Statistics",
+  "statusNotice.archived": "Archived by the operator: everything can still be viewed and exported; nothing can be changed. Work done so far is kept.",
+  "statusNotice.readOnly": "Read-only, set by the operator: viewing, statistics and releases work, and admins can still change settings and members; upload, annotation and processors are closed. Work done so far is kept.",
   "syncState.conflicts": "Conflict: pick a version in the task panel.",
   "syncState.offline": "Offline. Changes sync when back online.",
   "syncState.problem": "Some changes not synced.",

@@ -112,6 +112,7 @@ import { isVisitor, type Project, projectQuery, sitesQuery } from "../projects/d
 import { DemoBanner } from "../projects/demo.tsx";
 import { usePublishedManifest } from "../projects/manifest.ts";
 import { ProjectForgotten } from "../projects/ProjectForgotten.tsx";
+import { StatusNotice } from "../projects/StatusNotice.tsx";
 import { AccountMenu } from "../shell/Layout.tsx";
 import { AdjudicateButton } from "../workspace/AdjudicateButton.tsx";
 import { DerivedFrom, useDerivedNames } from "../workspace/DerivedFrom.tsx";
@@ -1569,7 +1570,16 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                           }
                         />
                       }
-                      notice={visitor && <DemoBanner project={project} />}
+                      notice={
+                        visitor ? (
+                          <DemoBanner project={project} />
+                        ) : (
+                          <StatusNotice
+                            project={project}
+                            className="rounded-none border-x-0 border-t-0"
+                          />
+                        )
+                      }
                       // Focus mode keeps where the work stands on screen.
                       focusStatus={
                         canWrite &&
