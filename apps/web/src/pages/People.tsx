@@ -11,7 +11,6 @@ import { useMediaQuery } from "@yggdrasil/viewer-shell";
 import { History, ListChecks, UserPlus, UserRoundPlus, Users } from "lucide-react";
 import { useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
-import { ApiError } from "../api/client.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
 import { Failure, InviteForm } from "../people/dialogs.tsx";
@@ -31,7 +30,11 @@ import { type Project, projectQuery } from "../projects/data.ts";
 import { joinRequestsQuery } from "../projects/demo.tsx";
 import { KeyNotice } from "../projects/KeyNotice.tsx";
 import { StatusBadge } from "../projects/ProjectBadges.tsx";
-import { ProjectForgotten } from "../projects/ProjectForgotten.tsx";
+import {
+  ProjectRestricted,
+  ProjectUnavailable,
+  projectUnavailable,
+} from "../projects/ProjectState.tsx";
 
 const route = getRouteApi("/app/keys/projects/$projectId/people");
 
@@ -186,15 +189,8 @@ export function PeoplePage() {
   const project = useQuery(projectQuery(projectId));
   const manages = !!project.data?.membership?.permissions.includes("members.manage");
 
-  if (project.error instanceof ApiError && project.error.status === 404) {
-    return (
-      <div className="mx-auto flex max-w-4xl flex-col gap-2">
-        <p role="alert" className="text-sm">
-          <FormattedMessage {...messages.notAdmin} />
-        </p>
-        <ProjectForgotten projectId={projectId} />
-      </div>
-    );
+  if (projectUnavailable(project.error)) {
+    return <ProjectUnavailable projectId={projectId} error={project.error} />;
   }
   if (project.isError) return <Failure error={project.error} />;
   if (!project.data) {
@@ -209,9 +205,10 @@ export function PeoplePage() {
       {manages ? (
         <Board project={project.data} />
       ) : (
-        <p role="alert" className="text-sm">
-          <FormattedMessage {...messages.notAdmin} />
-        </p>
+        <ProjectRestricted
+          projectId={projectId}
+          title={<FormattedMessage {...messages.notAdmin} />}
+        />
       )}
     </div>
   );

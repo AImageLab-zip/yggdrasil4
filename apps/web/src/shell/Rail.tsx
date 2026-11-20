@@ -412,11 +412,15 @@ function ConsoleNav({ collapsed }: { collapsed: boolean }) {
   );
 }
 
-/** The project of the page on screen, once it is known. */
-function useCurrentProject(): Project | undefined {
+/**
+ * The project of the page on screen, once it is known. Not in the console: its project pages
+ * read the console's own API, and a superadmin is rarely a member (the members' API answers 404).
+ */
+function useCurrentProject(inConsole: boolean): Project | undefined {
   const { projectId } = useParams({ strict: false });
-  const project = useQuery({ ...projectQuery(projectId ?? ""), enabled: !!projectId });
-  return projectId ? project.data : undefined;
+  const enabled = !!projectId && !inConsole;
+  const project = useQuery({ ...projectQuery(projectId ?? ""), enabled });
+  return enabled ? project.data : undefined;
 }
 
 export function Rail({
@@ -435,10 +439,10 @@ export function Rail({
 }) {
   const intl = useIntl();
   const { data: me } = useQuery(meQuery);
-  const project = useCurrentProject();
   const inConsole = useRouterState({
     select: (router) => /^\/admin(\/|$)/.test(router.location.pathname),
   });
+  const project = useCurrentProject(inConsole);
   const showConsole = inConsole && !!me?.isSuperadmin && !me.passkeyRequired;
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 px-2 py-3">

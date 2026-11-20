@@ -5,7 +5,6 @@ import { Button, cn } from "@yggdrasil/ui";
 import { ChevronRight, ShieldCheck } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
-import { ApiError } from "../api/client.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { projectRoleStep } from "../guides/generate.ts";
 import { TOURS } from "../guides/tours.ts";
@@ -28,7 +27,6 @@ import { alertMessages, KeyNotice } from "../projects/KeyNotice.tsx";
 import { DecryptedText, Failure, Opened } from "../projects/Opened.tsx";
 import { ProjectBadges } from "../projects/ProjectBadges.tsx";
 import { ProjectBanner } from "../projects/ProjectBanner.tsx";
-import { ProjectForgotten } from "../projects/ProjectForgotten.tsx";
 import {
   Card,
   ProgressCard,
@@ -38,6 +36,7 @@ import {
   SetUpNote,
   WorkspaceLink,
 } from "../projects/ProjectHome.tsx";
+import { ProjectUnavailable, projectUnavailable } from "../projects/ProjectState.tsx";
 
 const route = getRouteApi("/app/keys/projects/$projectId");
 
@@ -46,10 +45,6 @@ const messages = defineMessages({
   noAbout: {
     id: "project.noAbout",
     defaultMessage: "No protocol or notes yet.",
-  },
-  notFound: {
-    id: "project.notFound",
-    defaultMessage: "Project not found or no access.",
   },
   loading: { id: "project.loading", defaultMessage: "Loading the project…" },
   protocol: { id: "project.protocol", defaultMessage: "Protocol" },
@@ -344,15 +339,8 @@ export function ProjectPage() {
   );
   usePageGuide(tour, role && `project.${role}`);
 
-  if (project.error instanceof ApiError && project.error.status === 404) {
-    return (
-      <div className="mx-auto flex max-w-4xl flex-col gap-2">
-        <p role="alert" className="mx-auto max-w-3xl text-sm" data-guide="project-not-found">
-          <FormattedMessage {...messages.notFound} />
-        </p>
-        <ProjectForgotten projectId={projectId} />
-      </div>
-    );
+  if (projectUnavailable(project.error)) {
+    return <ProjectUnavailable projectId={projectId} error={project.error} />;
   }
   if (project.isError) return <Failure error={project.error} />;
   if (!project.data) {

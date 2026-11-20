@@ -8,6 +8,7 @@ import { defineMessages, FormattedMessage } from "react-intl";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
 import { type Project, type ProjectStatus, projectQuery } from "./data.ts";
+import { ProjectUnavailable, projectUnavailable } from "./ProjectState.tsx";
 
 const messages = defineMessages({
   title: { id: "setupFirst.title", defaultMessage: "Finish setup first" },
@@ -72,8 +73,13 @@ export function SetupFirst({ project }: { project: Project }) {
 /**
  * Wraps a project page that needs an active project's data and keys: while the project is in
  * `statuses` (by default `shell` or `keyed`), the page shows `SetupFirst` instead of failing on a
- * log that has no genesis record yet or on the API's `project-status` refusals. Errors (a 404)
- * go to the page, which handles them.
+ * log that has no genesis record yet or on the API's `project-status` refusals. A project the
+ * account cannot read (404, or no project ID: 422) shows `ProjectUnavailable` and the page never
+ * mounts; other errors go to the page, which handles them.
+ *
+ * The gate waits only for the first answer: the page's own `useQuery` fetches a failed query
+ * again when it mounts, and a query without data is `pending` while it fetches, so a gate that
+ * waited again would unmount the page and mount it again for ever (one request per round).
  */
 export function setupGated<P extends object>(
   Page: ComponentType<P>,
@@ -82,12 +88,15 @@ export function setupGated<P extends object>(
   function Gated(props: P) {
     const { projectId } = useParams({ strict: false }) as { projectId?: string };
     const project = useQuery({ ...projectQuery(projectId ?? ""), enabled: !!projectId });
-    if (projectId && project.isPending) {
+    if (projectId && project.isPending && !project.isFetched) {
       return (
         <p role="status" className="mx-auto max-w-3xl text-sm text-fg-muted">
           <FormattedMessage {...messages.loading} />
         </p>
       );
+    }
+    if (projectId && !project.data && projectUnavailable(project.error)) {
+      return <ProjectUnavailable projectId={projectId} error={project.error} />;
     }
     if (project.data && statuses.has(project.data.status)) {
       return <SetupFirst project={project.data} />;

@@ -6,7 +6,7 @@ export const messages = defineMessages({
   title: { id: "members.title", defaultMessage: "People" },
   notAdmin: {
     id: "members.notAdmin",
-    defaultMessage: "Admins only.",
+    defaultMessage: "Only admins open People",
   },
   loading: { id: "members.loading", defaultMessage: "Loading members…" },
   invite: { id: "members.invite", defaultMessage: "Invite" },

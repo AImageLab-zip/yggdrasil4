@@ -5,7 +5,7 @@ import { forgetProjectQuery } from "./trust.ts";
 const messages = defineMessages({
   forgotten: {
     id: "project.forgotten",
-    defaultMessage: "Local data for this project deleted; only verification markers are kept.",
+    defaultMessage: "This browser has deleted what it kept for this project.",
   },
 });
 
