@@ -1415,7 +1415,12 @@ export function TaskPanel({
         {drawing && (
           <TaskTools
             brush={brushTarget && { mode: labelmaps.tool ? labelmaps.brush.mode : null }}
-            onBrush={(mode) => brushShortcut(mode)?.run()}
+            // The toolbar's buttons choose a mode, radio-like: pressing the armed one keeps it
+            // (a label picked first arms the brush; Escape or the key puts it down).
+            onBrush={(mode) => {
+              if (labelmaps.tool && labelmaps.brush.mode === mode) return;
+              brushShortcut(mode)?.run();
+            }}
             interpolate={interpolates ? interpolate : null}
             shapeKinds={TOOL_KINDS.flatMap((kind) => {
               const target = toolTask(kind);
