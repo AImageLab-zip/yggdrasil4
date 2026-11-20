@@ -5,7 +5,8 @@
  */
 import type { AssetChange, AssetReview, PixelPreview } from "@yggdrasil/plugin-api";
 import type { ManifestModality, Structure } from "@yggdrasil/specs";
-import { Badge, Checkbox } from "@yggdrasil/ui";
+import { Checkbox, cn } from "@yggdrasil/ui";
+import { TriangleAlert } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import {
   defineMessage,
@@ -16,9 +17,10 @@ import {
   useIntl,
 } from "react-intl";
 import { errorMessage } from "../errors.ts";
+import type { Duplicate } from "./duplicates.ts";
 import { PixelTools } from "./PixelTools.tsx";
 import type { TextBox } from "./pixels.ts";
-import type { PlanPatient, PlanSeries, PlanStudy } from "./plan.ts";
+import { included, type PlanPatient, type PlanSeries, type PlanStudy } from "./plan.ts";
 import { assignmentName, MissingSeries, nameOf } from "./StudyAssignment.tsx";
 
 /** A series' review: running in its ingest worker, done, or failed. */
@@ -32,7 +34,7 @@ const messages = defineMessages({
   nothing: { id: "upload.review.nothing", defaultMessage: "Nothing to remove." },
   confirm: {
     id: "upload.review.confirm",
-    defaultMessage: "Pixels checked: nothing identifies the patient.",
+    defaultMessage: "I looked at the pixels: no name, date or face.",
   },
   confirmNeeded: {
     id: "upload.review.confirmNeeded",
@@ -73,6 +75,10 @@ const flagMessages: Record<string, MessageDescriptor> = defineMessages({
     id: "upload.review.flag.secondaryCapture",
     defaultMessage: "Screenshots often have burned-in text.",
   },
+  radiograph: {
+    id: "upload.review.flag.radiograph",
+    defaultMessage: "X-rays often carry a burned-in name, date or marker in a corner.",
+  },
   photo: {
     id: "upload.review.flag.photo",
     defaultMessage: "Photos may show faces or name tags.",
@@ -90,6 +96,35 @@ const flagMessages: Record<string, MessageDescriptor> = defineMessages({
     defaultMessage:
       "Surface scans may show a face or skin marks. Names, comments and header removed.",
   },
+});
+
+const duplicateMessages = {
+  copy: defineMessage<{ pseudonym: string }>({
+    id: "upload.review.duplicate.copy",
+    defaultMessage:
+      "Already in the project as {pseudonym}: left out. Include it only to upload a second copy.",
+  }),
+  resume: defineMessage<{ pseudonym: string }>({
+    id: "upload.review.duplicate.resume",
+    defaultMessage: "Partly in {pseudonym} already: only the missing files are sent.",
+  }),
+  similar: defineMessage<{ pseudonym: string }>({
+    id: "upload.review.duplicate.similar",
+    defaultMessage:
+      "{pseudonym} already has a series of this type with as many files. Check it is not the same.",
+  }),
+};
+
+const verdictMessage = defineMessage<{
+  files: number;
+  series: number;
+  pixels: number;
+  text: number;
+  failed: number;
+}>({
+  id: "upload.review.verdict",
+  defaultMessage:
+    "{files, plural, one {# file} other {# files}} in {series, plural, one {# series} other {# series}} · {pixels, plural, =0 {no pixel check needed} one {# series needs a pixel check} other {# series need a pixel check}} · {text, plural, =0 {no text left} one {# series with text left} other {# series with text left}}{failed, plural, =0 {} one { · # failed} other { · # failed}}",
 });
 
 const unknownFlagMessage = defineMessage<{ flag: string }>({
@@ -239,7 +274,7 @@ function FileChanges({ assets }: { readonly assets: readonly AssetReview[] }) {
       onToggle={(event) => setOpen(event.currentTarget.open)}
       data-guide="upload-review-files"
     >
-      <summary className="cursor-pointer rounded-control text-fg-muted outline-none focus-visible:focus-ring">
+      <summary className="min-h-6 cursor-pointer rounded-control py-0.5 text-fg-muted outline-none focus-visible:focus-ring">
         <FormattedMessage {...messages.files} />
       </summary>
       {open && (
@@ -278,6 +313,7 @@ export interface PixelServices {
 
 interface SeriesCardProps {
   readonly series: PlanSeries;
+  readonly duplicate: Duplicate | undefined;
   readonly review: SeriesReview | undefined;
   readonly entries: ReadonlyMap<string, ManifestModality>;
   readonly showProblems: boolean;
@@ -285,7 +321,15 @@ interface SeriesCardProps {
   readonly onChange: (update: (series: PlanSeries) => PlanSeries) => void;
 }
 
-function SeriesCard({ series, review, entries, showProblems, pixels, onChange }: SeriesCardProps) {
+function SeriesCard({
+  series,
+  duplicate,
+  review,
+  entries,
+  showProblems,
+  pixels,
+  onChange,
+}: SeriesCardProps) {
   const intl = useIntl();
   const { scanned } = series;
   const flagged = scanned.riskFlags.length > 0;
@@ -364,12 +408,31 @@ function SeriesCard({ series, review, entries, showProblems, pixels, onChange }:
           count: scanned.assets.length,
         })}
       </p>
+      {duplicate && (
+        <p
+          role="status"
+          className={cn(
+            "rounded-control p-2 text-sm",
+            duplicate.samePatient && duplicate.exact
+              ? "border border-line bg-subtle"
+              : "border border-warn/40 bg-warn/10",
+          )}
+          data-guide="upload-review-duplicate"
+        >
+          {intl.formatMessage(
+            duplicateMessages[
+              !duplicate.exact ? "similar" : duplicate.samePatient ? "resume" : "copy"
+            ],
+            { pseudonym: duplicate.pseudonym },
+          )}
+        </p>
+      )}
       {flagged && !series.excluded && (
         <div className="flex flex-col gap-2 rounded-control border border-warn/40 bg-warn/10 p-2">
           <ul className="flex flex-col gap-1 text-sm" data-guide="upload-review-flags">
             {scanned.riskFlags.map((flag) => (
               <li key={flag} className="flex flex-wrap items-center gap-2">
-                <Badge tone="warn">{flag}</Badge>
+                <TriangleAlert aria-hidden className="size-4 shrink-0 text-warn-fg" />
                 {flagMessage(intl, flag)}
               </li>
             ))}
@@ -417,6 +480,8 @@ export interface ReviewViewProps {
   readonly entries: ReadonlyMap<string, ManifestModality>;
   readonly structure: Structure | undefined;
   readonly showProblems: boolean;
+  /** Series the project may already hold, by plan key (`duplicates.ts`). */
+  readonly duplicates?: ReadonlyMap<string, Duplicate>;
   /** The pixel tools' services; without them, no series shows the tools. */
   readonly pixels?: PixelServices;
   readonly onChange: (patient: string, update: (patient: PlanPatient) => PlanPatient) => void;
@@ -428,6 +493,7 @@ export function ReviewView({
   entries,
   structure,
   showProblems,
+  duplicates,
   pixels,
   onChange,
 }: ReviewViewProps) {
@@ -447,8 +513,22 @@ export function ReviewView({
         ),
       }));
 
+  const all = patients.flatMap((patient) => patient.studies.flatMap(included));
+  const verdict = {
+    files: all.reduce((sum, { scanned }) => sum + scanned.assets.length, 0),
+    series: all.length,
+    pixels: all.filter((series) => series.scanned.riskFlags.length > 0 && !series.confirmed).length,
+    text: all.filter((series) => {
+      const review = reviews.get(series.key);
+      return review?.state === "done" && cleanedValues(review.assets).length > 0;
+    }).length,
+    failed: all.filter((series) => reviews.get(series.key)?.state === "failed").length,
+  };
   return (
     <div className="flex flex-col gap-4" data-guide="upload-review">
+      <p className="text-sm font-medium" data-guide="upload-review-verdict">
+        {intl.formatMessage(verdictMessage, verdict)}
+      </p>
       {patients
         .filter((patient) => patient.studies.length > 0)
         .map((patient) => (
@@ -469,6 +549,7 @@ export function ReviewView({
                     <SeriesCard
                       key={series.key}
                       series={series}
+                      duplicate={duplicates?.get(series.key)}
                       review={reviews.get(series.key)}
                       entries={entries}
                       showProblems={showProblems}

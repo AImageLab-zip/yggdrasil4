@@ -146,6 +146,9 @@ interface Target {
 async function put(target: Target, body: Uint8Array<ArrayBuffer>, signal?: AbortSignal) {
   const { url, headers } = target;
   const response = await fetch(url, { method: "PUT", body, headers: { ...headers }, signal });
+  // Read the (empty or short) answer to its end: a body left unread is cancelled, which browsers
+  // log as an aborted request although the object was stored, and Deno reports as a leak.
+  await response.arrayBuffer().catch(() => undefined);
   if (!response.ok) {
     throw new TransferError(response.status, `storage answered ${response.status}`);
   }

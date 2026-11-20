@@ -142,7 +142,7 @@ for (const how of ["reload", "crash"] as const) {
     stage = "after";
     await unlockHere(next);
     await expect(next.locator('[data-guide="upload-notice"]')).toContainText(
-      "An upload is incomplete.",
+      "Kept in this browser only.",
     );
     const status = next.locator('[data-guide="upload-status"]');
     await expect(status).toHaveAttribute("data-phase", "stopped");

@@ -298,6 +298,13 @@ const RISK_MODALITIES: Readonly<Record<string, string>> = {
   SC: "secondary-capture",
   OT: "secondary-capture",
   XC: "photo",
+  // Projection radiographs: a name, a date or a side marker is often burned into a corner.
+  CR: "radiograph",
+  DX: "radiograph",
+  MG: "radiograph",
+  RF: "radiograph",
+  XA: "radiograph",
+  IO: "radiograph",
   // Whole-slide images: the label and overview instances are left out at ingest, but
   // handwriting or a label inside the scanned area stays in the tiles.
   SM: "slide",

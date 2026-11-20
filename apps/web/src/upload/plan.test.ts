@@ -8,6 +8,7 @@ import {
   applyMapping,
   effectiveForm,
   fixPseudonyms,
+  matchResume,
   mergeMapping,
   type PlanSeries,
   planFromScan,
@@ -399,5 +400,47 @@ describe("generated pseudonyms", () => {
     expect(
       pseudonyms(withGeneratedPseudonyms(fixed, fresh, new Map(), undefined, "Bologna")),
     ).toEqual(pseudonyms(renumbered));
+  });
+});
+
+describe("resuming a stopped upload", () => {
+  const kept = planFromScan([series("a", "P1", "s1"), series("b", "P2", "s1")]);
+
+  it("takes the same files, and waits for every series", () => {
+    expect(
+      matchResume(kept, planFromScan([series("a", "P1", "s1"), series("b", "P2", "s1")], kept)),
+    ).toEqual({
+      foreign: 0,
+      missing: 0,
+      total: 2,
+    });
+    expect(matchResume(kept, planFromScan([series("a", "P1", "s1")], kept))).toEqual({
+      foreign: 0,
+      missing: 1,
+      total: 2,
+    });
+  });
+
+  it("refuses other files, and files that changed", () => {
+    expect(matchResume(kept, planFromScan([series("c", "P3", "s1")], kept)).foreign).toBe(1);
+    const changed = { ...series("a", "P1", "s1") };
+    const bigger = { ...changed, scanned: { ...changed.scanned, bytes: 2 } };
+    expect(matchResume(kept, planFromScan([bigger, series("b", "P2", "s1")], kept)).foreign).toBe(
+      1,
+    );
+  });
+
+  it("keeps a confirmed series confirmed when its files come back", () => {
+    const flagged = planFromScan([series("a", "P1", "s1", ["photo"])]);
+    const confirmed = flagged.map((patient) => ({
+      ...patient,
+      studies: patient.studies.map((study) => ({
+        ...study,
+        series: study.series.map((item) => ({ ...item, confirmed: true })),
+      })),
+    }));
+    expect(
+      unconfirmedSeries(planFromScan([series("a", "P1", "s1", ["photo"])], confirmed)),
+    ).toEqual([]);
   });
 });

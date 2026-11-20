@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { decodeKept, encodeKept, keptUploadSaver } from "./resume.ts";
+import { decodeKept, encodeKept, keptUploadSaver, sourceOf } from "./resume.ts";
 import { UploadRun } from "./run.ts";
 
 const PROJECT = "01890a5d-ac96-774b-bcce-b302099a8057";
@@ -34,6 +34,27 @@ describe("kept uploads", () => {
     expect(decodeKept(null)).toBeUndefined();
     expect(decodeKept("{")).toBeUndefined();
     expect(decodeKept(JSON.stringify({ v: 2 }))).toBeUndefined();
+  });
+
+  it("keep when the upload started and what was picked", () => {
+    const kept = decodeKept(
+      encodeKept({
+        siteId: undefined,
+        patients: [],
+        mapping: new Map(),
+        run: new UploadRun(),
+        startedAt: "2026-11-20T09:41:00.000Z",
+        source: { name: "LIDC-IDRI-0001", files: 133 },
+      }),
+    );
+    expect(kept?.startedAt).toBe("2026-11-20T09:41:00.000Z");
+    expect(kept?.source).toEqual({ name: "LIDC-IDRI-0001", files: 133 });
+    expect(sourceOf([{ path: "LIDC/1.dcm" }, { path: "LIDC/a/2.dcm" }])).toEqual({
+      name: "LIDC",
+      files: 2,
+    });
+    expect(sourceOf([{ path: "a.png" }, { path: "b.png" }])).toEqual({ name: "a.png", files: 2 });
+    expect(sourceOf([])).toBeUndefined();
   });
 
   it("save one write at a time, the last state winning, until stopped", async () => {
