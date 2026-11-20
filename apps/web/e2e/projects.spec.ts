@@ -762,7 +762,9 @@ test("Ada annotates from her queue: autosave, reload, a closed tab's draft, subm
   await expectNoViolations(page);
   // Nothing else in her scope needs the finding.
   await page.locator('[data-guide="next-item"]').click();
-  await expect(page.locator('[data-guide="queue-empty"]')).toContainText("Nothing left in your queue.");
+  await expect(page.locator('[data-guide="queue-empty"]')).toContainText(
+    "Nothing left in your queue.",
+  );
   await context.close();
 
   // Bruno, an admin, sees her answers in opinions mode, read-only: nobody accepts or rejects.
@@ -775,10 +777,11 @@ test("Ada annotates from her queue: autosave, reload, a closed tab's draft, subm
   await expect(items).toHaveCount(2);
   const findingItem = items.filter({ hasText: "Finding" });
   await expect(findingItem.locator('[data-guide="review-author"]')).toHaveText(ADA);
-  await expect(findingItem.getByRole("radio", { name: "Lesion" })).toBeChecked();
-  await expect(items.filter({ hasText: "Lesion description" }).getByRole("textbox")).toHaveValue(
-    "Hyperdense lesion, 12 mm",
-  );
+  // Opinions show answers as text.
+  await expect(findingItem.locator('[data-guide="field-answer"]')).toHaveText("Lesion");
+  await expect(
+    items.filter({ hasText: "Lesion description" }).locator('[data-guide="field-answer"]'),
+  ).toHaveText("Hyperdense lesion, 12 mm");
   await expect(findingItem.locator('[data-guide="annotation-status"]')).toHaveText("Submitted");
   await expect(findingItem.getByRole("button", { name: /^(Accept|Reject)$/ })).toHaveCount(0);
   await expectNoViolations(bruno);

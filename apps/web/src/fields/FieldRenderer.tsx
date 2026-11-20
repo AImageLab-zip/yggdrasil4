@@ -67,6 +67,11 @@ export interface FieldRendererProps {
    * disabled, for a type without one.
    */
   asText?: boolean;
+  /**
+   * With `asText`, the field's name for assistive technology only: where the host already heads
+   * the answer with it (an opinion's card).
+   */
+  hiddenLabels?: boolean;
   className?: string;
 }
 
@@ -87,6 +92,7 @@ export function FieldRenderer({
   showMissing = false,
   disabled,
   asText = false,
+  hiddenLabels = false,
   className,
 }: FieldRendererProps) {
   const intl = useIntl();
@@ -119,7 +125,7 @@ export function FieldRenderer({
           const invalid = problem && problem.code !== "required";
           return (
             <dl key={field.id} data-guide={`field-${field.id}`} className="flex flex-col gap-0.5">
-              <dt className="text-xs font-medium text-fg">{label}</dt>
+              <dt className={hiddenLabels ? "sr-only" : "text-xs font-medium text-fg"}>{label}</dt>
               <dd className="min-w-0 text-sm break-words" data-guide="field-answer">
                 {value === undefined ? (
                   <span className="text-fg-muted">{intl.formatMessage(messages.noAnswer)}</span>

@@ -371,7 +371,8 @@ export function ConsensusCard({
         values={{ [task.id]: body }}
         onChange={() => {}}
         registry={registry}
-        disabled
+        asText
+        hiddenLabels
         density="compact"
       />
     ) : null;

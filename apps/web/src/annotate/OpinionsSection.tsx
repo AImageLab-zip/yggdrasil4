@@ -227,7 +227,9 @@ export function OpinionsSection({
             values={{ [task.id]: item.body }}
             onChange={() => {}}
             registry={registry}
-            disabled
+            // One line: the answer as text, under the card's task name.
+            asText
+            hiddenLabels
             density="compact"
           />
         )}
