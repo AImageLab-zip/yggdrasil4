@@ -22,6 +22,7 @@ export type ProjectAction = "workspace" | "setup";
 
 /** Whether the project holds data the workspace opens. */
 export function hasData(project: Project): boolean {
+  if (needsSetup(project)) return false;
   return (
     project.status === "active" || project.status === "read-only" || project.status === "archived"
   );
@@ -30,11 +31,19 @@ export function hasData(project: Project): boolean {
 const can = (project: Project, permission: Schemas["Permission"]) =>
   !!project.membership?.permissions.includes(permission);
 
+/**
+ * Whether the project still needs its setup: before activation, or active with no published
+ * manifest (the key activates a project, architecture §4, before the wizard's last step).
+ */
+export function needsSetup(project: Pick<Project, "status" | "manifestVersion">): boolean {
+  if (project.status === "shell" || project.status === "keyed") return true;
+  return project.status === "active" && !project.manifestVersion;
+}
+
 /** The main action the member may take, if any. */
 export function primaryAction(project: Project): ProjectAction | null {
+  if (needsSetup(project) && can(project, "manifest.edit")) return "setup";
   if (hasData(project)) return "workspace";
-  if ((project.status === "shell" || project.status === "keyed") && can(project, "manifest.edit"))
-    return "setup";
   return null;
 }
 
@@ -49,8 +58,8 @@ export function projectPages(project: Project): ProjectPageKey[] {
       can(project, "data.upload"),
     statistics: data && manifest > 0,
     members: can(project, "members.manage"),
-    // The signed key history and the audit log, for every member.
-    keyChanges: !!project.membership,
+    // The signed key history and the audit log, for every member, once the key exists.
+    keyChanges: !!project.membership && project.status !== "shell",
     processors: data && manifest > 0,
     export: data && can(project, "data.export"),
     snapshots: data && can(project, "data.export") && manifest > 0,

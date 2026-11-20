@@ -21,7 +21,8 @@ import { GuideProvider } from "./guides/GuideContext.tsx";
 import { KeyGate } from "./keys/KeyGate.tsx";
 import { parsePeopleSearch } from "./people/search.ts";
 import { parseJobsSearch } from "./processors/search.ts";
-import type { ProjectStatus } from "./projects/data.ts";
+import type { Project } from "./projects/data.ts";
+import type { GatedPage } from "./projects/SetupFirst.tsx";
 import { parseReleasesSearch } from "./releases/search.ts";
 import { Layout } from "./shell/Layout.tsx";
 import { MaintenanceBanner } from "./shell/MaintenanceBanner.tsx";
@@ -40,16 +41,21 @@ import { STATUS_FILTERS, type StatusFilter } from "./workspace/work.ts";
 function gatedPage<K extends string>(
   load: () => Promise<Record<K, ComponentType>>,
   name: K,
-  statuses?: ReadonlySet<ProjectStatus>,
+  page: GatedPage,
+  waits?: (project: Pick<Project, "status">) => boolean,
 ) {
   return lazyRouteComponent(async () => {
     // The gate imports the project data module, which the entry chunk must not load eagerly.
-    const [{ setupGated }, page] = await Promise.all([import("./projects/SetupFirst.tsx"), load()]);
-    return { [name]: setupGated(page[name], statuses) } as Record<K, ComponentType>;
+    const [{ setupGated }, loaded] = await Promise.all([
+      import("./projects/SetupFirst.tsx"),
+      load(),
+    ]);
+    return { [name]: setupGated(loaded[name], page, waits) } as Record<K, ComponentType>;
   }, name);
 }
 
-const SHELL: ReadonlySet<ProjectStatus> = new Set(["shell"]);
+/** Key changes need a genesis record only: they wait while the project is a shell. */
+const shell = (project: Pick<Project, "status">) => project.status === "shell";
 
 export interface RouterContext {
   queryClient: QueryClient;
@@ -188,7 +194,7 @@ const processorsRoute = createRoute({
   path: "projects/$projectId/processors",
   validateSearch: parseJobsSearch,
 
-  component: gatedPage(() => import("./pages/Processors.tsx"), "ProcessorsPage"),
+  component: gatedPage(() => import("./pages/Processors.tsx"), "ProcessorsPage", "processors"),
 });
 
 /**
@@ -201,7 +207,7 @@ const releasesRoute = createRoute({
   getParentRoute: () => keysRoute,
   path: "projects/$projectId/releases",
   validateSearch: parseReleasesSearch,
-  component: gatedPage(() => import("./pages/Releases.tsx"), "ReleasesPage"),
+  component: gatedPage(() => import("./pages/Releases.tsx"), "ReleasesPage", "releases"),
 });
 
 /** The former Export page's address: the Releases page. */
@@ -239,7 +245,7 @@ const statisticsRoute = createRoute({
   getParentRoute: () => keysRoute,
   path: "projects/$projectId/statistics",
   validateSearch: parseStatsSearch,
-  component: gatedPage(() => import("./pages/Statistics.tsx"), "StatisticsPage"),
+  component: gatedPage(() => import("./pages/Statistics.tsx"), "StatisticsPage", "statistics"),
 });
 
 /** A project's key changes, for every member. */
@@ -247,7 +253,12 @@ const keyChangesRoute = createRoute({
   staticData: { title: "keyChanges" },
   getParentRoute: () => keysRoute,
   path: "projects/$projectId/key-changes",
-  component: gatedPage(() => import("./pages/KeyChanges.tsx"), "KeyChangesPage", SHELL),
+  component: gatedPage(
+    () => import("./pages/KeyChanges.tsx"),
+    "KeyChangesPage",
+    "keyChanges",
+    shell,
+  ),
 });
 
 /** The former Archive page's address: the Releases page's archive. */
@@ -310,7 +321,7 @@ const workspaceRoute = createRoute({
       ...(typeof search.site === "string" && search.site !== "" && { site: search.site }),
     };
   },
-  component: gatedPage(() => import("./pages/Workspace.tsx"), "WorkspacePage"),
+  component: gatedPage(() => import("./pages/Workspace.tsx"), "WorkspacePage", "workspace"),
 });
 
 /** A second reading in the address: its target and the tasks (IDs) that read it again. */
@@ -327,7 +338,7 @@ const uploadRoute = createRoute({
   staticData: { title: "upload" },
   getParentRoute: () => keysRoute,
   path: "projects/$projectId/upload",
-  component: gatedPage(() => import("./pages/Upload.tsx"), "UploadPage"),
+  component: gatedPage(() => import("./pages/Upload.tsx"), "UploadPage", "upload"),
 });
 
 const projectSetupRoute = createRoute({

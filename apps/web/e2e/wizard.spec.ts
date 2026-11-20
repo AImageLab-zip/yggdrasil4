@@ -482,9 +482,14 @@ test("a shell shows its setup and members only; other pages say to finish setup 
   }
   for (const path of ["export", "workspace", "upload", "statistics", "key-changes"]) {
     await page.goto(`/projects/${project.id}/${path}`);
-    await expect(page.getByRole("heading", { name: "Finish setup first" })).toBeVisible();
+    await expect(page.locator('[data-guide="setup-first"] h1')).toContainText("once");
+    await expect(page.locator('[data-guide="activation-checklist"]')).toBeVisible();
     await expect(page.getByText("log was not verified")).toHaveCount(0);
   }
+  await page.goto(`/projects/${project.id}/upload`);
+  await expect(
+    page.getByRole("heading", { name: "Upload opens once setup is finished" }),
+  ).toBeVisible();
   await page.getByRole("link", { name: "Set up the project" }).click();
   await expect(page.getByRole("heading", { name: `Set up ${project.title}` })).toBeVisible();
   await page.goto(`/projects/${project.id}/members`);

@@ -11,7 +11,7 @@ import { queryOptions, useQueries } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { api, type Schemas, unwrap } from "../api/client.ts";
 import type { Project } from "./data.ts";
-import { hasData } from "./home.ts";
+import { hasData, needsSetup } from "./home.ts";
 import { keyReviewQuery } from "./members.ts";
 import { progressQuery } from "./progress.ts";
 
@@ -65,11 +65,9 @@ async function limited<T>(task: () => Promise<T>): Promise<T> {
 const can = (project: Project, permission: Schemas["Permission"]) =>
   !!project.membership?.permissions.includes(permission);
 
-/** Shell and keyed projects are set up by their admins in the wizard. */
+/** Projects that still need their setup are set up by their admins in the wizard. */
 export function canSetUp(project: Project): boolean {
-  return (
-    (project.status === "shell" || project.status === "keyed") && can(project, "manifest.edit")
-  );
+  return needsSetup(project) && can(project, "manifest.edit");
 }
 
 /** The projects asked about: members' ones, most recently changed first, at most `limit`. */
