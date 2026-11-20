@@ -2250,6 +2250,7 @@
   "processors.panel.newTokenText": "Il token attuale smette di funzionare subito.",
   "processors.panel.noKey": "Non ha la chiave attuale: job rifiutati.",
   "processors.panel.none": "Nessun processore registrato.",
+  "processors.panel.noneMember": "Gli amministratori del progetto li aggiungono e li registrano.",
   "processors.panel.noneNext": "Aggiungi una voce in Impostazioni, poi registralo.",
   "processors.panel.notInManifest": "Non più nel manifest",
   "processors.panel.register": "Registra un processore",
@@ -4631,6 +4632,5 @@
   "workspace.worklist.study": "Studio {number}",
   "workspace.worklist.to": "{field} a",
   "workspace.worklist.unreadable": "{count, plural, one {# record nascosto} other {# record nascosti}} (non verificati).",
-  "workspace.worklist.yes": "Sì",
-  "processors.panel.noneMember": "Gli amministratori del progetto li aggiungono e li registrano."
+  "workspace.worklist.yes": "Sì"
 }
