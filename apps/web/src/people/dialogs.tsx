@@ -306,7 +306,9 @@ export function InviteDialog({
             }
           />
           {role === "annotator" && <FlagsField value={flags} onChange={setFlags} />}
-          {role !== "admin" && <SiteField projectId={projectId} value={siteId} onChange={setSiteId} />}
+          {role !== "admin" && (
+            <SiteField projectId={projectId} value={siteId} onChange={setSiteId} />
+          )}
           <Failure error={send.error} />
           <Actions onCancel={() => setOpen(false)}>
             <Button type="submit" variant="primary" isPending={send.isPending}>
