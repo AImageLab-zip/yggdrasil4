@@ -13,6 +13,7 @@ import { meQuery } from "../auth/session.ts";
 import { projectIndexQuery } from "../data/sync.ts";
 import { errorMessage } from "../errors.ts";
 import { exportsQuery } from "../export/api.ts";
+import { DateTime } from "../i18n/DateTime.tsx";
 import { processorsQuery } from "../processors/api.ts";
 import { snapshotsQuery } from "../snapshots/api.ts";
 import type { Project } from "./data.ts";
@@ -582,10 +583,7 @@ export function ReadersCard({ project, className }: { project: Project; classNam
                     </td>
                   ))}
                   <td className={cn(TD, "text-fg-muted")}>
-                    {intl.formatDate(reader.lastActive, {
-                      dateStyle: "medium",
-                      timeStyle: "short",
-                    })}
+                    <DateTime value={reader.lastActive} mode="relative" />
                   </td>
                 </tr>
               );

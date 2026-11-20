@@ -24,6 +24,7 @@ import type { KeyChange } from "../crypto/trust.ts";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
+import { DateTime } from "../i18n/DateTime.tsx";
 import { AuditLog } from "../projects/AuditLog.tsx";
 import { projectKeysQuery, projectQuery } from "../projects/data.ts";
 import { KeyHistory } from "../projects/KeyHistory.tsx";
@@ -198,9 +199,7 @@ function Changes({ projectId, names }: { projectId: string; names: ReadonlyMap<s
                 data-kind={change.kind}
               >
                 <td className="px-3 py-2 whitespace-nowrap text-fg-muted">
-                  {change.loggedAt
-                    ? intl.formatDate(change.loggedAt, { dateStyle: "medium", timeStyle: "short" })
-                    : "—"}
+                  {change.loggedAt ? <DateTime value={change.loggedAt} /> : "—"}
                 </td>
                 <td className="px-3 py-2">
                   <FormattedMessage

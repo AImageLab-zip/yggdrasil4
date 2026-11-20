@@ -13,6 +13,7 @@ import {
 } from "react-intl";
 import type { KeyChange } from "../crypto/service.ts";
 import { errorMessage } from "../errors.ts";
+import { formatDateTime } from "../i18n/DateTime.tsx";
 import { alertMessages } from "./KeyNotice.tsx";
 import { roleMessages } from "./ProjectBadges.tsx";
 import { keyHistoryQuery } from "./trust.ts";
@@ -185,10 +186,7 @@ export function KeyHistory({
                     <FormattedMessage
                       {...loggedMessage}
                       values={{
-                        date: intl.formatDate(change.loggedAt, {
-                          dateStyle: "medium",
-                          timeStyle: "short",
-                        }),
+                        date: formatDateTime(intl, change.loggedAt),
                       }}
                     />
                   </>
@@ -223,7 +221,7 @@ export function TrustResets({
             <FormattedMessage
               {...resetMessage}
               values={{
-                date: intl.formatDate(reset.at, { dateStyle: "medium", timeStyle: "short" }),
+                date: formatDateTime(intl, reset.at),
                 admin: reset.adminEmail ?? nameOf(names, reset.adminId),
                 head: reset.head,
               }}

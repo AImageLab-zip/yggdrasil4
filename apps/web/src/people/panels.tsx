@@ -40,6 +40,7 @@ import { useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { TaskAssignments } from "../annotate/Assignments.tsx";
 import { meQuery } from "../auth/session.ts";
+import { DateTime } from "../i18n/DateTime.tsx";
 import { type Project, type ProjectKeys, projectKeysQuery } from "../projects/data.ts";
 import { dismissJoinRequest, joinRequestsQuery } from "../projects/demo.tsx";
 import { KeyHistory } from "../projects/KeyHistory.tsx";
@@ -394,7 +395,7 @@ export function PeopleBoard({
                   />
                 </Cell>
                 <Cell className="py-2 align-middle whitespace-nowrap text-fg-muted max-xl:hidden">
-                  {intl.formatDate(member.createdAt, { dateStyle: "medium" })}
+                  <DateTime value={member.createdAt} mode="date" />
                 </Cell>
                 <Cell className="py-2 pe-2 text-end align-middle">
                   <MenuTrigger>
@@ -605,7 +606,7 @@ export function JoinRequests({ projectId }: { projectId: string }) {
                 </Cell>
                 <Cell className="align-middle">{row.email}</Cell>
                 <Cell className="align-middle whitespace-nowrap">
-                  {intl.formatDate(row.requestedAt, { dateStyle: "medium" })}
+                  <DateTime value={row.requestedAt} mode="date" />
                 </Cell>
                 <Cell className="align-middle">
                   <div className="flex flex-wrap justify-end gap-1">

@@ -7,6 +7,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Button, Cell, Column, Row, Table, TableBody, TableHeader } from "@yggdrasil/ui";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { meQuery } from "../auth/session.ts";
+import { DateTime } from "../i18n/DateTime.tsx";
 import { auditQuery } from "./data.ts";
 import { membersQuery } from "./members.ts";
 import { DecryptedText, Failure, Opened } from "./Opened.tsx";
@@ -62,7 +63,7 @@ export function AuditLog({
             <Row id={event.id}>
               <Cell className="font-mono text-xs text-fg-muted">{event.seq}</Cell>
               <Cell className="whitespace-nowrap">
-                {intl.formatDate(event.occurredAt, { dateStyle: "medium", timeStyle: "short" })}
+                <DateTime value={event.occurredAt} />
               </Cell>
               <Cell className="font-mono text-xs">{event.action}</Cell>
               <Cell>
