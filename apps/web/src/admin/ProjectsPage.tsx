@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import {
   Cell,
   Column,
@@ -12,7 +12,7 @@ import {
   TableHeader,
   TextField,
 } from "@yggdrasil/ui";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { SortDescriptor } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { errorMessage } from "../errors.ts";
@@ -30,6 +30,8 @@ import { formatBytes } from "./format.ts";
 import { Pager, usePageSize } from "./Pager.tsx";
 import { NewProjectButton } from "./RequestPage.tsx";
 import { useSettled } from "./UsersPage.tsx";
+
+const route = getRouteApi("/app/admin/projects");
 
 const messages = defineMessages({
   heading: { id: "admin.projects.heading", defaultMessage: "Projects" },
@@ -113,12 +115,31 @@ function StorageCell({ project }: { project: AdminProject }) {
 export function AdminProjectsPage() {
   usePageGuide(TOURS["console.projects"], "console");
   const intl = useIntl();
-  const [text, setText] = useState("");
-  const [status, setStatus] = useState<ProjectStatus | "all">("all");
-  const [sort, setSort] = useState<SortDescriptor>({ column: "title", direction: "ascending" });
+  // Filter and order live in the address, so Back from a project keeps them.
+  const search = route.useSearch();
+  const navigate = useNavigate({ from: "/admin/projects" });
+  const [text, setText] = useState(search.q ?? "");
+  const status = (search.status ?? "all") as ProjectStatus | "all";
+  const sort: SortDescriptor = {
+    column: search.sort ?? "title",
+    direction: search.dir === "desc" ? "descending" : "ascending",
+  };
+  const setSearch = (next: Partial<Record<"q" | "status" | "sort" | "dir", string>>) =>
+    void navigate({ search: (prev) => ({ ...prev, ...next }), replace: true });
+  const setStatus = (value: ProjectStatus | "all") =>
+    setSearch({ status: value === "all" ? undefined : value });
+  const setSort = (value: SortDescriptor) =>
+    setSearch({
+      sort: value.column === "title" ? undefined : String(value.column),
+      dir: value.direction === "descending" ? "desc" : undefined,
+    });
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = usePageSize("projects");
   const settled = useSettled(text, SEARCH_DELAY_MS);
+  const shownQuery = search.q ?? "";
+  useEffect(() => {
+    if (settled !== shownQuery) setSearch({ q: settled || undefined });
+  });
   // A new filter, order or page size starts again from the first page.
   const view = {
     pageSize,

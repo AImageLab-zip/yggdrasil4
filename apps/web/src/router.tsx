@@ -479,10 +479,26 @@ const adminIndexRoute = createRoute({
   component: lazyRouteComponent(() => import("./admin/OverviewPage.tsx"), "AdminOverviewPage"),
 });
 
+/**
+ * Validates a console list's search parameters: the named text values (at most 200 characters),
+ * so a reload, a link or Back from a detail page keeps the filter, order and tab.
+ */
+function textSearch<K extends string>(...keys: K[]) {
+  return (search: Record<string, unknown>): Partial<Record<K, string>> => {
+    const kept: Partial<Record<K, string>> = {};
+    for (const key of keys) {
+      const value = search[key];
+      if (typeof value === "string" && value) kept[key] = value.slice(0, 200);
+    }
+    return kept;
+  };
+}
+
 const adminProjectsRoute = createRoute({
   staticData: { title: "consoleProjects" },
   getParentRoute: () => adminRoute,
   path: "projects",
+  validateSearch: textSearch("q", "status", "sort", "dir"),
   component: lazyRouteComponent(() => import("./admin/ProjectsPage.tsx"), "AdminProjectsPage"),
 });
 
@@ -490,6 +506,7 @@ const adminProjectRoute = createRoute({
   staticData: { title: "consoleProject" },
   getParentRoute: () => adminRoute,
   path: "projects/$projectId",
+  validateSearch: textSearch("tab"),
   component: lazyRouteComponent(() => import("./admin/ProjectPage.tsx"), "AdminProjectPage"),
 });
 
@@ -584,6 +601,7 @@ const adminUsersRoute = createRoute({
   staticData: { title: "users" },
   getParentRoute: () => adminRoute,
   path: "users",
+  validateSearch: textSearch("q", "status"),
   component: lazyRouteComponent(() => import("./admin/UsersPage.tsx"), "AdminUsersPage"),
 });
 
@@ -607,6 +625,7 @@ const adminProcessorsRoute = createRoute({
   staticData: { title: "catalogProcessors" },
   getParentRoute: () => adminRoute,
   path: "processors",
+  validateSearch: textSearch("q", "show"),
   component: lazyRouteComponent(() => import("./admin/ProcessorsPage.tsx"), "AdminProcessorsPage"),
 });
 

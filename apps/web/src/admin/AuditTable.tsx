@@ -3,9 +3,10 @@
  * as text; an event that has one says so.
  */
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { Badge, Button, Cell, Column, Row, Table, TableBody, TableHeader } from "@yggdrasil/ui";
 import { Download, LockKeyhole } from "lucide-react";
-import { defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { errorMessage } from "../errors.ts";
 import { toasts } from "../toasts.ts";
 import { actorQuery, downloadAuditExport } from "./data.ts";
@@ -38,12 +39,63 @@ export interface AuditRow {
   readonly hasReason: boolean;
 }
 
+const verifiedMessage = defineMessage<{ events: number }>({
+  id: "admin.audit.verified",
+  defaultMessage: "Chain verified: {events, plural, one {# event} other {# events}}.",
+});
+
+const brokenMessage = defineMessage<{ seq: number }>({
+  id: "admin.audit.broken",
+  defaultMessage: "The chain does not verify: broken at event {seq, number}.",
+});
+
+/**
+ * The last 8 hex digits of an ID: a UUIDv7 begins with its timestamp, so its first digits say
+ * when, not which.
+ */
+export function shortId(id: string): string {
+  return id.replaceAll("-", "").slice(-8);
+}
+
 function ShortId({ id }: { id: string }) {
   return (
     <span className="font-mono text-xs" title={id}>
-      {id.slice(0, 8)}
+      {shortId(id)}
     </span>
   );
+}
+
+const linkClass =
+  "rounded-control underline-offset-2 outline-none hover:underline focus-visible:focus-ring";
+
+/** An event's object: an account by its email, a project or request as a link, else its ID. */
+function EventObject({
+  action,
+  id,
+  names,
+}: {
+  action: string;
+  id: string;
+  names: ReadonlyMap<string, string>;
+}) {
+  if (action.startsWith("user.")) return <Actor id={id} names={names} />;
+  const named = names.get(id);
+  if (named) return named;
+  if (action.startsWith("project-request.")) {
+    return (
+      <Link to="/admin/requests/$requestId" params={{ requestId: id }} className={linkClass}>
+        <ShortId id={id} />
+      </Link>
+    );
+  }
+  if (action.startsWith("project.")) {
+    return (
+      <Link to="/admin/projects/$projectId" params={{ projectId: id }} className={linkClass}>
+        <ShortId id={id} />
+      </Link>
+    );
+  }
+  return <ShortId id={id} />;
 }
 
 /** The actor's name when known (members, processors), else the account's email, else its ID. */
@@ -102,11 +154,8 @@ export function AuditTable({
                   )}
                 </Cell>
                 <Cell>
-                  {event.objectId === null ? null : event.action.startsWith("user.") ? (
-                    // An account: named by its email, like actors.
-                    <Actor id={event.objectId} names={names} />
-                  ) : (
-                    (names.get(event.objectId) ?? <ShortId id={event.objectId} />)
+                  {event.objectId !== null && (
+                    <EventObject action={event.action} id={event.objectId} names={names} />
                   )}
                 </Cell>
                 <Cell>
@@ -145,6 +194,7 @@ export function ExportButton({
     mutationFn: () => downloadAuditExport(projectId),
     onError: (error) => toasts.add({ title: errorMessage(intl, error), tone: "error" }),
   });
+  const result = download.data;
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Button
@@ -158,6 +208,17 @@ export function ExportButton({
       {!compact && (
         <span className="text-xs text-fg-muted">
           <FormattedMessage {...messages.exportText} />
+        </span>
+      )}
+      {result && (
+        <span
+          role="status"
+          className={`text-xs ${result.verified ? "text-ok-fg" : "font-medium text-error-fg"}`}
+          data-guide="console-audit-verified"
+        >
+          {result.verified
+            ? intl.formatMessage(verifiedMessage, { events: result.events })
+            : intl.formatMessage(brokenMessage, { seq: result.brokenAt ?? 0 })}
         </span>
       )}
     </div>

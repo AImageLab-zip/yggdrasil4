@@ -1,5 +1,5 @@
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { getRouteApi } from "@tanstack/react-router";
+import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import {
   Badge,
   Button,
@@ -29,7 +29,7 @@ import { TOURS } from "../guides/tours.ts";
 import { AccessBadge } from "../processors/ProcessorBadges.tsx";
 import { DemoBadge } from "../projects/demo.tsx";
 import { EncryptionBadge, RoleName, StatusBadge } from "../projects/ProjectBadges.tsx";
-import { AuditTable, ExportButton } from "./AuditTable.tsx";
+import { AuditTable, ExportButton, shortId } from "./AuditTable.tsx";
 import { ConsolePage } from "./ConsolePage.tsx";
 import { BarList, DailyColumns, fillDays, lastDays, StatTile } from "./charts.tsx";
 import {
@@ -43,6 +43,8 @@ import { ProjectActions } from "./ProjectActions.tsx";
 import { membershipStates } from "./UserPage.tsx";
 
 const route = getRouteApi("/app/admin/projects/$projectId");
+
+const TABS = ["usage", "members", "processors", "audit"] as const;
 
 const messages = defineMessages({
   back: { id: "admin.project.back", defaultMessage: "Projects" },
@@ -411,7 +413,7 @@ function Members({ project }: { project: AdminProjectDetail }) {
                 {member.siteId
                   ? (sites.get(member.siteId) ?? (
                       <span className="font-mono text-xs" title={member.siteId}>
-                        {member.siteId.slice(0, 8)}
+                        {shortId(member.siteId)}
                       </span>
                     ))
                   : intl.formatMessage(messages.allSites)}
@@ -434,7 +436,7 @@ function Members({ project }: { project: AdminProjectDetail }) {
 function Processors({ project }: { project: AdminProjectDetail }) {
   const intl = useIntl();
   const never = intl.formatMessage(messages.never);
-  const names = new Map(project.processors.map((p) => [p.id, p.name ?? p.id.slice(0, 8)]));
+  const names = new Map(project.processors.map((p) => [p.id, p.name ?? shortId(p.id)]));
   return (
     <div className="flex flex-col gap-6">
       <div className="overflow-x-auto">
@@ -462,7 +464,7 @@ function Processors({ project }: { project: AdminProjectDetail }) {
                 <Row id={processor.id}>
                   <Cell>
                     <div className="flex flex-col">
-                      <span>{processor.name ?? processor.id.slice(0, 8)}</span>
+                      <span>{processor.name ?? shortId(processor.id)}</span>
                       {processor.version && (
                         <span className="font-mono text-xs text-fg-muted">{processor.version}</span>
                       )}
@@ -512,10 +514,10 @@ function Processors({ project }: { project: AdminProjectDetail }) {
                 <Row id={job.id}>
                   <Cell>
                     <span className="font-mono text-xs" title={job.id}>
-                      {job.id.slice(0, 8)}
+                      {shortId(job.id)}
                     </span>
                   </Cell>
-                  <Cell>{names.get(job.processorId) ?? job.processorId.slice(0, 8)}</Cell>
+                  <Cell>{names.get(job.processorId) ?? shortId(job.processorId)}</Cell>
                   <Cell>
                     <Badge
                       tone={
@@ -552,7 +554,7 @@ function Audit({ project }: { project: AdminProjectDetail }) {
   const names = useMemo(() => {
     const map = new Map<string, string>([[project.id, project.slug]]);
     for (const member of project.members) map.set(member.userId, member.email);
-    for (const p of project.processors) map.set(p.id, p.name ?? p.id.slice(0, 8));
+    for (const p of project.processors) map.set(p.id, p.name ?? shortId(p.id));
     for (const site of project.sites) map.set(site.id, site.name);
     return map;
   }, [project]);
@@ -627,6 +629,10 @@ export function AdminProjectPage() {
   usePageGuide(TOURS["console.project"]);
   const intl = useIntl();
   const { projectId } = route.useParams();
+  // The tab is in the address: reload and Back keep it, and a tab can be linked.
+  const { tab: wanted } = route.useSearch();
+  const tab = TABS.find((name) => name === wanted) ?? "usage";
+  const navigate = useNavigate({ from: "/admin/projects/$projectId" });
   const [days, setDays] = useState<number>(90);
   const detail = useQuery({
     ...adminProjectQuery(projectId, days),
@@ -705,7 +711,16 @@ export function AdminProjectPage() {
       }
       guide="console-project"
     >
-      <Tabs className="flex min-h-0 flex-1 flex-col rounded-panel border border-line bg-surface px-3 pt-1">
+      <Tabs
+        selectedKey={tab}
+        onSelectionChange={(key) =>
+          void navigate({
+            search: { tab: key === "usage" ? undefined : String(key) },
+            replace: true,
+          })
+        }
+        className="flex min-h-0 flex-1 flex-col rounded-panel border border-line bg-surface px-3 pt-1"
+      >
         <TabList aria-label={intl.formatMessage(messages.sections)}>
           <Tab id="usage" data-guide="console-tab-usage">
             <FormattedMessage {...messages.usage} />

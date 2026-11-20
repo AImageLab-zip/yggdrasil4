@@ -7,6 +7,7 @@
  * Withdrawn entries are hidden unless asked for, and can then be deleted for good.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import { Badge, Button, EmptyState, Select, SelectItem, TextArea, TextField } from "@yggdrasil/ui";
 import { Ban, FileUp, Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
@@ -45,6 +46,8 @@ import { formatWhen } from "./format.ts";
 import { ActionDialog, Failure, Footer } from "./ProjectActions.tsx";
 
 const IMAGE = /^[A-Za-z0-9][A-Za-z0-9._/:-]*@sha256:[0-9a-f]{64}$/;
+
+const route = getRouteApi("/app/admin/processors");
 
 const messages = defineMessages({
   heading: { id: "admin.catalog.heading", defaultMessage: "Processors" },
@@ -240,6 +243,19 @@ function AddDialog({ parsed, close }: { parsed: ParsedDescriptor; close: () => v
   );
 }
 
+/** "Name version" of a catalog entry, for the dialogs that act on it. */
+function EntryName({ entry }: { entry: AdminCatalogEntry }) {
+  const intl = useIntl();
+  const { descriptor } = entry;
+  const name = typeof descriptor.name === "string" ? descriptor.name : "?";
+  const version = typeof descriptor.version === "string" ? descriptor.version : "?";
+  return (
+    <p className="text-sm font-medium break-words" data-guide="catalog-entry-name">
+      {intl.formatMessage(describedMessage, { name, version })}
+    </p>
+  );
+}
+
 function EditDialog({ entry, close }: { entry: AdminCatalogEntry; close: () => void }) {
   const intl = useIntl();
   const queryClient = useQueryClient();
@@ -262,6 +278,7 @@ function EditDialog({ entry, close }: { entry: AdminCatalogEntry; close: () => v
       close={close}
       guide="catalog-edit-dialog"
     >
+      <EntryName entry={entry} />
       <FieldsForm form={form} />
       <Failure error={change.error} />
       <Footer close={close}>
@@ -279,12 +296,22 @@ function EditDialog({ entry, close }: { entry: AdminCatalogEntry; close: () => v
   );
 }
 
-function WithdrawDialog({ entry, close }: { entry: AdminCatalogEntry; close: () => void }) {
+function WithdrawDialog({
+  entry,
+  close,
+  onWithdrawn,
+}: {
+  entry: AdminCatalogEntry;
+  close: () => void;
+  /** The entry left the default view: show it where it went. */
+  onWithdrawn: () => void;
+}) {
   const intl = useIntl();
   const queryClient = useQueryClient();
   const withdraw = useMutation({
     mutationFn: () => withdrawCatalogEntry(queryClient, entry.id),
     onSuccess: () => {
+      onWithdrawn();
       toasts.add(
         { title: intl.formatMessage(messages.withdrawnToast), tone: "ok" },
         { timeout: 5000 },
@@ -300,6 +327,7 @@ function WithdrawDialog({ entry, close }: { entry: AdminCatalogEntry; close: () 
       guide="catalog-withdraw-dialog"
       alert
     >
+      <EntryName entry={entry} />
       <p className="text-sm">
         <FormattedMessage {...messages.withdrawText} />
       </p>
@@ -339,6 +367,7 @@ function DeleteDialog({ entry, close }: { entry: AdminCatalogEntry; close: () =>
       guide="catalog-delete-dialog"
       alert
     >
+      <EntryName entry={entry} />
       <p className="text-sm">
         <FormattedMessage {...messages.deleteText} />
       </p>
@@ -458,8 +487,19 @@ export function AdminProcessorsPage() {
   const catalog = useQuery(adminCatalogQuery);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [text, setText] = useState("");
-  const [show, setShow] = useState<CatalogShow>("offered");
+  // Filter and view live in the address (reload, links).
+  const search = route.useSearch();
+  const navigate = useNavigate({ from: "/admin/processors" });
+  const text = search.q ?? "";
+  const setText = (q: string) =>
+    void navigate({ search: (prev) => ({ ...prev, q: q || undefined }), replace: true });
+  const show: CatalogShow =
+    search.show === "withdrawn" || search.show === "all" ? search.show : "offered";
+  const setShow = (value: CatalogShow) =>
+    void navigate({
+      search: (prev) => ({ ...prev, show: value === "offered" ? undefined : value }),
+      replace: true,
+    });
   const entries = catalog.data ?? [];
   const shown = filterCatalog(entries, text, show);
 
@@ -571,7 +611,13 @@ export function AdminProcessorsPage() {
       {dialog?.kind === "add" && <AddDialog parsed={dialog.parsed} close={() => setDialog(null)} />}
       {dialog?.kind === "edit" && <EditDialog entry={dialog.entry} close={() => setDialog(null)} />}
       {dialog?.kind === "withdraw" && (
-        <WithdrawDialog entry={dialog.entry} close={() => setDialog(null)} />
+        <WithdrawDialog
+          entry={dialog.entry}
+          close={() => setDialog(null)}
+          onWithdrawn={() => {
+            if (show === "offered") setShow("all");
+          }}
+        />
       )}
       {dialog?.kind === "delete" && (
         <DeleteDialog entry={dialog.entry} close={() => setDialog(null)} />

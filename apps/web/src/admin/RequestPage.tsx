@@ -15,6 +15,7 @@ import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
 import { toasts } from "../toasts.ts";
+import { shortId } from "./AuditTable.tsx";
 import { ConsolePage, Panel } from "./ConsolePage.tsx";
 import {
   actorQuery,
@@ -579,7 +580,7 @@ export function AdminRequestPage() {
                   {request.handledBy
                     ? intl.formatMessage(handledBy, {
                         when: when(request.handledAt),
-                        who: actor.data ?? request.handledBy.slice(0, 8),
+                        who: actor.data ?? shortId(request.handledBy),
                       })
                     : when(request.handledAt)}
                 </Fact>

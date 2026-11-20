@@ -1,5 +1,5 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import {
   Badge,
   Button,
@@ -23,6 +23,8 @@ import { ConsolePage, Panel, STICKY_HEADER, Toolbar } from "./ConsolePage.tsx";
 import { type AdminUser, adminUsersQuery, type UserStatus } from "./data.ts";
 import { formatWhen } from "./format.ts";
 import { TermsNotice } from "./TermsNotice.tsx";
+
+const route = getRouteApi("/app/admin/users");
 
 const messages = defineMessages({
   heading: { id: "admin.users.heading", defaultMessage: "Users" },
@@ -109,9 +111,23 @@ export function useSettled<T>(value: T, delay: number): T {
 export function AdminUsersPage() {
   usePageGuide(TOURS["console.users"]);
   const intl = useIntl();
-  const [text, setText] = useState("");
-  const [status, setStatus] = useState<UserStatus | "all">("all");
+  // Search and filter live in the address, so Back from an account keeps them.
+  const search = route.useSearch();
+  const navigate = useNavigate({ from: "/admin/users" });
+  const [text, setText] = useState(search.q ?? "");
+  const status = (search.status ?? "all") as UserStatus | "all";
+  const setStatus = (value: UserStatus | "all") =>
+    void navigate({
+      search: (prev) => ({ ...prev, status: value === "all" ? undefined : value }),
+      replace: true,
+    });
   const email = useSettled(text, SEARCH_DELAY_MS);
+  const shownQuery = search.q ?? "";
+  useEffect(() => {
+    if (email !== shownQuery) {
+      void navigate({ search: (prev) => ({ ...prev, q: email || undefined }), replace: true });
+    }
+  });
   const users = useInfiniteQuery(adminUsersQuery({ email, status }));
   const rows = users.data?.pages.flat() ?? [];
   const never = intl.formatMessage(messages.never);

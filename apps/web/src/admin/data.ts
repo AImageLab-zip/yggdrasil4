@@ -277,7 +277,30 @@ export async function deleteProject(
  * plaintext audit metadata and no patient data, so it goes through a Blob URL like a manifest
  * export (architecture §4.7).
  */
-export async function downloadAuditExport(projectId?: string): Promise<void> {
+/** The export's last line: whether the chain verified, over how many events. */
+export interface ChainVerification {
+  readonly events: number;
+  readonly verified: boolean;
+  readonly brokenAt: number | null;
+}
+
+/** The `end` record of an NDJSON chain export, or null when the text has none. */
+export function exportVerification(text: string): ChainVerification | null {
+  const last = text.trimEnd().split("\n").at(-1);
+  try {
+    const end = JSON.parse(last ?? "") as Record<string, unknown>;
+    if (end.type !== "end" || typeof end.events !== "number") return null;
+    return {
+      events: end.events,
+      verified: end.verified === true,
+      brokenAt: typeof end.brokenAt === "number" ? end.brokenAt : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function downloadAuditExport(projectId?: string): Promise<ChainVerification | null> {
   const result = await api.GET("/v1/admin/audit/export", {
     params: { query: projectId ? { project: projectId } : {} },
     parseAs: "blob",
@@ -286,7 +309,8 @@ export async function downloadAuditExport(projectId?: string): Promise<void> {
   const disposition = result.response.headers.get("Content-Disposition") ?? "";
   const name =
     /filename="?([^";]+)"?/.exec(disposition)?.[1] ?? `audit-${projectId ?? "instance"}.ndjson`;
-  const url = URL.createObjectURL(result.data as Blob);
+  const blob = result.data as Blob;
+  const url = URL.createObjectURL(blob);
   try {
     const link = document.createElement("a");
     link.href = url;
@@ -295,6 +319,8 @@ export async function downloadAuditExport(projectId?: string): Promise<void> {
   } finally {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
+  // The server verified the chain while writing it; say so on the page, not only in the file.
+  return exportVerification(await blob.text());
 }
 
 // Project requests (spec §13 requests inbox).
