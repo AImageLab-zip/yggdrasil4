@@ -192,7 +192,7 @@ test("a superadmin suspends, reinstates and resets an account", async ({ page })
 
   await consoleNav(page, "Users").click();
   await expect(page.getByRole("heading", { name: "Users" })).toBeVisible();
-  await page.getByRole("searchbox", { name: "Search by email" }).fill(email);
+  await page.getByRole("searchbox", { name: "Search by name or email" }).fill(email);
   const row = page.locator('[data-guide="console-user-row"]');
   await expect(row).toHaveCount(1);
   await expect(row).toContainText("Set up");
@@ -273,7 +273,7 @@ test("a superadmin suspends, reinstates and resets an account", async ({ page })
 
   // A superadmin cannot act on their own account here.
   await consoleNav(page, "Users").click();
-  await page.getByRole("searchbox", { name: "Search by email" }).fill(superadmin);
+  await page.getByRole("searchbox", { name: "Search by name or email" }).fill(superadmin);
   await page
     .locator('[data-guide="console-user-row"]')
     .getByRole("link", { name: superadmin })

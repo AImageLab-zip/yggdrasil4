@@ -539,7 +539,11 @@ async def test_the_requester_gets_a_copy_of_the_request(
 # --- Users ------------------------------------------------------------------------------------
 
 
-async def test_users_are_searched_by_email(superadmin: httpx2.AsyncClient, sign_in: SignIn) -> None:
+async def test_users_are_searched_by_email(
+    superadmin: httpx2.AsyncClient,
+    sign_in: SignIn,
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
     tag = uuid.uuid4().hex[:8]
     _, first = await sign_in(f"ana.{tag}@example.org")
     _, second = await sign_in(f"bo_{tag}@example.org")
@@ -551,6 +555,16 @@ async def test_users_are_searched_by_email(superadmin: httpx2.AsyncClient, sign_
     underscore = (await superadmin.get("/v1/admin/users", params={"email": f"_{tag}"})).json()
     assert [u["id"] for u in underscore] == [second["user"]["id"]]
     assert (await superadmin.get("/v1/admin/users", params={"email": "%"})).json() == []
+    # The same field finds a name.
+    async with sessionmaker() as db:
+        await db.execute(
+            update(User)
+            .where(User.id == uuid.UUID(first["user"]["id"]))
+            .values(given_name="Ana", family_name=f"Quintero{tag}")
+        )
+        await db.commit()
+    by_name = (await superadmin.get("/v1/admin/users", params={"email": f"quintero{tag}"})).json()
+    assert [u["id"] for u in by_name] == [first["user"]["id"]]
 
     row = next(u for u in found if u["id"] == first["user"]["id"])
     assert row | {"createdAt": None, "lastSignInAt": None} == {

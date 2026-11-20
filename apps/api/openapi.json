@@ -14431,7 +14431,7 @@
                 "type": "null"
               }
             ],
-            "description": "Granting: the account's email, typed by the superadmin (422 `confirmation-mismatch`).",
+            "description": "Granting: the account's email, typed by the superadmin (422 `email-mismatch`).",
             "title": "Confirmemail"
           },
           "superadmin": {
@@ -18057,11 +18057,11 @@
     },
     "/v1/admin/users": {
       "get": {
-        "description": "Accounts by ID, optionally searched by email (case-insensitive substring).",
+        "description": "Accounts by ID, optionally searched by email or name (case-insensitive substring).",
         "operationId": "admin_list_users",
         "parameters": [
           {
-            "description": "Only accounts whose email contains this text.",
+            "description": "Only accounts whose email, given name or family name contains this text (the console's one search field).",
             "in": "query",
             "name": "email",
             "required": false,
@@ -18075,7 +18075,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Only accounts whose email contains this text.",
+              "description": "Only accounts whose email, given name or family name contains this text (the console's one search field).",
               "title": "Email"
             }
           },

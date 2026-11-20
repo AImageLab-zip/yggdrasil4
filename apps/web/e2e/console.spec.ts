@@ -286,7 +286,7 @@ async function unreadCount(page: Page): Promise<number> {
 /** The console page of the account `email`. */
 async function openUser(page: Page, email: string): Promise<void> {
   await page.goto("/admin/users");
-  await page.getByRole("searchbox", { name: "Search by email" }).fill(email);
+  await page.getByRole("searchbox", { name: "Search by name or email" }).fill(email);
   await page.locator('[data-guide="console-user-row"]').getByRole("link", { name: email }).click();
   await expect(page.getByRole("heading", { name: email })).toBeVisible();
 }
@@ -425,7 +425,7 @@ test("an account never used is deleted, one that signed in is not", async ({ pag
   await dialog.getByRole("button", { name: "Delete account" }).click();
   await expect(page.getByText("Account deleted.")).toBeVisible();
   await expect(page).toHaveURL("/admin/users");
-  await page.getByRole("searchbox", { name: "Search by email" }).fill(mistaken);
+  await page.getByRole("searchbox", { name: "Search by name or email" }).fill(mistaken);
   await expect(page.getByText("No accounts match.")).toBeVisible();
 
   // The instance chain records it.

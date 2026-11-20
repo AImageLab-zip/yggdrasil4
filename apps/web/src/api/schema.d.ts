@@ -700,7 +700,7 @@ export interface paths {
         };
         /**
          * List Users
-         * @description Accounts by ID, optionally searched by email (case-insensitive substring).
+         * @description Accounts by ID, optionally searched by email or name (case-insensitive substring).
          */
         get: operations["admin_list_users"];
         put?: never;
@@ -11465,7 +11465,7 @@ export interface components {
             assertion?: components["schemas"]["PasskeyAssertion"] | null;
             /**
              * Confirmemail
-             * @description Granting: the account's email, typed by the superadmin (422 `confirmation-mismatch`).
+             * @description Granting: the account's email, typed by the superadmin (422 `email-mismatch`).
              */
             confirmEmail?: string | null;
             /**
@@ -13668,7 +13668,7 @@ export interface operations {
     admin_list_users: {
         parameters: {
             query?: {
-                /** @description Only accounts whose email contains this text. */
+                /** @description Only accounts whose email, given name or family name contains this text (the console's one search field). */
                 email?: string | null;
                 /** @description Only accounts in this status. */
                 status?: components["schemas"]["UserStatus"] | null;

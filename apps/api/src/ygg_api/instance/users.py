@@ -41,7 +41,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -194,17 +194,28 @@ async def list_users(
     db: Session,
     email: Annotated[
         str | None,
-        Query(max_length=254, description="Only accounts whose email contains this text."),
+        Query(
+            max_length=254,
+            description="Only accounts whose email, given name or family name contains this text "
+            "(the console's one search field).",
+        ),
     ] = None,
     status: Annotated[UserStatus | None, Query(description="Only accounts in this status.")] = None,
     tier: Annotated[AccountTier | None, Query(description="Only accounts of this tier.")] = None,
     after: Annotated[uuid.UUID | None, Query(description="Return accounts after this ID.")] = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
 ) -> list[AdminUser]:
-    """Accounts by ID, optionally searched by email (case-insensitive substring)."""
+    """Accounts by ID, optionally searched by email or name (case-insensitive substring)."""
     query = select(*_columns()).order_by(User.id).limit(limit)
     if email:
-        query = query.where(User.email.contains(email.strip().lower(), autoescape=True))
+        text = email.strip().lower()
+        query = query.where(
+            or_(
+                User.email.contains(text, autoescape=True),
+                func.lower(User.given_name).contains(text, autoescape=True),
+                func.lower(User.family_name).contains(text, autoescape=True),
+            )
+        )
     if status is not None:
         query = query.where(User.status == status)
     if tier is not None:
