@@ -222,6 +222,11 @@
   line-height: 1.25rem;
 }
 
+/* Without a title, the close button sits on the description's first line: room for it. */
+.ygg-guide .driver-popover-title[style*="none"] + .driver-popover-description {
+  padding-inline-end: 1.5rem;
+}
+
 .ygg-guide .driver-popover-description p + p {
   margin-top: 0.5rem;
 }

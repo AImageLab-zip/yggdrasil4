@@ -75,9 +75,11 @@ export function presentSteps(
 }
 
 function driveSteps(steps: readonly GuideStep[]): DriveStep[] {
-  return presentSteps(steps).map(({ step, element }) => ({
+  return presentSteps(steps).map(({ step, element }, index) => ({
     element,
     popover: {
+      // No disabled "Previous" on the first step.
+      ...(index === 0 && { showButtons: ["next", "close"] as const }),
       ...(step.title && { title: escapeHtml(step.title) }),
       description: step.body.map((paragraph) => `<p>${escapeHtml(paragraph)}</p>`).join(""),
       ...(step.side && { side: step.side }),
@@ -161,7 +163,13 @@ export function startGuide(
       } else {
         popover.wrapper.removeAttribute("aria-labelledby");
         popover.wrapper.setAttribute("aria-label", labels.name);
+        popover.title.textContent = "";
       }
+      // Driver.js focuses the first button, the close "×": start on Next (or Done) instead,
+      // once it has.
+      requestAnimationFrame(() => {
+        if (popover.wrapper.isConnected) popover.nextButton.focus();
+      });
     },
     // Every way the reader ends it (done, close, Escape) asks first; `destroy()` does not.
     onDestroyStarted: () => {
@@ -194,9 +202,12 @@ export function GuideHighlight({ steps, labels, onClose }: GuideHighlightProps) 
   useEffect(() => {
     if (!steps) return;
     let closed = false;
+    // Where focus was when the walkthrough started (the Help button): it goes back there.
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const close = () => {
       if (closed) return;
       closed = true;
+      if (opener?.isConnected) opener.focus();
       latest.current.onClose();
     };
     const guide = startGuide(steps, latest.current.labels, close);
