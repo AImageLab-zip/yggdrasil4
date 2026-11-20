@@ -106,6 +106,7 @@ import {
   InvertButton,
   presetName,
   type ShownWindow,
+  useImageKeys,
   WindowPresetButtons,
 } from "./WindowPresets.tsx";
 import { useCtrlWheel } from "./wheel.ts";
@@ -1282,6 +1283,13 @@ function VolumeViews({
   // CT window presets are in Hounsfield units: they apply to a volume whose values are.
   const presets = windowPresets(status.kind === "ready" && status.hounsfield ? "CT" : undefined);
   const shownWindow = overlays[keys[0] ?? ""]?.voi;
+  useImageKeys({
+    enabled: controls && slices,
+    group,
+    presets: presets.length > 0 || shownWindow ? presets : null,
+    onApply: applyPreset,
+    invert: () => invert(!inverted),
+  });
   const tools: [Tool, typeof Contrast, keyof typeof messages, string][] = [
     ...(mpr
       ? [

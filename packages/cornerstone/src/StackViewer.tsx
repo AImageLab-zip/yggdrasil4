@@ -83,6 +83,7 @@ import {
   InvertButton,
   presetName,
   type ShownWindow,
+  useImageKeys,
   WindowPresetButtons,
 } from "./WindowPresets.tsx";
 import { useCtrlWheel } from "./wheel.ts";
@@ -922,14 +923,22 @@ function StackView({ target, assets, read, onRetry }: ViewerProps & { onRetry: (
       : null,
   );
 
+  const presets = windowPresets(status.kind === "ready" ? status.modality : undefined);
+  const colour = status.kind === "ready" && status.colour === true;
+  useImageKeys({
+    enabled: controls,
+    group,
+    presets: presets.length > 0 || overlay.voi ? presets : null,
+    onApply: applyPreset,
+    invert: colour ? null : () => invert(!inverted),
+  });
+
   if (unsupportedAsset) {
     return (
       <Note alert>{intl.formatMessage(unsupported, { format: unsupportedAsset.meta.format })}</Note>
     );
   }
 
-  const presets = windowPresets(status.kind === "ready" ? status.modality : undefined);
-  const colour = status.kind === "ready" && status.colour === true;
   const tools: [Tool, typeof Contrast, keyof typeof messages, string][] = [
     ...(colour
       ? []

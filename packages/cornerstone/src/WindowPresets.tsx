@@ -3,7 +3,7 @@
  * first, the one applied ticked, and Invert beside it.
  */
 import { Menu, MenuItem, MenuTrigger, Tooltip } from "@yggdrasil/ui";
-import { ToolButton } from "@yggdrasil/viewer-shell";
+import { ToolButton, useShortcut } from "@yggdrasil/viewer-shell";
 import {
   Bone,
   Brain,
@@ -171,9 +171,67 @@ export function InvertButton({
     <ToolButton
       icon={SunMoon}
       label={intl.formatMessage(names.invert)}
+      shortcut="window.invert"
       isSelected={inverted}
       onChange={onChange}
       data-guide={`${guide}-invert`}
     />
+  );
+}
+
+/** Keys 1 to 5: the image's own window, then the presets in order. */
+const PRESET_KEYS = ["1", "2", "3", "4", "5"] as const;
+
+/**
+ * The window presets' and Invert's keys (1 the image's own window, 2 to 5 the presets, I Invert),
+ * listed in the shortcuts dialog. Fallbacks: a task's key on the same character wins.
+ */
+export function useImageKeys({
+  enabled,
+  group,
+  presets,
+  onApply,
+  invert,
+}: {
+  readonly enabled: boolean;
+  /** The cheat-sheet group (the viewer's). */
+  readonly group: string;
+  /** Empty when the dropdown is not shown. */
+  readonly presets: readonly WindowPreset[] | null;
+  readonly onApply: (preset: WindowPreset | null) => void;
+  /** Toggles Invert; none when there is no Invert. */
+  readonly invert: (() => void) | null;
+}): void {
+  const intl = useIntl();
+  const entries = presets === null ? [] : [null, ...presets];
+  const slot = (index: number) => {
+    const key = PRESET_KEYS[index];
+    const entry = entries[index];
+    if (!enabled || key === undefined || entry === undefined) return null;
+    return {
+      id: `window.preset-${key}`,
+      keys: key,
+      label: presetName(intl, entry?.id ?? IMAGE_WINDOW),
+      group,
+      run: () => onApply(entry),
+      fallback: true,
+    };
+  };
+  useShortcut(slot(0));
+  useShortcut(slot(1));
+  useShortcut(slot(2));
+  useShortcut(slot(3));
+  useShortcut(slot(4));
+  useShortcut(
+    enabled && invert
+      ? {
+          id: "window.invert",
+          keys: "i",
+          label: intl.formatMessage(names.invert),
+          group,
+          run: invert,
+          fallback: true,
+        }
+      : null,
   );
 }
