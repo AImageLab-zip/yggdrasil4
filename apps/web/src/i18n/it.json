@@ -4590,5 +4590,8 @@
   "wizard.review.noBlocking": "Nessun problema bloccante. Il server controlla di nuovo.",
   "wizard.review.upload": "Carica dati",
   "wizard.review.workspace": "Apri l’area di lavoro",
-  "wizard.step.summary": "Riepilogo"
+  "wizard.step.summary": "Riepilogo",
+  "workspace.noData": "Ancora nessun dato. Gli admin non hanno caricato nulla.",
+  "workspace.noDataUpload": "Ancora nessun dato. Carica i primi pazienti per iniziare.",
+  "workspace.uploadData": "Carica dati"
 }

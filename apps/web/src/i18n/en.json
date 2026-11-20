@@ -4590,5 +4590,8 @@
   "wizard.review.noBlocking": "No blocking problems. The server checks again.",
   "wizard.review.upload": "Upload data",
   "wizard.review.workspace": "Open the workspace",
-  "wizard.step.summary": "Summary"
+  "wizard.step.summary": "Summary",
+  "workspace.noData": "No data yet. The admins have not uploaded anything.",
+  "workspace.noDataUpload": "No data yet. Upload the first patients to start.",
+  "workspace.uploadData": "Upload data"
 }
