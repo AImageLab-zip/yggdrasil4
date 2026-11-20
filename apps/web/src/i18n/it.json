@@ -4337,7 +4337,7 @@
   "wizard.review.noTasks": "Ancora nessun compito di annotazione.",
   "wizard.review.plaintext": "In chiaro",
   "wizard.review.problemsTitle": "Problemi",
-  "wizard.review.processLogName": "Registro del processo",
+  "wizard.review.processLogName": "Log di processo",
   "wizard.review.publish": "Pubblica la versione {version}",
   "wizard.review.publishTitle": "Pubblicazione",
   "wizard.review.recorded": "Registrate",

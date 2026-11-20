@@ -61,6 +61,7 @@ import {
   type DraftTask,
   dropRefs,
   freshId,
+  idFollowingName,
   renameRefs,
   repeatable,
   useDraft,
@@ -588,7 +589,28 @@ function TaskFields({
           value={task.name}
           error={fieldErrors("name").errorMessage}
           onChange={(name) =>
-            update((t) => {
+            update((t, d) => {
+              // A new task's ID follows its name until the admin types one (published IDs stay:
+              // exports and statistics name them).
+              const next = publishedTasks(wizard.base).has(t.id)
+                ? undefined
+                : idFollowingName(
+                    t.id,
+                    typeof t.name === "string" ? t.name : "",
+                    name,
+                    "task",
+                    d.tasks.map((x) => x.id),
+                  );
+              if (next) {
+                renameRefs(
+                  d,
+                  "task",
+                  d.tasks.map((x) => x.id),
+                  t.id,
+                  next,
+                );
+                t.id = next;
+              }
               t.name = name;
             })
           }

@@ -6,10 +6,12 @@ import {
   type Draft,
   dropRefs,
   freshId,
+  idFollowingName,
   readDraft,
   renamed,
   renameRefs,
   repeatable,
+  slugOf,
 } from "./model.ts";
 import { hasEncryptedText, mapManifestText } from "./text.ts";
 
@@ -254,5 +256,21 @@ describe("repeatable", () => {
     expect(repeatable({ ...grade, type: "ygg.signal.event@1" })).toBe(false);
     expect(repeatable({ ...grade, level: "region" })).toBe(false);
     expect(repeatable({ ...grade, confidenceOf: "other" })).toBe(false);
+  });
+});
+
+describe("IDs following names", () => {
+  it("follows the name while the ID is the counter's or an earlier name's", () => {
+    expect(slugOf("Lésion grade 2")).toBe("lesion-grade-2");
+    expect(idFollowingName("task-1", "", "Finding", "task", ["task-1"])).toBe("finding");
+    expect(idFollowingName("finding", "Finding", "Findings", "task", ["finding"])).toBe("findings");
+    expect(idFollowingName("task-2", "", "Finding", "task", ["finding", "task-2"])).toBe(
+      "finding-2",
+    );
+  });
+
+  it("keeps an ID the admin typed, and keeps the ID when the name has no letters", () => {
+    expect(idFollowingName("grade", "Finding", "Findings", "task", ["grade"])).toBeUndefined();
+    expect(idFollowingName("task-1", "", "???", "task", ["task-1"])).toBeUndefined();
   });
 });
