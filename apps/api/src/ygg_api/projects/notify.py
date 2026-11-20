@@ -138,9 +138,7 @@ async def send_invitation_email(
     url = f"{origin}/projects/{project_id}" if project_id else origin
     title = " ".join(project_title.split())  # No line breaks in headers.
     shown_role = texts.get(f"role.{role}", role)
-    first = first_admin in ("request", "created") or (
-        inviter is None and role == Role.ADMIN.value
-    )
+    first = first_admin in ("request", "created") or (inviter is None and role == Role.ADMIN.value)
     if first:
         lead = (
             texts[f"first.{first_admin}"].format(title=title)
