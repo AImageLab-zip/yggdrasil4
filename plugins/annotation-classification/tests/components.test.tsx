@@ -103,7 +103,11 @@ describe("ordinal scale input", () => {
 describe("a long ordinal scale", () => {
   test("is a list, never a ragged row, and keeps its number keys", async () => {
     const user = userEvent.setup();
-    const long = ["1", "2", "3", "4", "5"].map((id) => ({ id, name: `Level ${id}` }));
+    const long = ["1", "2", "3", "4", "5"].map((id) => ({ id, name: `Level ${id}` })) as [
+      { id: string; name: string },
+      { id: string; name: string },
+      ...{ id: string; name: string }[],
+    ];
     const onChange = renderInput(ordinalScale, { scale: long });
     const radios = screen.getAllByRole("radio");
     expect(radios).toHaveLength(5);
