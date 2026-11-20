@@ -32,7 +32,7 @@ from ygg_api import audit, jobs
 from ygg_api.auth.keys import PublicKeys, fingerprint
 from ygg_api.auth.models import User
 from ygg_api.auth.sessions import AppSettings, CurrentAuth
-from ygg_api.auth.users import get_or_create_user, normalize_email
+from ygg_api.auth.users import get_or_create_user, normalize_email, profile_of
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
 from ygg_api.processors import registration
@@ -149,6 +149,12 @@ class PendingMembership(ApiModel):
     admins: list[ProjectAdmin]
     """The project's admins who hold keys: the invitee compares safety codes with one of them
     before that admin shares the project key (specs/ygg1 §15)."""
+
+
+def _inviter_name(user: User) -> str:
+    """How an invitation names the admin who sent it: their name, else their address."""
+    profile = profile_of(user)
+    return f"{profile.given_name} {profile.family_name}" if profile else user.email
 
 
 def _public_keys(user: User) -> PublicKeys | None:
@@ -329,6 +335,7 @@ async def invite(
         user_id=str(user.id),
         invitation_id=str(membership.invitation_id),
         locale=auth.user.locale,
+        inviter=_inviter_name(auth.user),
     )
     await audit.append(
         db,
