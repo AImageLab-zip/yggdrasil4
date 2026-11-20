@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
+import { getRouteApi, Link, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   Cell,
   Column,
@@ -137,9 +137,13 @@ export function AdminProjectsPage() {
   const [pageSize, setPageSize] = usePageSize("projects");
   const settled = useSettled(text, SEARCH_DELAY_MS);
   const shownQuery = search.q ?? "";
+  const router = useRouter();
+  // The settled text goes into the address once it changes, and only while this page is still
+  // the one shown: a row opened before the text settled must not be navigated back here.
   useEffect(() => {
+    if (router.latestLocation.pathname !== "/admin/projects") return;
     if (settled !== shownQuery) setSearch({ q: settled || undefined });
-  });
+  }, [settled]);
   // A new filter, order or page size starts again from the first page.
   const view = {
     pageSize,

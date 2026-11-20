@@ -1,5 +1,5 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
+import { getRouteApi, Link, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   Badge,
   Button,
@@ -123,11 +123,15 @@ export function AdminUsersPage() {
     });
   const email = useSettled(text, SEARCH_DELAY_MS);
   const shownQuery = search.q ?? "";
+  const router = useRouter();
+  // The settled text goes into the address once it changes, and only while this page is still
+  // the one shown: an account opened before the text settled must not be navigated back here.
   useEffect(() => {
+    if (router.latestLocation.pathname !== "/admin/users") return;
     if (email !== shownQuery) {
       void navigate({ search: (prev) => ({ ...prev, q: email || undefined }), replace: true });
     }
-  });
+  }, [email]);
   const users = useInfiniteQuery(adminUsersQuery({ email, status }));
   const rows = users.data?.pages.flat() ?? [];
   const never = intl.formatMessage(messages.never);
