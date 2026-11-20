@@ -162,7 +162,8 @@ async def test_a_spliced_salt_is_refused(
     gives another salt (another spent digest) and an expiry far ahead. The signature binds the
     salt, so only the issued one is accepted."""
     solved: dict[str, Any] = {}
-    while len(str(solved.get("number", 0))) < 2:
+    # Two digits at least, the second not 0 (a leading zero would not survive as a number).
+    while len(str(solved.get("number", 0))) < 2 or str(solved["number"])[1] == "0":
         solved = await proof(client)
     digits = str(solved["number"])
     spliced = {**solved, "salt": solved["salt"] + digits[0], "number": int(digits[1:])}
