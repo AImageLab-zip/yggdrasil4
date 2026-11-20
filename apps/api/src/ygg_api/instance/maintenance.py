@@ -10,7 +10,8 @@ States: `scheduled` → `in-progress` (begin); `scheduled` or `in-progress` → 
 → `cancelled`. At most one window is open (scheduled or in progress): scheduling another is
 refused (409 `maintenance-open`) unless the command line replaces the open one, which it may
 only while that one is still scheduled. Only a scheduled window moves; a start in the past
-becomes now ("start now").
+becomes now ("start now"), except on the console's `POST`, which refuses it (422
+`start-in-past`): a typo in a form must not open a window for everyone at once.
 
 The rules live here once: the console's routes and the command line both call these functions,
 which never commit. The reason is for operators (the commit a deploy updates to): users see the
@@ -18,7 +19,7 @@ time and the expected duration only.
 """
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter
@@ -47,6 +48,8 @@ LISTED = 20
 
 Duration = Annotated[int, Field(ge=1, le=MAX_DURATION_MINUTES)]
 Reason = Annotated[str, StringConstraints(strip_whitespace=True, max_length=MAX_REASON)]
+PAST_GRACE = timedelta(minutes=1)
+"""How far in the past the console's start may be (the browser's clock against the server's)."""
 
 
 # --- Rules ------------------------------------------------------------------------------------
@@ -289,7 +292,7 @@ class MaintenanceStatus(ApiModel):
 
 class ScheduleMaintenance(ApiModel):
     starts_at: AwareDatetime
-    """A time in the past starts the window now."""
+    """Not in the past (a minute of clock skew is allowed): Start now begins a window at once."""
     duration_minutes: Duration
     reason: Reason = ""
     """For operators (what the maintenance is for); never shown to users."""
@@ -371,7 +374,13 @@ async def schedule_maintenance(
     body: ScheduleMaintenance, auth: Superadmin, db: Session
 ) -> AdminMaintenanceWindow:
     """Schedule a maintenance window; refused (409 `maintenance-open`) while one is open.
-    Audited `maintenance.scheduled`."""
+    Audited `maintenance.scheduled`. A start in the past is refused (422 `start-in-past`): the
+    console starts a window at once only through Start now; past-means-now stays the command
+    line's and `PATCH`'s (architecture §42)."""
+    if body.starts_at < _now() - PAST_GRACE:
+        raise ProblemError(
+            422, "start-in-past", "The start is in the past; use Start now to begin at once."
+        )
     window = await schedule(
         db,
         starts_at=body.starts_at,

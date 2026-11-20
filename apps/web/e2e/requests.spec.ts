@@ -115,6 +115,8 @@ test("a request is approved and its requester sets the project up", async ({ bro
   const slug = title.toLowerCase().replaceAll(" ", "-");
   await expect(dialog.getByRole("textbox", { name: "Slug" })).toHaveValue(slug);
   await expect(dialog.getByRole("textbox", { name: "Project title" })).toHaveValue(title);
+  // No storage default: the operator sets what was agreed.
+  await dialog.getByRole("textbox", { name: "Storage quota" }).fill("100");
   await expectNoViolations(page);
   await dialog.getByRole("button", { name: "Approve and invite" }).click();
   await expect(dialog).toBeHidden();
@@ -127,7 +129,7 @@ test("a request is approved and its requester sets the project up", async ({ bro
   ).toHaveText("New");
 
   // The requester is invited, signs in, sets up keys and opens the wizard.
-  const invitation = await readMail(email, /^Invitation to /, asked);
+  const invitation = await readMail(email, /^Set up your project /, asked);
   expect(invitation).toContain(title);
   await signInWithOtp(requester, email);
   await setUpKeys(requester);
@@ -190,7 +192,7 @@ test("a superadmin suspends, reinstates and resets an account", async ({ page })
 
   await consoleNav(page, "Users").click();
   await expect(page.getByRole("heading", { name: "Users" })).toBeVisible();
-  await page.getByRole("searchbox", { name: "Search by email" }).fill(email);
+  await page.getByRole("searchbox", { name: "Search by name or email" }).fill(email);
   const row = page.locator('[data-guide="console-user-row"]');
   await expect(row).toHaveCount(1);
   await expect(row).toContainText("Set up");
@@ -235,6 +237,9 @@ test("a superadmin suspends, reinstates and resets an account", async ({ page })
   await role.click();
   const grant = page.getByRole("alertdialog", { name: "Make superadmin?" });
   await expectNoViolations(page);
+  // The email typed, then the superadmin's own passkey (the virtual authenticator) confirms.
+  await expect(grant.getByRole("button", { name: "Make superadmin" })).toBeDisabled();
+  await grant.getByRole("textbox", { name: "Type the account's email" }).fill(email);
   await grant.getByRole("button", { name: "Make superadmin" }).click();
   await expect(grant).toBeHidden();
   await expect(role).toHaveText("Remove superadmin");
@@ -268,7 +273,7 @@ test("a superadmin suspends, reinstates and resets an account", async ({ page })
 
   // A superadmin cannot act on their own account here.
   await consoleNav(page, "Users").click();
-  await page.getByRole("searchbox", { name: "Search by email" }).fill(superadmin);
+  await page.getByRole("searchbox", { name: "Search by name or email" }).fill(superadmin);
   await page
     .locator('[data-guide="console-user-row"]')
     .getByRole("link", { name: superadmin })

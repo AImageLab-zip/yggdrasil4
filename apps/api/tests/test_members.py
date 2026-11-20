@@ -359,18 +359,21 @@ async def test_first_admin_and_invitee_are_emailed(
             assert found["messages_count"] == 1
             message = (await mailpit.get(f"/message/{found['messages'][0]['ID']}")).json()
             await mailpit.request("DELETE", "/messages", json={"IDs": [message["ID"]]})
-            assert message["Subject"] == "Invitation to Glioma follow-up"
             assert "http://localhost:5173" in message["Text"]
-            role = "annotator" if to == email else "admin"
-            assert f"as {role}." in message["Text"]
-            # The link opens the project; an invitee learns who invited them and that an admin
-            # lets their browser in; the first admin is told to set it up.
+            # The link opens the project.
             assert f"/projects/{ring.setup.id}" in message["Text"]
             if to == email:
+                assert message["Subject"] == "Invitation to Glioma follow-up"
+                assert "as annotator." in message["Text"]
+                # An invitee learns who invited them and that an admin lets their browser in.
                 assert " invited you to " in message["Text"]
                 assert "lets your browser in" in message["Text"]
             else:
-                assert "to set the project up" in message["Text"]
+                # The first admin sets the project up: nobody else can share a key yet.
+                assert message["Subject"] == "Set up your project Glioma follow-up"
+                assert "You are its first admin" in message["Text"]
+                assert "invite a second admin" in message["Text"]
+                assert "shares the project key with you" not in message["Text"]
 
 
 async def test_two_admins_make_a_project_active(keyed: Keyring, sign_in: SignIn) -> None:

@@ -13,14 +13,16 @@ import {
   TextField,
 } from "@yggdrasil/ui";
 import { CalendarClock, CalendarX, Play } from "lucide-react";
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, useMemo, useState } from "react";
 import { Form } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { errorMessage } from "../errors.ts";
 import { formatWhen as formatWhenPhrase, useNow } from "../shell/MaintenanceBanner.tsx";
 import { toasts } from "../toasts.ts";
+import { quietSlots, weeklyPattern } from "./activity.ts";
 import {
   type AdminMaintenanceWindow,
+  activityQuery,
   adminMaintenanceQuery,
   cancelMaintenance,
   type MaintenanceState,
@@ -83,6 +85,27 @@ const messages = defineMessages({
   history: { id: "admin.maintenance.history", defaultMessage: "History" },
   noWindows: { id: "admin.maintenance.noWindows", defaultMessage: "No maintenance windows yet." },
   invalidStart: { id: "admin.maintenance.invalidStart", defaultMessage: "Enter a date and time." },
+  pastStart: {
+    id: "admin.maintenance.pastStart",
+    defaultMessage: "The start is in the past. Use Start now to begin at once.",
+  },
+  overdue: { id: "admin.maintenance.overdue", defaultMessage: "Not started" },
+  overdueNote: {
+    id: "admin.maintenance.overdueNote",
+    defaultMessage:
+      "Its start has passed and no deploy began it. Users see “Maintenance starting” until you start or cancel it.",
+  },
+  quiet: { id: "admin.maintenance.quiet", defaultMessage: "Quiet times" },
+});
+
+const overdueSince = defineMessage<{ when: string }>({
+  id: "admin.maintenance.overdueSince",
+  defaultMessage: "was due {when}",
+});
+
+const quietChip = defineMessage<{ when: string; average: string }>({
+  id: "admin.maintenance.quietChip",
+  defaultMessage: "{when} ({average} online on average)",
 });
 
 const startNowText = defineMessage<{ when: string }>({
@@ -116,11 +139,87 @@ const stateTones: Record<MaintenanceState, BadgeTone> = {
   cancelled: "neutral",
 };
 
-function StateBadge({ state }: { state: MaintenanceState }) {
-  return (
+function StateBadge({ state, overdue = false }: { state: MaintenanceState; overdue?: boolean }) {
+  return overdue ? (
+    <Badge tone="error" data-guide="console-maintenance-state" data-state="overdue">
+      <FormattedMessage {...messages.overdue} />
+    </Badge>
+  ) : (
     <Badge tone={stateTones[state]} data-guide="console-maintenance-state">
       <FormattedMessage {...stateMessages[state]} />
     </Badge>
+  );
+}
+
+/** A scheduled window whose start has passed: the deploy never began it. */
+function isOverdue(window: AdminMaintenanceWindow, now: number): boolean {
+  return window.state === "scheduled" && Date.parse(window.startsAt) < now - 60_000;
+}
+
+/** When a window starts, said once: relative while ahead, the date once due or begun. */
+function startPhrase(
+  intl: ReturnType<typeof useIntl>,
+  window: AdminMaintenanceWindow,
+  now: number,
+): string {
+  if (isOverdue(window, now)) {
+    return intl.formatMessage(overdueSince, {
+      when: formatWhenPhrase(intl, window.startsAt, new Date(window.startsAt)),
+    });
+  }
+  return window.state === "scheduled"
+    ? formatWhenPhrase(intl, window.startsAt, new Date(now))
+    : formatWhen(intl, window.startsAt, "");
+}
+
+/** A start more than a minute ago (the server allows a minute of clock skew). */
+function isPast(at: Date): boolean {
+  return at.getTime() < Date.now() - 60_000;
+}
+
+/**
+ * The quietest hours of the coming week, at least a day ahead and at night when nothing tells
+ * them apart, as buttons that fill the Start field.
+ */
+function QuietTimes({ onPick }: { onPick: (at: Date) => void }) {
+  const intl = useIntl();
+  const activity = useQuery(activityQuery);
+  const data = activity.data;
+  const slots = useMemo(
+    () =>
+      data &&
+      quietSlots(weeklyPattern(data.hours, new Date()), new Date(), 3, 7, {
+        leadHours: 24,
+        preferNight: true,
+      }),
+    [data],
+  );
+  if (!slots?.length) return null;
+  return (
+    <div className="flex flex-col gap-1 2xl:col-span-2" data-guide="console-activity-quiet">
+      <span className="text-xs text-fg-muted" id="admin-maintenance-quiet">
+        <FormattedMessage {...messages.quiet} />
+      </span>
+      <ul className="flex flex-wrap gap-1.5" aria-labelledby="admin-maintenance-quiet">
+        {slots.map((slot) => (
+          <li key={slot.start.getTime()}>
+            <Button variant="ghost" className="text-xs" onPress={() => onPick(slot.start)}>
+              <CalendarClock aria-hidden />
+              {intl.formatMessage(quietChip, {
+                when: intl.formatDate(slot.start, {
+                  weekday: "short",
+                  day: "numeric",
+                  month: "short",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                }),
+                average: intl.formatNumber(slot.average, { maximumFractionDigits: 1 }),
+              })}
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -182,11 +281,14 @@ function WhenFields({
   onStart,
   duration,
   onDuration,
+  future = false,
 }: {
   start: string;
   onStart: (value: string) => void;
   duration: number;
   onDuration: (value: number) => void;
+  /** Refuse a start in the past (scheduling; moving a window keeps "past means now"). */
+  future?: boolean;
 }) {
   const intl = useIntl();
   return (
@@ -197,9 +299,12 @@ function WhenFields({
         value={start}
         onChange={onStart}
         isRequired
-        validate={(value) =>
-          fromLocalInput(value) ? null : intl.formatMessage(messages.invalidStart)
-        }
+        validate={(value) => {
+          const at = fromLocalInput(value);
+          if (!at) return intl.formatMessage(messages.invalidStart);
+          if (future && isPast(at)) return intl.formatMessage(messages.pastStart);
+          return null;
+        }}
         data-guide="console-maintenance-start"
       />
       <NumberField
@@ -299,6 +404,7 @@ function OpenWindow({ window }: { window: AdminMaintenanceWindow }) {
   const [open, setOpen] = useState<"start" | "change" | "cancel" | null>(null);
   const close = () => setOpen(null);
   const scheduled = window.state === "scheduled";
+  const overdue = isOverdue(window, now);
   return (
     <section
       aria-labelledby="admin-maintenance-open"
@@ -309,17 +415,18 @@ function OpenWindow({ window }: { window: AdminMaintenanceWindow }) {
         <h3 id="admin-maintenance-open" className="text-sm font-semibold">
           <FormattedMessage {...messages.openHeading} />
         </h3>
-        <StateBadge state={window.state} />
+        <StateBadge state={window.state} overdue={overdue} />
       </div>
+      {overdue && (
+        <p className="text-sm text-error-fg" data-guide="console-maintenance-overdue">
+          <FormattedMessage {...messages.overdueNote} />
+        </p>
+      )}
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
         <Fact label={intl.formatMessage(messages.start)}>
-          {formatWhen(intl, window.startsAt, "")}
-          {scheduled && (
-            <span className="text-fg-muted">
-              {" · "}
-              {formatWhenPhrase(intl, window.startsAt, new Date(now))}
-            </span>
-          )}
+          <span title={formatWhen(intl, window.startsAt, "")}>
+            {startPhrase(intl, window, now)}
+          </span>
         </Fact>
         <Fact label={intl.formatMessage(messages.duration)}>
           {intl.formatMessage(durationValue, { minutes: window.durationMinutes })}
@@ -381,7 +488,7 @@ function ScheduleForm({ at }: { at: string | undefined }) {
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
     const startsAt = fromLocalInput(start);
-    if (startsAt && duration >= 1) schedule.mutate(startsAt);
+    if (startsAt && !isPast(startsAt) && duration >= 1) schedule.mutate(startsAt);
   };
   return (
     <section
@@ -393,7 +500,14 @@ function ScheduleForm({ at }: { at: string | undefined }) {
         <FormattedMessage {...messages.scheduleHeading} />
       </h3>
       <Form onSubmit={onSubmit} className="grid gap-3 2xl:grid-cols-[minmax(0,1fr)_9rem]">
-        <WhenFields start={start} onStart={setStart} duration={duration} onDuration={setDuration} />
+        <WhenFields
+          start={start}
+          onStart={setStart}
+          duration={duration}
+          onDuration={setDuration}
+          future
+        />
+        <QuietTimes onPick={(at) => setStart(toLocalInput(at))} />
         <TextField
           className="2xl:col-span-2"
           label={intl.formatMessage(messages.reason)}
@@ -436,7 +550,6 @@ function History({ windows }: { windows: readonly AdminMaintenanceWindow[] }) {
             <Column isRowHeader>{intl.formatMessage(messages.start)}</Column>
             <Column className="text-end">{intl.formatMessage(messages.duration)}</Column>
             <Column>{intl.formatMessage(messages.state)}</Column>
-            <Column>{intl.formatMessage(messages.by)}</Column>
           </TableHeader>
           <TableBody
             items={windows}
@@ -454,6 +567,11 @@ function History({ windows }: { windows: readonly AdminMaintenanceWindow[] }) {
                         {window.reason}
                       </span>
                     )}
+                    <span className="truncate text-xs text-fg-muted">
+                      {intl.formatMessage(messages.by)}
+                      {": "}
+                      {window.createdByEmail ?? intl.formatMessage(messages.deploy)}
+                    </span>
                     {(window.beganAt || window.endedAt) && (
                       <span className="text-xs whitespace-nowrap text-fg-muted">
                         {intl.formatMessage(ranMessage, {
@@ -469,9 +587,6 @@ function History({ windows }: { windows: readonly AdminMaintenanceWindow[] }) {
                 </Cell>
                 <Cell>
                   <StateBadge state={window.state} />
-                </Cell>
-                <Cell className="max-w-48 truncate">
-                  {window.createdByEmail ?? intl.formatMessage(messages.deploy)}
                 </Cell>
               </Row>
             )}
@@ -522,15 +637,9 @@ export function OpenWindowLine({ window }: { window: AdminMaintenanceWindow }) {
   const now = useNow(30_000);
   return (
     <span className="inline-flex flex-wrap items-center gap-2">
-      <StateBadge state={window.state} />
+      <StateBadge state={window.state} overdue={isOverdue(window, now)} />
       <span>
-        {formatWhen(intl, window.startsAt, "")}
-        {window.state === "scheduled" && (
-          <span className="text-fg-muted">
-            {" · "}
-            {formatWhenPhrase(intl, window.startsAt, new Date(now))}
-          </span>
-        )}
+        <span title={formatWhen(intl, window.startsAt, "")}>{startPhrase(intl, window, now)}</span>
         <span className="text-fg-muted">
           {" · "}
           {intl.formatMessage(durationValue, { minutes: window.durationMinutes })}

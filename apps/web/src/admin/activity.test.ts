@@ -88,6 +88,21 @@ describe("quiet slots", () => {
     ]);
   });
 
+  it("can leave out the next hours and prefer the night on a quiet instance", () => {
+    const flat = weeklyPattern([], new Date());
+    const now = new Date(2026, 10, 20, 9, 53);
+    const slots = quietSlots(flat, now, 3, 7, { leadHours: 24, preferNight: true });
+    for (const slot of slots) {
+      expect(slot.start.getTime()).toBeGreaterThan(now.getTime() + 24 * 3_600_000);
+      expect(slot.start.getHours()).toBeLessThan(6);
+    }
+    expect(slots.map((slot) => [slot.start.getDate(), slot.start.getHours()])).toEqual([
+      [22, 0],
+      [22, 1],
+      [22, 2],
+    ]);
+  });
+
   it("steps over the hour summer time skips", () => {
     const flat = weeklyPattern([], new Date());
     const slots = quietSlots(flat, new Date(2026, 2, 28, 23, 30));

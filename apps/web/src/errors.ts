@@ -119,6 +119,23 @@ const messages = defineMessages({
     id: "errors.termsOutdated",
     defaultMessage: "Terms changed. Reload to read them.",
   },
+  emailMismatch: {
+    id: "errors.emailMismatch",
+    defaultMessage: "The email does not match the account.",
+  },
+  passkeyConfirmationRequired: {
+    id: "errors.passkeyConfirmationRequired",
+    defaultMessage: "Confirm with your passkey.",
+  },
+  noPasskey: { id: "errors.noPasskey", defaultMessage: "Register a passkey first." },
+  noReplyAddress: {
+    id: "errors.noReplyAddress",
+    defaultMessage: "No reply address is set (YGG_PROJECT_REQUESTS_REPLY_TO).",
+  },
+  startInPast: {
+    id: "errors.startInPast",
+    defaultMessage: "The start is in the past. Use Start now to begin at once.",
+  },
   requesterSuspended: {
     id: "errors.requesterSuspended",
     defaultMessage: "Requester suspended. Reinstate first.",
@@ -259,6 +276,16 @@ export function errorMessage(intl: IntlShape, error: unknown): string {
         return intl.formatMessage(messages.keysChanged);
       case "last-admin":
         return intl.formatMessage(messages.lastAdmin);
+      case "email-mismatch":
+        return intl.formatMessage(messages.emailMismatch);
+      case "confirmation-required":
+        return intl.formatMessage(messages.passkeyConfirmationRequired);
+      case "no-passkey":
+        return intl.formatMessage(messages.noPasskey);
+      case "no-reply-address":
+        return intl.formatMessage(messages.noReplyAddress);
+      case "start-in-past":
+        return intl.formatMessage(messages.startInPast);
       case "requester-suspended":
         return intl.formatMessage(messages.requesterSuspended);
       case "request-closed":

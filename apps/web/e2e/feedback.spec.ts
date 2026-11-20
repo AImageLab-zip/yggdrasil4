@@ -62,8 +62,11 @@ test("a member sends feedback and a superadmin closes it", async ({ page, browse
   expect(issue.pathname).toMatch(/\/issues\/new$/);
   expect(issue.searchParams.get("labels")).toBe("feedback");
   expect(issue.searchParams.get("title")).toContain("Problem: The table should be wider");
-  expect(issue.searchParams.get("body")).toContain(text);
-  expect(issue.searchParams.get("body")).not.toContain(project.admin.email);
+  // Public by default: no sender, no project, no concrete page (CON-10).
+  const body = issue.searchParams.get("body") ?? "";
+  for (const hidden of [project.admin.email, "Erika Tester", project.title, project.id]) {
+    expect(body).not.toContain(hidden);
+  }
   await expectNoViolations(admin);
 
   const address = "https://github.com/AImageLab-zip/yggdrasil4/issues/1";

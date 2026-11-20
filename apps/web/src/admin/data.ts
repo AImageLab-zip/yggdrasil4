@@ -3,6 +3,11 @@
  * `/v1/admin/…`, and the actions on a project. Nothing here touches keys; the console works
  * without them.
  */
+
+import {
+  type PublicKeyCredentialRequestOptionsJSON,
+  startAuthentication,
+} from "@simplewebauthn/browser";
 import {
   infiniteQueryOptions,
   keepPreviousData,
@@ -272,7 +277,30 @@ export async function deleteProject(
  * plaintext audit metadata and no patient data, so it goes through a Blob URL like a manifest
  * export (architecture §4.7).
  */
-export async function downloadAuditExport(projectId?: string): Promise<void> {
+/** The export's last line: whether the chain verified, over how many events. */
+export interface ChainVerification {
+  readonly events: number;
+  readonly verified: boolean;
+  readonly brokenAt: number | null;
+}
+
+/** The `end` record of an NDJSON chain export, or null when the text has none. */
+export function exportVerification(text: string): ChainVerification | null {
+  const last = text.trimEnd().split("\n").at(-1);
+  try {
+    const end = JSON.parse(last ?? "") as Record<string, unknown>;
+    if (end.type !== "end" || typeof end.events !== "number") return null;
+    return {
+      events: end.events,
+      verified: end.verified === true,
+      brokenAt: typeof end.brokenAt === "number" ? end.brokenAt : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function downloadAuditExport(projectId?: string): Promise<ChainVerification | null> {
   const result = await api.GET("/v1/admin/audit/export", {
     params: { query: projectId ? { project: projectId } : {} },
     parseAs: "blob",
@@ -281,7 +309,8 @@ export async function downloadAuditExport(projectId?: string): Promise<void> {
   const disposition = result.response.headers.get("Content-Disposition") ?? "";
   const name =
     /filename="?([^";]+)"?/.exec(disposition)?.[1] ?? `audit-${projectId ?? "instance"}.ndjson`;
-  const url = URL.createObjectURL(result.data as Blob);
+  const blob = result.data as Blob;
+  const url = URL.createObjectURL(blob);
   try {
     const link = document.createElement("a");
     link.href = url;
@@ -290,6 +319,8 @@ export async function downloadAuditExport(projectId?: string): Promise<void> {
   } finally {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
+  // The server verified the chain while writing it; say so on the page, not only in the file.
+  return exportVerification(await blob.text());
 }
 
 // Project requests (spec §13 requests inbox).
@@ -389,6 +420,15 @@ export async function approveRequest(
 }
 
 /** Emails `message` to the requester; the request stays open (`details-requested`). */
+/** Creates a project shell with `adminEmail` as its first admin, who is emailed (on-prem path). */
+export async function createProject(
+  queryClient: QueryClient,
+  project: Approval & { adminEmail: string },
+): Promise<void> {
+  unwrap(await api.POST("/v1/admin/projects", { body: project }));
+  await refresh(queryClient);
+}
+
 export async function askForDetails(
   queryClient: QueryClient,
   requestId: string,
@@ -473,16 +513,33 @@ export async function setUserStatus(
   await refresh(queryClient);
 }
 
-/** Makes the account a superadmin (`superadmin`), or stops it being one. */
+/**
+ * A fresh assertion by one of the signed-in account's own passkeys (a step-up), for an action
+ * the server asks to confirm.
+ */
+export async function confirmWithPasskey(): Promise<Schemas["PasskeyAssertion"]> {
+  const { challengeId, options } = unwrap(await api.POST("/v1/me/passkeys/confirm/options"));
+  const credential = await startAuthentication({
+    optionsJSON: options as unknown as PublicKeyCredentialRequestOptionsJSON,
+  });
+  return { challengeId, credential: credential as unknown as Record<string, unknown> };
+}
+
+/**
+ * Makes the account a superadmin (`superadmin`), or stops it being one. Granting sends the
+ * email the superadmin typed and a fresh passkey confirmation.
+ */
 export async function setSuperadmin(
   queryClient: QueryClient,
   userId: string,
   superadmin: boolean,
+  confirmEmail?: string,
 ): Promise<void> {
+  const assertion = superadmin ? await confirmWithPasskey() : undefined;
   unwrap(
     await api.POST("/v1/admin/users/{user_id}/superadmin", {
       params: { path: { user_id: userId } },
-      body: { superadmin },
+      body: { superadmin, confirmEmail: confirmEmail ?? null, assertion: assertion ?? null },
     }),
   );
   await refresh(queryClient);

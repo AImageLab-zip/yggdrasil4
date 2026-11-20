@@ -39,8 +39,6 @@ TEXTS = catalog(
             "invited-by": "{inviter} invited you to the Yggdrasil project “{title}” as {role}.",
             "sign-in": "Sign in at {url} with this email address. The first time, a project "
             "admin then lets your browser in: tell them once you have signed in.",
-            "sign-in-first-admin": "Sign in at {url} with this email address to set the project "
-            "up.",
             "first-visit": "On your first visit you give your name and affiliation and accept the "
             "research-use terms.",
             "ignore": "If you did not expect this, ignore this email.",
@@ -48,6 +46,13 @@ TEXTS = catalog(
             "role.admin": "admin",
             "role.annotator": "annotator",
             "role.viewer": "viewer",
+            "first.subject": "Set up your project {title}",
+            "first.request": "Your request for the Yggdrasil project “{title}” was approved.",
+            "first.created": "An operator created the Yggdrasil project “{title}” for you.",
+            "first.role": "You are its first admin: nobody else can open it yet.",
+            "first.sign-in": "Sign in at {url} with this email address and set the project up: "
+            "create its key, add its sites and tasks, and invite a second admin, who can share "
+            "the key if you lose yours.",
         },
         "it": {
             "subject": "Invito a {title}",
@@ -56,8 +61,6 @@ TEXTS = catalog(
             "sign-in": "Accedi su {url} con questo indirizzo email. La prima volta, un "
             "amministratore del progetto deve poi far entrare il tuo browser: avvisalo quando "
             "hai effettuato l'accesso.",
-            "sign-in-first-admin": "Accedi su {url} con questo indirizzo email per configurare "
-            "il progetto.",
             "first-visit": "Alla prima visita indichi nome e affiliazione e accetti le condizioni "
             "d'uso per la ricerca.",
             "ignore": "Se non te lo aspettavi, ignora questa email.",
@@ -65,6 +68,14 @@ TEXTS = catalog(
             "role.admin": "amministratore",
             "role.annotator": "annotatore",
             "role.viewer": "osservatore",
+            "first.subject": "Configura il tuo progetto {title}",
+            "first.request": "La tua richiesta per il progetto Yggdrasil “{title}” è stata "
+            "approvata.",
+            "first.created": "Un operatore ha creato per te il progetto Yggdrasil “{title}”.",
+            "first.role": "Ne sei il primo amministratore: nessun altro può ancora aprirlo.",
+            "first.sign-in": "Accedi su {url} con questo indirizzo email e configura il "
+            "progetto: crea la sua chiave, aggiungi sedi e attività e invita un secondo "
+            "amministratore, che può ricondividere la chiave se perdi la tua.",
         },
     },
 )
@@ -98,12 +109,15 @@ async def send_invitation_email(
     invitation_id: str | None = None,
     locale: str | None = None,
     inviter: str | None = None,
+    first_admin: str | None = None,
 ) -> None:
     """Tell someone they were made a member of a project (invited, or named its first admin),
     unless the project or the invitation is gone by now. In the invitee's language, else the
-    inviter's (``locale``). ``inviter`` names the admin who invited them (their name, else their
-    address); without one the person is the project's first admin. The link opens the project,
-    through sign-in."""
+    inviter's or the request form's (``locale``). ``inviter`` names the admin who invited them
+    (their name, else their address). A new project's first admin (``first_admin``: `request`
+    when their request was approved, `created` when an operator created it; or an admin with
+    no inviter) is told to set it up, not to wait for an admin who does not exist. The link
+    opens the project, through sign-in."""
     if (
         project_id is not None
         and user_id is not None
@@ -124,24 +138,34 @@ async def send_invitation_email(
     url = f"{origin}/projects/{project_id}" if project_id else origin
     title = " ".join(project_title.split())  # No line breaks in headers.
     shown_role = texts.get(f"role.{role}", role)
-    if inviter:
+    first = first_admin in ("request", "created") or (inviter is None and role == Role.ADMIN.value)
+    if first:
+        lead = (
+            texts[f"first.{first_admin}"].format(title=title)
+            if first_admin in ("request", "created")
+            else texts["invited"].format(title=title, role=shown_role)
+        )
+        invited = " ".join((lead, texts["first.role"]))
+    elif inviter:
         who = " ".join(inviter.split())
         invited = texts["invited-by"].format(inviter=who, title=title, role=shown_role)
     else:
         invited = texts["invited"].format(title=title, role=shown_role)
-    first_admin = inviter is None and role == Role.ADMIN.value
-    sign_in_key = "sign-in-first-admin" if first_admin else "sign-in"
-    sign_in = texts[sign_in_key].format(url=url)
+    sign_key = "first.sign-in" if first else "sign-in"
+    sign_in = texts[sign_key].format(url=url)
     lines = [sign_in, texts["first-visit"]] if first_visit else [sign_in]
     text = "\n\n".join([invited, *lines, texts["ignore"]]) + "\n"
-    linked = texts[sign_in_key].format(url=f'<a href="{html.escape(url)}">{html.escape(url)}</a>')
+    # The URL goes in as a link: the rest of the sentence is escaped around it.
+    before, _, after = texts[sign_key].partition("{url}")
+    link = f'<a href="{html.escape(url)}">{html.escape(url)}</a>'
+    linked = f"{html.escape(before)}{link}{html.escape(after)}"
     page = (
         f"<p>{html.escape(invited)}</p>{mail.button(url, texts['button'])}"
         f"<p>{linked}</p>"
         + (f"<p>{html.escape(texts['first-visit'])}</p>" if first_visit else "")
         + f"<p>{html.escape(texts['ignore'])}</p>"
     )
-    subject = texts["subject"].format(title=title)
+    subject = texts["first.subject" if first else "subject"].format(title=title)
     msg = mail.message(settings, to=to, subject=subject, text=text, html=page, locale=language)
     await mail.send(settings, msg)
     logger.info("Invitation email sent")

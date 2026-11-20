@@ -5,19 +5,29 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx2
-from conftest import ClientFactory, CodeReader, NewProject, SignIn, create_user, give_identity
+from conftest import (
+    WEB_ORIGIN,
+    ClientFactory,
+    CodeReader,
+    NewProject,
+    SignIn,
+    create_user,
+    give_identity,
+)
 from fastapi import FastAPI
 from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from test_auth_keys import keys
+from test_auth_passkeys import register
 from test_projects import problem_type
+from webauthn_soft import SoftAuthenticator
 
 from ygg_api import audit, jobs
 from ygg_api.auth.models import KeySlot, OtpChallenge, SlotKind, User
 from ygg_api.auth.sessions import get_app_settings
 from ygg_api.instance import requests as project_requests
 from ygg_api.projects.models import Membership, MembershipState
-from ygg_api.settings import Settings
+from ygg_api.settings import Settings, get_settings
 
 MAILPIT = "http://127.0.0.1:8025/api/v1"
 
@@ -381,9 +391,11 @@ async def test_approving_creates_the_shell_and_invites_the_requester(
     await mail_to(email)
     await run_mail_jobs(sessionmaker, "projects.send_invitation_email")
     [invitation] = await mail_to(email)
-    assert invitation["Subject"] == "Invitation to Glioma follow-up"
-    assert "as admin." in invitation["Text"]
+    assert invitation["Subject"] == "Set up your project Glioma follow-up"
+    assert "Your request for the Yggdrasil project" in invitation["Text"]
+    assert "was approved" in invitation["Text"]
     assert "http://localhost:5173" in invitation["Text"]
+    assert 'href="http://localhost:5173"' in invitation["HTML"]
 
 
 async def test_the_approved_title_and_an_existing_account(
@@ -473,6 +485,39 @@ async def test_asking_for_details_and_declining_email_the_requester(
     assert "Knee &lt;MRI&gt;" in ask["HTML"]
     assert "Out of scope." in decline["Text"]
     assert "We cannot offer it." in quiet_decline["Text"]
+    # A question names where answers go; a decision asks for no answer.
+    reply_to = get_settings().project_requests_reply_to
+    assert reply_to and [a["Address"] for a in ask["ReplyTo"]] == [reply_to]
+    assert "Reply to this email to answer." in ask["Text"]
+    for declined_mail in (decline, quiet_decline):
+        assert declined_mail["ReplyTo"] == []
+        assert "Reply to this email" not in declined_mail["Text"]
+
+
+async def test_asking_needs_a_reply_address(
+    app: FastAPI,
+    superadmin: httpx2.AsyncClient,
+    client: httpx2.AsyncClient,
+    queued_code: CodeReader,
+    settings: Settings,
+) -> None:
+    sent = await submit(client, queued_code)
+    url = f"/v1/admin/project-requests/{sent['id']}"
+    app.dependency_overrides[get_app_settings] = lambda: settings.model_copy(
+        update={"project_requests_reply_to": None}
+    )
+    try:
+        me = await superadmin.get("/v1/admin/me")
+        assert me.json()["requestReplyTo"] is None
+        refused = await superadmin.post(f"{url}/ask", json={"message": "Which scanners?"})
+        assert (refused.status_code, problem_type(refused)) == (409, "no-reply-address")
+    finally:
+        app.dependency_overrides.pop(get_app_settings)
+    unchanged = await superadmin.get(url)
+    assert (unchanged.json()["status"], unchanged.json()["reply"]) == ("pending", None)
+    me = await superadmin.get("/v1/admin/me")
+    assert me.json()["requestReplyTo"] == settings.project_requests_reply_to
+    assert me.json()["openRequests"] >= 1
 
 
 async def test_the_requester_gets_a_copy_of_the_request(
@@ -494,7 +539,11 @@ async def test_the_requester_gets_a_copy_of_the_request(
 # --- Users ------------------------------------------------------------------------------------
 
 
-async def test_users_are_searched_by_email(superadmin: httpx2.AsyncClient, sign_in: SignIn) -> None:
+async def test_users_are_searched_by_email(
+    superadmin: httpx2.AsyncClient,
+    sign_in: SignIn,
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
     tag = uuid.uuid4().hex[:8]
     _, first = await sign_in(f"ana.{tag}@example.org")
     _, second = await sign_in(f"bo_{tag}@example.org")
@@ -506,6 +555,16 @@ async def test_users_are_searched_by_email(superadmin: httpx2.AsyncClient, sign_
     underscore = (await superadmin.get("/v1/admin/users", params={"email": f"_{tag}"})).json()
     assert [u["id"] for u in underscore] == [second["user"]["id"]]
     assert (await superadmin.get("/v1/admin/users", params={"email": "%"})).json() == []
+    # The same field finds a name.
+    async with sessionmaker() as db:
+        await db.execute(
+            update(User)
+            .where(User.id == uuid.UUID(first["user"]["id"]))
+            .values(given_name="Ana", family_name=f"Quintero{tag}")
+        )
+        await db.commit()
+    by_name = (await superadmin.get("/v1/admin/users", params={"email": f"quintero{tag}"})).json()
+    assert [u["id"] for u in by_name] == [first["user"]["id"]]
 
     row = next(u for u in found if u["id"] == first["user"]["id"])
     assert row | {"createdAt": None, "lastSignInAt": None} == {
@@ -590,6 +649,19 @@ async def test_suspension_stops_sessions_and_reinstating_needs_a_new_sign_in(
     assert (missing.status_code, problem_type(missing)) == (404, "not-found")
 
 
+async def confirm(http: httpx2.AsyncClient, authenticator: SoftAuthenticator) -> dict[str, Any]:
+    """A step-up assertion by `authenticator` for the account of `http`."""
+    started = await http.post("/v1/me/passkeys/confirm/options")
+    assert started.status_code == 200, started.text
+    body = started.json()
+    return {
+        "assertion": {
+            "challengeId": body["challengeId"],
+            "credential": authenticator.authenticate(body["options"]),
+        }
+    }
+
+
 async def test_a_superadmin_makes_another_one_and_stops_it(
     superadmin: httpx2.AsyncClient,
     sign_in: SignIn,
@@ -600,8 +672,48 @@ async def test_a_superadmin_makes_another_one_and_stops_it(
     url = f"/v1/admin/users/{user_id}"
     assert (await http.get("/v1/admin/users")).status_code == 403
 
-    granted = await superadmin.post(f"{url}/superadmin", json={"superadmin": True})
+    # Granting needs the account's email typed and a fresh confirmation by the caller's passkey.
+    email = signed_in["user"]["email"]
+    authenticator = SoftAuthenticator(WEB_ORIGIN)
+    assert (await register(superadmin, authenticator)).status_code == 201
+    unconfirmed = await superadmin.post(
+        f"{url}/superadmin", json={"superadmin": True, "confirmEmail": email}
+    )
+    assert (unconfirmed.status_code, problem_type(unconfirmed)) == (403, "confirmation-required")
+    mistyped = await superadmin.post(
+        f"{url}/superadmin",
+        json={
+            "superadmin": True,
+            "confirmEmail": "other@example.org",
+            **await confirm(superadmin, authenticator),
+        },
+    )
+    assert (mistyped.status_code, problem_type(mistyped)) == (422, "email-mismatch")
+    # Another account's passkey does not confirm for the caller.
+    stranger = SoftAuthenticator(WEB_ORIGIN)
+    assert (await register(http, stranger)).status_code == 201
+    started = (await superadmin.post("/v1/me/passkeys/confirm/options")).json()
+    foreign = {
+        "challengeId": started["challengeId"],
+        "credential": stranger.authenticate(started["options"]),
+    }
+    borrowed = await superadmin.post(
+        f"{url}/superadmin",
+        json={"superadmin": True, "confirmEmail": email, "assertion": foreign},
+    )
+    assert (borrowed.status_code, problem_type(borrowed)) == (400, "passkey-invalid")
+    assertion = await confirm(superadmin, authenticator)
+    granted = await superadmin.post(
+        f"{url}/superadmin",
+        json={"superadmin": True, "confirmEmail": f" {email.upper()} ", **assertion},
+    )
     assert granted.status_code == 200, granted.text
+    # An assertion confirms one action.
+    replayed = await superadmin.post(
+        f"/v1/admin/users/{user_id}/superadmin",
+        json={"superadmin": True, "confirmEmail": email, **assertion},
+    )
+    assert replayed.status_code == 200  # already a superadmin: nothing to confirm
     assert granted.json()["isSuperadmin"] is True
     # Superadmin at once; an email-code session may only register a passkey.
     refused = await http.get("/v1/admin/users")
@@ -850,3 +962,19 @@ async def test_public_keys_are_for_co_members_and_invitees(
         await db.commit()
     assert (await setup.admin.get(invitee_keys)).status_code == 404
     assert (await invitee.get(admin_keys)).status_code == 404
+
+
+async def test_direction_controls_are_dropped_from_requests(
+    client: httpx2.AsyncClient, superadmin: httpx2.AsyncClient, queued_code: CodeReader
+) -> None:
+    sent = await submit(
+        client,
+        queued_code,
+        projectTitle="Knee ‮IRM‬ study",
+        requesterName="Ada ⁧Rossi⁩",
+    )
+    stored = (await superadmin.get(f"/v1/admin/project-requests/{sent['id']}")).json()
+    assert (stored["projectTitle"], stored["requesterName"]) == ("Knee IRM study", "Ada Rossi")
+    token = await verification_token(client, queued_code, new_email())
+    refused = await client.post("/v1/project-requests", json=form(token, projectTitle="‮‬"))
+    assert refused.status_code == 422

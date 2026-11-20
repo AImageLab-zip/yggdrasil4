@@ -143,7 +143,9 @@ export interface paths {
         /**
          * Schedule Maintenance
          * @description Schedule a maintenance window; refused (409 `maintenance-open`) while one is open.
-         *     Audited `maintenance.scheduled`.
+         *     Audited `maintenance.scheduled`. A start in the past is refused (422 `start-in-past`): the
+         *     console starts a window at once only through Start now; past-means-now stays the command
+         *     line's and `PATCH`'s (architecture §42).
          */
         post: operations["admin_schedule_maintenance"];
         delete?: never;
@@ -202,7 +204,8 @@ export interface paths {
         };
         /**
          * Get Console Settings
-         * @description Whether the caller gets request notices, and how many requests they have not seen.
+         * @description Whether the caller gets request notices, how many requests they have not seen and how
+         *     many wait, and where requesters' answers go.
          */
         get: operations["admin_get_console_settings"];
         put?: never;
@@ -476,7 +479,8 @@ export interface paths {
         /**
          * Ask For Details
          * @description Ask the requester for more details by email. The request stays open; the requester
-         *     answers by replying to the email.
+         *     answers by replying to the email, which goes to `YGG_PROJECT_REQUESTS_REPLY_TO` (409
+         *     `no-reply-address` while it is unset).
          */
         post: operations["admin_ask_for_details"];
         delete?: never;
@@ -696,7 +700,7 @@ export interface paths {
         };
         /**
          * List Users
-         * @description Accounts by ID, optionally searched by email (case-insensitive substring).
+         * @description Accounts by ID, optionally searched by email or name (case-insensitive substring).
          */
         get: operations["admin_list_users"];
         put?: never;
@@ -834,7 +838,8 @@ export interface paths {
          * Change Superadmin
          * @description Make an account a superadmin, or stop it being one. Never the caller's own account (the
          *     installation keeps at least one superadmin) and never a demo account. Setting the current
-         *     role changes nothing.
+         *     role changes nothing. Granting the role needs the account's email typed and a fresh passkey
+         *     confirmation by the caller (a step-up: an unattended session cannot mint an operator).
          */
         post: operations["admin_change_superadmin"];
         delete?: never;
@@ -1491,6 +1496,28 @@ export interface paths {
          * @description Finish registering a passkey. Open to a superadmin's passkey-less session.
          */
         post: operations["me_register_passkey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/passkeys/confirm/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Passkey Confirmation
+         * @description Start confirming a sensitive action with one of the caller's own passkeys (a step-up:
+         *     the person at the keyboard proves it is them now). The assertion goes with the action's
+         *     request, which checks it with `confirm_with_passkey`.
+         */
+        post: operations["me_start_passkey_confirmation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5984,6 +6011,11 @@ export interface components {
          */
         ConsoleSettings: {
             /**
+             * Openrequests
+             * @description Requests waiting for a decision (pending or details requested): the rail's count.
+             */
+            openRequests: number;
+            /**
              * Requestdigest
              * @description Those emails come as one daily digest instead of one per request.
              */
@@ -5993,6 +6025,12 @@ export interface components {
              * @description Emailed when a verified project request arrives.
              */
             requestNotices: boolean;
+            /**
+             * Requestreplyto
+             * @description Where requesters' answers go (`YGG_PROJECT_REQUESTS_REPLY_TO`); asking for details is
+             *     refused while it is unset.
+             */
+            requestReplyTo: string | null;
             /**
              * Unreadrequests
              * @description Pending requests that arrived after this superadmin last opened the inbox.
@@ -10443,7 +10481,7 @@ export interface components {
             /**
              * Startsat
              * Format: date-time
-             * @description A time in the past starts the window now.
+             * @description Not in the past (a minute of clock skew is allowed): Start now begins a window at once.
              */
             startsAt: string;
         };
@@ -11420,6 +11458,16 @@ export interface components {
         };
         /** SuperadminChange */
         SuperadminChange: {
+            /**
+             * @description Granting: a fresh assertion by the caller's own passkey, over a challenge from
+             *     `POST /v1/me/passkeys/confirm/options` (403 `confirmation-required` without one).
+             */
+            assertion?: components["schemas"]["PasskeyAssertion"] | null;
+            /**
+             * Confirmemail
+             * @description Granting: the account's email, typed by the superadmin (422 `email-mismatch`).
+             */
+            confirmEmail?: string | null;
             /**
              * Superadmin
              * @description `true` makes the account a superadmin; `false` stops it being one.
@@ -13620,7 +13668,7 @@ export interface operations {
     admin_list_users: {
         parameters: {
             query?: {
-                /** @description Only accounts whose email contains this text. */
+                /** @description Only accounts whose email, given name or family name contains this text (the console's one search field). */
                 email?: string | null;
                 /** @description Only accounts in this status. */
                 status?: components["schemas"]["UserStatus"] | null;
@@ -15356,6 +15404,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PasskeyCredential"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    me_start_passkey_confirmation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CeremonyOptions"];
                 };
             };
             /** @description Client error */

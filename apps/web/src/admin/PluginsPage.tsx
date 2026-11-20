@@ -30,6 +30,7 @@ import { formatWhen } from "./format.ts";
 import { ActionDialog, Failure, Footer } from "./ProjectActions.tsx";
 import {
   isPackageProblem,
+  MANIFEST_NAME,
   type PackageProblem,
   type ParsedPackage,
   parsePackage,
@@ -65,13 +66,13 @@ const messages = defineMessages({
     defaultMessage: "The module fails the manifest's integrity check.",
   },
   addTitle: { id: "admin.plugins.addTitle", defaultMessage: "Add the plugin" },
-  addSubmit: { id: "admin.plugins.addSubmit", defaultMessage: "Add, disabled" },
+  addSubmit: { id: "admin.plugins.addSubmit", defaultMessage: "Add (stays disabled)" },
   added: {
     id: "admin.plugins.added",
     defaultMessage: "Added. Enable it to load it.",
   },
   enable: { id: "admin.plugins.enable", defaultMessage: "Enable" },
-  enableTitle: { id: "admin.plugins.enableTitle", defaultMessage: "Enable the plugin" },
+
   enableText: {
     id: "admin.plugins.enableText",
     defaultMessage:
@@ -82,7 +83,7 @@ const messages = defineMessages({
     defaultMessage: "Enabled. Loads at members' next start.",
   },
   disable: { id: "admin.plugins.disable", defaultMessage: "Disable" },
-  disableTitle: { id: "admin.plugins.disableTitle", defaultMessage: "Disable the plugin" },
+
   disableText: {
     id: "admin.plugins.disableText",
     defaultMessage:
@@ -90,7 +91,7 @@ const messages = defineMessages({
   },
   disabledToast: { id: "admin.plugins.disabledToast", defaultMessage: "Disabled." },
   remove: { id: "admin.plugins.remove", defaultMessage: "Remove" },
-  removeTitle: { id: "admin.plugins.removeTitle", defaultMessage: "Remove the plugin" },
+
   removeText: {
     id: "admin.plugins.removeText",
     defaultMessage: "Removed from the catalog. Add its files to restore it.",
@@ -138,6 +139,26 @@ const reasonMessages = defineMessages<PluginFailure>({
   },
 });
 
+const enableTitle = defineMessage<{ name: string; version: string }>({
+  id: "admin.plugins.enableNamed",
+  defaultMessage: "Enable {name} {version}?",
+});
+const disableTitle = defineMessage<{ name: string; version: string }>({
+  id: "admin.plugins.disableNamed",
+  defaultMessage: "Disable {name} {version}?",
+});
+const removeTitle = defineMessage<{ name: string; version: string }>({
+  id: "admin.plugins.removeNamed",
+  defaultMessage: "Remove {name} {version}?",
+});
+const selectedMessage = defineMessage<{ names: string }>({
+  id: "admin.plugins.problem.selected",
+  defaultMessage: "You selected: {names}.",
+});
+const noManifestMessage = defineMessage<{ name: string }>({
+  id: "admin.plugins.problem.noManifest",
+  defaultMessage: "{name} is missing.",
+});
 const versionMessage = defineMessage<{ name: string; version: string }>({
   id: "admin.plugins.described",
   defaultMessage: "{name} {version}",
@@ -329,20 +350,20 @@ type Change = "enable" | "disable" | "remove";
 const CHANGES: Record<
   Change,
   {
-    title: keyof typeof messages;
+    title: typeof enableTitle;
     text: keyof typeof messages;
     action: keyof typeof messages;
     toast: keyof typeof messages;
   }
 > = {
-  enable: { title: "enableTitle", text: "enableText", action: "enable", toast: "enabledToast" },
+  enable: { title: enableTitle, text: "enableText", action: "enable", toast: "enabledToast" },
   disable: {
-    title: "disableTitle",
+    title: disableTitle,
     text: "disableText",
     action: "disable",
     toast: "disabledToast",
   },
-  remove: { title: "removeTitle", text: "removeText", action: "remove", toast: "removedToast" },
+  remove: { title: removeTitle, text: "removeText", action: "remove", toast: "removedToast" },
 };
 
 function ChangeDialog({
@@ -357,6 +378,7 @@ function ChangeDialog({
   const intl = useIntl();
   const queryClient = useQueryClient();
   const texts = CHANGES[change];
+  const manifest = entry.manifest as unknown as PluginPackage;
   const run = useMutation({
     mutationFn: () =>
       change === "remove"
@@ -372,12 +394,18 @@ function ChangeDialog({
   });
   return (
     <ActionDialog
-      title={intl.formatMessage(messages[texts.title])}
+      title={intl.formatMessage(texts.title, { name: manifest.name, version: entry.version })}
       isOpen
       close={close}
       guide={`plugin-${change}-dialog`}
-      alert={change !== "enable"}
+      // Enabling trusts the package's code with what members decrypt (spec §13): an alert
+      // dialog that names exactly what is trusted.
+      alert
+      className={change === "enable" ? "max-h-[90dvh] max-w-2xl overflow-y-auto" : undefined}
     >
+      {change === "enable" && (
+        <PackageDetails manifest={manifest} size={entry.moduleSize} files={entry.files} />
+      )}
       <p className="text-sm">
         <FormattedMessage {...messages[texts.text]} />
       </p>
@@ -447,7 +475,7 @@ function EntryCard({
       data-state={enabled ? "enabled" : "disabled"}
     >
       <Puzzle aria-hidden className="size-5 shrink-0 text-fg-muted" />
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <div className="flex min-w-0 flex-1 basis-56 flex-col gap-0.5">
         <span className="font-medium">
           {intl.formatMessage(versionMessage, { name: manifest.name, version: entry.version })}
         </span>
@@ -518,7 +546,19 @@ export function AdminPluginsPage() {
     );
     const parsed = await parsePackage(files);
     if (isPackageProblem(parsed)) {
-      setProblem(problemText(intl, parsed));
+      let text = problemText(intl, parsed);
+      if (parsed.code === "files") {
+        // Name what is missing and what arrived, so the next pick is the right one.
+        if (!files.some((file) => file.name.toLowerCase().endsWith(".json"))) {
+          text = `${intl.formatMessage(noManifestMessage, { name: MANIFEST_NAME })} ${text}`;
+        }
+        const names = intl.formatList(
+          files.map((file) => file.name),
+          { type: "unit" },
+        );
+        text = `${text} ${intl.formatMessage(selectedMessage, { names })}`;
+      }
+      setProblem(text);
       return;
     }
     setProblem(null);

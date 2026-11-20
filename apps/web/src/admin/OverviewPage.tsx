@@ -22,7 +22,7 @@ import {
 } from "./data.ts";
 import { formatWhen } from "./format.ts";
 import { OpenWindowLine } from "./Maintenance.tsx";
-import { RequestActions } from "./RequestPage.tsx";
+import { NewProjectButton, RequestActions } from "./RequestPage.tsx";
 import { RequestData } from "./RequestsPage.tsx";
 import { RequestStatusBadge } from "./requestStatus.tsx";
 import { HealthBadge, Services } from "./Services.tsx";
@@ -35,8 +35,8 @@ const messages = defineMessages({
   },
   projects: { id: "admin.overview.projects", defaultMessage: "Projects" },
   online: { id: "admin.overview.online", defaultMessage: "Online now" },
-  jobs: { id: "admin.overview.jobs", defaultMessage: "Failed jobs, 24 h" },
-  email: { id: "admin.overview.email", defaultMessage: "Emails sent, 24 h" },
+  jobs: { id: "admin.overview.jobs", defaultMessage: "Failed jobs, 24\u00a0h" },
+  email: { id: "admin.overview.email", defaultMessage: "Emails sent, 24\u00a0h" },
   requests: { id: "admin.overview.requests", defaultMessage: "Project requests" },
   allRequests: { id: "admin.overview.allRequests", defaultMessage: "All requests" },
   noRequests: {
@@ -48,7 +48,6 @@ const messages = defineMessages({
   data: { id: "admin.overview.data", defaultMessage: "Data" },
   readers: { id: "admin.overview.readers", defaultMessage: "Readers" },
   received: { id: "admin.overview.received", defaultMessage: "Received" },
-  status: { id: "admin.overview.status", defaultMessage: "Status" },
   actions: { id: "admin.overview.actions", defaultMessage: "Actions" },
   services: { id: "admin.overview.services", defaultMessage: "Services" },
   openStatus: { id: "admin.overview.openStatus", defaultMessage: "Status page" },
@@ -100,18 +99,18 @@ function Kpi({
   line,
   tone,
   guide,
+  to,
 }: {
   label: ReactNode;
   value: ReactNode;
   line?: ReactNode;
   tone?: "warn";
   guide: string;
+  /** The page the figure comes from: the tile opens it. */
+  to?: "/admin/projects" | "/admin/status";
 }) {
-  return (
-    <section
-      className="flex min-w-0 flex-col gap-0.5 rounded-panel border border-line bg-surface px-4 py-3"
-      data-guide={guide}
-    >
+  const body = (
+    <>
       <span className="text-xs text-fg-muted">{label}</span>
       <span
         className={`text-2xl font-semibold tabular-nums ${tone === "warn" ? "text-warn-fg" : ""}`}
@@ -119,6 +118,21 @@ function Kpi({
         {value}
       </span>
       {line && <span className="truncate text-xs text-fg-muted">{line}</span>}
+    </>
+  );
+  const frame =
+    "flex min-w-0 flex-col gap-0.5 rounded-panel border border-line bg-surface px-4 py-3";
+  return to ? (
+    <Link
+      to={to}
+      className={`${frame} outline-none hover:border-line-strong focus-visible:focus-ring`}
+      data-guide={guide}
+    >
+      {body}
+    </Link>
+  ) : (
+    <section className={frame} data-guide={guide}>
+      {body}
     </section>
   );
 }
@@ -146,6 +160,7 @@ function Figures() {
           intl.formatMessage(projectsLine, { active: active.data, setup: setup.data })
         }
         guide="console-overview-projects"
+        to="/admin/projects"
       />
       <Kpi
         label={<FormattedMessage {...messages.online} />}
@@ -158,6 +173,7 @@ function Figures() {
           })
         }
         guide="console-overview-online"
+        to="/admin/status"
       />
       <Kpi
         label={<FormattedMessage {...messages.jobs} />}
@@ -171,6 +187,7 @@ function Figures() {
           })
         }
         guide="console-overview-jobs"
+        to="/admin/status"
       />
       <Kpi
         label={<FormattedMessage {...messages.email} />}
@@ -225,9 +242,8 @@ function Requests() {
             <Column className="text-end max-2xl:hidden">
               {intl.formatMessage(messages.readers)}
             </Column>
-            <Column>{intl.formatMessage(messages.received)}</Column>
-            <Column>{intl.formatMessage(messages.status)}</Column>
-            <Column>
+            <Column className="max-md:hidden">{intl.formatMessage(messages.received)}</Column>
+            <Column className="sticky end-0 bg-surface">
               <span className="sr-only">{intl.formatMessage(messages.actions)}</span>
             </Column>
           </TableHeader>
@@ -235,33 +251,34 @@ function Requests() {
             {(request) => (
               <Row id={request.id} data-guide="console-overview-request">
                 <Cell>
-                  <div className="flex min-w-40 flex-col">
+                  <div className="flex max-w-80 min-w-36 flex-col items-start gap-0.5">
                     <Link
                       to="/admin/requests/$requestId"
                       params={{ requestId: request.id }}
-                      className="self-start rounded-control font-medium underline-offset-2 outline-none hover:underline focus-visible:focus-ring"
+                      className="line-clamp-2 rounded-control font-medium break-words underline-offset-2 outline-none hover:underline focus-visible:focus-ring"
+                      title={request.projectTitle}
                     >
                       {request.projectTitle}
                     </Link>
-                    <span className="line-clamp-1 text-xs text-fg-muted">
+                    <span className="line-clamp-1 text-xs break-all text-fg-muted">
                       {request.institution}
                     </span>
+                    <RequestStatusBadge status={request.status} />
                   </div>
                 </Cell>
-                <Cell className="max-xl:hidden">{request.requesterName}</Cell>
+                <Cell className="max-xl:hidden">
+                  <span className="line-clamp-2 max-w-48 break-words">{request.requesterName}</span>
+                </Cell>
                 <Cell className="max-2xl:hidden">
                   <RequestData request={request} />
                 </Cell>
                 <Cell className="text-end tabular-nums max-2xl:hidden">
                   {intl.formatNumber(request.annotators)}
                 </Cell>
-                <Cell className="whitespace-nowrap">
+                <Cell className="whitespace-nowrap max-md:hidden">
                   {intl.formatDate(request.createdAt, { dateStyle: "medium" })}
                 </Cell>
-                <Cell>
-                  <RequestStatusBadge status={request.status} />
-                </Cell>
-                <Cell className="text-end">
+                <Cell className="sticky end-0 bg-surface text-end">
                   <RequestActions request={request} compact />
                 </Cell>
               </Row>
@@ -378,6 +395,7 @@ export function AdminOverviewPage() {
       title={<FormattedMessage {...messages.heading} />}
       badges={health.data && <HealthBadge health={health.data} />}
       help={<FormattedMessage {...messages.help} />}
+      actions={<NewProjectButton />}
       guide="console-overview"
       className="overflow-auto lg:overflow-hidden"
     >

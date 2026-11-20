@@ -420,6 +420,16 @@ class Settings(BaseSettings):
         description="Whether the public project request form is open. Turn it off on "
         "installations that take no requests: superadmins then create projects themselves.",
     )
+    project_requests_reply_to: str | None = Field(
+        None,
+        min_length=3,
+        max_length=320,
+        pattern=r"^[^\x00-\x1f\x7f]+$",
+        description="The mailbox that reads requesters' answers: the Reply-To of the emails a "
+        "superadmin sends to ask a requester for details (an operators' address, for example "
+        '"Yggdrasil projects <projects@ygg.example.org>"). Unset, the console cannot ask for '
+        "details, since the sender (YGG_SMTP_FROM) usually takes no replies.",
+    )
     project_requests_per_ip: int = Field(
         10,
         ge=1,

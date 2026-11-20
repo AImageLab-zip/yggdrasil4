@@ -1,5 +1,5 @@
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { getRouteApi } from "@tanstack/react-router";
+import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import {
   Badge,
   Button,
@@ -29,7 +29,7 @@ import { TOURS } from "../guides/tours.ts";
 import { AccessBadge } from "../processors/ProcessorBadges.tsx";
 import { DemoBadge } from "../projects/demo.tsx";
 import { EncryptionBadge, RoleName, StatusBadge } from "../projects/ProjectBadges.tsx";
-import { AuditTable, ExportButton } from "./AuditTable.tsx";
+import { AuditTable, ExportButton, shortId } from "./AuditTable.tsx";
 import { ConsolePage } from "./ConsolePage.tsx";
 import { BarList, DailyColumns, fillDays, lastDays, StatTile } from "./charts.tsx";
 import {
@@ -43,6 +43,29 @@ import { ProjectActions } from "./ProjectActions.tsx";
 import { membershipStates } from "./UserPage.tsx";
 
 const route = getRouteApi("/app/admin/projects/$projectId");
+
+const TABS = ["usage", "members", "processors", "audit"] as const;
+
+const jobStatusMessages = defineMessages({
+  queued: { id: "admin.project.job.queued", defaultMessage: "Queued" },
+  claimed: { id: "admin.project.job.claimed", defaultMessage: "Claimed" },
+  running: { id: "admin.project.job.running", defaultMessage: "Running" },
+  uploading: { id: "admin.project.job.uploading", defaultMessage: "Uploading" },
+  succeeded: { id: "admin.project.job.succeeded", defaultMessage: "Succeeded" },
+  failed: { id: "admin.project.job.failed", defaultMessage: "Failed" },
+  expired: { id: "admin.project.job.expired", defaultMessage: "Expired" },
+  cancelled: { id: "admin.project.job.cancelled", defaultMessage: "Cancelled" },
+});
+
+const processorStatusMessages = defineMessages({
+  active: { id: "admin.project.processor.active", defaultMessage: "Active" },
+  revoked: { id: "admin.project.processor.revoked", defaultMessage: "Revoked" },
+});
+
+const operatorsSee = defineMessage({
+  id: "admin.project.operatorsSee",
+  defaultMessage: "Operators see usage and membership only, never images, annotations or keys.",
+});
 
 const messages = defineMessages({
   back: { id: "admin.project.back", defaultMessage: "Projects" },
@@ -102,7 +125,11 @@ const messages = defineMessages({
   job: { id: "admin.project.job", defaultMessage: "Job" },
   created: { id: "admin.project.created", defaultMessage: "Created" },
   updated: { id: "admin.project.updated", defaultMessage: "Updated" },
-  expiries: { id: "admin.project.expiries", defaultMessage: "Lease expiries" },
+  expiries: { id: "admin.project.expiries", defaultMessage: "Retries" },
+  expiriesHelp: {
+    id: "admin.project.expiriesHelp",
+    defaultMessage: "Times the processor's lease ran out and the job went back to the queue.",
+  },
   noJobs: { id: "admin.project.noJobs", defaultMessage: "No jobs." },
   chain: { id: "admin.project.chain", defaultMessage: "Audit chain" },
   site: { id: "admin.project.site", defaultMessage: "Site" },
@@ -411,7 +438,7 @@ function Members({ project }: { project: AdminProjectDetail }) {
                 {member.siteId
                   ? (sites.get(member.siteId) ?? (
                       <span className="font-mono text-xs" title={member.siteId}>
-                        {member.siteId.slice(0, 8)}
+                        {shortId(member.siteId)}
                       </span>
                     ))
                   : intl.formatMessage(messages.allSites)}
@@ -434,7 +461,7 @@ function Members({ project }: { project: AdminProjectDetail }) {
 function Processors({ project }: { project: AdminProjectDetail }) {
   const intl = useIntl();
   const never = intl.formatMessage(messages.never);
-  const names = new Map(project.processors.map((p) => [p.id, p.name ?? p.id.slice(0, 8)]));
+  const names = new Map(project.processors.map((p) => [p.id, p.name ?? shortId(p.id)]));
   return (
     <div className="flex flex-col gap-6">
       <div className="overflow-x-auto">
@@ -462,7 +489,7 @@ function Processors({ project }: { project: AdminProjectDetail }) {
                 <Row id={processor.id}>
                   <Cell>
                     <div className="flex flex-col">
-                      <span>{processor.name ?? processor.id.slice(0, 8)}</span>
+                      <span>{processor.name ?? shortId(processor.id)}</span>
                       {processor.version && (
                         <span className="font-mono text-xs text-fg-muted">{processor.version}</span>
                       )}
@@ -474,7 +501,7 @@ function Processors({ project }: { project: AdminProjectDetail }) {
                   </Cell>
                   <Cell>
                     <Badge tone={processor.status === "active" ? "ok" : "neutral"}>
-                      {processor.status}
+                      {intl.formatMessage(processorStatusMessages[processor.status])}
                     </Badge>
                   </Cell>
                   <Cell className="text-xs">
@@ -502,7 +529,11 @@ function Processors({ project }: { project: AdminProjectDetail }) {
               <Column>{intl.formatMessage(messages.status)}</Column>
               <Column>{intl.formatMessage(messages.created)}</Column>
               <Column>{intl.formatMessage(messages.updated)}</Column>
-              <Column className="text-end">{intl.formatMessage(messages.expiries)}</Column>
+              <Column className="text-end">
+                <span title={intl.formatMessage(messages.expiriesHelp)}>
+                  {intl.formatMessage(messages.expiries)}
+                </span>
+              </Column>
             </TableHeader>
             <TableBody
               items={project.recentJobs}
@@ -512,10 +543,10 @@ function Processors({ project }: { project: AdminProjectDetail }) {
                 <Row id={job.id}>
                   <Cell>
                     <span className="font-mono text-xs" title={job.id}>
-                      {job.id.slice(0, 8)}
+                      {shortId(job.id)}
                     </span>
                   </Cell>
-                  <Cell>{names.get(job.processorId) ?? job.processorId.slice(0, 8)}</Cell>
+                  <Cell>{names.get(job.processorId) ?? shortId(job.processorId)}</Cell>
                   <Cell>
                     <Badge
                       tone={
@@ -526,7 +557,7 @@ function Processors({ project }: { project: AdminProjectDetail }) {
                             : "neutral"
                       }
                     >
-                      {job.status}
+                      {intl.formatMessage(jobStatusMessages[job.status])}
                     </Badge>
                   </Cell>
                   <Cell className="whitespace-nowrap">
@@ -552,7 +583,7 @@ function Audit({ project }: { project: AdminProjectDetail }) {
   const names = useMemo(() => {
     const map = new Map<string, string>([[project.id, project.slug]]);
     for (const member of project.members) map.set(member.userId, member.email);
-    for (const p of project.processors) map.set(p.id, p.name ?? p.id.slice(0, 8));
+    for (const p of project.processors) map.set(p.id, p.name ?? shortId(p.id));
     for (const site of project.sites) map.set(site.id, site.name);
     return map;
   }, [project]);
@@ -581,19 +612,18 @@ function Audit({ project }: { project: AdminProjectDetail }) {
 
 const notKeyed = defineMessage({
   id: "admin.projects.notSetUp",
-  defaultMessage: "Re-share: not set up yet",
+  defaultMessage: "Key holders: no key yet",
 });
 
 const recoveryMessage = defineMessage<{ count: number }>({
   id: "admin.projects.recoveryState",
-  defaultMessage:
-    "Re-share: {count, plural, =0 {no admin holds the key} one {# admin holds the key} other {# admins hold the key}}",
+  defaultMessage: "Key holders: {count, plural, =0 {no admin} one {# admin} other {# admins}}",
 });
 
 const openRecoveryMessage = defineMessage<{ count: number }>({
   id: "admin.projects.openRecoveryState",
   defaultMessage:
-    "Re-share: the server holds the key; {count, plural, =0 {no admin} one {# admin} other {# admins}}",
+    "Key holders: the server and {count, plural, =0 {no admin} one {# admin} other {# admins}}",
 });
 
 /**
@@ -627,6 +657,10 @@ export function AdminProjectPage() {
   usePageGuide(TOURS["console.project"]);
   const intl = useIntl();
   const { projectId } = route.useParams();
+  // The tab is in the address: reload and Back keep it, and a tab can be linked.
+  const { tab: wanted } = route.useSearch();
+  const tab = TABS.find((name) => name === wanted) ?? "usage";
+  const navigate = useNavigate({ from: "/admin/projects/$projectId" });
   const [days, setDays] = useState<number>(90);
   const detail = useQuery({
     ...adminProjectQuery(projectId, days),
@@ -705,7 +739,19 @@ export function AdminProjectPage() {
       }
       guide="console-project"
     >
-      <Tabs className="flex min-h-0 flex-1 flex-col rounded-panel border border-line bg-surface px-3 pt-1">
+      <p className="-mt-1 text-xs text-fg-muted" data-guide="console-project-boundary">
+        <FormattedMessage {...operatorsSee} />
+      </p>
+      <Tabs
+        selectedKey={tab}
+        onSelectionChange={(key) =>
+          void navigate({
+            search: { tab: key === "usage" ? undefined : String(key) },
+            replace: true,
+          })
+        }
+        className="flex min-h-0 flex-1 flex-col rounded-panel border border-line bg-surface px-3 pt-1"
+      >
         <TabList aria-label={intl.formatMessage(messages.sections)}>
           <Tab id="usage" data-guide="console-tab-usage">
             <FormattedMessage {...messages.usage} />

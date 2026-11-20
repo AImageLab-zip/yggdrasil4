@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import {
   Cell,
   Checkbox,
@@ -12,7 +12,7 @@ import {
   TableHeader,
   TextField,
 } from "@yggdrasil/ui";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
@@ -49,7 +49,6 @@ const messages = defineMessages({
   requester: { id: "admin.requests.requester", defaultMessage: "Requester" },
   support: { id: "admin.requests.support", defaultMessage: "Support" },
   received: { id: "admin.requests.received", defaultMessage: "Received" },
-  status: { id: "admin.requests.status", defaultMessage: "Status" },
   none: { id: "admin.requests.none", defaultMessage: "No requests match." },
   data: { id: "admin.requests.data", defaultMessage: "Data" },
   annotators: { id: "admin.requests.annotators", defaultMessage: "Readers" },
@@ -122,12 +121,17 @@ export function AdminRequestsPage() {
   usePageGuide(TOURS["console.requests"]);
   const intl = useIntl();
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const requests = useQuery(adminRequestsQuery);
-  // Whatever the inbox has shown is no longer unread for this superadmin.
-  const shownAt = requests.dataUpdatedAt;
+  // What the inbox has shown is no longer unread for this superadmin: once per visit, not on
+  // every refetch.
+  const marked = useRef(false);
+  const shown = requests.isSuccess;
   useEffect(() => {
-    if (shownAt) void markRequestsSeen(queryClient).catch(() => undefined);
-  }, [shownAt, queryClient]);
+    if (!shown || marked.current) return;
+    marked.current = true;
+    void markRequestsSeen(queryClient).catch(() => undefined);
+  }, [shown, queryClient]);
   const [filter, setFilter] = useState<RequestFilter>("open");
   const [text, setText] = useState("");
   const rows = useMemo(
@@ -186,7 +190,17 @@ export function AdminRequestsPage() {
       )}
       {requests.data && (
         <Panel className="flex-1" bodyClassName="px-3 pb-2">
-          <Table aria-label={intl.formatMessage(messages.tableLabel)} data-guide="console-requests">
+          <Table
+            aria-label={intl.formatMessage(messages.tableLabel)}
+            data-guide="console-requests"
+            // Enter (or a click) on a row opens the request, where every action is a Tab stop.
+            onRowAction={(key) =>
+              void navigate({
+                to: "/admin/requests/$requestId",
+                params: { requestId: String(key) },
+              })
+            }
+          >
             <TableHeader className={STICKY_HEADER}>
               <Column isRowHeader>{intl.formatMessage(messages.project)}</Column>
               <Column>{intl.formatMessage(messages.requester)}</Column>
@@ -194,10 +208,8 @@ export function AdminRequestsPage() {
               <Column className="text-end max-lg:hidden">
                 {intl.formatMessage(messages.annotators)}
               </Column>
-              <Column className="max-2xl:hidden">{intl.formatMessage(messages.support)}</Column>
-              <Column>{intl.formatMessage(messages.received)}</Column>
-              <Column>{intl.formatMessage(messages.status)}</Column>
-              <Column>
+              <Column className="max-md:hidden">{intl.formatMessage(messages.received)}</Column>
+              <Column className="sticky end-0 bg-surface">
                 <span className="sr-only">{intl.formatMessage(messages.actions)}</span>
               </Column>
             </TableHeader>
@@ -205,17 +217,19 @@ export function AdminRequestsPage() {
               {(request) => (
                 <Row id={request.id} data-guide="console-request-row">
                   <Cell>
-                    <div className="flex min-w-44 flex-col">
+                    <div className="flex max-w-96 min-w-44 flex-col items-start gap-0.5">
                       <Link
                         to="/admin/requests/$requestId"
                         params={{ requestId: request.id }}
-                        className="self-start rounded-control font-medium underline-offset-2 outline-none hover:underline focus-visible:focus-ring"
+                        className="line-clamp-2 rounded-control font-medium break-words underline-offset-2 outline-none hover:underline focus-visible:focus-ring"
+                        title={request.projectTitle}
                       >
                         {request.projectTitle}
                       </Link>
-                      <span className="line-clamp-1 text-xs text-fg-muted">
+                      <span className="line-clamp-1 text-xs break-all text-fg-muted">
                         {request.institution}
                       </span>
+                      <RequestStatusBadge status={request.status} />
                     </div>
                   </Cell>
                   <Cell>
@@ -227,24 +241,27 @@ export function AdminRequestsPage() {
                     </div>
                   </Cell>
                   <Cell className="max-xl:hidden">
-                    <RequestData request={request} />
+                    <div className="flex max-w-64 flex-col">
+                      <span className="line-clamp-2 break-words">
+                        <RequestData request={request} />
+                      </span>
+                      <span className="text-xs text-fg-muted">
+                        {intl.formatMessage(messages.support)}
+                        {": "}
+                        {intl.formatMessage(supportMessages[request.support])}
+                      </span>
+                    </div>
                   </Cell>
                   <Cell className="text-end tabular-nums max-lg:hidden">
                     {intl.formatNumber(request.annotators)}
                   </Cell>
-                  <Cell className="whitespace-nowrap max-2xl:hidden">
-                    {intl.formatMessage(supportMessages[request.support])}
-                  </Cell>
-                  <Cell className="whitespace-nowrap">
+                  <Cell className="whitespace-nowrap max-md:hidden">
                     {intl.formatDate(request.createdAt, {
                       dateStyle: "medium",
                       timeStyle: "short",
                     })}
                   </Cell>
-                  <Cell>
-                    <RequestStatusBadge status={request.status} />
-                  </Cell>
-                  <Cell className="text-end">
+                  <Cell className="sticky end-0 bg-surface text-end">
                     {isOpen(request) && <RequestActions request={request} compact />}
                   </Cell>
                 </Row>

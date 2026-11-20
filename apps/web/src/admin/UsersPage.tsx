@@ -1,5 +1,5 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import {
   Badge,
   Button,
@@ -24,9 +24,11 @@ import { type AdminUser, adminUsersQuery, type UserStatus } from "./data.ts";
 import { formatWhen } from "./format.ts";
 import { TermsNotice } from "./TermsNotice.tsx";
 
+const route = getRouteApi("/app/admin/users");
+
 const messages = defineMessages({
   heading: { id: "admin.users.heading", defaultMessage: "Users" },
-  search: { id: "admin.users.search", defaultMessage: "Search by email" },
+  search: { id: "admin.users.search", defaultMessage: "Search by name or email" },
   status: { id: "admin.users.status", defaultMessage: "Status" },
   allStatuses: { id: "admin.users.allStatuses", defaultMessage: "All statuses" },
   loading: { id: "admin.users.loading", defaultMessage: "Loading accounts…" },
@@ -109,9 +111,23 @@ export function useSettled<T>(value: T, delay: number): T {
 export function AdminUsersPage() {
   usePageGuide(TOURS["console.users"]);
   const intl = useIntl();
-  const [text, setText] = useState("");
-  const [status, setStatus] = useState<UserStatus | "all">("all");
+  // Search and filter live in the address, so Back from an account keeps them.
+  const search = route.useSearch();
+  const navigate = useNavigate({ from: "/admin/users" });
+  const [text, setText] = useState(search.q ?? "");
+  const status = (search.status ?? "all") as UserStatus | "all";
+  const setStatus = (value: UserStatus | "all") =>
+    void navigate({
+      search: (prev) => ({ ...prev, status: value === "all" ? undefined : value }),
+      replace: true,
+    });
   const email = useSettled(text, SEARCH_DELAY_MS);
+  const shownQuery = search.q ?? "";
+  useEffect(() => {
+    if (email !== shownQuery) {
+      void navigate({ search: (prev) => ({ ...prev, q: email || undefined }), replace: true });
+    }
+  });
   const users = useInfiniteQuery(adminUsersQuery({ email, status }));
   const rows = users.data?.pages.flat() ?? [];
   const never = intl.formatMessage(messages.never);
@@ -176,12 +192,24 @@ export function AdminUsersPage() {
                 <Row id={user.id} data-guide="console-user-row">
                   <Cell>
                     <div className="flex min-w-56 flex-wrap items-center gap-2">
+                      {/* The name over the email, one link: either finds the account. */}
                       <Link
                         to="/admin/users/$userId"
                         params={{ userId: user.id }}
-                        className="rounded-control font-medium underline-offset-2 outline-none hover:underline focus-visible:focus-ring"
+                        className="flex flex-col rounded-control underline-offset-2 outline-none hover:underline focus-visible:focus-ring"
                       >
-                        {user.email}
+                        {user.profile && (
+                          <span className="font-medium">
+                            {`${user.profile.givenName} ${user.profile.familyName}`}
+                          </span>
+                        )}
+                        <span
+                          className={
+                            user.profile ? "text-xs break-all text-fg-muted" : "font-medium"
+                          }
+                        >
+                          {user.email}
+                        </span>
                       </Link>
                       {user.isSuperadmin && <SuperadminBadge />}
                       {user.tier === "demo" && <DemoBadge />}

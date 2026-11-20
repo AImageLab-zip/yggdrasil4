@@ -1,11 +1,16 @@
 /**
  * The frame of a console page: a title with its badges, one line of help, the page's actions,
- * and the content filling the rest of the window. The page itself never scrolls; its panels do.
+ * and the content filling the rest of the window. On a desktop window the page itself never
+ * scrolls, its panels do; on a narrow or short one (a phone, 200 % zoom) the page scrolls and
+ * each panel takes its natural height, so no panel shrinks to its title bar.
  */
 import { Link, type LinkProps } from "@tanstack/react-router";
 import { cn } from "@yggdrasil/ui";
 import { ChevronLeft } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+
+const CONTROLS =
+  'a[href], button:not([disabled]), input:not([type="hidden"]), select, textarea, [tabindex]:not([tabindex="-1"])';
 
 export function ConsolePage({
   title,
@@ -29,20 +34,24 @@ export function ConsolePage({
   children: ReactNode;
 }) {
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3" data-guide={guide}>
+    <div
+      className="flex flex-col gap-3 lg:[@media(min-height:36rem)]:h-full lg:[@media(min-height:36rem)]:min-h-0"
+      data-guide={guide}
+    >
       <header className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           {back && (
             <Link
               to={back.to}
-              className="inline-flex items-center gap-0.5 self-start rounded-control text-xs text-fg-muted outline-none hover:text-fg focus-visible:focus-ring"
+              className="inline-flex min-h-6 items-center gap-0.5 self-start rounded-control py-1 text-xs text-fg-muted outline-none hover:text-fg focus-visible:focus-ring"
             >
               <ChevronLeft aria-hidden className="size-3.5 rtl:-scale-x-100" />
               {back.label}
             </Link>
           )}
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <h1 className="min-w-0 truncate text-2xl font-semibold">{title}</h1>
+            {/* The title wraps: on a detail page it names what the actions act on. */}
+            <h1 className="min-w-0 text-2xl font-semibold break-words">{title}</h1>
             {badges}
           </div>
           {help && <p className="truncate text-sm text-fg-muted">{help}</p>}
@@ -73,6 +82,13 @@ export function Panel({
   labelledBy?: string;
   children: ReactNode;
 }) {
+  const body = useRef<HTMLDivElement>(null);
+  const [focusable, setFocusable] = useState(false);
+  // After every render: whether the body holds anything a Tab reaches.
+  useLayoutEffect(() => {
+    const holdsControl = body.current?.querySelector(CONTROLS) != null;
+    if (holdsControl === focusable) setFocusable(!holdsControl);
+  });
   return (
     <section
       aria-labelledby={labelledBy}
@@ -92,7 +108,18 @@ export function Panel({
           {actions}
         </div>
       )}
-      <div className={cn("min-h-0 flex-1 overflow-auto", bodyClassName)}>{children}</div>
+      <div
+        ref={body}
+        // A body without a control takes focus itself, so a keyboard can scroll it (WCAG 2.1.1;
+        // browsers such as Safari do not focus scrollers on their own).
+        tabIndex={focusable ? 0 : undefined}
+        className={cn(
+          "min-h-0 flex-1 overflow-auto rounded-b-panel outline-none focus-visible:focus-ring",
+          bodyClassName,
+        )}
+      >
+        {children}
+      </div>
     </section>
   );
 }

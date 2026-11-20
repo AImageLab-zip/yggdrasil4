@@ -77,32 +77,53 @@ function cell(value: string): string {
 /** The longest text an issue body carries (GitHub refuses very long URLs). */
 const ISSUE_TEXT = 3000;
 
+/** The member's text as a Markdown quotation: mentions, issue links and HTML stay inert text. */
+function quoted(text: string): string {
+  return text
+    .split("\n")
+    .map((line) => {
+      // A zero-width joiner after `@` and `#` keeps GitHub from notifying an account or linking
+      // an unrelated issue; `<` is escaped so HTML stays text.
+      const inert = line.replace(/([@#])(?=\w)/g, "$1\u200d").replace(/</g, "&lt;");
+      return inert ? `> ${inert}` : ">";
+    })
+    .join("\n");
+}
+
 /**
- * GitHub's "new issue" page in `sourceUrl`, prefilled with the feedback: its kind and text, and
- * its context as a table. Issues are public, so the sender's email is left out (their name
- * stays) unless `withEmail`.
+ * GitHub's "new issue" page in `sourceUrl`, prefilled with the feedback: its kind and text (a
+ * quotation), and its context as a table. Issues are public, so by default the context says
+ * where (the route pattern), the version and the browser only: who sent it, the project and the
+ * concrete page come only `withSender` (and the sender's email only `withEmail` too).
  */
 export function issueUrl(
   sourceUrl: string,
   item: Pick<FeedbackItem, "kind" | "text" | "context" | "createdAt">,
   labels: IssueLabels,
-  options: { withEmail?: boolean } = {},
+  options: { withSender?: boolean; withEmail?: boolean } = {},
 ): string {
   const { context } = item;
-  const firstLine = item.text.trim().split("\n", 1)[0] ?? "";
+  const trimmed = item.text.trim();
+  const firstLine = trimmed.split("\n", 1)[0] ?? "";
   const title = `${labels.kind}: ${firstLine.length > 80 ? `${firstLine.slice(0, 79)}…` : firstLine}`;
-  const text =
-    item.text.length > ISSUE_TEXT ? `${item.text.slice(0, ISSUE_TEXT)}\n\n[…]` : item.text;
-  const sender = context.user
-    ? options.withEmail
-      ? `${context.user.name} <${context.user.email}>`
-      : context.user.name
-    : "";
+  const text = trimmed.length > ISSUE_TEXT ? `${trimmed.slice(0, ISSUE_TEXT)}\n\n[…]` : trimmed;
+  // A one-line text is the title already.
+  const oneLine = !trimmed.includes("\n") && firstLine.length <= 80;
+  const who = options.withSender ?? false;
+  const sender =
+    who && context.user
+      ? options.withEmail
+        ? `${context.user.name} <${context.user.email}>`
+        : context.user.name
+      : "";
   const rows: [string, string][] = [
-    [labels.page, context.path ? `\`${context.path}\`` : ""],
+    [labels.page, who && context.path ? `\`${context.path}\`` : ""],
     [labels.route, context.route ? `\`${context.route}\`` : ""],
-    [labels.title, context.title ?? ""],
-    [labels.project, context.project ? `${context.project.title} (${context.project.slug})` : ""],
+    [labels.title, who ? (context.title ?? "") : ""],
+    [
+      labels.project,
+      who && context.project ? `${context.project.title} (${context.project.slug})` : "",
+    ],
     [
       labels.version,
       [context.version, context.commit && context.commit !== "unknown" ? context.commit : ""]
@@ -125,7 +146,7 @@ export function issueUrl(
       .filter(([, value]) => value)
       .map(([name, value]) => `| ${cell(name)} | ${cell(value)} |`),
   ].join("\n");
-  const body = `${text}\n\n### ${labels.heading}\n\n${table}\n`;
+  const body = `${oneLine ? "" : `${quoted(text)}\n\n`}### ${labels.heading}\n\n${table}\n`;
   const query = new URLSearchParams({ title, body, labels: "feedback" });
   return `${sourceUrl.replace(/\/+$/, "")}/issues/new?${query.toString()}`;
 }

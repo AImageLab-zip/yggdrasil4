@@ -184,6 +184,7 @@ GATES: dict[str, GateSpec] = {
     "me_list_passkeys": Gate.SIGNED_IN,
     "me_start_passkey_registration": Gate.SIGNED_IN,
     "me_register_passkey": Gate.SIGNED_IN,
+    "me_start_passkey_confirmation": Gate.USER,
     "me_delete_passkey": Gate.PASSKEY_SESSION,
     "me_list_my_invitations": Gate.USER,
     "me_invitation_log": Gate.INVITEE,

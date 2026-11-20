@@ -3515,6 +3515,11 @@
         "additionalProperties": false,
         "description": "The signed-in superadmin's own console settings and counts.",
         "properties": {
+          "openRequests": {
+            "description": "Requests waiting for a decision (pending or details requested): the rail's count.",
+            "title": "Openrequests",
+            "type": "integer"
+          },
           "requestDigest": {
             "description": "Those emails come as one daily digest instead of one per request.",
             "title": "Requestdigest",
@@ -3525,6 +3530,18 @@
             "title": "Requestnotices",
             "type": "boolean"
           },
+          "requestReplyTo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where requesters' answers go (`YGG_PROJECT_REQUESTS_REPLY_TO`); asking for details is\nrefused while it is unset.",
+            "title": "Requestreplyto"
+          },
           "unreadRequests": {
             "description": "Pending requests that arrived after this superadmin last opened the inbox.",
             "title": "Unreadrequests",
@@ -3534,7 +3551,9 @@
         "required": [
           "requestNotices",
           "requestDigest",
-          "unreadRequests"
+          "unreadRequests",
+          "openRequests",
+          "requestReplyTo"
         ],
         "title": "ConsoleSettings",
         "type": "object"
@@ -12408,7 +12427,7 @@
             "type": "string"
           },
           "startsAt": {
-            "description": "A time in the past starts the window now.",
+            "description": "Not in the past (a minute of clock skew is allowed): Start now begins a window at once.",
             "format": "date-time",
             "title": "Startsat",
             "type": "string"
@@ -14392,6 +14411,29 @@
       "SuperadminChange": {
         "additionalProperties": false,
         "properties": {
+          "assertion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PasskeyAssertion"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Granting: a fresh assertion by the caller's own passkey, over a challenge from\n`POST /v1/me/passkeys/confirm/options` (403 `confirmation-required` without one)."
+          },
+          "confirmEmail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Granting: the account's email, typed by the superadmin (422 `email-mismatch`).",
+            "title": "Confirmemail"
+          },
           "superadmin": {
             "description": "`true` makes the account a superadmin; `false` stops it being one.",
             "title": "Superadmin",
@@ -16089,7 +16131,7 @@
         ]
       },
       "post": {
-        "description": "Schedule a maintenance window; refused (409 `maintenance-open`) while one is open.\nAudited `maintenance.scheduled`.",
+        "description": "Schedule a maintenance window; refused (409 `maintenance-open`) while one is open.\nAudited `maintenance.scheduled`. A start in the past is refused (422 `start-in-past`): the\nconsole starts a window at once only through Start now; past-means-now stays the command\nline's and `PATCH`'s (architecture \u00a742).",
         "operationId": "admin_schedule_maintenance",
         "requestBody": {
           "content": {
@@ -16259,7 +16301,7 @@
     },
     "/v1/admin/me": {
       "get": {
-        "description": "Whether the caller gets request notices, and how many requests they have not seen.",
+        "description": "Whether the caller gets request notices, how many requests they have not seen and how\nmany wait, and where requesters' answers go.",
         "operationId": "admin_get_console_settings",
         "responses": {
           "200": {
@@ -17111,7 +17153,7 @@
     },
     "/v1/admin/project-requests/{request_id}/ask": {
       "post": {
-        "description": "Ask the requester for more details by email. The request stays open; the requester\nanswers by replying to the email.",
+        "description": "Ask the requester for more details by email. The request stays open; the requester\nanswers by replying to the email, which goes to `YGG_PROJECT_REQUESTS_REPLY_TO` (409\n`no-reply-address` while it is unset).",
         "operationId": "admin_ask_for_details",
         "parameters": [
           {
@@ -18015,11 +18057,11 @@
     },
     "/v1/admin/users": {
       "get": {
-        "description": "Accounts by ID, optionally searched by email (case-insensitive substring).",
+        "description": "Accounts by ID, optionally searched by email or name (case-insensitive substring).",
         "operationId": "admin_list_users",
         "parameters": [
           {
-            "description": "Only accounts whose email contains this text.",
+            "description": "Only accounts whose email, given name or family name contains this text (the console's one search field).",
             "in": "query",
             "name": "email",
             "required": false,
@@ -18033,7 +18075,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Only accounts whose email contains this text.",
+              "description": "Only accounts whose email, given name or family name contains this text (the console's one search field).",
               "title": "Email"
             }
           },
@@ -18501,7 +18543,7 @@
     },
     "/v1/admin/users/{user_id}/superadmin": {
       "post": {
-        "description": "Make an account a superadmin, or stop it being one. Never the caller's own account (the\ninstallation keeps at least one superadmin) and never a demo account. Setting the current\nrole changes nothing.",
+        "description": "Make an account a superadmin, or stop it being one. Never the caller's own account (the\ninstallation keeps at least one superadmin) and never a demo account. Setting the current\nrole changes nothing. Granting the role needs the account's email typed and a fresh passkey\nconfirmation by the caller (a step-up: an unattended session cannot mint an operator).",
         "operationId": "admin_change_superadmin",
         "parameters": [
           {
@@ -20320,6 +20362,48 @@
           }
         },
         "summary": "Register Passkey",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/v1/me/passkeys/confirm/options": {
+      "post": {
+        "description": "Start confirming a sensitive action with one of the caller's own passkeys (a step-up:\nthe person at the keyboard proves it is them now). The assertion goes with the action's\nrequest, which checks it with `confirm_with_passkey`.",
+        "operationId": "me_start_passkey_confirmation",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CeremonyOptions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Start Passkey Confirmation",
         "tags": [
           "me"
         ]

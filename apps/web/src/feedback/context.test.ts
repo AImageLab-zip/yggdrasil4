@@ -78,7 +78,7 @@ describe("GitHub issue", () => {
     },
   };
 
-  it("prefills title, body and label, without the sender's email", () => {
+  it("prefills title, body and label, without who sent it or the project", () => {
     const url = new URL(issueUrl("https://github.com/AImageLab-zip/yggdrasil4/", item, labels));
     expect(url.origin + url.pathname).toBe(
       "https://github.com/AImageLab-zip/yggdrasil4/issues/new",
@@ -86,18 +86,44 @@ describe("GitHub issue", () => {
     expect(url.searchParams.get("labels")).toBe("feedback");
     expect(url.searchParams.get("title")).toBe("Idea: Wider table | please");
     const body = url.searchParams.get("body") ?? "";
-    expect(body).toContain("Wider table | please\nSecond line");
-    expect(body).toContain("| Sent by | Ada Rossi |");
-    expect(body).toContain("| Project | Glioma (glioma) |");
+    expect(body).toContain("> Wider table | please\n> Second line");
+    expect(body).toContain("| Route | `/projects/$projectId/workspace` |");
     expect(body).toContain("| Window | 1440×900 |");
-    expect(body).not.toContain("ada@example.org");
+    for (const hidden of ["Ada Rossi", "ada@example.org", "Glioma", "| Page |", "| Title |"]) {
+      expect(body).not.toContain(hidden);
+    }
     // An unknown commit is not shown.
     expect(body).toContain("| Version | 0.4.0 |");
   });
 
-  it("adds the email only when asked", () => {
-    const url = new URL(issueUrl("https://github.com/o/r", item, labels, { withEmail: true }));
+  it("adds who and which project, and the email, only when asked", () => {
+    const named = new URL(issueUrl("https://github.com/o/r", item, labels, { withSender: true }));
+    const body = named.searchParams.get("body") ?? "";
+    expect(body).toContain("| Sent by | Ada Rossi |");
+    expect(body).toContain("| Project | Glioma (glioma) |");
+    expect(body).not.toContain("ada@example.org");
+    const url = new URL(
+      issueUrl("https://github.com/o/r", item, labels, { withSender: true, withEmail: true }),
+    );
     expect(url.searchParams.get("body")).toContain("Ada Rossi <ada@example.org>");
+  });
+
+  it("quotes the text so mentions, issue links and HTML stay inert", () => {
+    const url = new URL(
+      issueUrl(
+        "https://github.com/o/r",
+        { ...item, text: "Ask @octocat\nsee #12 <b>x</b>" },
+        labels,
+      ),
+    );
+    const body = url.searchParams.get("body") ?? "";
+    expect(body).toContain("> Ask @\u200doctocat\n> see #\u200d12 &lt;b>x&lt;/b>");
+  });
+
+  it("does not repeat a one-line text under its title", () => {
+    const url = new URL(issueUrl("https://github.com/o/r", { ...item, text: "Short" }, labels));
+    expect(url.searchParams.get("title")).toBe("Idea: Short");
+    expect(url.searchParams.get("body")).not.toContain("Short");
   });
 
   it("escapes table cells and shortens long texts", () => {
@@ -106,6 +132,7 @@ describe("GitHub issue", () => {
         "https://github.com/o/r",
         { ...item, text: "x".repeat(5000), context: { ...item.context, title: "a|b\nc" } },
         labels,
+        { withSender: true },
       ),
     );
     const body = url.searchParams.get("body") ?? "";

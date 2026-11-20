@@ -27,7 +27,17 @@ import {
   statusActions,
   updateQuotas,
 } from "./data.ts";
-import { GIB } from "./format.ts";
+import { formatBytes, GIB } from "./format.ts";
+
+const usedNow = defineMessage<{ used: string }>({
+  id: "admin.actions.usedNow",
+  defaultMessage: "In use: {used}.",
+});
+
+const belowUsage = defineMessage<{ used: string }>({
+  id: "admin.actions.belowUsage",
+  defaultMessage: "Below the {used} in use: new writes stop until usage drops.",
+});
 
 const messages = defineMessages({
   cancel: { id: "admin.actions.cancel", defaultMessage: "Cancel" },
@@ -38,6 +48,10 @@ const messages = defineMessages({
     defaultMessage: "A lower quota blocks new writes only.",
   },
   storage: { id: "admin.actions.storage", defaultMessage: "Storage" },
+  zeroStorage: {
+    id: "admin.actions.zeroStorage",
+    defaultMessage: "0 GiB stops every upload to the project.",
+  },
   members: { id: "admin.actions.members", defaultMessage: "Members" },
   processors: { id: "admin.actions.processors", defaultMessage: "Processors" },
   save: { id: "admin.actions.apply", defaultMessage: "Apply quotas" },
@@ -215,6 +229,7 @@ function StatusDialog({
       guide="console-status-dialog"
       alert={action === "suspended"}
     >
+      <p className="text-sm font-medium break-words">{project.title}</p>
       <p className="text-sm">
         <FormattedMessage {...copy.text} />
         {action === "resume" && project.resumeStatus && (
@@ -257,6 +272,11 @@ function QuotasDialog({ project, close }: { project: AdminProject; close: () => 
     event.preventDefault();
     save.mutate();
   };
+  // What the project uses beside each field, and a warning once the new value is below it.
+  const below = (value: number, used: number, usedText: string, extra?: string) =>
+    [intl.formatMessage(value < used ? belowUsage : usedNow, { used: usedText }), extra]
+      .filter(Boolean)
+      .join(" ");
   return (
     <ActionDialog
       title={intl.formatMessage(messages.quotasTitle)}
@@ -265,11 +285,18 @@ function QuotasDialog({ project, close }: { project: AdminProject; close: () => 
       guide="console-quotas-dialog"
     >
       <Form onSubmit={onSubmit} className="flex flex-col gap-3">
+        <p className="text-sm font-medium break-words">{project.title}</p>
         <p className="text-sm text-fg-muted">
           <FormattedMessage {...messages.quotasText} />
         </p>
         <NumberField
           label={intl.formatMessage(messages.storage)}
+          description={below(
+            storage * GIB,
+            project.usage.storageBytes,
+            formatBytes(intl, project.usage.storageBytes),
+            storage === 0 ? intl.formatMessage(messages.zeroStorage) : undefined,
+          )}
           unit="GiB"
           value={storage}
           onChange={setStorage}
@@ -280,6 +307,11 @@ function QuotasDialog({ project, close }: { project: AdminProject; close: () => 
         />
         <NumberField
           label={intl.formatMessage(messages.members)}
+          description={below(
+            members,
+            project.usage.members,
+            intl.formatNumber(project.usage.members),
+          )}
           value={members}
           onChange={setMembers}
           minValue={1}
@@ -288,6 +320,11 @@ function QuotasDialog({ project, close }: { project: AdminProject; close: () => 
         />
         <NumberField
           label={intl.formatMessage(messages.processors)}
+          description={below(
+            processors,
+            project.usage.processors,
+            intl.formatNumber(project.usage.processors),
+          )}
           value={processors}
           onChange={setProcessors}
           minValue={0}
@@ -404,6 +441,7 @@ function EndNoticeDialog({ project, close }: { project: AdminProject; close: () 
       guide="console-end-dialog"
     >
       <Form onSubmit={onSubmit} className="flex flex-col gap-3">
+        <p className="text-sm font-medium break-words">{project.title}</p>
         <p className="text-sm text-fg-muted">
           <FormattedMessage {...endMessages.text} />
         </p>
@@ -452,6 +490,8 @@ export function ProjectActions({ project }: { project: AdminProject }) {
         <CalendarClock aria-hidden />
         <FormattedMessage {...endMessages.button} />
       </Button>
+      {/* Delete, the rarest and only irreversible action, stands apart from the routine ones. */}
+      <span aria-hidden className="mx-1 w-px self-stretch bg-line" />
       <Button
         variant="danger"
         onPress={() => setOpen({ kind: "delete" })}

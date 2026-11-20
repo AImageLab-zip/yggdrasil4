@@ -183,10 +183,17 @@ admin_router = APIRouter(prefix="/admin/projects", tags=["admin"])
 
 
 async def create_shell(
-    db: AsyncSession, body: CreateProject, *, actor_id: uuid.UUID | None
+    db: AsyncSession,
+    body: CreateProject,
+    *,
+    actor_id: uuid.UUID | None,
+    request_locale: str | None = None,
+    from_request: bool = False,
 ) -> Project:
-    """Create a project shell with `adminEmail` as its first admin and queue their email; the
-    caller commits. ``actor_id`` is the superadmin, or None for an operator's command."""
+    """Create a project shell with `adminEmail` as its first admin and queue their email (the
+    first admin's text: set the project up; ``from_request``: their request was approved, in the
+    request form's language ``request_locale``); the caller commits. ``actor_id`` is the
+    superadmin, or None for an operator's command."""
     admin = await get_or_create_user(db, body.admin_email)
     project = Project(
         id=uuid.uuid7(),
@@ -219,6 +226,8 @@ async def create_shell(
         role=Role.ADMIN.value,
         project_id=str(project.id),
         user_id=str(admin.id),
+        locale=request_locale,
+        first_admin="request" if from_request else "created",
     )
     await audit.append(
         db,

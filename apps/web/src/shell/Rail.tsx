@@ -293,25 +293,38 @@ function ProjectNav({ project, collapsed }: { project: Project; collapsed: boole
   );
 }
 
-/** New requests this superadmin has not seen in the inbox, polled every minute. */
+/**
+ * Requests waiting for a decision (pending or details requested), polled every minute; filled
+ * while some arrived since this superadmin last opened the inbox.
+ */
 function UnreadCount({ collapsed }: { collapsed: boolean }) {
   const intl = useIntl();
   const settings = useQuery(consoleSettingsQuery);
-  const count = settings.data?.unreadRequests ?? 0;
+  const unread = settings.data?.unreadRequests ?? 0;
+  const count = Math.max(settings.data?.openRequests ?? 0, unread);
   if (!count) return null;
   return (
     <span
       className={cn(
-        "inline-flex min-w-5 items-center justify-center rounded-full bg-ash-600 px-1.5 text-xs font-medium text-on-fill tabular-nums",
+        "inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-xs font-medium tabular-nums",
+        unread ? "bg-ash-600 text-on-fill" : "border border-line-strong text-fg",
         collapsed ? "absolute end-0.5 top-0.5 min-w-4 px-1 text-[0.625rem]" : "ms-auto",
       )}
-      data-guide="console-unread"
+      data-guide={unread ? "console-unread" : "console-open-requests"}
     >
       <span aria-hidden>{intl.formatNumber(count)}</span>
-      <span className="sr-only">{intl.formatMessage(unreadMessage, { count })}</span>
+      <span className="sr-only">
+        {intl.formatMessage(waitingMessage, { count })}
+        {unread > 0 && `, ${intl.formatMessage(unreadMessage, { count: unread })}`}
+      </span>
     </span>
   );
 }
+
+const waitingMessage = defineMessage<{ count: number }>({
+  id: "shell.console.waiting",
+  defaultMessage: "{count, plural, one {# request waiting} other {# requests waiting}}",
+});
 
 const openFeedbackMessage = defineMessage<{ count: number }>({
   id: "shell.console.openFeedback",
