@@ -20,13 +20,17 @@ import { ProcessorsPanel } from "../processors/ProcessorsPanel.tsx";
 import { PROCESSOR_VIEWS, type ProcessorView } from "../processors/search.ts";
 import { projectQuery } from "../projects/data.ts";
 import { usePublishedManifest } from "../projects/manifest.ts";
-import { ProjectBadges } from "../projects/ProjectBadges.tsx";
 import { ProjectForgotten } from "../projects/ProjectForgotten.tsx";
 
 const route = getRouteApi("/app/keys/projects/$projectId/processors");
 
 const messages = defineMessages({
   loading: { id: "processorsPage.loading", defaultMessage: "Loading the project…" },
+  title: { id: "processorsPage.title", defaultMessage: "Processors" },
+  help: {
+    id: "processorsPage.help",
+    defaultMessage: "Programs that read the data and write proposals, and their jobs.",
+  },
   views: { id: "processorsPage.views", defaultMessage: "Processor views" },
   pipeline: { id: "processorsPage.pipeline", defaultMessage: "Pipeline" },
   jobs: { id: "processorsPage.jobs", defaultMessage: "Jobs" },
@@ -102,9 +106,13 @@ function Page({ projectId }: { projectId: string }) {
   }
   return (
     <>
-      <header className="flex flex-col gap-1.5">
-        <h1 className="text-2xl font-semibold">{project.data.title}</h1>
-        <ProjectBadges project={project.data} />
+      <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h1 className="text-2xl font-semibold">
+          <FormattedMessage {...messages.title} />
+        </h1>
+        <p className="text-sm text-fg-muted">
+          <FormattedMessage {...messages.help} />
+        </p>
       </header>
       <Tabs
         selectedKey={view}
@@ -138,10 +146,10 @@ function Page({ projectId }: { projectId: string }) {
             onShowConnections={() => show("connections")}
           />
         </TabPanel>
-        <TabPanel id="jobs" className="max-w-4xl pt-4">
+        <TabPanel id="jobs" className="pt-4">
           <JobsPanel project={project.data} userId={me.data.id} />
         </TabPanel>
-        <TabPanel id="connections" className="max-w-4xl pt-4">
+        <TabPanel id="connections" className="pt-4">
           <ProcessorsPanel project={project.data} manifest={manifest} />
         </TabPanel>
       </Tabs>
