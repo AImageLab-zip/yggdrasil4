@@ -40,6 +40,7 @@ import {
 } from "../projects/members.ts";
 import { RoleName, roleMessages } from "../projects/ProjectBadges.tsx";
 import { toasts } from "../toasts.ts";
+import { normalizeEmail } from "./email.ts";
 import {
   type ConfirmReview,
   codeTextMessage,
@@ -51,6 +52,7 @@ import {
   invitedCountMessage,
   inviteFailedMessage,
   messages,
+  notEmailsMessage,
   promoteMessage,
   reasonMessages,
   removeMessage,
@@ -193,7 +195,6 @@ export function RoleField({
 }
 
 /** An email address as the invite forms take it: something@somewhere, no spaces. */
-const EMAIL = /^[^\s@]+@[^\s@]+$/;
 
 /**
  * An invitation's scope: admins upload and run processors everywhere, so an admin is invited
@@ -246,12 +247,16 @@ export function InviteDialog({
     setRole("annotator");
     setFlags(NO_FLAGS);
     setSiteId(null);
+    setChecked(false);
     send.reset();
     setOpen(true);
   };
+  const [checked, setChecked] = useState(false);
+  const malformed = email.trim() !== "" && normalizeEmail(email) === null;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (EMAIL.test(email.trim())) send.mutate();
+    setChecked(true);
+    if (!malformed) send.mutate();
   };
   return (
     <>
@@ -271,17 +276,15 @@ export function InviteDialog({
           </p>
           <TextField
             label={intl.formatMessage(messages.email)}
-            type="email"
+            inputMode="email"
+            autoComplete="off"
+            spellCheck="false"
             value={email}
             onChange={setEmail}
+            onBlur={() => setChecked(true)}
+            isInvalid={checked && malformed}
+            errorMessage={intl.formatMessage(notEmailsMessage, { count: 1, emails: email.trim() })}
             isRequired
-            // The app's own words, in the app's language, instead of the browser's bubble.
-            validationBehavior="aria"
-            validate={(value) =>
-              value.trim() && !EMAIL.test(value.trim())
-                ? intl.formatMessage(messages.emailInvalid)
-                : null
-            }
             autoFocus
           />
           <RoleField
@@ -311,14 +314,21 @@ export function InviteDialog({
   );
 }
 
-/** The addresses typed into the invite form: separated by commas, semicolons or spaces. */
-export function parseEmails(text: string): string[] {
-  const seen = new Set<string>();
+/**
+ * The addresses typed into the invite form, separated by commas, semicolons or spaces: those the
+ * server accepts, normalized and without repeats, and the malformed ones as typed.
+ */
+export function parseEmails(text: string): { valid: string[]; invalid: string[] } {
+  const valid = new Set<string>();
+  const invalid = new Set<string>();
   for (const part of text.split(/[\s,;]+/)) {
-    const email = part.trim();
-    if (email) seen.add(email);
+    const typed = part.trim();
+    if (!typed) continue;
+    const email = normalizeEmail(typed);
+    if (email) valid.add(email);
+    else invalid.add(typed);
   }
-  return [...seen];
+  return { valid: [...valid], invalid: [...invalid] };
 }
 
 /**
@@ -342,7 +352,8 @@ export function InviteForm({
   const [flags, setFlags] = useState<MemberFlags>(NO_FLAGS);
   const [siteId, setSiteId] = useState<string | null>(null);
   const [failures, setFailures] = useState<readonly { email: string; error: unknown }[]>([]);
-  const emails = parseEmails(text);
+  const { valid: emails, invalid } = parseEmails(text);
+  const [checked, setChecked] = useState(false);
   const send = useMutation({
     mutationFn: async (addresses: readonly string[]) => {
       const failed: { email: string; error: unknown }[] = [];
@@ -374,7 +385,9 @@ export function InviteForm({
   });
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (emails.length > 0) send.mutate(emails);
+    setChecked(true);
+    // Nothing is signed while an address is malformed: the person fixes or removes it first.
+    if (invalid.length === 0 && emails.length > 0) send.mutate(emails);
   };
   return (
     <Form
@@ -388,6 +401,12 @@ export function InviteForm({
         description={intl.formatMessage(messages.emailsHelp)}
         value={text}
         onChange={setText}
+        onBlur={() => setChecked(true)}
+        isInvalid={checked && invalid.length > 0}
+        errorMessage={intl.formatMessage(notEmailsMessage, {
+          count: invalid.length,
+          emails: invalid.join(", "),
+        })}
         inputMode="email"
         autoComplete="off"
         spellCheck="false"

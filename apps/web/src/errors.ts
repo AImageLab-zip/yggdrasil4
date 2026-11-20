@@ -135,6 +135,7 @@ const messages = defineMessages({
     id: "errors.keysChanged",
     defaultMessage: "Keys changed elsewhere. Try again.",
   },
+  emailInvalid: { id: "errors.emailInvalid", defaultMessage: "Not an email address." },
   network: {
     id: "errors.network",
     defaultMessage: "Server unreachable. Check the connection.",
@@ -200,6 +201,11 @@ const pixelMessages = defineMessages({
     id: "errors.pixelMask",
     defaultMessage: "Masks need converted files. Convert, or remove the masks.",
   },
+});
+
+const internalMessage = defineMessage<{ id: string }>({
+  id: "errors.internal",
+  defaultMessage: "Server error. Quote request ID {id} when reporting it.",
 });
 
 const unexpectedMessage = defineMessage<{ detail: string }>({
@@ -279,6 +285,11 @@ export function errorMessage(intl: IntlShape, error: unknown): string {
         return intl.formatMessage(pluginMessages.conflict);
       case "plugin-enabled":
         return intl.formatMessage(pluginMessages.enabled);
+      case "email-invalid":
+        return intl.formatMessage(messages.emailInvalid);
+      case "internal":
+        if (error.requestId) return intl.formatMessage(internalMessage, { id: error.requestId });
+        return intl.formatMessage(unexpectedMessage, { detail: error.message });
       default:
         return intl.formatMessage(unexpectedMessage, { detail: error.message });
     }

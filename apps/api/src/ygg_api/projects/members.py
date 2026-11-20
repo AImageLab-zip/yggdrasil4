@@ -279,11 +279,15 @@ async def invite(
     project the server admits an invitee who already has keys at once (specs/ygg1 1.11)."""
     project = access.project
     record = _record(body.record, project, auth.user, "invitation")
+    email = record.str_field("email")
+    try:
+        normalized = normalize_email(email)
+    except ValueError:
+        raise ProblemError(422, "email-invalid", "Not an email address.") from None
+    if normalized != email:
+        raise ProblemError(422, "record-rejected", "Sign the email address in normalized form.")
     state = await log.append(db, project, body.record, record)
     role = _role(record)
-    email = record.str_field("email")
-    if normalize_email(email) != email:
-        raise ProblemError(422, "record-rejected", "Sign the email address in normalized form.")
     await _check_site(db, project, body.site_id)
     seats = await db.scalar(
         select(func.count())

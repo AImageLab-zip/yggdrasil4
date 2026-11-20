@@ -657,6 +657,10 @@ async def test_invitation_checks(
     assert response.status_code == 422 and problem_type(response) == "unknown-role"
     response, _ = await ring.invite("Someone@Example.org", advance=False)
     assert response.status_code == 422 and problem_type(response) == "record-rejected"
+    # A malformed address is the client's mistake, not a server error.
+    for malformed in ("not-an-email", "bad@@x.org", "a@b"):
+        response, _ = await ring.invite(malformed, advance=False)
+        assert response.status_code == 422 and problem_type(response) == "email-invalid"
     response, _ = await ring.invite(new_email(), advance=False, siteId=str(uuid.uuid7()))
     assert response.status_code == 422 and problem_type(response) == "unknown-site"
     response = await ring.admin.post(

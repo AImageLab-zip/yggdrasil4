@@ -279,6 +279,12 @@ export const sendInvitationsMessage = defineMessage<{ count: number }>({
   defaultMessage: "{count, plural, one {Send invitation} other {Send # invitations}}",
 });
 
+export const notEmailsMessage = defineMessage<{ count: number; emails: string }>({
+  id: "members.notEmails",
+  defaultMessage:
+    "{count, plural, one {Not an email address} other {Not email addresses}}: {emails}",
+});
+
 export const inviteFailedMessage = defineMessage<{ email: string; error: string }>({
   id: "members.inviteFailed",
   defaultMessage: "{email}: {error}",
