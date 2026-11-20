@@ -25,5 +25,9 @@
 		-Server
 		-Via
 	}
+	# Only the bucket's objects pass: storage's own health and admin paths, which name the server
+	# and its version, are not for browsers.
+	@storage_meta path /minio/* /rustfs/* /health /health/*
+	respond @storage_meta 404
 	reverse_proxy {$YGG_S3_UPSTREAM}
 }
