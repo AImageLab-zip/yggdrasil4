@@ -15,6 +15,7 @@ import {
 } from "@tanstack/react-router";
 import type { ComponentType } from "react";
 import type { RepeatReading } from "./annotate/tasks.ts";
+import { safeRedirect } from "./auth/redirect.ts";
 import { meQuery } from "./auth/session.ts";
 import { GuideProvider } from "./guides/GuideContext.tsx";
 import { KeyGate } from "./keys/KeyGate.tsx";
@@ -51,11 +52,6 @@ export interface RouterContext {
   queryClient: QueryClient;
 }
 
-/** Only same-app paths are followed after sign-in (no `//host` or absolute URLs). */
-export function safeRedirect(value: unknown): string | undefined {
-  return typeof value === "string" && /^\/(?![/\\])/.test(value) ? value : undefined;
-}
-
 /**
  * Every page, signed in or not, has a guide (spec §12) and the maintenance banner above it
  * (architecture §42).
@@ -76,13 +72,14 @@ const rootRoute = createRootRouteWithContext<RouterContext>()({
 const signInRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "sign-in",
-  validateSearch: (search: Record<string, unknown>): { redirect?: string } => {
-    const target = safeRedirect(search.redirect);
-    return target ? { redirect: target } : {};
-  },
+  // The key is always returned: the router merges the validated search over the raw query, so a
+  // key left out would let the raw (refused) value through.
+  validateSearch: (search: Record<string, unknown>): { redirect?: string | undefined } => ({
+    redirect: safeRedirect(search.redirect),
+  }),
   beforeLoad: async ({ context, search }) => {
     if (await context.queryClient.ensureQueryData(meQuery)) {
-      throw redirect({ href: search.redirect ?? "/" });
+      throw redirect({ href: safeRedirect(search.redirect) ?? "/" });
     }
   },
   component: lazyRouteComponent(() => import("./pages/SignIn.tsx"), "SignInPage"),
@@ -361,8 +358,9 @@ const accountKeysRoute = createRoute({
 });
 
 /** `approve`: the code of a device approval, from the new device's QR code (specs/ygg1 §11.6). */
-function parseApprove(search: Record<string, unknown>): { approve?: string } {
-  return typeof search.approve === "string" ? { approve: search.approve.slice(0, 32) } : {};
+function parseApprove(search: Record<string, unknown>): { approve?: string | undefined } {
+  // Always the key: a missing one would let the raw value through (see the sign-in route).
+  return { approve: typeof search.approve === "string" ? search.approve.slice(0, 32) : undefined };
 }
 
 const securityRoute = createRoute({
