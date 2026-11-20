@@ -57,6 +57,9 @@ x-api-env: &api-env
   YGG_DEMO_DOWNLOADS_PER_DAY: ${YGG_DEMO_DOWNLOADS_PER_DAY:-}
   # A session's absolute lifetime in seconds (30 days unless set), however often it refreshes.
   YGG_SESSION_MAX_TTL_SECONDS: ${YGG_SESSION_MAX_TTL_SECONDS:-}
+  # Invitations (each an email) per project and per admin per UTC day (200 and 100 unless set).
+  YGG_INVITATIONS_PER_PROJECT_PER_DAY: ${YGG_INVITATIONS_PER_PROJECT_PER_DAY:-}
+  YGG_INVITATIONS_PER_ADMIN_PER_DAY: ${YGG_INVITATIONS_PER_ADMIN_PER_DAY:-}
   # The institution the app and emails name.
   YGG_INSTITUTION_NAME: ${YGG_INSTITUTION_NAME:-}
   # The language of emails to people who chose none.

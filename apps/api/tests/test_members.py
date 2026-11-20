@@ -9,6 +9,7 @@ from typing import Any
 import httpx2
 import pytest
 from conftest import NewProject, ProjectSetup, SignIn
+from fastapi import FastAPI
 from nacl.public import PrivateKey
 from signing import Identity, Log, b64, register
 from sqlalchemy import func, select, text, update
@@ -20,6 +21,7 @@ from ygg_api.admin import reset_account_identity
 from ygg_api.audit import AuditEvent
 from ygg_api.auth.keys import reset_identity
 from ygg_api.auth.models import User
+from ygg_api.auth.sessions import get_app_settings
 from ygg_api.errors import ProblemError
 from ygg_api.projects.models import KeyWrap
 from ygg_api.settings import Settings
@@ -901,3 +903,22 @@ async def test_the_only_admin_cannot_reset_their_identity(
     await ring.join(sign_in, "admin")
     started = await ring.admin.post("/v1/me/keys/start-over", json=body)
     assert started.status_code == 200, started.text
+
+
+async def test_invitations_are_limited_per_day(
+    new_project: NewProject, app: FastAPI, settings: Settings
+) -> None:
+    """Audit SEC2-19: each invitation emails an address the admin chooses, so a project and an
+    admin send a limited number a day (a refused one appends nothing to the log)."""
+    ring = Keyring(await new_project())
+    await ring.rotate()
+    limited = settings.model_copy(update={"invitations_per_project_per_day": 2})
+    app.dependency_overrides[get_app_settings] = lambda: limited
+    try:
+        for _ in range(2):
+            response, _ = await ring.invite(new_email())
+            assert response.status_code == 201, response.text
+        refused, _ = await ring.invite(new_email(), advance=False)
+        assert refused.status_code == 429 and problem_type(refused) == "rate-limited"
+    finally:
+        app.dependency_overrides.pop(get_app_settings)
