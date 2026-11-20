@@ -1191,7 +1191,12 @@ export function TasksStep({ wizard }: { wizard: WizardState }) {
       d.tasks.push(task);
     });
   return (
-    <div className="flex flex-col gap-4">
+    // The preview sits beside the tasks on wide screens, and above them otherwise: an edit's
+    // effect shows without scrolling past every card.
+    <div className="grid items-start gap-4 2xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+      <div className="min-w-0 2xl:sticky 2xl:top-0 2xl:order-last">
+        <WorkspacePreview draft={draft} />
+      </div>
       <ReadOnly wizard={wizard}>
         <Section
           title={intl.formatMessage(messages.tasksTitle)}
@@ -1304,7 +1309,6 @@ export function TasksStep({ wizard }: { wizard: WizardState }) {
           />
         </Section>
       </ReadOnly>
-      <WorkspacePreview draft={draft} />
     </div>
   );
 }
