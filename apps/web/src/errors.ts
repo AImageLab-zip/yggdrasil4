@@ -344,13 +344,25 @@ export function errorMessage(intl: IntlShape, error: unknown): string {
 const fieldMessages = defineMessages({
   required: { id: "errors.fieldRequired", defaultMessage: "Required." },
   email: { id: "errors.fieldEmail", defaultMessage: "Enter a full email address." },
+  tooLow: { id: "errors.fieldTooLow", defaultMessage: "Too low." },
+  whole: { id: "errors.fieldWhole", defaultMessage: "Whole numbers only." },
 });
 
 /** The page's own words for a field's native validity, instead of the browser's sentence. */
 export function validityMessage(intl: IntlShape, validity: ValidityState): string | undefined {
   if (validity.valueMissing) return intl.formatMessage(fieldMessages.required);
   if (validity.typeMismatch) return intl.formatMessage(fieldMessages.email);
+  if (validity.rangeUnderflow) return intl.formatMessage(fieldMessages.tooLow);
+  if (validity.stepMismatch) return intl.formatMessage(fieldMessages.whole);
   return undefined;
+}
+
+/** A field's error in the page's words: `errorMessage={fieldError(intl)}`. */
+export function fieldError(
+  intl: IntlShape,
+): (validation: { validationDetails: ValidityState; validationErrors: string[] }) => string {
+  return ({ validationDetails, validationErrors }) =>
+    validityMessage(intl, validationDetails) ?? validationErrors.join(" ");
 }
 
 /**

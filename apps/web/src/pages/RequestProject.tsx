@@ -31,7 +31,7 @@ import {
 } from "react-intl";
 import { ApiError, api, type Schemas, unwrap } from "../api/client.ts";
 import { instanceQuery } from "../api/instance.ts";
-import { errorMessage } from "../errors.ts";
+import { errorMessage, fieldError } from "../errors.ts";
 import { GuideButton, usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
 import { currentLocale } from "../i18n/index.ts";
@@ -133,6 +133,7 @@ const messages = defineMessages({
     defaultMessage: "e.g. 300 patients, ~200 GB",
   },
   annotators: { id: "request.annotators", defaultMessage: "Number of annotators" },
+  annotatorsHelp: { id: "request.annotatorsHelp", defaultMessage: "A whole number, at least 1." },
   ethics: { id: "request.ethics", defaultMessage: "Ethics approval" },
   ethicsApproved: { id: "request.ethics.approved", defaultMessage: "Approved" },
   ethicsPending: { id: "request.ethics.pending", defaultMessage: "Under review" },
@@ -153,13 +154,15 @@ const messages = defineMessages({
     defaultMessage:
       "Admins and uploaders are responsible for their data, including anonymization and legal basis.",
   },
-  verify: { id: "request.verify", defaultMessage: "Verify and continue" },
+  verify: { id: "request.verify", defaultMessage: "Verify email and send" },
   send: { id: "request.send", defaultMessage: "Send request" },
   codeLabel: { id: "request.codeLabel", defaultMessage: "Code" },
   resend: { id: "request.resend", defaultMessage: "Send a new code" },
   resent: { id: "request.resent", defaultMessage: "New code sent" },
   edit: { id: "request.edit", defaultMessage: "Edit the request" },
   sentTitle: { id: "request.sentTitle", defaultMessage: "Request sent" },
+  another: { id: "request.another", defaultMessage: "Send another request" },
+  stepDone: { id: "request.next.done", defaultMessage: "Done" },
   signIn: { id: "request.signIn", defaultMessage: "Sign in" },
   closedTitle: { id: "request.closedTitle", defaultMessage: "No project requests here" },
   closed: {
@@ -182,7 +185,7 @@ const codeSent = defineMessage<{ email: string }>({
 const sentText = defineMessage<{ email: string }>({
   id: "request.sentText",
   defaultMessage:
-    "We'll reply to {email} about quotas and duration. Once approved, an invitation follows.",
+    "We sent a copy to {email} and will reply there about quotas and duration. Once approved, an invitation follows.",
 });
 
 const receivedAt = defineMessage<{ when: string }>({
@@ -209,6 +212,10 @@ const MODALITIES = defineMessages({
 });
 
 const CODE_LENGTH = 8;
+/** A code is valid 10 minutes; going back to it is offered for a little less. */
+const CODE_VALID_MS = 9 * 60_000;
+/** Where this tab keeps the receipt, so a reload still shows that the request went through. */
+const RECEIPT_KEY = "ygg.request.receipt";
 /** Reuse a verification token only while it has a minute left. */
 const TOKEN_MARGIN_MS = 60_000;
 const MAX_MODALITIES = 30;
@@ -341,7 +348,8 @@ const STEPS = [
 ] as const;
 
 /** The steps from request to project, and a word for people who only want to join one. */
-function Next() {
+function Next({ done = 0 }: { done?: number }) {
+  const intl = useIntl();
   return (
     <section
       aria-labelledby="request-next"
@@ -353,13 +361,24 @@ function Next() {
       </h2>
       <ol className="flex flex-col gap-3">
         {STEPS.map(([title, text], index) => (
-          <li key={title.id} className="flex gap-3">
-            <span
-              aria-hidden
-              className="grid size-6 shrink-0 place-items-center rounded-full bg-ash-100 text-xs font-semibold text-ash-800"
-            >
-              {index + 1}
-            </span>
+          <li
+            key={title.id}
+            className="flex gap-3"
+            aria-current={index === done && done > 0 ? "step" : undefined}
+          >
+            {index < done ? (
+              <span className="grid size-6 shrink-0 place-items-center rounded-full bg-ok/15 text-ok-fg">
+                <Check aria-hidden className="size-4" />
+                <span className="sr-only">{intl.formatMessage(messages.stepDone)}</span>
+              </span>
+            ) : (
+              <span
+                aria-hidden
+                className={`grid size-6 shrink-0 place-items-center rounded-full text-xs font-semibold ${index === done && done > 0 ? "bg-ash-600 text-on-fill" : "bg-ash-100 text-ash-800"}`}
+              >
+                {index + 1}
+              </span>
+            )}
             <span className="flex flex-col gap-0.5">
               <span className="text-sm font-medium">
                 <FormattedMessage {...title} />
@@ -388,7 +407,7 @@ function Next() {
  * middle and what happens next; above 1280px the three columns fill the window and the form
  * scrolls in its own.
  */
-function Shell({ children }: { children: ReactNode }) {
+function Shell({ children, done = 0 }: { children: ReactNode; done?: number }) {
   const intl = useIntl();
   const signUp = useQuery(instanceQuery).data?.publicSignUp ?? false;
   return (
@@ -429,7 +448,7 @@ function Shell({ children }: { children: ReactNode }) {
           <div className="mx-auto flex h-full max-w-3xl flex-col gap-5">{children}</div>
         </section>
         <div className="max-xl:order-3 xl:min-h-0">
-          <Next />
+          <Next done={done} />
         </div>
       </div>
       <footer className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 border-t border-line bg-surface px-4 py-2 text-sm">
@@ -445,7 +464,7 @@ function Shell({ children }: { children: ReactNode }) {
   );
 }
 
-function Sent({ receipt }: { receipt: Receipt }) {
+function Sent({ receipt, onAnother }: { receipt: Receipt; onAnother: () => void }) {
   const intl = useIntl();
   const heading = useRef<HTMLHeadingElement>(null);
   const signUp = useQuery(instanceQuery).data?.publicSignUp ?? false;
@@ -469,17 +488,36 @@ function Sent({ receipt }: { receipt: Receipt }) {
           when: intl.formatDate(receipt.createdAt, { dateStyle: "medium", timeStyle: "short" }),
         })}
       </p>
-      {signUp && (
-        <Link
-          to="/sign-up"
-          className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
-          data-guide="request-sent-demo"
-        >
-          <FormattedMessage {...messages.tryDemoWait} />
-        </Link>
-      )}
+      <div className="flex flex-wrap gap-2">
+        {signUp && (
+          <Link
+            to="/sign-up"
+            className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
+            data-guide="request-sent-demo"
+          >
+            <FormattedMessage {...messages.tryDemoWait} />
+          </Link>
+        )}
+        <Button variant="ghost" onPress={onAnother} data-guide="request-another">
+          <FormattedMessage {...messages.another} />
+        </Button>
+      </div>
     </div>
   );
+}
+
+/** The receipt this tab kept from a request sent before a reload, if any. */
+function storedReceipt(): Receipt | null {
+  try {
+    const text = sessionStorage.getItem(RECEIPT_KEY);
+    const value: unknown = text ? JSON.parse(text) : null;
+    if (value && typeof value === "object" && "id" in value && "email" in value) {
+      return value as Receipt;
+    }
+  } catch {
+    // Unreadable: show the form.
+  }
+  return null;
 }
 
 /** The request form, the email code, then the confirmation. */
@@ -492,7 +530,18 @@ export function RequestProjectPage() {
   const [step, setStep] = useState<"form" | "code">("form");
   const [code, setCode] = useState("");
   const [token, setToken] = useState<Token | null>(null);
-  const [receipt, setReceipt] = useState<Receipt | null>(null);
+  // The address the last code went to, and when: editing the request goes back to that code.
+  const [codeFor, setCodeFor] = useState<{ email: string; at: number } | null>(null);
+  const [receipt, setReceiptState] = useState<Receipt | null>(storedReceipt);
+  const setReceipt = (next: Receipt | null) => {
+    setReceiptState(next);
+    try {
+      if (next) sessionStorage.setItem(RECEIPT_KEY, JSON.stringify(next));
+      else sessionStorage.removeItem(RECEIPT_KEY);
+    } catch {
+      // Storage refused (private mode): the receipt lasts as long as the page.
+    }
+  };
   const set =
     <K extends keyof Fields>(key: K) =>
     (value: Fields[K]) =>
@@ -564,9 +613,14 @@ export function RequestProjectPage() {
       submit.mutate(token);
       return;
     }
+    if (codeFor?.email === email && Date.now() - codeFor.at < CODE_VALID_MS) {
+      setStep("code");
+      return;
+    }
     requestCode.mutate(undefined, {
       onSuccess: () => {
         setCode("");
+        setCodeFor({ email, at: Date.now() });
         verifyCode.reset();
         setStep("code");
       },
@@ -587,6 +641,7 @@ export function RequestProjectPage() {
     requestCode.mutate(undefined, {
       onSuccess: () => {
         setCode("");
+        setCodeFor({ email, at: Date.now() });
         verifyCode.reset();
         submit.reset();
         toasts.add({ title: intl.formatMessage(messages.resent), tone: "ok" }, { timeout: 5000 });
@@ -595,8 +650,16 @@ export function RequestProjectPage() {
 
   if (receipt) {
     return (
-      <Shell>
-        <Sent receipt={receipt} />
+      <Shell done={1}>
+        <Sent
+          receipt={receipt}
+          onAnother={() => {
+            setReceipt(null);
+            setFields(EMPTY);
+            setToken(null);
+            setStep("form");
+          }}
+        />
       </Shell>
     );
   }
@@ -623,6 +686,7 @@ export function RequestProjectPage() {
     );
   }
 
+  const required = fieldError(intl);
   const formError = requestCode.error ?? (step === "form" ? submit.error : null);
   return (
     <Shell>
@@ -643,6 +707,7 @@ export function RequestProjectPage() {
               name="name"
               autoComplete="name"
               isRequired
+              errorMessage={required}
               maxLength={200}
               value={fields.requesterName}
               onChange={set("requesterName")}
@@ -652,6 +717,7 @@ export function RequestProjectPage() {
               name="organization"
               autoComplete="organization"
               isRequired
+              errorMessage={required}
               maxLength={200}
               value={fields.institution}
               onChange={set("institution")}
@@ -663,6 +729,7 @@ export function RequestProjectPage() {
               name="email"
               autoComplete="email"
               isRequired
+              errorMessage={required}
               maxLength={254}
               className="md:col-span-2"
               value={fields.email}
@@ -676,6 +743,7 @@ export function RequestProjectPage() {
               label={intl.formatMessage(messages.projectTitle)}
               className="md:col-span-2"
               isRequired
+              errorMessage={required}
               maxLength={200}
               value={fields.projectTitle}
               onChange={set("projectTitle")}
@@ -684,6 +752,7 @@ export function RequestProjectPage() {
               label={intl.formatMessage(messages.summary)}
               description={intl.formatMessage(messages.summaryHelp)}
               isRequired
+              errorMessage={required}
               maxLength={5000}
               rows={4}
               className="md:col-span-2"
@@ -714,13 +783,16 @@ export function RequestProjectPage() {
               label={intl.formatMessage(messages.dataVolume)}
               description={intl.formatMessage(messages.dataVolumeHelp)}
               isRequired
+              errorMessage={required}
               maxLength={200}
               value={fields.dataVolume}
               onChange={set("dataVolume")}
             />
             <NumberField
               label={intl.formatMessage(messages.annotators)}
+              description={intl.formatMessage(messages.annotatorsHelp)}
               isRequired
+              errorMessage={required}
               minValue={1}
               maxValue={100_000}
               step={1}
@@ -731,6 +803,7 @@ export function RequestProjectPage() {
               label={intl.formatMessage(messages.duration)}
               description={intl.formatMessage(messages.durationHelp)}
               isRequired
+              errorMessage={required}
               maxLength={200}
               value={fields.duration}
               onChange={set("duration")}
@@ -741,6 +814,7 @@ export function RequestProjectPage() {
             <RadioGroup
               label={intl.formatMessage(messages.ethics)}
               isRequired
+              errorMessage={required}
               value={fields.ethics}
               onChange={(value) => set("ethics")(value as Ethics)}
               data-guide="request-ethics"
@@ -752,6 +826,7 @@ export function RequestProjectPage() {
             <RadioGroup
               label={intl.formatMessage(messages.support)}
               isRequired
+              errorMessage={required}
               value={fields.support}
               onChange={(value) => set("support")(value as Support)}
               data-guide="request-support"

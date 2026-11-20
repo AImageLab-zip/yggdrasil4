@@ -2731,7 +2731,7 @@
   "request.resent": "Nuovo codice inviato",
   "request.responsibility": "Admin e chi carica sono responsabili dei propri dati, inclusa anonimizzazione e base giuridica.",
   "request.send": "Invia richiesta",
-  "request.sentText": "Risponderemo a {email} per quote e durata. Dopo l’approvazione arriverà un invito.",
+  "request.sentText": "Abbiamo inviato una copia a {email} e risponderemo lì per quote e durata. Dopo l’approvazione arriverà un invito.",
   "request.sentTitle": "Richiesta inviata",
   "request.signIn": "Accedi",
   "request.summary": "Sintesi del progetto",
@@ -2742,7 +2742,7 @@
   "request.title": "Richiedi un progetto",
   "request.tryDemo": "Prova prima la demo",
   "request.tryDemoWait": "Prova la demo nel frattempo",
-  "request.verify": "Verifica e continua",
+  "request.verify": "Verifica l’email e invia",
   "request.you": "Su di te",
   "review.correction": "Correzione",
   "review.gone": "un’annotazione eliminata",
@@ -4655,5 +4655,10 @@
   "errors.fieldRequired": "Obbligatorio.",
   "errors.passkeyUnavailable": "Questo browser non può usare una passkey qui. Usa il codice via email.",
   "signIn.ended": "Sessione terminata. Accedi per continuare.",
-  "signIn.endedKept": "Il tuo lavoro è conservato su questo dispositivo."
+  "signIn.endedKept": "Il tuo lavoro è conservato su questo dispositivo.",
+  "errors.fieldTooLow": "Troppo basso.",
+  "errors.fieldWhole": "Solo numeri interi.",
+  "request.annotatorsHelp": "Un numero intero, almeno 1.",
+  "request.another": "Invia un’altra richiesta",
+  "request.next.done": "Fatto"
 }

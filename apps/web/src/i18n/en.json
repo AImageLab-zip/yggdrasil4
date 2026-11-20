@@ -2731,7 +2731,7 @@
   "request.resent": "New code sent",
   "request.responsibility": "Admins and uploaders are responsible for their data, including anonymization and legal basis.",
   "request.send": "Send request",
-  "request.sentText": "We'll reply to {email} about quotas and duration. Once approved, an invitation follows.",
+  "request.sentText": "We sent a copy to {email} and will reply there about quotas and duration. Once approved, an invitation follows.",
   "request.sentTitle": "Request sent",
   "request.signIn": "Sign in",
   "request.summary": "Project summary",
@@ -2742,7 +2742,7 @@
   "request.title": "Request a project",
   "request.tryDemo": "Try the demo first",
   "request.tryDemoWait": "Try the demo meanwhile",
-  "request.verify": "Verify and continue",
+  "request.verify": "Verify email and send",
   "request.you": "About you",
   "review.correction": "Correction",
   "review.gone": "a deleted annotation",
@@ -4655,5 +4655,10 @@
   "errors.fieldRequired": "Required.",
   "errors.passkeyUnavailable": "This browser cannot use a passkey here. Use the email code.",
   "signIn.ended": "Signed out. Sign in to continue.",
-  "signIn.endedKept": "Your work is kept on this device."
+  "signIn.endedKept": "Your work is kept on this device.",
+  "errors.fieldTooLow": "Too low.",
+  "errors.fieldWhole": "Whole numbers only.",
+  "request.annotatorsHelp": "A whole number, at least 1.",
+  "request.another": "Send another request",
+  "request.next.done": "Done"
 }

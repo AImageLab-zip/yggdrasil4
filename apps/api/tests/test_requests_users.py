@@ -475,6 +475,22 @@ async def test_asking_for_details_and_declining_email_the_requester(
     assert "We cannot offer it." in quiet_decline["Text"]
 
 
+async def test_the_requester_gets_a_copy_of_the_request(
+    client: httpx2.AsyncClient,
+    queued_code: CodeReader,
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    email = new_email()
+    await submit(client, queued_code, email, projectTitle="Knee <MRI>", locale="it")
+    await mail_to(email)
+    await run_mail_jobs(sessionmaker, project_requests.send_request_receipt.name)
+    [receipt] = await mail_to(email)
+    assert receipt["Subject"] == "Richiesta ricevuta: Knee <MRI>"
+    assert "Numero di annotatori: 6" in receipt["Text"]
+    assert "Modalità di imaging: MRI, CT" in receipt["Text"]
+    assert "Knee &lt;MRI&gt;" in receipt["HTML"]
+
+
 # --- Users ------------------------------------------------------------------------------------
 
 

@@ -222,7 +222,7 @@ test("golden path: request, approve, set up, invite, upload, annotate, process",
       .getByText("A project hosted on this instance")
       .click();
     const asked = new Date(Date.now() - 1000);
-    await requester.getByRole("button", { name: "Verify and continue" }).click();
+    await requester.getByRole("button", { name: "Verify email and send" }).click();
     await requester
       .getByRole("textbox", { name: "Code" })
       .fill(await readOtp(requesterEmail, asked));
