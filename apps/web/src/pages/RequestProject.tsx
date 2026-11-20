@@ -47,6 +47,7 @@ type Receipt = Schemas["ProjectRequestReceipt"];
 
 const messages = defineMessages({
   title: { id: "request.title", defaultMessage: "Request a project" },
+  home: { id: "request.home", defaultMessage: "Yggdrasil home" },
   intro: {
     id: "request.intro",
     defaultMessage: "Never include patient data.",
@@ -388,13 +389,15 @@ function Next() {
  * scrolls in its own.
  */
 function Shell({ children }: { children: ReactNode }) {
+  const intl = useIntl();
   const signUp = useQuery(instanceQuery).data?.publicSignUp ?? false;
   return (
     <div className="flex min-h-[calc(100dvh-var(--ygg-banner-height,0px))] flex-col bg-canvas text-fg xl:h-[calc(100dvh-var(--ygg-banner-height,0px))]">
       <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line bg-surface px-4 xl:px-6">
         <Link
           to="/sign-in"
-          className="rounded-control outline-none focus-visible:focus-ring"
+          aria-label={intl.formatMessage(messages.home)}
+          className="inline-flex min-h-6 min-w-6 items-center rounded-control outline-none focus-visible:focus-ring"
           data-guide="request-home"
         >
           <Lockup size="sm" className="max-sm:hidden" />
