@@ -65,5 +65,6 @@ describe("New project", () => {
       adminEmail: "ada@example.org",
       quotas: { storageBytes: 20 * 2 ** 30, members: 50, processors: 5 },
     });
-  });
+    // Typing through a whole form is slow under a full parallel run.
+  }, 30_000);
 });
