@@ -522,10 +522,19 @@ export function ShapeTaskField({
                   <span className="truncate text-fg-muted">–</span>
                 )}
               </span>
+              {/* The key as the toolbar's tooltips write it: one cap per key ("Shift" "K"). */}
               {toolKey && (
-                <Kbd aria-hidden className="h-4.5 text-[0.6875rem] text-fg-muted">
-                  {toolKey.toUpperCase()}
-                </Kbd>
+                <span aria-hidden className="flex shrink-0 items-center gap-0.5">
+                  {toolKey.split("+").map((cap, index) => (
+                    <Kbd
+                      // Caps are positional and never reorder.
+                      key={index}
+                      className="h-4.5 text-[0.6875rem] text-fg-muted"
+                    >
+                      {cap.length === 1 ? cap.toUpperCase() : cap[0]?.toUpperCase() + cap.slice(1)}
+                    </Kbd>
+                  ))}
+                </span>
               )}
             </FieldRow>
             <div className="flex px-3 py-1">
