@@ -138,7 +138,7 @@ test("another annotator corrects the reader's answer", async ({ browser }) => {
   await expect(item).toContainText("Reader 1");
   await expect(item.getByRole("radio", { name: "High" })).toBeChecked();
   await expectNoViolations(page);
-  await item.getByRole("button", { name: "Use this answer" }).click();
+  await item.getByRole("button", { name: "Use" }).click();
   // The corrector's own answer starts as the reading, and is then corrected.
   const own = grade(page).locator('[role="radiogroup"]').first();
   await expect(own.getByRole("radio", { name: "High" })).toBeChecked();

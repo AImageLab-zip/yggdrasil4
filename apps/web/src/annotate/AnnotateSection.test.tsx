@@ -432,7 +432,7 @@ describe("AnnotateSection", () => {
     const item = screen.getByText("Processor classifier 2.0.0").closest("li") as HTMLElement;
     expect(within(item).queryByRole("button", { name: "Accept" })).toBeNull();
     await expectNoAxeViolations();
-    await user.click(within(item).getByRole("button", { name: "Use this answer" }));
+    await user.click(within(item).getByRole("button", { name: "Use" }));
     expect(session.get(FINDING)?.value).toEqual({ choice: "lesion" });
     leaveMode();
     await waitFor(() => expect(api.create).toHaveBeenCalled());
@@ -471,7 +471,7 @@ describe("AnnotateSection", () => {
     const item = (list as HTMLElement).querySelector("li") as HTMLElement;
     expect(within(item).getByText("Reader 1")).toBeTruthy();
     await expectNoAxeViolations();
-    await user.click(within(item).getByRole("button", { name: "Use this answer" }));
+    await user.click(within(item).getByRole("button", { name: "Use" }));
     expect(session.get(FINDING)?.value).toEqual({ choice: "lesion" });
     leaveMode();
     await waitFor(() => expect(api.create).toHaveBeenCalled());
@@ -529,7 +529,7 @@ describe("AnnotateSection", () => {
     renderSection(session, { annotations: [injected] });
     const item = screen.getByText("Processor classifier 2.0.0").closest("li") as HTMLElement;
     expect(within(item).getByText(/Cannot be verified: not usable/)).toBeTruthy();
-    expect(within(item).getByRole("button", { name: "Use this answer" })).toHaveProperty(
+    expect(within(item).getByRole("button", { name: "Use" })).toHaveProperty(
       "disabled",
       true,
     );

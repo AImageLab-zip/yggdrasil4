@@ -62,7 +62,7 @@ const messages = defineMessages({
     id: "consensus.outdated",
     defaultMessage: "Opinions changed since recorded.",
   },
-  showMask: { id: "consensus.showMask", defaultMessage: "Show in the viewer" },
+  showMask: { id: "consensus.showMask", defaultMessage: "Show" },
   noGeometry: {
     id: "consensus.noGeometry",
     defaultMessage: "Open the series to combine masks.",

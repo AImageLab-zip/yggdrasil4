@@ -43,7 +43,7 @@ const messages = defineMessages({
     id: "review.unreadable",
     defaultMessage: "Cannot be decrypted or verified.",
   },
-  showMask: { id: "review.showMask", defaultMessage: "Show in the viewer" },
+  showMask: { id: "review.showMask", defaultMessage: "Show" },
   regions: { id: "review.regions", defaultMessage: "Region tasks" },
   gone: { id: "review.gone", defaultMessage: "a deleted annotation" },
 });

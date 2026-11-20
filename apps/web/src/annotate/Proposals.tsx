@@ -1,13 +1,13 @@
 /**
  * What a reader corrects, in the task panel (spec §6, §10): processors' proposals for a task on
  * the section's target and, in a task's correction stage, the readers' submitted annotations of
- * it. For answers a form shows, "Use this answer" makes one the start of the reader's own
+ * it. For answers a form shows, "Use" makes one the start of the reader's own
  * annotation (its provenance names it in `derivedFrom`; kept unchanged, it confirms it); for
  * geometry tasks, a new shape of the reader's, while the proposal itself is drawn dashed in the
  * viewer until taken over.
  *
  * Every source is one card, whatever the task's kind: a labelmap field adds its Show toggle,
- * segments and "Start from this" to the same card (`actions`, `details`).
+ * segments and "Use" to the same card (`actions`, `details`).
  *
  * A proposal opens only with its processor's output signature (YGG1 1.1 §6.2), a reader's
  * annotation with its author's signature: one that does not decrypt or verify is shown as such
@@ -36,8 +36,8 @@ const messages = defineMessages({
     id: "proposals.previewNote",
     defaultMessage: "Shown once every reader submits.",
   },
-  adopt: { id: "proposals.adopt", defaultMessage: "Use this answer" },
-  show: { id: "proposals.show", defaultMessage: "Show in the view" },
+  adopt: { id: "proposals.adopt", defaultMessage: "Use" },
+  show: { id: "proposals.show", defaultMessage: "Show" },
   taken: { id: "proposals.taken", defaultMessage: "Added to your shapes." },
   unreadable: {
     id: "proposals.unreadable",
@@ -54,7 +54,7 @@ export interface ProposalsProps {
   task: Task;
   proposals: readonly OpenedAnnotation[];
   registry: PluginRegistry;
-  /** Show each source's body, read-only, with "Use this answer". */
+  /** Show each source's body, read-only, with "Use". */
   withBodies: boolean;
   canWrite: boolean;
   onAdopt: (proposal: OpenedAnnotation) => void;
@@ -64,7 +64,7 @@ export interface ProposalsProps {
   taken?: ReadonlySet<string>;
   /** Brings a proposal on screen (geometry: its slice). */
   onShow?: (proposal: OpenedAnnotation) => void;
-  /** More of a source's controls (labelmaps: Show, Start from this), in its card. */
+  /** More of a source's controls (labelmaps: Show, Use), in its card. */
   actions?: (proposal: OpenedAnnotation) => ReactNode;
   /** More of what a source holds (labelmaps: its segments), in its card. */
   details?: (proposal: OpenedAnnotation) => ReactNode;
