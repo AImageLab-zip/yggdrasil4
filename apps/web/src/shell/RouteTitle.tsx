@@ -1,6 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useMatches, useParams, useRouterState } from "@tanstack/react-router";
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { useIntl } from "react-intl";
 import { type TitleKey, titles } from "./titles.ts";
 
@@ -9,6 +9,23 @@ const PRODUCT = "Yggdrasil";
 
 /** How many frames focus waits for a lazily loaded page's heading before it takes `main`. */
 const HEADING_FRAMES = 60;
+
+/**
+ * The title of the project `projectId` as the query cache holds it, following the cache. It only
+ * reads: an observer of its own (without the project query's `queryFn`) would replace the
+ * query's options and break its next fetch, and importing the project query would pull the
+ * project data module into the entry chunk.
+ */
+function useCachedProjectTitle(projectId: string | undefined): string | undefined {
+  const cache = useQueryClient().getQueryCache();
+  const subscribe = useCallback((onChange: () => void) => cache.subscribe(onChange), [cache]);
+  return useSyncExternalStore(subscribe, () => {
+    if (!projectId) return undefined;
+    const data = cache.find({ queryKey: ["projects", projectId], exact: true })?.state.data;
+    const title = (data as { title?: unknown } | undefined)?.title;
+    return typeof title === "string" ? title : undefined;
+  });
+}
 
 /**
  * The document title, "People · Lung nodules · Yggdrasil" (WCAG 2.4.2): the routes'
@@ -35,15 +52,11 @@ export function RouteTitle() {
   });
   const notFound = key === "notFound";
   const { projectId } = useParams({ strict: false }) as { projectId?: string };
-  const project = useQuery<{ title?: string }>({
-    queryKey: ["projects", projectId ?? ""],
-    enabled: false,
-  });
+  const projectTitle = useCachedProjectTitle(projectId);
   const pages = key ? (key.split(" ") as TitleKey[]) : [];
   const parts = pages.map((page) => intl.formatMessage(titles[page]));
   // The project goes after the page's own name: "People · Lung nodules".
-  const projectTitle = projectId && !notFound ? project.data?.title : undefined;
-  if (projectTitle) parts.splice(Math.min(1, parts.length), 0, projectTitle);
+  if (projectTitle && !notFound) parts.splice(Math.min(1, parts.length), 0, projectTitle);
   const title = [...parts, PRODUCT].join(" · ");
   useEffect(() => {
     document.title = title;
