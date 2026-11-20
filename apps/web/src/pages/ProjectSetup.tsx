@@ -50,7 +50,7 @@ import {
   stepOf,
 } from "../wizard/manifest.ts";
 import { ProcessorsStep } from "../wizard/ProcessorsStep.tsx";
-import { Failure, stepLabel, type WizardState } from "../wizard/parts.tsx";
+import { Failure, HelpTip, stepLabel, type WizardState } from "../wizard/parts.tsx";
 import { ReviewStep } from "../wizard/ReviewStep.tsx";
 import { RemovalUndo } from "../wizard/removal.tsx";
 import { StructureStep } from "../wizard/StructureStep.tsx";
@@ -94,6 +94,12 @@ const messages = defineMessages({
   discardFailed: {
     id: "projectSetup.discardFailed",
     defaultMessage: "The draft was not discarded",
+  },
+  draftChip: { id: "projectSetup.draftChip", defaultMessage: "Draft on this device" },
+  draftChipText: {
+    id: "projectSetup.draftChipText",
+    defaultMessage:
+      "The draft is kept encrypted in this browser only: the server, other admins and your other devices do not have it until you publish. Export it (the download button) to move it.",
   },
   draftHere: {
     id: "projectSetup.draftHere",
@@ -585,6 +591,16 @@ function Wizard({ project, step }: { project: Project; step: StepId }) {
           </h1>
           {!published && <StatusBadge status={project.status} />}
           <EncryptionBadge project={project} />
+          {(!published || editing) && (
+            <span className="flex shrink-0 items-center gap-1" data-guide="wizard-draft-here">
+              <Badge tone="warn">
+                <FormattedMessage {...messages.draftChip} />
+              </Badge>
+              <HelpTip topic={intl.formatMessage(messages.draftChip)}>
+                <FormattedMessage {...messages.draftChipText} />
+              </HelpTip>
+            </span>
+          )}
         </div>
         {!published && <div className="flex-1" />}
         {loaded && published && <VersionActions wizard={wizard} />}

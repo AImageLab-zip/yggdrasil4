@@ -2590,6 +2590,8 @@
   "projectSetup.discardFailed": "The draft was not discarded",
   "projectSetup.done": "Done",
   "projectSetup.draft": "Version {version} draft · {changes, plural, =0 {no changes yet} one {# change} other {# changes}}",
+  "projectSetup.draftChip": "Draft on this device",
+  "projectSetup.draftChipText": "The draft is kept encrypted in this browser only: the server, other admins and your other devices do not have it until you publish. Export it (the download button) to move it.",
   "projectSetup.draftHere": "Draft kept encrypted in this browser",
   "projectSetup.edit": "Edit settings",
   "projectSetup.group.data": "Data",

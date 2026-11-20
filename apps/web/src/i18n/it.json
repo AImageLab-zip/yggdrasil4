@@ -2590,6 +2590,8 @@
   "projectSetup.discardFailed": "La bozza non è stata scartata",
   "projectSetup.done": "Fatto",
   "projectSetup.draft": "Bozza della versione {version} · {changes, plural, =0 {ancora nessuna modifica} one {# modifica} other {# modifiche}}",
+  "projectSetup.draftChip": "Bozza su questo dispositivo",
+  "projectSetup.draftChipText": "La bozza è conservata cifrata solo in questo browser: il server, gli altri admin e i tuoi altri dispositivi non la hanno finché non pubblichi. Esportala (il pulsante di download) per spostarla.",
   "projectSetup.draftHere": "Bozza conservata cifrata in questo browser",
   "projectSetup.edit": "Modifica le impostazioni",
   "projectSetup.group.data": "Dati",
