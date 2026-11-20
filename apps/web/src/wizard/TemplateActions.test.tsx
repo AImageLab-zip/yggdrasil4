@@ -4,7 +4,7 @@ import { IntlProvider } from "react-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { messages } from "../i18n/index.ts";
 import type { WizardState } from "./parts.tsx";
-import { TemplateActions } from "./TemplateActions.tsx";
+import { draftContent, notAManifest, TemplateActions } from "./TemplateActions.tsx";
 
 // Review finding I2: a manifest whose text the project encrypts is exported in plaintext only
 // after the admin confirms it.
@@ -75,5 +75,24 @@ describe("manifest export", () => {
     expect(createObjectURL).toHaveBeenCalledTimes(1);
     const blob = createObjectURL.mock.calls[0]?.[0];
     expect(await blob?.text()).toBe('{"name":"Lesion grade"}');
+  });
+});
+
+describe("replacing the draft", () => {
+  it("asks only when the draft holds modalities or tasks", () => {
+    expect(draftContent('{"manifestVersion":1,"modalities":[],"tasks":[]}')).toBeNull();
+    expect(draftContent('{"modalities":[{}],"tasks":[{},{}]}')).toEqual({
+      modalities: 1,
+      tasks: 2,
+    });
+    // Text that is not JSON was typed by someone.
+    expect(draftContent("{ broken")).toEqual({ modalities: 0, tasks: 0 });
+  });
+
+  it("names a file with none of a manifest's members", () => {
+    expect(notAManifest('{"hello":"world"}')).toBe(true);
+    expect(notAManifest("[1, 2]")).toBe(true);
+    expect(notAManifest('{"manifestVersion":1}')).toBe(false);
+    expect(notAManifest("not json")).toBe(false);
   });
 });

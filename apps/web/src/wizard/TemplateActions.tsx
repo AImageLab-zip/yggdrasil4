@@ -1,6 +1,7 @@
 /**
- * Templates (spec §11), in the page's header: the buttons join the header's row (a fragment), and
- * a refused import's problems take a row of their own below it. Start the draft from a starter
+ * Templates (spec §11), in the page's header: the buttons join the header's row (a fragment); a
+ * refused import's problems show in a dialog. A template or import that would replace a draft
+ * holding modalities or tasks asks first, and every replacement offers Undo in its toast. Start the draft from a starter
  * template, import a manifest file in YAML or JSON (refused unless it is a schema-valid manifest),
  * or export the draft as YAML or as its exact JSON. JSON import and export keep the exact text,
  * so a JSON manifest round-trips byte for byte; YAML is converted to the canonical JSON.
@@ -14,7 +15,13 @@ import { Button, Dialog, IconButton, Menu, MenuItem, MenuTrigger, Modal } from "
 import { Download, FileUp, LayoutTemplate } from "lucide-react";
 import { useState } from "react";
 import { FileTrigger } from "react-aria-components";
-import { defineMessages, FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
+import {
+  defineMessage,
+  defineMessages,
+  FormattedMessage,
+  type MessageDescriptor,
+  useIntl,
+} from "react-intl";
 import { toasts } from "../toasts.ts";
 import { DescribeButton } from "./DescribeDialog.tsx";
 import { AssistantMenu } from "./ManifestAssistant.tsx";
@@ -36,6 +43,14 @@ const messages = defineMessages({
   exportYaml: { id: "wizard.templates.exportYaml", defaultMessage: "YAML" },
   exportJson: { id: "wizard.templates.exportJson", defaultMessage: "JSON (exact)" },
   imported: { id: "wizard.templates.imported", defaultMessage: "Manifest imported into the draft" },
+  undo: { id: "wizard.templates.undo", defaultMessage: "Undo" },
+  replaceTitle: { id: "wizard.templates.replaceTitle", defaultMessage: "Replace the draft?" },
+  replaceConfirm: { id: "wizard.templates.replaceConfirm", defaultMessage: "Replace" },
+  notManifest: {
+    id: "wizard.templates.notManifest",
+    defaultMessage: "Not imported: this file is not a project manifest.",
+  },
+  close: { id: "wizard.templates.close", defaultMessage: "Close" },
   refused: {
     id: "wizard.templates.refused",
     defaultMessage: "Not imported: the file is not a valid manifest.",
@@ -78,6 +93,36 @@ export const templateNames: Readonly<Record<string, MessageDescriptor>> = define
   },
 });
 
+const replaceBody = defineMessage<{ modalities: number; tasks: number }>({
+  id: "wizard.templates.replaceBody",
+  defaultMessage:
+    "The draft's {modalities, plural, one {# modality} other {# modalities}} and {tasks, plural, one {# task} other {# tasks}}, and its other settings, are replaced. Undo is offered right after.",
+});
+
+/** What a draft an admin made holds: its modalities and tasks; null when it holds neither. */
+export function draftContent(text: string): { modalities: number; tasks: number } | null {
+  try {
+    const draft = JSON.parse(text) as { modalities?: unknown[]; tasks?: unknown[] };
+    const modalities = Array.isArray(draft.modalities) ? draft.modalities.length : 0;
+    const tasks = Array.isArray(draft.tasks) ? draft.tasks.length : 0;
+    return modalities + tasks > 0 ? { modalities, tasks } : null;
+  } catch {
+    // Text that is not JSON was typed by someone: keep it unless they confirm.
+    return { modalities: 0, tasks: 0 };
+  }
+}
+
+/** Whether `text` is JSON with none of a manifest's members: a file that is no manifest at all. */
+export function notAManifest(text: string): boolean {
+  try {
+    const value = JSON.parse(text) as unknown;
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return true;
+    return !("manifestVersion" in value || "modalities" in value || "tasks" in value);
+  } catch {
+    return false;
+  }
+}
+
 /** Saves `text` as a file the user downloads. */
 function download(name: string, text: string, type: string): void {
   const url = URL.createObjectURL(new Blob([text], { type }));
@@ -90,7 +135,9 @@ function download(name: string, text: string, type: string): void {
 
 export function TemplateActions({ wizard }: { wizard: WizardState }) {
   const intl = useIntl();
-  const [refused, setRefused] = useState<DraftProblem[] | "unreadable" | null>(null);
+  const [refused, setRefused] = useState<DraftProblem[] | "unreadable" | "foreign" | null>(null);
+  // A manifest waiting for the confirmation that it replaces a draft with content.
+  const [replacing, setReplacing] = useState<string | null>(null);
   // The format waiting for the plaintext confirmation, if any.
   const [confirming, setConfirming] = useState<Format | null>(null);
   const { project } = wizard;
@@ -98,16 +145,37 @@ export function TemplateActions({ wizard }: { wizard: WizardState }) {
   const compact = wizard.published;
   const context = { latestVersion: project.manifestVersion ?? 0, epoch: project.epoch };
 
+  const replace = (text: string) => {
+    const previous = wizard.text;
+    wizard.setText(text);
+    toasts.add(
+      {
+        title: intl.formatMessage(messages.imported),
+        tone: "ok",
+        action: {
+          label: intl.formatMessage(messages.undo),
+          onAction: () => wizard.setText(previous),
+        },
+      },
+      { timeout: 10000 },
+    );
+  };
+
   const use = (text: string) => {
+    if (notAManifest(text)) {
+      setRefused("foreign");
+      return;
+    }
     const problems = checkManifest(text, context, wizard.base);
     if (problems.some((problem) => problem.source !== "rule")) {
       setRefused(problems);
       return;
     }
     setRefused(null);
-    wizard.setText(text);
-    toasts.add({ title: intl.formatMessage(messages.imported), tone: "ok" }, { timeout: 3000 });
+    if (draftContent(wizard.text)) setReplacing(text);
+    else replace(text);
   };
+  const holding = draftContent(wizard.text);
 
   const importFile = async (files: FileList | null) => {
     const file = files?.[0];
@@ -136,6 +204,61 @@ export function TemplateActions({ wizard }: { wizard: WizardState }) {
 
   return (
     <>
+      <Modal
+        isOpen={replacing !== null}
+        onOpenChange={(open) => {
+          if (!open) setReplacing(null);
+        }}
+        data-guide="wizard-replace-draft"
+      >
+        <Dialog title={intl.formatMessage(messages.replaceTitle)} role="alertdialog">
+          <p className="text-sm">
+            <FormattedMessage
+              {...replaceBody}
+              values={{ modalities: holding?.modalities ?? 0, tasks: holding?.tasks ?? 0 }}
+            />
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onPress={() => setReplacing(null)}>
+              <FormattedMessage {...messages.cancel} />
+            </Button>
+            <Button
+              variant="primary"
+              onPress={() => {
+                if (replacing) replace(replacing);
+                setReplacing(null);
+              }}
+            >
+              <FormattedMessage {...messages.replaceConfirm} />
+            </Button>
+          </div>
+        </Dialog>
+      </Modal>
+      <Modal
+        isOpen={refused !== null}
+        onOpenChange={(open) => {
+          if (!open) setRefused(null);
+        }}
+        data-guide="wizard-import-refused"
+      >
+        <Dialog
+          title={intl.formatMessage(
+            refused === "unreadable"
+              ? messages.unreadable
+              : refused === "foreign"
+                ? messages.notManifest
+                : messages.refused,
+          )}
+          role="alertdialog"
+        >
+          {Array.isArray(refused) && <ProblemList problems={refused.slice(0, 20)} />}
+          <div className="flex justify-end">
+            <Button variant="primary" onPress={() => setRefused(null)}>
+              <FormattedMessage {...messages.close} />
+            </Button>
+          </div>
+        </Dialog>
+      </Modal>
       <Modal
         isOpen={confirming !== null}
         onOpenChange={(open) => {
@@ -241,16 +364,6 @@ export function TemplateActions({ wizard }: { wizard: WizardState }) {
           </MenuItem>
         </Menu>
       </MenuTrigger>
-      {refused && (
-        <div className="order-last flex basis-full flex-col gap-1" role="alert">
-          <p className="text-sm text-error-fg">
-            <FormattedMessage
-              {...(refused === "unreadable" ? messages.unreadable : messages.refused)}
-            />
-          </p>
-          {refused !== "unreadable" && <ProblemList problems={refused.slice(0, 20)} />}
-        </div>
-      )}
     </>
   );
 }

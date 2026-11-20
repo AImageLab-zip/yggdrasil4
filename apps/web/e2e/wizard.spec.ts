@@ -424,9 +424,17 @@ test("an imported manifest validates and exports byte for byte", async ({ browse
     mimeType: "application/json",
     buffer: Buffer.from('{"manifestVersion": 1}'),
   });
-  await expect(page.getByRole("alert").filter({ hasText: "Not imported" })).toContainText(
-    "the file is not a valid manifest.",
-  );
+  const refusal = page.getByRole("alertdialog");
+  await expect(refusal).toContainText("Not imported: the file is not a valid manifest.");
+  await refusal.getByRole("button", { name: "Close" }).click();
+  // A file that is no manifest at all is named once, without a list of fields.
+  await fileInput.setInputFiles({
+    name: "other.json",
+    mimeType: "application/json",
+    buffer: Buffer.from('{"hello": "world"}'),
+  });
+  await expect(refusal).toHaveText(/this file is not a project manifest/);
+  await refusal.getByRole("button", { name: "Close" }).click();
 
   // Tabs, no final newline and non-ASCII text survive the round trip.
   const template = JSON.parse(templateText("dental-cbct")) as {
@@ -460,12 +468,24 @@ test("an imported manifest validates and exports byte for byte", async ({ browse
     mimeType: "application/yaml",
     buffer: Buffer.from(stringify(forms)),
   });
+  // It would replace a draft with content: asked first, and Undo is offered after.
+  const replace = page.getByRole("alertdialog", { name: "Replace the draft?" });
+  await replace.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.locator('[data-guide="manifest-json"]')).toHaveText(text);
+  await fileInput.setInputFiles({
+    name: "forms.yaml",
+    mimeType: "application/yaml",
+    buffer: Buffer.from(stringify(forms)),
+  });
+  await replace.getByRole("button", { name: "Replace" }).click();
   await expect
     .poll(async () =>
       JSON.parse((await page.locator('[data-guide="manifest-json"]').textContent()) ?? "null"),
     )
     .toEqual(forms);
   expect(parse((await exportAs(page, "YAML")).toString("utf8"))).toEqual(forms);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator('[data-guide="manifest-json"]')).toHaveText(text);
 });
 
 test("a shell shows its setup and members only; other pages say to finish setup first", async ({
