@@ -172,17 +172,43 @@ export function YesNoInput(
   );
 }
 
-/** Ordinal scale: a row of toggle buttons from the lowest level to the highest. */
+/** Up to this many levels, a scale is one row of equal buttons; past it, a list (never a ragged wrap). */
+const ROW_LEVELS = 3;
+
+/**
+ * Ordinal scale, from the lowest level to the highest: a row of equal toggle buttons for a short
+ * scale, a list with number keys for a longer one, so the order always reads as a scale. A
+ * required answer cannot be pressed off.
+ */
 export function OrdinalScaleInput(
   props: InputProps<ClassificationOrdinalBody, ClassificationOrdinalConfig>,
 ) {
-  const { config, value, onChange, disabled, text } = props;
+  const { config, value, onChange, disabled, text, required } = props;
   const pick = (index: number) => onChange(ordinalKeys.pick(config, value, index));
+  if (config.scale.length > ROW_LEVELS) {
+    return (
+      <NumberKeys count={ordinalKeys.count(config)} onPick={pick} disabled={disabled}>
+        <RadioGroup
+          {...fieldProps(props)}
+          {...validation(props)}
+          value={value?.level ?? null}
+          onChange={(level) => onChange({ level })}
+        >
+          {config.scale.map((level, index) => (
+            <Radio key={level.id} value={level.id} className="flex">
+              <OptionText name={text(level.name)} index={index} />
+            </Radio>
+          ))}
+        </RadioGroup>
+      </NumberKeys>
+    );
+  }
   return (
     <NumberKeys count={ordinalKeys.count(config)} onPick={pick} disabled={disabled}>
       <ToggleButtonGroup
         {...fieldProps(props)}
         selectionMode="single"
+        disallowEmptySelection={required}
         selectedKeys={value ? [value.level] : []}
         onSelectionChange={(keys) => {
           const level = selected(keys);
@@ -190,7 +216,7 @@ export function OrdinalScaleInput(
         }}
       >
         {config.scale.map((level) => (
-          <ToggleButton key={level.id} id={level.id} className="grow">
+          <ToggleButton key={level.id} id={level.id} className="min-w-0 flex-1 basis-0">
             {text(level.name)}
           </ToggleButton>
         ))}
