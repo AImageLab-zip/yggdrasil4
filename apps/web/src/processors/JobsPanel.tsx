@@ -65,7 +65,16 @@ const messages = defineMessages({
   progress: { id: "processors.jobs.progress", defaultMessage: "Progress" },
   log: { id: "processors.jobs.log", defaultMessage: "Log" },
   noLog: { id: "processors.jobs.noLog", defaultMessage: "No log lines yet." },
-  failure: { id: "processors.jobs.failure", defaultMessage: "Failure" },
+  failure: { id: "processors.jobs.failure", defaultMessage: "Technical details" },
+  failurePlain: {
+    id: "processors.jobs.failurePlain",
+    defaultMessage: "The processor stopped with an error.",
+  },
+  failureNext: {
+    id: "processors.jobs.failureNext",
+    defaultMessage:
+      "Check the parameters and run it again. If it fails again, send the technical details to whoever runs the processor.",
+  },
   unreadable: {
     id: "processors.jobs.unreadable",
     defaultMessage: "Cannot decrypt.",
@@ -306,12 +315,24 @@ function JobDetails({ project, job, userId }: { project: Project; job: Job; user
         )}
       </div>
       {log.data?.error && (
-        <p role="alert" className="text-sm text-error-fg" data-guide="job-error">
-          <FormattedMessage {...messages.failure} />:{" "}
-          {"entry" in log.data.error
-            ? log.data.error.entry.message
-            : intl.formatMessage(messages.unreadable)}
-        </p>
+        <div className="flex flex-col items-start gap-1 text-sm" data-guide="job-error">
+          <p role="alert" className="text-error-fg">
+            <FormattedMessage {...messages.failurePlain} />
+          </p>
+          <p className="text-xs text-fg-muted">
+            <FormattedMessage {...messages.failureNext} />
+          </p>
+          <details className="max-w-full text-xs text-fg-muted" data-guide="job-error-details">
+            <summary className="cursor-default rounded-control outline-none hover:text-fg focus-visible:focus-ring">
+              <FormattedMessage {...messages.failure} />
+            </summary>
+            <p className="mt-1 font-mono whitespace-pre-wrap wrap-anywhere" translate="no">
+              {"entry" in log.data.error
+                ? log.data.error.entry.message
+                : intl.formatMessage(messages.unreadable)}
+            </p>
+          </details>
+        </div>
       )}
       {canCancel && (
         <Button
