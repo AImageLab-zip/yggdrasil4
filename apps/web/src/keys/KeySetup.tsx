@@ -39,13 +39,15 @@ const messages = defineMessages({
  * with `PUT /v1/me/keys`. When that leaves a single way to unlock, a toast that stays until it is
  * closed says so and leads to the Security page, where a passkey or a second device is added.
  */
-export function KeySetup({ userId }: { userId: string }) {
+export function KeySetup({ userId, nested = false }: { userId: string; nested?: boolean }) {
   usePageGuide(TOURS["key-setup"]);
   const intl = useIntl();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { data: me } = useQuery(meQuery);
   const [created, setCreated] = useState<StoredBundle>();
+
+  const Heading = nested ? "h2" : "h1";
 
   const setUp = useMutation({
     mutationFn: async () => {
@@ -83,9 +85,9 @@ export function KeySetup({ userId }: { userId: string }) {
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-4" data-guide="key-setup">
       <div className="flex flex-col gap-1">
-        <h1 className="text-2xl font-semibold">
+        <Heading className="text-2xl font-semibold">
           <FormattedMessage {...messages.title} />
-        </h1>
+        </Heading>
         <p className="text-sm text-fg-muted">
           <FormattedMessage {...messages.intro} />
         </p>

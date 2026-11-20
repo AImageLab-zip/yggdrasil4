@@ -27,13 +27,21 @@ const messages = defineMessages({
     id: "unlock.intro",
     defaultMessage: "Unlock to open project data.",
   },
+  introNew: {
+    id: "unlock.introNew",
+    defaultMessage:
+      "Your keys stay on your devices, so this browser needs the OK of one that has them.",
+  },
   unlocking: { id: "unlock.unlocking", defaultMessage: "Unlocking…" },
   withDevice: { id: "unlock.withDevice", defaultMessage: "Unlock with this device" },
   withPasskey: { id: "unlock.withPasskey", defaultMessage: "Unlock with passkey" },
-  otherDeviceTitle: { id: "unlock.otherDeviceTitle", defaultMessage: "Use another device" },
+  otherDeviceTitle: {
+    id: "unlock.otherDeviceTitle",
+    defaultMessage: "On a browser where you are already in",
+  },
   otherDeviceText: {
     id: "unlock.otherDeviceText",
-    defaultMessage: "Approve from an unlocked device; codes must match.",
+    defaultMessage: "It shows a code here; you approve this browser there.",
   },
   withOtherDevice: {
     id: "unlock.withOtherDevice",
@@ -65,7 +73,7 @@ const messages = defineMessages({
  * Unlocks the key bundle: this device's key, a passkey, or another device's approval
  * (specs/ygg1 §11.6); a person who has none of them starts over.
  */
-export function Unlock({ bundle }: { bundle: StoredBundle }) {
+export function Unlock({ bundle, nested = false }: { bundle: StoredBundle; nested?: boolean }) {
   usePageGuide(TOURS.unlock);
   const intl = useIntl();
   const queryClient = useQueryClient();
@@ -145,7 +153,7 @@ export function Unlock({ bundle }: { bundle: StoredBundle }) {
 
   if (trustOffer) {
     return (
-      <Panel title={intl.formatMessage(messages.trustTitle)}>
+      <Panel title={intl.formatMessage(messages.trustTitle)} nested={nested}>
         <p className="text-sm">
           <FormattedMessage {...messages.trustText} />
         </p>
@@ -182,11 +190,13 @@ export function Unlock({ bundle }: { bundle: StoredBundle }) {
   }
 
   return (
-    <Panel title={intl.formatMessage(messages.title)} guide="unlock">
+    <Panel title={intl.formatMessage(messages.title)} guide="unlock" nested={nested}>
       <p className="text-sm text-fg-muted">
-        <FormattedMessage {...messages.intro} />
+        <FormattedMessage
+          {...(hasDevice || passkeySlots.length > 0 ? messages.intro : messages.introNew)}
+        />
       </p>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2 empty:hidden">
         {hasDevice && (
           <Button
             variant="primary"
@@ -260,13 +270,24 @@ export function Unlock({ bundle }: { bundle: StoredBundle }) {
   );
 }
 
-function Panel({ title, guide, children }: { title: string; guide?: string; children: ReactNode }) {
+function Panel({
+  title,
+  guide,
+  nested = false,
+  children,
+}: {
+  title: string;
+  guide?: string;
+  nested?: boolean | undefined;
+  children: ReactNode;
+}) {
+  const Heading = nested ? "h2" : "h1";
   return (
     <section
       className="mx-auto flex max-w-2xl flex-col gap-4 rounded-panel border border-line bg-surface p-6"
       data-guide={guide}
     >
-      <h1 className="text-xl font-semibold">{title}</h1>
+      <Heading className="text-xl font-semibold">{title}</Heading>
       {children}
     </section>
   );
