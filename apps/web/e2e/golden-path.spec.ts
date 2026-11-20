@@ -241,6 +241,8 @@ test("golden path: request, approve, set up, invite, upload, annotate, process",
     const approvedAt = new Date(Date.now() - 1000);
     await page.getByRole("button", { name: "Approve" }).click();
     const dialog = page.getByRole("dialog", { name: "Approve this request?" });
+    // The storage quota starts empty: the superadmin sets it (the request only asked for volume).
+    await dialog.getByRole("textbox", { name: "Storage quota" }).fill("100");
     await dialog.getByRole("button", { name: "Approve and invite" }).click();
     await expect(dialog).toBeHidden();
     expect(await readMail(requesterEmail, /^Set up your project /, approvedAt)).toContain(title);
@@ -308,7 +310,7 @@ test("golden path: request, approve, set up, invite, upload, annotate, process",
     await expect(requester.locator('[data-guide="manifest-json"]')).toHaveText(MANIFEST);
     await requester.getByRole("button", { name: "Publish version 1" }).click();
     await expect(requester.locator('[data-guide="manifest-published"]')).toHaveText(
-      "Version 1 of the manifest is published and signed.",
+      "Version 1 is live, published and signed.",
     );
   });
 
