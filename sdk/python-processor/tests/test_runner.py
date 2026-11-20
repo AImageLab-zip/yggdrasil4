@@ -361,7 +361,7 @@ def test_inputs_bound_to_another_parent_are_refused(tmp_path: Path, moved: str) 
     assert fake.status[job] == "failed"
     error = fake.errors[job]
     message = fake.opened(error["id"], error["content"], "job-log")["message"]
-    assert f"the metadata of {moved} {obj['id']} does not verify" in message
+    assert f"the metadata of {moved} {obj['id']} could not be opened" in message
 
 
 @pytest.mark.parametrize("swap", ["another-job", "version-1"])

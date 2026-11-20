@@ -93,6 +93,8 @@ export function NewSnapshot({ project }: { project: Project }) {
 
   const update = (change: Partial<SnapshotForm>) =>
     setForm((current) => ({ ...current, ...change }));
+  // "Name required." only once the field was left empty, not on first paint.
+  const [touched, setTouched] = useState(false);
   const make = useMutation({
     mutationFn: async () => {
       if (!index.data) throw new Error("the index is not loaded");
@@ -113,6 +115,8 @@ export function NewSnapshot({ project }: { project: Project }) {
     },
     onSuccess: (result) => {
       setMade(result);
+      // The cleared field is ready for the next snapshot, not an error.
+      setTouched(false);
       setForm(EMPTY_SNAPSHOT_FORM);
       void clearSnapshotForm(project.id).catch(() => undefined);
     },
@@ -137,6 +141,7 @@ export function NewSnapshot({ project }: { project: Project }) {
         description={intl.formatMessage(messages.nameHelp)}
         value={form.name}
         onChange={(name) => update({ name })}
+        onBlur={() => setTouched(true)}
         maxLength={200}
         data-guide="snapshots-name"
       />
@@ -186,7 +191,7 @@ export function NewSnapshot({ project }: { project: Project }) {
           )}
         </div>
       )}
-      {!named && (
+      {!named && touched && (
         <p className="text-sm text-fg-muted">
           <FormattedMessage {...messages.noName} />
         </p>

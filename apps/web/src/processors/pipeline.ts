@@ -29,6 +29,11 @@ export type ProcessorState =
   | "needs-key"
   /** The descriptor check has not answered yet. */
   | "checking"
+  /**
+   * Registered and verified, but the processor has not reached the server for `SILENT_MS` (or
+   * never did): nothing picks up its jobs.
+   */
+  | "silent"
   | "ready";
 
 /** The descriptor check of one registration, as `descriptorCheckQuery` answers it. */
@@ -110,6 +115,8 @@ export interface PipelineInput {
   readonly verified: ReadonlyMap<string, ProcessorDescriptor>;
   /** Descriptor checks by registration ID; a missing one is pending. */
   readonly checks: ReadonlyMap<string, CheckStatus>;
+  /** The time states are judged at (whether a processor went silent); now by default. */
+  readonly now?: number;
 }
 
 export const nodeId = {
@@ -130,15 +137,35 @@ export function registrationOf(
   return own.find((p) => p.status === "active") ?? own.at(-1);
 }
 
+/**
+ * How long a registration may go without its processor reaching the server before the page says
+ * nothing picks up its jobs. A running processor asks for work at least every minute.
+ */
+export const SILENT_MS = 5 * 60_000;
+
+/**
+ * Whether the processor has not reached the server for `SILENT_MS`: since it was last seen, or,
+ * if it never was, since it was registered (a fresh registration gets time to start).
+ */
+export function isSilent(
+  registration: Pick<Processor, "lastSeenAt" | "created">,
+  now = Date.now(),
+): boolean {
+  const since = Date.parse(registration.lastSeenAt ?? registration.created);
+  return now - since >= SILENT_MS;
+}
+
 export function processorState(
   registration: Processor | undefined,
   check: CheckStatus | undefined,
+  now = Date.now(),
 ): ProcessorState {
   if (!registration) return "unregistered";
   if (registration.status !== "active") return "revoked";
   if (check === "mismatch" || check === "unverified") return "untrusted";
   if (registration.access === "full-project" && !registration.holdsKey) return "needs-key";
   if (check === undefined) return "checking";
+  if (isSilent(registration, now)) return "silent";
   return "ready";
 }
 
@@ -265,7 +292,7 @@ export function buildPipeline(input: PipelineInput): Pipeline {
         trigger: entry.trigger,
         access: entry.access,
         registration: registration?.id,
-        state: processorState(registration, check),
+        state: processorState(registration, check, input.now),
         depth,
       },
       1 + 2 * depth,

@@ -8,9 +8,10 @@
  * archive for every member who reads data. A view the member may not open is the not-found page.
  */
 import { useQuery } from "@tanstack/react-query";
-import { getRouteApi } from "@tanstack/react-router";
-import { Tab, TabList, TabPanel, Tabs } from "@yggdrasil/ui";
-import { Archive, Camera, PackageOpen } from "lucide-react";
+import { getRouteApi, Link } from "@tanstack/react-router";
+import { buttonClasses, PageState, Tab, TabList, TabPanel, Tabs } from "@yggdrasil/ui";
+import { Archive, ArrowLeft, Camera, Lock, PackageOpen } from "lucide-react";
+import { useState } from "react";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../api/client.ts";
 import { errorMessage } from "../errors.ts";
@@ -48,6 +49,12 @@ const messages = defineMessages({
   snapshots: { id: "releasesPage.snapshots", defaultMessage: "Snapshots" },
   archive: { id: "releasesPage.archive", defaultMessage: "Archive" },
   loading: { id: "releasesPage.loading", defaultMessage: "Loading the project…" },
+  adminsOnly: {
+    id: "releasesPage.adminsOnly",
+    defaultMessage: "Releases and snapshots are made by the project's admins.",
+  },
+  openArchive: { id: "releasesPage.openArchive", defaultMessage: "Open the archive" },
+  overview: { id: "releasesPage.overview", defaultMessage: "Back to the overview" },
 });
 
 /**
@@ -77,6 +84,41 @@ function useViewGuide(view: ReleaseView) {
 /** A view's panel: it fills what is left of the window, its panels scrolling on their own. */
 const PANEL = "flex min-h-0 flex-1 flex-col pb-0 max-lg:overflow-y-auto";
 
+/** Releases for a member without `data.export`: who makes them, and the archive if readable. */
+function ReleasesRestricted({ project, archive }: { project: Project; archive: boolean }) {
+  return (
+    <PageState
+      icon={Lock}
+      title={<FormattedMessage {...messages.title} />}
+      description={<FormattedMessage {...messages.adminsOnly} />}
+      action={
+        archive ? (
+          <Link
+            to="/projects/$projectId/releases"
+            params={{ projectId: project.id }}
+            search={{ view: "archive" }}
+            className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
+            data-guide="releases-open-archive"
+          >
+            <Archive aria-hidden />
+            <FormattedMessage {...messages.openArchive} />
+          </Link>
+        ) : (
+          <Link
+            to="/projects/$projectId"
+            params={{ projectId: project.id }}
+            className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
+          >
+            <ArrowLeft aria-hidden />
+            <FormattedMessage {...messages.overview} />
+          </Link>
+        )
+      }
+      data-guide="releases-restricted"
+    />
+  );
+}
+
 function Page({
   project,
   view,
@@ -90,7 +132,15 @@ function Page({
   const navigate = route.useNavigate();
   const manifest = usePublishedManifest(project);
   const views = allowedViews(project, view);
-  if (!views.includes(view)) return <NotFoundInLayout />;
+  const [again, setAgain] = useState<{ snapshot: string | null; at: number }>();
+  if (!views.includes(view)) {
+    // Releases and snapshots exist for every project: say who makes them, and offer what this
+    // member may open instead of a page that "does not exist".
+    if (view !== "archive" && hasData(project)) {
+      return <ReleasesRestricted project={project} archive={views.includes("archive")} />;
+    }
+    return <NotFoundInLayout />;
+  }
   const archiveOnly = views.length === 1 && views[0] === "archive";
   return (
     <>
@@ -144,20 +194,36 @@ function Page({
         </TabList>
         {views.includes("releases") && (
           <TabPanel id="releases" className={PANEL} data-guide="export-page">
-            <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(24rem,32rem)_minmax(0,1fr)]">
-              <NewExport project={project} manifest={manifest} snapshot={snapshot} />
-              <div className="grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)_auto] gap-4">
-                <ExportsList project={project} />
-                <WorkersPanel project={project} className="max-h-72" />
+            {/*
+              The releases come first in the DOM (and on top below lg): their status and links are
+              a few Tab stops from the tabs, not after the whole form. From lg the form takes the
+              start column. The workers panel has a fixed height there, so the list does not jump
+              when the workers arrive.
+            */}
+            <div className="grid min-h-0 flex-1 gap-4 max-lg:flex-none lg:grid-cols-[minmax(20rem,26rem)_minmax(0,1fr)]">
+              <div className="grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)_auto] gap-4 lg:col-start-2 lg:row-start-1">
+                <ExportsList
+                  project={project}
+                  onAgain={(row) => setAgain({ snapshot: row.snapshot, at: Date.now() })}
+                />
+                <WorkersPanel project={project} className="max-h-72 lg:h-72" />
+              </div>
+              <div className="grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)] lg:col-start-1 lg:row-start-1">
+                <NewExport
+                  project={project}
+                  manifest={manifest}
+                  snapshot={snapshot}
+                  again={again}
+                />
               </div>
             </div>
           </TabPanel>
         )}
         {views.includes("snapshots") && (
           <TabPanel id="snapshots" className={PANEL} data-guide="snapshots-page">
-            <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(20rem,26rem)_minmax(0,1fr)]">
+            <div className="grid min-h-0 flex-1 gap-4 max-lg:flex-none lg:grid-cols-[minmax(18rem,22rem)_minmax(0,1fr)]">
               <NewSnapshot project={project} />
-              <div className="grid min-h-0 min-w-0 gap-4 xl:grid-cols-2">
+              <div className="grid min-h-0 min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
                 <SnapshotsList project={project} />
                 <CompareSnapshots project={project} manifest={manifest} />
               </div>

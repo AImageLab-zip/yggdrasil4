@@ -38,6 +38,7 @@ import {
   shareKey,
 } from "./api.ts";
 import { DescriptorDetails, DetailsDisclosure } from "./CatalogDetails.tsx";
+import { ContactBadge } from "./Contact.tsx";
 import { offeredProcessorsQuery } from "./catalog.ts";
 import { entryProblems, requiredInputs } from "./descriptor.ts";
 import { registeredName, useRegisteredNames, useVerifiedDescriptors } from "./names.tsx";
@@ -64,6 +65,10 @@ const messages = defineMessages({
   noneNext: {
     id: "processors.panel.noneNext",
     defaultMessage: "Add an entry in Settings, then register it.",
+  },
+  noneMember: {
+    id: "processors.panel.noneMember",
+    defaultMessage: "The project's admins add and register them.",
   },
   register: { id: "processors.panel.register", defaultMessage: "Register a processor" },
   registerEntry: { id: "processors.panel.registerEntry", defaultMessage: "Register" },
@@ -516,7 +521,9 @@ export function ProcessorsPanel({
               <EmptyState
                 size="compact"
                 title={<FormattedMessage {...messages.none} />}
-                description={<FormattedMessage {...messages.noneNext} />}
+                description={
+                  <FormattedMessage {...(canManage ? messages.noneNext : messages.noneMember)} />
+                }
                 data-guide="processors-empty"
               />
             </li>
@@ -536,8 +543,11 @@ export function ProcessorsPanel({
                         })
                       : registeredName(intl, verifiedDescriptors, processor)}
                   </span>
-                  <span className="font-mono text-xs text-fg-muted">
-                    {intl.formatMessage(entryMessage, { id: processor.processor })} · {processor.id}
+                  <span
+                    className="text-xs text-fg-muted"
+                    title={canManage ? processor.id : undefined}
+                  >
+                    {intl.formatMessage(entryMessage, { id: processor.processor })}
                   </span>
                 </div>
                 <AccessBadge access={processor.access} />
@@ -551,6 +561,7 @@ export function ProcessorsPanel({
                 <Badge tone={isActive ? "ok" : "neutral"} data-guide="processor-status">
                   {intl.formatMessage(isActive ? messages.active : messages.revoked)}
                 </Badge>
+                <ContactBadge processor={processor} />
                 {canRun &&
                   isActive &&
                   entry &&

@@ -27,7 +27,7 @@ import {
   TreeItem,
 } from "@yggdrasil/ui";
 import { Info, PackageOpen, ShieldAlert } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, type Ref, useEffect, useMemo, useRef, useState } from "react";
 import { Collection, type Key, type Selection } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { formatBytes } from "../admin/format.ts";
@@ -401,6 +401,11 @@ function usableWorkers(workers: readonly ExportWorker[]): ExportWorker[] {
   return workers.filter((w) => w.status === "active" && !w.stale);
 }
 
+const registeredOnMessage = defineMessage<{ name: string; date: string }>({
+  id: "export.new.workerRegistered",
+  defaultMessage: "{name}, registered {date}",
+});
+
 function addDays(days: number): Date {
   return new Date(Date.now() + days * 86_400_000);
 }
@@ -411,19 +416,30 @@ function Section({
   guide,
   children,
   footer,
+  headingRef,
 }: {
   title: ReactNode;
   guide: string;
   children: ReactNode;
   footer?: ReactNode;
+  /** The heading, focusable by script: "Make again" moves there. */
+  headingRef?: Ref<HTMLHeadingElement>;
 }) {
   return (
     <section
       className="flex min-h-0 min-w-0 flex-col rounded-panel border border-line bg-surface"
       data-guide={guide}
     >
-      <h2 className="px-4 pt-4 pb-2 text-sm font-semibold">{title}</h2>
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4">{children}</div>
+      <h2
+        ref={headingRef}
+        tabIndex={-1}
+        className="px-4 pt-4 pb-2 text-sm font-semibold outline-none"
+      >
+        {title}
+      </h2>
+      <div className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4">
+        {children}
+      </div>
       {footer && <div className="flex flex-col gap-2 border-t border-line px-4 py-3">{footer}</div>}
     </section>
   );
@@ -461,7 +477,8 @@ function SelectionTree({
   const intl = useIntl();
   const [expanded, setExpanded] = useState<Set<Key>>(new Set());
   const render = (node: SelectionNode): ReactNode => {
-    const box = <Checkbox slot="selection" />;
+    // Space on the row toggles it: the box is no Tab stop of its own (one stop for the tree).
+    const box = <Checkbox slot="selection" excludeFromTabOrder />;
     if (node.kind === "patient") {
       return (
         <TreeItem
@@ -838,11 +855,17 @@ export function NewExport({
   project,
   manifest,
   snapshot: asked,
+  again,
 }: {
   project: Project;
   manifest: Manifest | undefined;
   /** A snapshot to export, as the Snapshots page asks. */
   snapshot?: string | undefined;
+  /**
+   * "Make again" on a failed release: the form opens again on what it was made from (the live
+   * selection as this device left it, or its snapshot). A new `at` asks again.
+   */
+  again?: { readonly snapshot: string | null; readonly at: number } | undefined;
 }) {
   const intl = useIntl();
   const queryClient = useQueryClient();
@@ -873,6 +896,18 @@ export function NewExport({
       live = false;
     };
   }, [project.id, queryClient, asked]);
+
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (!again || !loaded) return;
+    setCreated(null);
+    setForm((current) => ({ ...current, snapshot: again.snapshot }));
+    // After the form has rendered again in place of "Started".
+    requestAnimationFrame(() => {
+      heading.current?.scrollIntoView({ block: "nearest" });
+      heading.current?.focus();
+    });
+  }, [again, loaded]);
 
   const update = (change: Partial<ExportForm>) => setForm((current) => ({ ...current, ...change }));
   const usable = usableWorkers(workers.data ?? []);
@@ -1128,7 +1163,11 @@ export function NewExport({
   if (workers.isPending || !loaded) return null;
   if (usable.length === 0) {
     return (
-      <Section title={<FormattedMessage {...messages.title} />} guide="export-new">
+      <Section
+        title={<FormattedMessage {...messages.title} />}
+        guide="export-new"
+        headingRef={heading}
+      >
         <p className="text-sm text-fg-muted" data-guide="export-no-worker">
           <FormattedMessage {...messages.noWorker} />
         </p>
@@ -1137,7 +1176,11 @@ export function NewExport({
   }
   if (created) {
     return (
-      <Section title={<FormattedMessage {...messages.title} />} guide="export-new">
+      <Section
+        title={<FormattedMessage {...messages.title} />}
+        guide="export-new"
+        headingRef={heading}
+      >
         <Started created={created} onAnother={() => setCreated(null)} />
       </Section>
     );
@@ -1147,6 +1190,7 @@ export function NewExport({
     <Section
       title={<FormattedMessage {...messages.title} />}
       guide="export-new"
+      headingRef={heading}
       footer={
         <>
           <div className="flex flex-col gap-0.5 text-sm" data-guide="export-summary">
@@ -1193,7 +1237,7 @@ export function NewExport({
           )}
           <Button
             variant="primary"
-            className="self-start"
+            className="h-auto min-h-control max-w-full shrink self-start py-1 text-start whitespace-normal"
             isDisabled={!ready || busy || pendingRow !== undefined}
             isPending={start.isPending}
             onPress={() => start.mutate()}
@@ -1345,11 +1389,22 @@ export function NewExport({
           onSelectionChange={(key) => typeof key === "string" && update({ worker: key })}
           data-guide="export-worker-select"
         >
-          {usable.map((w) => (
-            <SelectItem key={w.id} id={w.id}>
-              {`${workerDescriptorOf(w).name} · ${w.id.slice(0, 8)}`}
-            </SelectItem>
-          ))}
+          {usable.map((w) => {
+            const name = workerDescriptorOf(w).name;
+            // Told apart by when they were registered, only when two share a name.
+            const twin = usable.some((o) => o.id !== w.id && workerDescriptorOf(o).name === name);
+            const label = twin
+              ? intl.formatMessage(registeredOnMessage, {
+                  name,
+                  date: intl.formatDate(w.created, { dateStyle: "medium", timeStyle: "short" }),
+                })
+              : name;
+            return (
+              <SelectItem key={w.id} id={w.id} textValue={label}>
+                {label}
+              </SelectItem>
+            );
+          })}
         </Select>
         {check.data && check.data.status !== "verified" && (
           <p role="alert" className="text-sm text-error-fg">

@@ -602,8 +602,8 @@ class _Export:
             )
         except Ygg1Error as error:
             raise TrustError(
-                f"the metadata of {kind} {object_id} does not verify under parent {parent} "
-                f"({error.code})"
+                f"the metadata of {kind} {object_id} could not be opened with the granted key "
+                f"(wrong key, or not stored under parent {parent}: {error.code})"
             ) from None
         document = json.loads(plaintext)
         if not isinstance(document, dict) or document.get("kind") != kind:

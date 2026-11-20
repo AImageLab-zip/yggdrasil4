@@ -11,7 +11,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { Manifest } from "@yggdrasil/specs";
 import { Badge, type BadgeTone, Button, cn } from "@yggdrasil/ui";
-import { ArrowUpRight, Play, Plug } from "lucide-react";
+import { ArrowRight, Play, Plug } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import {
   defineMessage,
@@ -80,10 +80,6 @@ const messages = defineMessages({
   changeInSetup: {
     id: "processors.inspector.changeInSetup",
     defaultMessage: "Edit in Settings",
-  },
-  changeHelp: {
-    id: "processors.inspector.changeHelp",
-    defaultMessage: "Edit in Settings.",
   },
   editTask: { id: "processors.inspector.editTask", defaultMessage: "Edit tasks in Settings" },
   connection: { id: "processors.inspector.connection", defaultMessage: "Connection and token" },
@@ -154,7 +150,7 @@ const seriesWriteMessage = defineMessage<{ modality: string }>({
 });
 const unboundMessage = defineMessage<{ output: string }>({
   id: "processors.inspector.unbound",
-  defaultMessage: "{output}: not bound (dropped)",
+  defaultMessage: "Output {output} is not used by any task: dropped",
 });
 const fieldMessage = defineMessage<{ label: string; value: string }>({
   id: "processors.inspector.field",
@@ -185,6 +181,7 @@ const STATE_TONES: Record<ProcessorState, BadgeTone> = {
   revoked: "neutral",
   untrusted: "error",
   "needs-key": "warn",
+  silent: "warn",
 };
 
 function Section({
@@ -255,7 +252,7 @@ function SetupLink({
       data-guide={`pipeline-setup-${step}`}
     >
       {children}
-      <ArrowUpRight aria-hidden className="size-3.5 rtl:-scale-x-100" />
+      <ArrowRight aria-hidden className="size-3.5 rtl:-scale-x-100" />
     </Link>
   );
 }
@@ -518,14 +515,9 @@ function ProcessorDetails(
           <p className="text-sm text-fg-muted">{intl.formatMessage(messages.runOne)}</p>
         )}
         {canManage && (
-          <div className="flex flex-col gap-0.5">
-            <SetupLink project={project} step="processors">
-              <FormattedMessage {...messages.changeInSetup} />
-            </SetupLink>
-            <span className="text-xs text-fg-muted">
-              <FormattedMessage {...messages.changeHelp} />
-            </span>
-          </div>
+          <SetupLink project={project} step="processors">
+            <FormattedMessage {...messages.changeInSetup} />
+          </SetupLink>
         )}
       </Section>
 
@@ -653,7 +645,7 @@ function ProcessorDetails(
             <FormattedMessage {...messages.register} />
           </Button>
         )}
-        {registration && (
+        {registration && canManage && (
           <Button onPress={props.onShowConnections} data-guide="pipeline-connection">
             <Plug aria-hidden />
             <FormattedMessage {...messages.connection} />

@@ -9640,6 +9640,12 @@ export interface components {
              */
             id: string;
             /**
+             * Lastseenat
+             * @description When the processor last reached the server (its token or a signed claim), to the minute;
+             *     null if it never did. Nothing picks up its jobs when this is old.
+             */
+            lastSeenAt: string | null;
+            /**
              * Processor
              * @description The processor entry of the manifest.
              */

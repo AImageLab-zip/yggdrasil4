@@ -130,7 +130,9 @@ describe("the methods paragraph", () => {
     expect(text).toContain("computed on October 26, 2026 from the annotations as they stood");
     expect(text).toContain("filters");
     expect(text).toContain("the first 2 annotators to open an item read it");
-    expect(text).toContain("Fleiss' kappa 0.50 (3 items).");
+    // Three items: no figure printed as a result.
+    expect(text).toContain("Agreement between annotators was not estimated (3 items).");
+    expect(text).not.toContain("Fleiss' kappa 0.50");
     expect(text).not.toContain("seed");
     expect(text).not.toContain("bootstrap");
   });

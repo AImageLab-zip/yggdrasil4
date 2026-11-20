@@ -11,9 +11,11 @@ import { assetPixelGeometry } from "@yggdrasil/cornerstone/labelmap";
 import type { AgreementCategory } from "@yggdrasil/plugin-api";
 import type { Manifest, Name, Task } from "@yggdrasil/specs";
 import {
+  Badge,
   Button,
   Cell,
   Column,
+  cn,
   EmptyState,
   ProgressBar,
   Row,
@@ -76,7 +78,7 @@ import {
 } from "./input.ts";
 import { onLoadProgress, projectAnnotationsQuery, snapshotStatsQuery } from "./load.ts";
 import { compareMasks, type MaskGroup } from "./masks.ts";
-import { type MethodsFacts, MethodsSection, type MethodsTask } from "./methods.tsx";
+import { type MethodsFacts, MethodsSection, type MethodsTask, MIN_ITEMS } from "./methods.tsx";
 import { CorrectionsSection, EffortSection, HumanAiSection } from "./research.tsx";
 import {
   CoverageTable,
@@ -123,7 +125,22 @@ const messages = defineMessages({
     id: "stats.noEffort",
     defaultMessage: "No reading times yet.",
   },
+  noEffortNext: {
+    id: "stats.noEffortNext",
+    defaultMessage:
+      "Effort is measured from the process log: annotation sessions appear here once readers work on tasks that record it.",
+  },
+  noEffortOwn: {
+    id: "stats.noEffortOwn",
+    defaultMessage: "Your own reading times appear here once you annotate.",
+  },
+  effortRestricted: {
+    id: "stats.effortRestricted",
+    defaultMessage:
+      "Reading times are shown to the project's admins and to each annotator for their own work.",
+  },
   filters: { id: "stats.filters", defaultMessage: "Filters" },
+  tooFew: { id: "stats.tooFew", defaultMessage: "Too few items" },
   source: { id: "stats.source", defaultMessage: "Data" },
   sourceCurrent: { id: "stats.sourceCurrent", defaultMessage: "Annotations as they stand" },
   loadingSnapshot: {
@@ -1064,7 +1081,11 @@ export function StatisticsView({ project, manifest, userId, tab, onTab }: ViewPr
                         label: label(c.key),
                         values: order.map((i) => values(c)[i] as number),
                       }))
-                      .sort((a, b) => (b.values[0] ?? 0) - (a.values[0] ?? 0));
+                      .sort(
+                        key === "bySpacing" || key === "byThickness"
+                          ? byValue
+                          : (a, b) => (b.values[0] ?? 0) - (a.values[0] ?? 0),
+                      );
                     return (
                       <BarChart
                         key={key}
@@ -1167,6 +1188,28 @@ export function StatisticsView({ project, manifest, userId, tab, onTab }: ViewPr
                 {errorMessage(intl, log.error)}
               </p>
             )}
+            {!canSnapshot && !ownEffort ? (
+              <EmptyState
+                size="compact"
+                icon={BarChart3}
+                title={intl.formatMessage(messages.noEffort)}
+                description={intl.formatMessage(messages.effortRestricted)}
+                data-guide="stats-effort-restricted"
+              />
+            ) : (
+              log.isSuccess &&
+              !effort && (
+                <EmptyState
+                  size="compact"
+                  icon={BarChart3}
+                  title={intl.formatMessage(messages.noEffort)}
+                  description={intl.formatMessage(
+                    ownEffort ? messages.noEffortOwn : messages.noEffortNext,
+                  )}
+                  data-guide="stats-effort-empty"
+                />
+              )
+            )}
             {effort && log.data && (
               <EffortSection
                 stats={effort}
@@ -1199,6 +1242,15 @@ function missingFigure(stats: TaskStats): MessageDescriptor | undefined {
 }
 
 /** Every task's main agreement figure, or what it needs, in one table. */
+/**
+ * Numeric categories (millimetres) in the order of their values, "Not recorded" (`none`) last: a
+ * scale read by count jumps about.
+ */
+export function byValue(a: { key: string }, b: { key: string }): number {
+  if (a.key === "none" || b.key === "none") return a.key === "none" ? 1 : b.key === "none" ? -1 : 0;
+  return Number.parseFloat(a.key) - Number.parseFloat(b.key) || a.key.localeCompare(b.key);
+}
+
 function AgreementSummary({
   tasks,
   taskName,
@@ -1229,6 +1281,8 @@ function AgreementSummary({
         {({ stats }) => {
           const missing = missingFigure(stats);
           const figure = stats.group[0];
+          // On a handful of items a value is noise: shown muted, and said to be.
+          const few = !missing && figure !== undefined && figure.items < MIN_ITEMS;
           return (
             <Row id={stats.task}>
               <Cell>{taskName(stats.task)}</Cell>
@@ -1236,12 +1290,19 @@ function AgreementSummary({
                 {missing ? (
                   <span className="text-fg-muted">{intl.formatMessage(missing)}</span>
                 ) : figure ? (
-                  intl.formatMessage(measureNames[figure.measure])
+                  <span className="flex flex-wrap items-center gap-x-2">
+                    {intl.formatMessage(measureNames[figure.measure])}
+                    {few && (
+                      <Badge tone="warn" data-guide="stats-too-few">
+                        {intl.formatMessage(messages.tooFew)}
+                      </Badge>
+                    )}
+                  </span>
                 ) : (
                   ""
                 )}
               </Cell>
-              <Cell className="text-end font-mono tabular-nums">
+              <Cell className={cn("text-end font-mono tabular-nums", few && "text-fg-muted")}>
                 {!missing && figure ? formatFigure(intl, figure) : ""}
               </Cell>
               <Cell className="text-end font-mono tabular-nums">

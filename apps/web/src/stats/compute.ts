@@ -460,7 +460,8 @@ export function datasetStats(rows: DatasetRows, filters: Filters): DatasetStats 
       entry.images += row.images;
     }
     for (const entry of [
-      tally(byScanner, row.scanner ?? ""),
+      // A scanner recorded as "0" (some writers' placeholder) is not recorded.
+      tally(byScanner, row.scanner === undefined || row.scanner.trim() === "0" ? "" : row.scanner),
       tally(bySpacing, millimetres(row.spacing)),
       tally(byThickness, millimetres(row.thickness)),
     ]) {

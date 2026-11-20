@@ -73,8 +73,10 @@ const messages = defineMessages({
   keys: { id: "processors.register.keys", defaultMessage: "Public keys" },
   keysHelp: {
     id: "processors.register.keysHelp",
-    defaultMessage: "Output of `ygg-processor public-keys`.",
+    defaultMessage:
+      "On the processor's machine: `ygg-processor keygen`, then paste what `ygg-processor public-keys` prints, or choose a file holding it.",
   },
+  chooseKeys: { id: "processors.register.chooseKeys", defaultMessage: "Choose keys file" },
   entry: { id: "processors.register.entry", defaultMessage: "Manifest entry" },
   noEntry: {
     id: "processors.register.noEntry",
@@ -89,7 +91,13 @@ const messages = defineMessages({
   notJson: { id: "processors.register.notJson", defaultMessage: "Not JSON text." },
   badKeys: {
     id: "processors.register.badKeys",
-    defaultMessage: "Expected two different base64 keys: x25519, ed25519.",
+    defaultMessage:
+      "Paste exactly what `ygg-processor public-keys` prints (JSON with x25519 and ed25519).",
+  },
+  privateKeys: {
+    id: "processors.register.privateKeys",
+    defaultMessage:
+      "This is the processor's private keys file: never share it. Use what `ygg-processor public-keys` prints.",
   },
   fullAccess: {
     id: "processors.register.fullAccess",
@@ -216,9 +224,21 @@ const entryMessage = defineMessage<{ id: string; trigger: string; access: string
   defaultMessage: "{id} ({trigger}, {access})",
 });
 
+/**
+ * What is wrong with pasted public keys, whatever it is: what to paste instead (never "not
+ * JSON", which says nothing to someone who pasted a command's output), or that it is the private
+ * keys file.
+ */
+export function keysProblemText(intl: ReturnType<typeof useIntl>, problem: InputProblem): string {
+  return intl.formatMessage(
+    problem.code === "private-keys" ? messages.privateKeys : messages.badKeys,
+  );
+}
+
 export function inputProblemText(intl: ReturnType<typeof useIntl>, problem: InputProblem): string {
   if (problem.code === "not-json") return intl.formatMessage(messages.notJson);
-  if (problem.code === "keys") return intl.formatMessage(messages.badKeys);
+  if (problem.code === "keys" || problem.code === "private-keys")
+    return keysProblemText(intl, problem);
   return intl.formatMessage(invalidMessage, { pointer: problem.pointer, detail: problem.detail });
 }
 
@@ -396,6 +416,7 @@ export function RegisterDialog({
       ? installationProcessorFor(chosenEntry, manifest, catalog.data, offered)
       : undefined;
   const [ownKeys, setOwnKeys] = useState(false);
+  const [keysPick, setKeysPick] = useState<InputProblem | null>(null);
   useEffect(() => {
     if (ownKeys || !installation) return;
     setKeysText(JSON.stringify(installation.keys));
@@ -475,6 +496,22 @@ export function RegisterDialog({
     setFromWizard(null);
     setBytes(read);
     setText(new TextDecoder().decode(read));
+  };
+  // The operator's public keys as the file they sent: nothing to select and paste.
+  const pickKeys = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    const parsed = parsePublicKeys(text);
+    setOwnKeys(true);
+    // A private keys file stays out of the form: only the problem is shown.
+    if (isProblem(parsed) && parsed.code === "private-keys") {
+      setKeysText("");
+      setKeysPick(parsed);
+      return;
+    }
+    setKeysPick(null);
+    setKeysText(text);
   };
 
   return (
@@ -595,13 +632,29 @@ export function RegisterDialog({
               value={keysText}
               onChange={(next) => {
                 setOwnKeys(true);
+                setKeysPick(null);
                 setKeysText(next);
               }}
               rows={3}
-              isInvalid={keys !== null && isProblem(keys)}
-              errorMessage={keys && isProblem(keys) ? inputProblemText(intl, keys) : undefined}
+              isInvalid={(keys !== null && isProblem(keys)) || keysPick !== null}
+              errorMessage={
+                keys && isProblem(keys)
+                  ? keysProblemText(intl, keys)
+                  : keysPick
+                    ? keysProblemText(intl, keysPick)
+                    : undefined
+              }
               data-guide="register-keys"
             />
+            <FileTrigger
+              acceptedFileTypes={["application/json", ".json", "text/plain", ".txt"]}
+              onSelect={(files) => void pickKeys(files)}
+            >
+              <Button className="self-start" data-guide="register-keys-file">
+                <FileUp aria-hidden />
+                <FormattedMessage {...messages.chooseKeys} />
+              </Button>
+            </FileTrigger>
             {runByInstallation && fingerprint && (
               <p className="text-sm text-fg-muted" data-guide="register-run-by">
                 {institution
@@ -655,7 +708,6 @@ export function RegisterDialog({
                 <FormattedMessage {...messages.confirmFull} />
               </Checkbox>
             )}
-            {root && !runByInstallation && <RootField root={root} />}
             {problems.length > 0 && (
               <ul
                 className="flex flex-col gap-1 text-sm text-error-fg"

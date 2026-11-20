@@ -114,7 +114,11 @@ export function ArchiveView({ project }: { project: Project }) {
   const intl = useIntl();
   const projectId = project.id;
   const keys = useQuery(projectKeysQuery(projectId));
-  const members = useQuery(membersQuery(projectId));
+  // Names of who archived what, for members who may read the member list (others: their IDs).
+  const members = useQuery({
+    ...membersQuery(projectId),
+    enabled: !!project.membership?.permissions.includes("usage.read"),
+  });
   const index = useQuery({ ...projectIndexQuery(projectId), enabled: keys.data !== undefined });
   const archived = useQuery({
     queryKey: [...KEYED, projectId, "archive", "annotations"],

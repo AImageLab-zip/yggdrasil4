@@ -223,7 +223,10 @@ test("the methods paragraph, on the annotations or on a sealed snapshot", async 
     );
     await expect(methods).toContainText("2 annotators took part.");
     await expect(methods).toContainText("Readings were independent");
-    await expect(methods).toContainText("Agreement between annotators: Fleiss' kappa 0.33 (");
+    // Three items: too few to report the kappa as a result.
+    await expect(methods).toContainText(
+      "Agreement between annotators was not estimated (3 items).",
+    );
     await expect(page.locator('[data-guide="stats-card"]')).toBeVisible();
     await expectNoViolations(page);
   });
@@ -259,7 +262,7 @@ test("the methods paragraph, on the annotations or on a sealed snapshot", async 
     });
     await openTab(page, "methods");
     await expect(methods).toContainText("from the dataset snapshot v1.0, sealed on");
-    await expect(methods).toContainText("Fleiss' kappa 0.33");
+    await expect(methods).toContainText("was not estimated (3 items)");
     await expectNoViolations(page);
   });
 });

@@ -16,7 +16,6 @@ import {
   TextField,
 } from "@yggdrasil/ui";
 import { ChevronDown, ChevronRight } from "lucide-react";
-import { useState } from "react";
 import {
   defineMessage,
   defineMessages,
@@ -29,6 +28,7 @@ import type { ProjectIndex } from "../data/projectIndex.ts";
 import { projectIndexQuery } from "../data/sync.ts";
 import { errorMessage } from "../errors.ts";
 import type { Project } from "../projects/data.ts";
+import { toasts } from "../toasts.ts";
 import {
   cancelJob,
   type Job,
@@ -42,7 +42,9 @@ import {
   OPEN_JOBS,
   processorsQuery,
 } from "./api.ts";
+import { contactText } from "./Contact.tsx";
 import { useRegisteredNames } from "./names.tsx";
+import { isSilent } from "./pipeline.ts";
 import type { JobsSearch } from "./search.ts";
 import { targetParts } from "./targets.ts";
 
@@ -60,10 +62,20 @@ const messages = defineMessages({
   loading: { id: "processors.jobs.loading", defaultMessage: "Loading the jobs…" },
   details: { id: "processors.jobs.details", defaultMessage: "Details" },
   cancel: { id: "processors.jobs.cancel", defaultMessage: "Cancel the job" },
+  cancelled: { id: "processors.jobs.cancelled", defaultMessage: "Job cancelled" },
   progress: { id: "processors.jobs.progress", defaultMessage: "Progress" },
   log: { id: "processors.jobs.log", defaultMessage: "Log" },
   noLog: { id: "processors.jobs.noLog", defaultMessage: "No log lines yet." },
-  failure: { id: "processors.jobs.failure", defaultMessage: "Failure" },
+  failure: { id: "processors.jobs.failure", defaultMessage: "Technical details" },
+  failurePlain: {
+    id: "processors.jobs.failurePlain",
+    defaultMessage: "The processor stopped with an error.",
+  },
+  failureNext: {
+    id: "processors.jobs.failureNext",
+    defaultMessage:
+      "Check the parameters and run it again. If it fails again, send the technical details to whoever runs the processor.",
+  },
   unreadable: {
     id: "processors.jobs.unreadable",
     defaultMessage: "Cannot decrypt.",
@@ -165,6 +177,11 @@ export function JobStatusBadge({ status }: { status: JobStatus }) {
   );
 }
 
+const silentMessage = defineMessage<{ contact: string }>({
+  id: "processors.jobs.silent",
+  defaultMessage: "Waiting: its processor is not picking up jobs ({contact}).",
+});
+
 function JobDetails({ project, job, userId }: { project: Project; job: Job; userId: string }) {
   const intl = useIntl();
   const queryClient = useQueryClient();
@@ -190,15 +207,26 @@ function JobDetails({ project, job, userId }: { project: Project; job: Job; user
     ...jobStatementQuery(project.id, shown),
     enabled: detail.data !== undefined,
   });
-  const cancel = useMutation({ mutationFn: () => cancelJob(queryClient, project.id, job.id) });
+  const cancel = useMutation({
+    mutationFn: () => cancelJob(queryClient, project.id, job.id),
+    onSuccess: () =>
+      toasts.add({ title: intl.formatMessage(messages.cancelled), tone: "ok" }, { timeout: 4000 }),
+  });
   const permissions = project.membership?.permissions ?? [];
   const mine = job.createdBy === userId;
   const canCancel =
     OPEN_JOBS.has(job.status) &&
     ((mine && permissions.includes("jobs.run")) || permissions.includes("processors.manage"));
   const data = detail.data;
+  const processors = useQuery({ ...processorsQuery(project.id), enabled: job.status === "queued" });
+  const runner = processors.data?.find((p) => p.id === job.processor);
   return (
     <div className="flex flex-col gap-3 border-t border-line pt-3" data-guide="job-details">
+      {job.status === "queued" && runner && runner.status === "active" && isSilent(runner) && (
+        <p className="text-sm text-warn-fg" data-guide="job-silent">
+          {intl.formatMessage(silentMessage, { contact: contactText(intl, runner) })}
+        </p>
+      )}
       {data && (
         <p className="text-sm text-fg-muted">
           {intl.formatMessage(inputsMessage, {
@@ -292,12 +320,24 @@ function JobDetails({ project, job, userId }: { project: Project; job: Job; user
         )}
       </div>
       {log.data?.error && (
-        <p role="alert" className="text-sm text-error-fg" data-guide="job-error">
-          <FormattedMessage {...messages.failure} />:{" "}
-          {"entry" in log.data.error
-            ? log.data.error.entry.message
-            : intl.formatMessage(messages.unreadable)}
-        </p>
+        <div className="flex flex-col items-start gap-1 text-sm" data-guide="job-error">
+          <p role="alert" className="text-error-fg">
+            <FormattedMessage {...messages.failurePlain} />
+          </p>
+          <p className="text-xs text-fg-muted">
+            <FormattedMessage {...messages.failureNext} />
+          </p>
+          <details className="max-w-full text-xs text-fg-muted" data-guide="job-error-details">
+            <summary className="cursor-default rounded-control outline-none hover:text-fg focus-visible:focus-ring">
+              <FormattedMessage {...messages.failure} />
+            </summary>
+            <p className="mt-1 font-mono whitespace-pre-wrap wrap-anywhere" translate="no">
+              {"entry" in log.data.error
+                ? log.data.error.entry.message
+                : intl.formatMessage(messages.unreadable)}
+            </p>
+          </details>
+        </div>
       )}
       {canCancel && (
         <Button
@@ -438,7 +478,9 @@ export function JobsPanel({ project, userId }: { project: Project; userId: strin
   const processors = useQuery(processorsQuery(project.id));
   // Pseudonyms and series names come from the decrypted index, never from the server.
   const index = useQuery(projectIndexQuery(project.id));
-  const [open, setOpen] = useState<string | null>(null);
+  // The open job is in the URL too: a reload or a shared link opens it again.
+  const open = search.job ?? null;
+  const setOpen = (job: string | null) => setSearch({ job: job ?? undefined });
   const byId = new Map((processors.data ?? []).map((p) => [p.id, p]));
   const items = jobs.data?.pages.flatMap((page) => page.items) ?? [];
   return (
@@ -538,7 +580,11 @@ export function JobsPanel({ project, userId }: { project: Project; userId: strin
           <EmptyState
             size="compact"
             title={<FormattedMessage {...messages.none} />}
-            description={<FormattedMessage {...messages.noneNext} />}
+            description={
+              project.membership?.permissions.includes("jobs.run") ? (
+                <FormattedMessage {...messages.noneNext} />
+              ) : undefined
+            }
             data-guide="jobs-empty"
           />
         )

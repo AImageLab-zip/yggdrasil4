@@ -275,6 +275,26 @@ describe("processorState", () => {
     expect(processorState(registration("r", "e"), "verified")).toBe("ready");
   });
 
+  it("says a registration nothing has reached the server from for five minutes is silent", () => {
+    const now = Date.parse("2026-11-20T12:00:00Z");
+    const at = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
+    const state = (over: Partial<Processor>) =>
+      processorState(registration("r", "e", over), "verified", now);
+    expect(state({ created: at(60), lastSeenAt: at(1) })).toBe("ready");
+    expect(state({ created: at(60), lastSeenAt: at(6) })).toBe("silent");
+    // Never seen: a fresh registration gets time to start, an older one is silent.
+    expect(state({ created: at(2), lastSeenAt: null })).toBe("ready");
+    expect(state({ created: at(6), lastSeenAt: null })).toBe("silent");
+    // What stops it outranks silence.
+    expect(
+      processorState(
+        registration("r", "e", { created: at(60), lastSeenAt: null }),
+        "mismatch",
+        now,
+      ),
+    ).toBe("untrusted");
+  });
+
   it("shows the active registration over an older revoked one", () => {
     const processors = [
       registration("old", "seg", { status: "revoked" }),

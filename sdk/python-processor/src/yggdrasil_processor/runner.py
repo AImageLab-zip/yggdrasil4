@@ -607,8 +607,8 @@ class _Run:
             )
         except Ygg1Error as error:
             raise TrustError(
-                f"the metadata of {kind} {object_id} does not verify under parent {parent} "
-                f"({error.code})"
+                f"the metadata of {kind} {object_id} could not be opened with the granted key "
+                f"(wrong key, or not stored under parent {parent}: {error.code})"
             ) from None
 
     def open_payload(self, key: bytes, envelope: dict[str, Any], sealed: bytes) -> bytes:

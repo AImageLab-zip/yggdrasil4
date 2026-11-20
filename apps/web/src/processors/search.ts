@@ -14,6 +14,8 @@ export interface JobsSearch {
   readonly processor?: string;
   readonly from?: string;
   readonly to?: string;
+  /** The job whose details are open in the jobs list. */
+  readonly job?: string;
 }
 
 const text = (value: unknown) =>
@@ -32,6 +34,7 @@ export function parseJobsSearch(search: Record<string, unknown>): JobsSearch {
   const processor = text(search.processor);
   const from = day(search.from);
   const to = day(search.to);
+  const job = text(search.job);
   return {
     ...(view && { view }),
     ...(node && { node }),
@@ -39,5 +42,6 @@ export function parseJobsSearch(search: Record<string, unknown>): JobsSearch {
     ...(processor && { processor }),
     ...(from && { from }),
     ...(to && { to }),
+    ...(job && { job }),
   };
 }

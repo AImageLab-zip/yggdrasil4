@@ -74,6 +74,14 @@ describe("descriptors", () => {
     });
     expect(parsePublicKeys('{"x25519": "short", "ed25519": "short"}')).toEqual({ code: "keys" });
     expect(parsePublicKeys("nope")).toEqual({ code: "not-json" });
+    // The keys file `ygg-processor keygen` writes holds the private keys: recognised, refused.
+    const keysFile = {
+      format: "ygg-processor-keys",
+      version: 1,
+      x25519: { private: key(3), public: key(1) },
+      ed25519: { seed: key(4), public: key(2) },
+    };
+    expect(parsePublicKeys(JSON.stringify(keysFile))).toEqual({ code: "private-keys" });
   });
 
   it("makes and checks manifest entries as the server does", async () => {

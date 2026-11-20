@@ -85,7 +85,7 @@ const messages = defineMessages({
   },
   emptyMember: {
     id: "processors.pipeline.emptyMember",
-    defaultMessage: "No processors yet.",
+    defaultMessage: "The project's admins add and register them.",
   },
   addInSetup: { id: "processors.pipeline.addInSetup", defaultMessage: "Add in Settings" },
   attention: { id: "processors.pipeline.attention", defaultMessage: "Needs attention" },
@@ -162,6 +162,16 @@ const attentionMessages: Partial<Record<ProcessorState, typeof needsKeyAttention
   untrusted: untrustedAttention,
   "needs-key": needsKeyAttention,
 };
+const silentAttention = defineMessage<{ name: string; when: string; count: number }>({
+  id: "processors.pipeline.attention.silent",
+  defaultMessage:
+    "{name} not picking up jobs: last seen {when}. {count, plural, =0 {Is it running?} one {# job waits.} other {# jobs wait.}}",
+});
+const neverSeenAttention = defineMessage<{ name: string; count: number }>({
+  id: "processors.pipeline.attention.neverSeen",
+  defaultMessage:
+    "{name} has never connected. {count, plural, =0 {Is it running?} one {# job waits.} other {# jobs wait.}}",
+});
 const failedAttention = defineMessage<{ name: string; count: number }>({
   id: "processors.pipeline.attention.failed",
   defaultMessage: "{name}: {count, plural, one {# job failed} other {# jobs failed}} (7 days).",
@@ -243,6 +253,7 @@ const STATE_DOT: Record<ProcessorState, string> = {
   revoked: "bg-line-strong",
   untrusted: "bg-error",
   "needs-key": "bg-warn",
+  silent: "bg-warn",
 };
 
 /** Card width and column gap: as wide as fits the canvas's width, within their bounds. */
@@ -400,7 +411,7 @@ function Card({
       <span className="line-clamp-2 text-sm leading-5 font-semibold break-words" title={text.name}>
         {text.name}
       </span>
-      {isProcessor && live && counts !== undefined ? (
+      {isProcessor && live && counts !== undefined && state !== "silent" ? (
         <span
           className={cn("truncate text-xs", counts.failed > 0 ? "text-error-fg" : "text-fg-muted")}
           data-guide="pipeline-live-counts"
@@ -449,7 +460,8 @@ export function PipelineView({
   const intl = useIntl();
   const search = route.useSearch();
   const navigate = route.useNavigate();
-  const processors = useQuery(processorsQuery(project.id));
+  // Polled: whether a processor went silent changes while the page is open.
+  const processors = useQuery({ ...processorsQuery(project.id), refetchInterval: 60_000 });
   const { verified, checks } = useDescriptorChecks(project.id);
   const jobs = useJobCounts(project.id);
   const [live, setLive] = useState(false);
@@ -532,6 +544,23 @@ export function PipelineView({
     const message = attentionMessages[node.state];
     if (message) {
       items.push({ id: node.id, text: intl.formatMessage(message, { name }) });
+    }
+    const registration = processors.data?.find((p) => p.id === node.registration);
+    if (node.state === "silent" && registration) {
+      const waiting = jobs.counts.get(registration.id)?.queued ?? 0;
+      items.push({
+        id: node.id,
+        text: registration.lastSeenAt
+          ? intl.formatMessage(silentAttention, {
+              name,
+              when: intl.formatDate(registration.lastSeenAt, {
+                dateStyle: "medium",
+                timeStyle: "short",
+              }),
+              count: waiting,
+            })
+          : intl.formatMessage(neverSeenAttention, { name, count: waiting }),
+      });
     }
     const failed = node.registration ? (jobs.counts.get(node.registration)?.failed ?? 0) : 0;
     if (failed > 0) {

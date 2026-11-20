@@ -18,6 +18,7 @@ it (``ygg-processor run --claim``).
 
 import time
 import uuid
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter
@@ -125,7 +126,10 @@ async def claim_registrations(
     )
     known = set(body.known)
     claimed = []
+    now = datetime.now(UTC)
     for row in rows:
+        # The claim is the processor reaching the server: members see it as alive.
+        row.last_seen_at = now
         if row.id in known:
             continue
         token = new_token()

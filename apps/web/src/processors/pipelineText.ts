@@ -42,6 +42,7 @@ export const stateMessages = defineMessages<ProcessorState>({
     id: "processors.pipeline.state.needsKey",
     defaultMessage: "Needs the project key",
   },
+  silent: { id: "processors.pipeline.state.silent", defaultMessage: "Not picking up jobs" },
 });
 
 const cardMessages = defineMessages({
