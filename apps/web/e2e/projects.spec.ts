@@ -63,11 +63,13 @@ test("a seeded member opens the project and sees its decrypted texts and secret"
 
   await card(page).getByRole("link", { name: SEED_TITLE }).click();
   await expect(page.getByRole("heading", { name: SEED_TITLE })).toBeVisible();
-  // The landing: the workspace first, each required task's progress from the server's counts,
-  // and the pages an annotator opens; no tabs.
+  // The landing: the workspace first, each required task's progress from the server's counts
+  // within her sites, and the pages an annotator opens; no tabs. The one required task reads CT
+  // series, and Bologna has only photos: a task with no targets there says nothing.
   await expect(page.getByRole("link", { name: "Open the workspace" })).toBeVisible();
-  const tasks = page.locator('[data-guide="project-progress-task"]');
-  await expect(tasks.first()).toContainText(/\d+ (of \d+ )?done$/);
+  const progress = page.locator('[data-guide="project-progress"]');
+  await expect(progress).toContainText("No items to annotate in your sites yet.");
+  await expect(progress.locator('[data-guide="project-progress-task"]')).toHaveCount(0);
   await expect(page.getByRole("tab")).toHaveCount(0);
   await expect(page.locator('[data-guide="project-statistics"]')).toBeVisible();
   await expect(page.locator('[data-guide="project-members"]')).toHaveCount(0);

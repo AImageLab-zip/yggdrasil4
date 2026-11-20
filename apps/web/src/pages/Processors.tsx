@@ -16,6 +16,7 @@ import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
 import { JobsPanel } from "../processors/JobsPanel.tsx";
 import { PipelineView, useJobCounts } from "../processors/PipelineView.tsx";
+import { FullAccessBadges } from "../processors/ProcessorBadges.tsx";
 import { ProcessorsPanel } from "../processors/ProcessorsPanel.tsx";
 import { PROCESSOR_VIEWS, type ProcessorView } from "../processors/search.ts";
 import { projectQuery } from "../projects/data.ts";
@@ -113,6 +114,10 @@ function Page({ projectId }: { projectId: string }) {
         <p className="text-sm text-fg-muted">
           <FormattedMessage {...messages.help} />
         </p>
+        {/* Processors that decrypt everything stay named here, where they are granted (spec §8). */}
+        <div className="flex basis-full flex-wrap gap-1.5 empty:hidden">
+          <FullAccessBadges project={project.data} />
+        </div>
       </header>
       <Tabs
         selectedKey={view}

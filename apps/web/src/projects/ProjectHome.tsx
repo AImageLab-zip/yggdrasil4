@@ -504,7 +504,12 @@ export function ReadersCard({ project, className }: { project: Project; classNam
   } else {
     const proposals = readers.data.some((reader) => reader.total.proposal > 0);
     body = (
-      <div className="-mx-4 -mb-4 min-h-0 overflow-auto border-t border-line">
+      <section
+        className="-mx-4 -mb-4 min-h-0 overflow-auto border-t border-line outline-none focus-visible:focus-ring"
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: the table scrolls, so it scrolls by keyboard too
+        tabIndex={0}
+        aria-label={intl.formatMessage(messages.readersLabel)}
+      >
         <table className="w-full text-sm" aria-label={intl.formatMessage(messages.readersLabel)}>
           <thead className="sticky top-0 z-10 border-b border-line-strong bg-surface text-xs text-fg-muted">
             <tr>
@@ -593,7 +598,7 @@ export function ReadersCard({ project, className }: { project: Project; classNam
             })}
           </tbody>
         </table>
-      </div>
+      </section>
     );
   }
   return (
