@@ -1028,12 +1028,12 @@ const pageTours = defineMessages({
   "guide.whatsNew.migration": {
     id: "guide.whatsNew.migration",
     defaultMessage:
-      "New: a manifest edit can remove options, labels, tasks and form fields in use. Their annotations and answers are mapped to what stays or archived, and a project's Archive page shows the archived ones.",
+      "New: a manifest edit can remove options, labels, tasks and form fields in use. Their annotations and answers are mapped to what stays or archived, and the Archive tab of Releases shows the archived ones.",
   },
   "guide.whatsNew.snapshots": {
     id: "guide.whatsNew.snapshots",
     defaultMessage:
-      "New: admins freeze dataset releases as snapshots, with consensus applied, and export or compare them later on the project's Snapshots page.",
+      "New: admins freeze dataset releases as snapshots, with consensus applied, and export or compare them later in the Snapshots tab of Releases.",
   },
   "guide.whatsNew.signatures": {
     id: "guide.whatsNew.signatures",
