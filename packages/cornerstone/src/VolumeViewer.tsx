@@ -1468,7 +1468,7 @@ function Overlays({ overlay }: { overlay: Overlay }) {
   const intl = useIntl();
   const { plane, index, count, voi, scale, edges } = overlay;
   const text =
-    "pointer-events-none absolute font-mono text-xs text-white/85 [text-shadow:0_0_2px_black]";
+    "pointer-events-none absolute font-mono text-xs text-white/90 [text-shadow:0_0_2px_black,0_0_1px_black,1px_1px_0_black,-1px_-1px_0_black]";
   return (
     <>
       <p
@@ -1478,11 +1478,17 @@ function Overlays({ overlay }: { overlay: Overlay }) {
       >
         {intl.formatMessage(planeNames[plane])}
       </p>
-      <p className={`${text} start-2 bottom-2`} data-guide="volume-position">
+      <p
+        className={`${text} start-2 bottom-2 max-w-[calc(50%-0.75rem)] truncate`}
+        data-guide="volume-position"
+      >
         {intl.formatMessage(position, { index: index + 1, count })}
       </p>
       {voi && (
-        <p className={`${text} end-2 bottom-2`} data-guide="volume-voi">
+        <p
+          className={`${text} end-2 bottom-2 max-w-[calc(50%-0.75rem)] truncate`}
+          data-guide="volume-voi"
+        >
           {intl.formatMessage(windowValue, voi)}
         </p>
       )}
@@ -1493,7 +1499,7 @@ function Overlays({ overlay }: { overlay: Overlay }) {
         >
           <span>{intl.formatMessage(scaleValue, { mm: scale.mm })}</span>
           <span
-            className="block h-1.5 border-x border-b border-white/85"
+            className="block h-1.5 border-x border-b border-white/90 [filter:drop-shadow(0_0_1px_black)]"
             style={{ width: `${scale.pixels}px` }}
           />
         </div>
@@ -1501,10 +1507,11 @@ function Overlays({ overlay }: { overlay: Overlay }) {
       {edges &&
         (
           [
-            ["top", "left-1/2 top-2 -translate-x-1/2"], // rtl: physical
-            ["bottom", "left-1/2 bottom-2 -translate-x-1/2"], // rtl: physical
-            ["left", "top-1/2 left-2 -translate-y-1/2"], // rtl: physical
-            ["right", "top-1/2 right-2 -translate-y-1/2"], // rtl: physical
+            // Beside the crosshair lines, which run through the middle of each edge.
+            ["top", "left-[calc(50%+0.375rem)] top-2"], // rtl: physical
+            ["bottom", "left-[calc(50%+0.375rem)] bottom-2"], // rtl: physical
+            ["left", "top-[calc(50%+0.375rem)] left-2"], // rtl: physical
+            ["right", "top-[calc(50%+0.375rem)] right-2"], // rtl: physical
           ] as const
         ).map(([edge, place]) => (
           <span

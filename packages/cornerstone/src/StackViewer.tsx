@@ -1088,14 +1088,20 @@ function Overlays({ overlay, video }: { overlay: Overlay; video: boolean }) {
   // A video's place is in its player's bar.
   if (video) return null;
   const text =
-    "pointer-events-none absolute font-mono text-xs text-white/85 [text-shadow:0_0_2px_black]";
+    "pointer-events-none absolute font-mono text-xs text-white/90 [text-shadow:0_0_2px_black,0_0_1px_black,1px_1px_0_black,-1px_-1px_0_black]";
   return (
     <>
-      <p className={`${text} start-2 bottom-2`} data-guide="stack-position">
+      <p
+        className={`${text} start-2 bottom-2 max-w-[calc(50%-0.75rem)] truncate`}
+        data-guide="stack-position"
+      >
         {intl.formatMessage(position, { index: index + 1, count })}
       </p>
       {voi && (
-        <p className={`${text} end-2 bottom-2`} data-guide="stack-voi">
+        <p
+          className={`${text} end-2 bottom-2 max-w-[calc(50%-0.75rem)] truncate`}
+          data-guide="stack-voi"
+        >
           {intl.formatMessage(windowValue, voi)}
         </p>
       )}
@@ -1106,7 +1112,7 @@ function Overlays({ overlay, video }: { overlay: Overlay; video: boolean }) {
         >
           <span>{intl.formatMessage(scaleValue, { mm: scale.mm })}</span>
           <span
-            className="block h-1.5 border-x border-b border-white/85"
+            className="block h-1.5 border-x border-b border-white/90 [filter:drop-shadow(0_0_1px_black)]"
             style={{ width: `${scale.pixels}px` }}
           />
         </div>
