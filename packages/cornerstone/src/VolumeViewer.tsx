@@ -129,6 +129,10 @@ const messages = defineMessages({
   streaming: { id: "volumeViewer.streaming", defaultMessage: "Loading slices…" },
   failed: { id: "volumeViewer.failed", defaultMessage: "Volume failed to load." },
   retry: { id: "volumeViewer.retry", defaultMessage: "Try again" },
+  first: { id: "volumeViewer.first", defaultMessage: "First slice" },
+  last: { id: "volumeViewer.last", defaultMessage: "Last slice" },
+  back10: { id: "volumeViewer.back10", defaultMessage: "Back 10 slices" },
+  forward10: { id: "volumeViewer.forward10", defaultMessage: "Forward 10 slices" },
   someFailed: {
     id: "volumeViewer.someFailed",
     defaultMessage: "Some slices failed to load.",
@@ -1232,6 +1236,16 @@ function VolumeViews({
   /** A shortcut of the views of slices, which `3d` has none of. */
   const sliceShortcut = (id: string, keys: string, label: string, run: () => void) =>
     slices ? shortcut(id, keys, label, run) : null;
+  // Jumps through the slices of the view under the pointer; fallbacks, so Page Up and Down still
+  // pick the volume of a series of several, and a video's keys win.
+  const jump = (id: string, keys: string, label: string, delta: number) => {
+    const found = sliceShortcut(id, keys, label, () => step(delta));
+    return found && { ...found, fallback: true };
+  };
+  useShortcut(jump("first", "home", intl.formatMessage(messages.first), -1_000_000));
+  useShortcut(jump("last", "end", intl.formatMessage(messages.last), 1_000_000));
+  useShortcut(jump("back-10", "pageup", intl.formatMessage(messages.back10), -10));
+  useShortcut(jump("forward-10", "pagedown", intl.formatMessage(messages.forward10), 10));
   useShortcut(
     mpr
       ? shortcut("crosshairs", "x", intl.formatMessage(messages.crosshairs), () =>

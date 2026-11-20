@@ -105,6 +105,10 @@ const messages = defineMessages({
   failedOne: { id: "stackViewer.failedOne", defaultMessage: "The image failed to load." },
   failedVideo: { id: "stackViewer.failedVideo", defaultMessage: "The video failed to load." },
   retry: { id: "stackViewer.retry", defaultMessage: "Try again" },
+  first: { id: "stackViewer.first", defaultMessage: "First image" },
+  last: { id: "stackViewer.last", defaultMessage: "Last image" },
+  back10: { id: "stackViewer.back10", defaultMessage: "Back 10 images" },
+  forward10: { id: "stackViewer.forward10", defaultMessage: "Forward 10 images" },
   someFailed: {
     id: "stackViewer.someFailed",
     defaultMessage: "Some images failed to load.",
@@ -922,6 +926,13 @@ function StackView({ target, assets, read, onRetry }: ViewerProps & { onRetry: (
       ? shortcut("next", "arrowdown", intl.formatMessage(messages.next), () => step(1))
       : null,
   );
+  // Jumps through the stack; fallbacks, so a video's Page Up and Down win.
+  const jump = (id: string, keys: string, label: string, delta: number) =>
+    stepping ? { ...shortcut(id, keys, label, () => step(delta)), fallback: true } : null;
+  useShortcut(jump("first", "home", intl.formatMessage(messages.first), -1_000_000));
+  useShortcut(jump("last", "end", intl.formatMessage(messages.last), 1_000_000));
+  useShortcut(jump("back-10", "pageup", intl.formatMessage(messages.back10), -10));
+  useShortcut(jump("forward-10", "pagedown", intl.formatMessage(messages.forward10), 10));
 
   const presets = windowPresets(status.kind === "ready" ? status.modality : undefined);
   const colour = status.kind === "ready" && status.colour === true;
