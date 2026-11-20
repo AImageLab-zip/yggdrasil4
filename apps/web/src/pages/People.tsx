@@ -63,6 +63,8 @@ function Board({ project }: { project: Project }) {
   const show = (next: PeopleView) =>
     void navigate({
       search: (previous) => ({ ...previous, view: next === "people" ? undefined : next }),
+      // A tab is not a page: arrow keys through the tabs must not fill the history.
+      replace: true,
     });
   const wide = useMediaQuery(WIDE_QUERY);
   const inviteForm = (
