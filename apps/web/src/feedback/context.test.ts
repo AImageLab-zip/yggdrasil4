@@ -110,7 +110,11 @@ describe("GitHub issue", () => {
 
   it("quotes the text so mentions, issue links and HTML stay inert", () => {
     const url = new URL(
-      issueUrl("https://github.com/o/r", { ...item, text: "Ask @octocat\nsee #12 <b>x</b>" }, labels),
+      issueUrl(
+        "https://github.com/o/r",
+        { ...item, text: "Ask @octocat\nsee #12 <b>x</b>" },
+        labels,
+      ),
     );
     const body = url.searchParams.get("body") ?? "";
     expect(body).toContain("> Ask @\u200doctocat\n> see #\u200d12 &lt;b>x&lt;/b>");
