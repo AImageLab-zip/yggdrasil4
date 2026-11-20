@@ -49,6 +49,10 @@ const messages = defineMessages({
     id: "errors.passkeySessionRequired",
     defaultMessage: "Sign in with an unlocking passkey to delete passkeys.",
   },
+  passkeyUnavailable: {
+    id: "errors.passkeyUnavailable",
+    defaultMessage: "This browser cannot use a passkey here. Use the email code.",
+  },
   passkeyCancelled: {
     id: "errors.passkeyCancelled",
     defaultMessage: "Passkey cancelled or timed out.",
@@ -326,8 +330,42 @@ export function errorMessage(intl: IntlShape, error: unknown): string {
       return intl.formatMessage(messages.passkeyCancelled);
     }
     if (error.name === "InvalidStateError") return intl.formatMessage(messages.passkeyExists);
+    // NotSupportedError: no authenticator or no discoverable credentials; SecurityError: the
+    // browser refuses passkeys for this address.
+    if (error.name === "NotSupportedError" || error.name === "SecurityError") {
+      return intl.formatMessage(messages.passkeyUnavailable);
+    }
     if (error instanceof TypeError) return intl.formatMessage(messages.network);
     return intl.formatMessage(unexpectedMessage, { detail: error.message });
   }
   return intl.formatMessage(unexpectedMessage, { detail: String(error) });
+}
+
+const fieldMessages = defineMessages({
+  required: { id: "errors.fieldRequired", defaultMessage: "Required." },
+  email: { id: "errors.fieldEmail", defaultMessage: "Enter a full email address." },
+});
+
+/** The page's own words for a field's native validity, instead of the browser's sentence. */
+export function validityMessage(intl: IntlShape, validity: ValidityState): string | undefined {
+  if (validity.valueMissing) return intl.formatMessage(fieldMessages.required);
+  if (validity.typeMismatch) return intl.formatMessage(fieldMessages.email);
+  return undefined;
+}
+
+/**
+ * The error under an email field that asks for a code: the request's failure (a 422 is an
+ * address the server does not take), else the field's own validity.
+ */
+export function emailFieldError(
+  intl: IntlShape,
+  failure: unknown,
+): (validation: { validationDetails: ValidityState; validationErrors: string[] }) => string {
+  return ({ validationDetails, validationErrors }) => {
+    if (failure instanceof ApiError && failure.status === 422) {
+      return intl.formatMessage(fieldMessages.email);
+    }
+    if (failure) return errorMessage(intl, failure);
+    return validityMessage(intl, validationDetails) ?? validationErrors.join(" ");
+  };
 }

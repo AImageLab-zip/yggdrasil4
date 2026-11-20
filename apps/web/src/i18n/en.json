@@ -2976,7 +2976,7 @@
   "signIn.resent": "New code sent",
   "signIn.sendCode": "Send code",
   "signIn.signUp": "Try the demo",
-  "signIn.signUpText": "Try the demo with your email. Nothing is kept.",
+  "signIn.signUpText": "Sample projects with real images. Your practice work is not saved.",
   "signIn.submitCode": "Sign in",
   "signIn.title": "Sign in",
   "signUp.checking": "Checking this browser…",
@@ -4649,5 +4649,10 @@
   "workspace.worklist.study": "Study {number}",
   "workspace.worklist.to": "{field} to",
   "workspace.worklist.unreadable": "{count, plural, one {# record} other {# records}} hidden (unverified).",
-  "workspace.worklist.yes": "Yes"
+  "workspace.worklist.yes": "Yes",
+  "errors.fieldEmail": "Enter a full email address.",
+  "errors.fieldRequired": "Required.",
+  "errors.passkeyUnavailable": "This browser cannot use a passkey here. Use the email code.",
+  "signIn.ended": "Signed out. Sign in to continue.",
+  "signIn.endedKept": "Your work is kept on this device."
 }

@@ -8,8 +8,8 @@ import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-
 import { api, type Me, unwrap } from "../api/client.ts";
 import { instanceQuery } from "../api/instance.ts";
 import { safeRedirect } from "../auth/redirect.ts";
-import { meQuery, signInWithPasskey } from "../auth/session.ts";
-import { errorMessage } from "../errors.ts";
+import { meQuery, signInWithPasskey, takeSessionEnded } from "../auth/session.ts";
+import { emailFieldError, errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
 import { currentLocale } from "../i18n/index.ts";
@@ -35,8 +35,10 @@ const messages = defineMessages({
   signUp: { id: "signIn.signUp", defaultMessage: "Try the demo" },
   signUpText: {
     id: "signIn.signUpText",
-    defaultMessage: "Try the demo with your email. Nothing is kept.",
+    defaultMessage: "Sample projects with real images. Your practice work is not saved.",
   },
+  ended: { id: "signIn.ended", defaultMessage: "Signed out. Sign in to continue." },
+  endedKept: { id: "signIn.endedKept", defaultMessage: "Your work is kept on this device." },
   invited: {
     id: "signIn.invited",
     defaultMessage: "Invited? Use the invited address.",
@@ -64,6 +66,8 @@ export function SignInPage() {
   const [step, setStep] = useState<"email" | "code">("email");
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
+  // The session ended under a signed-in page (another device signed it out, or it expired).
+  const [ended] = useState(takeSessionEnded);
   // Installations that take no project requests hide the form (YGG_PROJECT_REQUESTS).
   const instance = useQuery(instanceQuery).data;
   const requests = instance?.projectRequests ?? false;
@@ -141,7 +145,10 @@ export function SignInPage() {
             value={email}
             onChange={setEmail}
             isInvalid={requestCode.isError}
-            errorMessage={requestCode.isError ? errorMessage(intl, requestCode.error) : undefined}
+            errorMessage={emailFieldError(
+              intl,
+              requestCode.isError ? requestCode.error : undefined,
+            )}
             data-guide="sign-in-email"
           />
           <Button
@@ -167,7 +174,8 @@ export function SignInPage() {
           <KeyRound aria-hidden />
           <FormattedMessage {...messages.passkey} />
         </Button>
-        <p role="alert" className="text-xs text-error-fg empty:hidden">
+        {/* The line keeps its height, so the centred column does not jump when it fills. */}
+        <p role="alert" className="min-h-4 text-xs text-error-fg">
           {passkey.isError ? errorMessage(intl, passkey.error) : null}
         </p>
       </>
@@ -218,6 +226,17 @@ export function SignInPage() {
         <h1 className="text-2xl font-semibold">
           <FormattedMessage {...messages.title} />
         </h1>
+        {ended && (
+          <p role="status" className="text-sm text-fg-muted" data-guide="sign-in-ended">
+            <FormattedMessage {...messages.ended} />
+            {ended.keptWork && (
+              <>
+                {" "}
+                <FormattedMessage {...messages.endedKept} />
+              </>
+            )}
+          </p>
+        )}
         {form}
         {(signUp || requests) && (
           <div className="grid gap-3 sm:grid-cols-2">

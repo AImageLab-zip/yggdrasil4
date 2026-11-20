@@ -14,7 +14,7 @@ import { ApiError, api, unwrap } from "../api/client.ts";
 import { instanceQuery } from "../api/instance.ts";
 import { solveProof } from "../auth/proofOfWork.ts";
 import { meQuery } from "../auth/session.ts";
-import { errorMessage } from "../errors.ts";
+import { emailFieldError, errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
 import { currentLocale } from "../i18n/index.ts";
@@ -157,7 +157,10 @@ export function SignUpPage() {
               value={email}
               onChange={setEmail}
               isInvalid={requestCode.isError}
-              errorMessage={requestCode.isError ? errorMessage(intl, requestCode.error) : undefined}
+              errorMessage={emailFieldError(
+                intl,
+                requestCode.isError ? requestCode.error : undefined,
+              )}
               data-guide="sign-up-email"
             />
             <Button

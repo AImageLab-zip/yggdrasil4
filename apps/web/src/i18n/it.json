@@ -2976,7 +2976,7 @@
   "signIn.resent": "Nuovo codice inviato",
   "signIn.sendCode": "Invia codice",
   "signIn.signUp": "Prova la demo",
-  "signIn.signUpText": "Prova la demo con la tua email. Nulla viene conservato.",
+  "signIn.signUpText": "Progetti di esempio con immagini reali. Il lavoro di prova non viene salvato.",
   "signIn.submitCode": "Accedi",
   "signIn.title": "Accedi",
   "signUp.checking": "Verifica del browser…",
@@ -4649,5 +4649,10 @@
   "workspace.worklist.study": "Studio {number}",
   "workspace.worklist.to": "{field} a",
   "workspace.worklist.unreadable": "{count, plural, one {# record nascosto} other {# record nascosti}} (non verificati).",
-  "workspace.worklist.yes": "Sì"
+  "workspace.worklist.yes": "Sì",
+  "errors.fieldEmail": "Inserisci un indirizzo email completo.",
+  "errors.fieldRequired": "Obbligatorio.",
+  "errors.passkeyUnavailable": "Questo browser non può usare una passkey qui. Usa il codice via email.",
+  "signIn.ended": "Sessione terminata. Accedi per continuare.",
+  "signIn.endedKept": "Il tuo lavoro è conservato su questo dispositivo."
 }
