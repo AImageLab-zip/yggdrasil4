@@ -27,7 +27,9 @@ export interface ParsedDescriptor {
 export type InputProblem =
   | { readonly code: "not-json" }
   | { readonly code: "invalid"; readonly pointer: string; readonly detail: string }
-  | { readonly code: "keys" };
+  | { readonly code: "keys" }
+  /** The processor's own keys file (`ygg-processor keygen`): private, never to be shared. */
+  | { readonly code: "private-keys" };
 
 export async function sha256(bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
   return new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
@@ -71,6 +73,9 @@ export function parsePublicKeys(text: string): PublicKeys | InputProblem {
   }
   if (typeof document !== "object" || document === null) return { code: "keys" };
   const { x25519, ed25519 } = document as Record<string, unknown>;
+  const secret = (key: unknown) =>
+    typeof key === "object" && key !== null && ("private" in key || "seed" in key);
+  if (secret(x25519) || secret(ed25519)) return { code: "private-keys" };
   if (typeof x25519 !== "string" || typeof ed25519 !== "string") return { code: "keys" };
   if (!KEY.test(x25519) || !KEY.test(ed25519) || x25519 === ed25519) return { code: "keys" };
   return { x25519, ed25519 };

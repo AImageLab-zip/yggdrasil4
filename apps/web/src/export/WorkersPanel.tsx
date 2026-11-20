@@ -14,8 +14,8 @@ import { FileTrigger } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { errorMessage } from "../errors.ts";
 import { removeProcessor } from "../processors/api.ts";
-import { type InputProblem, isProblem, parsePublicKeys } from "../processors/descriptor.ts";
-import { inputProblemText, useProjectRoot } from "../processors/RegisterDialog.tsx";
+import { isProblem, parsePublicKeys } from "../processors/descriptor.ts";
+import { keysProblemText, useProjectRoot } from "../processors/RegisterDialog.tsx";
 import type { Project } from "../projects/data.ts";
 import {
   type BundledWorker,
@@ -444,9 +444,7 @@ function ExternalDialog({ project, onClose }: { project: Project; onClose: () =>
               onChange={setKeysText}
               rows={3}
               isInvalid={keys !== null && isProblem(keys)}
-              errorMessage={
-                keys && isProblem(keys) ? inputProblemText(intl, keys as InputProblem) : undefined
-              }
+              errorMessage={keys && isProblem(keys) ? keysProblemText(intl, keys) : undefined}
               data-guide="export-register-keys"
             />
             {registration && <RecordPreview registration={registration} />}
