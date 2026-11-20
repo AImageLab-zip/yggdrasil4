@@ -11,6 +11,7 @@ import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { Tab, TabList, TabPanel, Tabs } from "@yggdrasil/ui";
 import { Archive, Camera, PackageOpen } from "lucide-react";
+import { useState } from "react";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../api/client.ts";
 import { errorMessage } from "../errors.ts";
@@ -90,6 +91,7 @@ function Page({
   const navigate = route.useNavigate();
   const manifest = usePublishedManifest(project);
   const views = allowedViews(project, view);
+  const [again, setAgain] = useState<{ snapshot: string | null; at: number }>();
   if (!views.includes(view)) return <NotFoundInLayout />;
   const archiveOnly = views.length === 1 && views[0] === "archive";
   return (
@@ -152,11 +154,19 @@ function Page({
             */}
             <div className="grid min-h-0 flex-1 gap-4 max-lg:flex-none lg:grid-cols-[minmax(20rem,26rem)_minmax(0,1fr)]">
               <div className="grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)_auto] gap-4 lg:col-start-2 lg:row-start-1">
-                <ExportsList project={project} />
+                <ExportsList
+                  project={project}
+                  onAgain={(row) => setAgain({ snapshot: row.snapshot, at: Date.now() })}
+                />
                 <WorkersPanel project={project} className="max-h-72 lg:h-72" />
               </div>
               <div className="grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)] lg:col-start-1 lg:row-start-1">
-                <NewExport project={project} manifest={manifest} snapshot={snapshot} />
+                <NewExport
+                  project={project}
+                  manifest={manifest}
+                  snapshot={snapshot}
+                  again={again}
+                />
               </div>
             </div>
           </TabPanel>

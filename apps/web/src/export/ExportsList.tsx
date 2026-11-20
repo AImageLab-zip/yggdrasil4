@@ -20,7 +20,7 @@ import {
   MenuTrigger,
   Modal,
 } from "@yggdrasil/ui";
-import { Ellipsis, Link2 } from "lucide-react";
+import { Ellipsis, Link2, RotateCcw } from "lucide-react";
 import { useState } from "react";
 import {
   defineMessage,
@@ -30,6 +30,7 @@ import {
   useIntl,
 } from "react-intl";
 import { formatBytes } from "../admin/format.ts";
+import { projectIndexQuery } from "../data/sync.ts";
 import { errorMessage } from "../errors.ts";
 import type { Project } from "../projects/data.ts";
 import { membersQuery } from "../projects/members.ts";
@@ -49,6 +50,7 @@ import {
   UNFINISHED,
   workerDescriptorOf,
 } from "./api.ts";
+import { namedIn } from "./failure.ts";
 import { LinkFields } from "./LinkFields.tsx";
 
 const messages = defineMessages({
@@ -109,7 +111,17 @@ const messages = defineMessages({
     id: "export.delete.text",
     defaultMessage: "Interrupted before starting. Delete to retry.",
   },
-  failed: { id: "export.list.failedDetails", defaultMessage: "The worker reported:" },
+  failed: { id: "export.list.failedDetails", defaultMessage: "Technical details" },
+  failedPlain: {
+    id: "export.list.failedPlain",
+    defaultMessage: "Not packaged: nothing was released.",
+  },
+  failedNext: {
+    id: "export.list.failedNext",
+    defaultMessage:
+      "Make it again. If it fails again, send the technical details to whoever runs the export worker.",
+  },
+  again: { id: "export.list.again", defaultMessage: "Make again" },
 });
 
 const creatingMessage = defineMessage({
@@ -162,6 +174,10 @@ const expiresMessage = defineMessage<{ date: string }>({
 const downloadsMessage = defineMessage<{ count: number }>({
   id: "export.list.downloads",
   defaultMessage: "{count, plural, =0 {No downloads} one {# download} other {# downloads}}",
+});
+const affectedMessage = defineMessage<{ names: string }>({
+  id: "export.list.failedAffected",
+  defaultMessage: "Affected: {names}",
 });
 const frozenMessage = defineMessage<{ name: string }>({
   id: "export.list.frozen",
@@ -289,14 +305,57 @@ function ConfirmDialog({
   );
 }
 
-function FailureDetails({ project, row }: { project: Project; row: ExportRow }) {
+/**
+ * A failed release in plain words with what to do next; the worker's own text (identifiers and an
+ * error code) only under "Technical details".
+ */
+function FailureDetails({
+  project,
+  row,
+  onAgain,
+}: {
+  project: Project;
+  row: ExportRow;
+  onAgain: (() => void) | undefined;
+}) {
+  const intl = useIntl();
   const details = useQuery(exportErrorQuery(project.id, row));
   const entry = details.data && "entry" in details.data ? details.data.entry : undefined;
-  if (!entry) return null;
+  const index = useQuery({ ...projectIndexQuery(project.id), enabled: entry !== undefined });
+  const names = entry && index.data ? namedIn(index.data, entry.message) : [];
   return (
-    <p className="text-sm text-error-fg" data-guide="export-failure">
-      <FormattedMessage {...messages.failed} /> {entry.message}
-    </p>
+    <div
+      className="flex max-w-prose flex-col items-start gap-1 text-sm"
+      data-guide="export-failure"
+    >
+      <p className="text-error-fg">
+        <FormattedMessage {...messages.failedPlain} />
+      </p>
+      {names.length > 0 && (
+        <p data-guide="export-failure-affected">
+          {intl.formatMessage(affectedMessage, { names: intl.formatList(names) })}
+        </p>
+      )}
+      <p className="text-xs text-fg-muted">
+        <FormattedMessage {...messages.failedNext} />
+      </p>
+      {onAgain && (
+        <Button onPress={onAgain} data-guide="export-again">
+          <RotateCcw aria-hidden />
+          <FormattedMessage {...messages.again} />
+        </Button>
+      )}
+      {entry && (
+        <details className="text-xs text-fg-muted" data-guide="export-failure-details">
+          <summary className="cursor-default rounded-control outline-none hover:text-fg focus-visible:focus-ring">
+            <FormattedMessage {...messages.failed} />
+          </summary>
+          <p className="mt-1 font-mono wrap-anywhere" translate="no">
+            {entry.message}
+          </p>
+        </details>
+      )}
+    </div>
   );
 }
 
@@ -316,7 +375,16 @@ function SourceName({ project, snapshot }: { project: Project; snapshot: string 
   return <FrozenName project={project} row={row} />;
 }
 
-export function ExportsList({ project, className }: { project: Project; className?: string }) {
+export function ExportsList({
+  project,
+  className,
+  onAgain,
+}: {
+  project: Project;
+  className?: string;
+  /** Opens the New release form again on what `row` was made from (a failed row's shortcut). */
+  onAgain?: (row: ExportRow) => void;
+}) {
   const intl = useIntl();
   const exports = useQuery(exportsQuery(project.id));
   const workers = useQuery(exportWorkersQuery(project.id));
@@ -504,7 +572,11 @@ export function ExportsList({ project, className }: { project: Project; classNam
                 </div>
                 {row.status === "failed" && (
                   <div className="basis-full wrap-anywhere">
-                    <FailureDetails project={project} row={row} />
+                    <FailureDetails
+                      project={project}
+                      row={row}
+                      onAgain={onAgain && (() => onAgain(row))}
+                    />
                   </div>
                 )}
               </li>
