@@ -97,6 +97,9 @@ test("a superadmin adds and enables the template plugin; the app loads it", asyn
   });
   await expect(entry).toHaveAttribute("data-state", "disabled");
   await entry.locator('[data-guide="plugin-enable"]').click();
+  // Enabling names exactly what is trusted, in an alert dialog.
+  const enable = consolePage.getByRole("alertdialog", { name: /^Enable .+\?$/ });
+  await expect(enable.locator('[data-guide="plugin-integrity"]')).toContainText("sha384-");
   await consolePage.locator('[data-guide="plugin-enable-confirm"]').click();
   await expect(entry).toHaveAttribute("data-state", "enabled");
   // Enabled after this page started: it loads from the next start.
