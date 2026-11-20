@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Button, cn, Menu, MenuItem, MenuSection, MenuTrigger } from "@yggdrasil/ui";
+import { Button, cn, Menu, MenuItem, MenuSection, MenuTrigger, Tooltip } from "@yggdrasil/ui";
 import {
   ChevronDown,
   ChevronsUpDown,
@@ -135,7 +135,10 @@ export function AccountMenu({
   );
   return (
     <MenuTrigger>
-      {trigger}
+      {/* Folded, the avatar alone stands for the account: the tooltip names it. */}
+      <Tooltip content={name || me.email} placement="end" isDisabled={!(rail && collapsed)}>
+        {trigger}
+      </Tooltip>
       <Menu
         placement={rail ? "top start" : "bottom end"}
         aria-label={intl.formatMessage(messages.account)}

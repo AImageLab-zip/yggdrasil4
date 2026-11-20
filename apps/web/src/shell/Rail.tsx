@@ -6,7 +6,7 @@
  */
 import { useQuery } from "@tanstack/react-query";
 import { Link, type LinkProps, useParams, useRouterState } from "@tanstack/react-router";
-import { cn, IconButton, Lockup, Logo } from "@yggdrasil/ui";
+import { cn, IconButton, Lockup, Logo, Tooltip } from "@yggdrasil/ui";
 import {
   Activity,
   Archive,
@@ -30,10 +30,10 @@ import {
   Users,
 } from "lucide-react";
 import type { ReactNode } from "react";
+import { Focusable } from "react-aria-components";
 import {
   defineMessage,
   defineMessages,
-  FormattedMessage,
   type MessageDescriptor,
   useIntl,
 } from "react-intl";
@@ -68,7 +68,7 @@ const messages = defineMessages({
   consoleSections: { id: "shell.console.sections", defaultMessage: "Console sections" },
   consoleOverview: { id: "shell.console.overview", defaultMessage: "Overview" },
   consoleRequests: { id: "shell.console.requests", defaultMessage: "Requests" },
-  consoleProjects: { id: "shell.console.projects", defaultMessage: "Projects" },
+  consoleProjects: { id: "shell.console.projects", defaultMessage: "All projects" },
   consoleFeedback: { id: "shell.console.feedback", defaultMessage: "Feedback" },
   consoleUsers: { id: "shell.console.users", defaultMessage: "Users" },
   consoleProcessors: { id: "shell.console.processors", defaultMessage: "Processors" },
@@ -83,8 +83,9 @@ const unreadMessage = defineMessage<{ count: number }>({
   defaultMessage: "{count, plural, one {# unread request} other {# unread requests}}",
 });
 
+/** The current page carries a start bar too: its background alone is under 3:1 (light and dark). */
 const itemClasses =
-  "flex h-9 items-center gap-2.5 rounded-control px-2.5 text-sm text-fg-muted outline-none transition-colors hover:bg-subtle hover:text-fg focus-visible:focus-ring aria-[current=page]:bg-ash-50 aria-[current=page]:font-semibold aria-[current=page]:text-ash-800 [&_svg]:size-4 [&_svg]:shrink-0";
+  "flex h-9 items-center gap-2.5 rounded-control px-2.5 text-sm text-fg-muted outline-none transition-colors hover:bg-subtle hover:text-fg focus-visible:focus-ring aria-[current=page]:bg-ash-50 aria-[current=page]:font-semibold aria-[current=page]:text-ash-800 before:absolute before:inset-y-1.5 before:start-0 before:w-0.5 before:rounded-full aria-[current=page]:before:bg-ash-600 [&_svg]:size-4 [&_svg]:shrink-0";
 
 function Item({
   to,
@@ -96,6 +97,7 @@ function Item({
   guide,
   collapsed,
   badge,
+  context,
 }: {
   to: LinkProps["to"];
   params?: LinkProps["params"];
@@ -107,23 +109,34 @@ function Item({
   collapsed: boolean;
   /** A count after the name (a dot on the icon when folded). */
   badge?: ReactNode;
+  /** What the folded rail's tooltip adds after the name (the project, on its overview). */
+  context?: string;
 }) {
+  const intl = useIntl();
+  const name = intl.formatMessage(label);
   return (
     <li>
-      <Link
-        to={to}
-        params={params}
-        search={search}
-        activeOptions={{ exact, includeSearch: false }}
-        className={cn(itemClasses, "relative", collapsed && "justify-center px-0")}
-        data-guide={guide}
+      {/* Folded, the icon alone names the page: the tooltip says it on hover and focus. */}
+      <Tooltip
+        content={context ? `${name} · ${context}` : name}
+        placement="end"
+        isDisabled={!collapsed}
       >
-        <Icon aria-hidden />
-        <span className={collapsed ? "sr-only" : "truncate"}>
-          <FormattedMessage {...label} />
-        </span>
-        {badge}
-      </Link>
+        <Focusable>
+          <Link
+            to={to}
+            params={params}
+            search={search}
+            activeOptions={{ exact, includeSearch: false }}
+            className={cn(itemClasses, "relative", collapsed && "justify-center px-0")}
+            data-guide={guide}
+          >
+            <Icon aria-hidden />
+            <span className={collapsed ? "sr-only" : "truncate"}>{name}</span>
+            {badge}
+          </Link>
+        </Focusable>
+      </Tooltip>
     </li>
   );
 }
@@ -243,6 +256,7 @@ function ProjectNav({ project, collapsed }: { project: Project; collapsed: boole
           label={messages.overview}
           guide="nav-overview"
           collapsed={collapsed}
+          context={project.title}
         />
         {hasData(project) && (
           <Item

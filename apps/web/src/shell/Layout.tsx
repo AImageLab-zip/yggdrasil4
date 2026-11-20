@@ -28,14 +28,19 @@ const messages = defineMessages({
 /** Below Tailwind's `md`: the rail is a drawer behind the top bar. */
 const PHONE_QUERY = "(max-width: 47.99rem)";
 
+/** Below Tailwind's `lg`: the rail is folded to its icons unless the person unfolded it. */
+const NARROW_QUERY = "(max-width: 63.99rem)";
+
 /** Where this browser remembers a folded rail: a per-viewer convenience, so it may be lost. */
 const COLLAPSED_KEY = "ygg.rail.collapsed";
 
-function readCollapsed(): boolean {
+/** The person's choice, or `undefined` when they never folded or unfolded the rail. */
+function readCollapsed(): boolean | undefined {
   try {
-    return localStorage.getItem(COLLAPSED_KEY) === "1";
+    const stored = localStorage.getItem(COLLAPSED_KEY);
+    return stored === null ? undefined : stored === "1";
   } catch {
-    return false;
+    return undefined;
   }
 }
 
@@ -102,8 +107,11 @@ export function Layout() {
   const { data: keyStatus } = useQuery(keyStatusQuery);
   const { data: me } = useQuery(meQuery);
   const keysReplaced = useKeysReplaced();
-  const [collapsed, setCollapsed] = useState(readCollapsed);
+  const [chosen, setChosen] = useState(readCollapsed);
   const phone = useMediaQuery(PHONE_QUERY);
+  // On a tablet the full rail would take a third of the width: folded unless chosen otherwise.
+  const narrow = useMediaQuery(NARROW_QUERY);
+  const collapsed = chosen ?? narrow;
   const immersive = useMatches({
     select: (matches) => matches.some((match) => match.staticData.immersive),
   });
@@ -112,7 +120,7 @@ export function Layout() {
   if (immersive && keyStatus?.unlocked && !welcome) return <Outlet />;
 
   const toggle = () => {
-    setCollapsed(!collapsed);
+    setChosen(!collapsed);
     writeCollapsed(!collapsed);
   };
   return (

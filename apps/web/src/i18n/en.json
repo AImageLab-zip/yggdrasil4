@@ -2805,7 +2805,7 @@
   "shell.console.overview": "Overview",
   "shell.console.plugins": "Plugins",
   "shell.console.processors": "Processors",
-  "shell.console.projects": "Projects",
+  "shell.console.projects": "All projects",
   "shell.console.requests": "Requests",
   "shell.console.sections": "Console sections",
   "shell.console.status": "Status",

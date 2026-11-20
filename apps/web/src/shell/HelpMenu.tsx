@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Button, cn, Menu, MenuItem, MenuTrigger } from "@yggdrasil/ui";
+import { Button, cn, Menu, MenuItem, MenuTrigger, Tooltip } from "@yggdrasil/ui";
 import {
   CircleHelp,
   Info,
@@ -54,16 +54,25 @@ export function HelpMenu({ collapsed = false }: { collapsed?: boolean }) {
   return (
     <>
       <MenuTrigger>
-        <Button
-          variant="ghost"
-          className={cn("w-full justify-start gap-2.5 px-2.5", collapsed && "justify-center px-0")}
-          data-guide="guide-button"
+        <Tooltip
+          content={intl.formatMessage(messages.help)}
+          placement="end"
+          isDisabled={!collapsed}
         >
-          <CircleHelp aria-hidden />
-          <span className={collapsed ? "sr-only" : undefined}>
-            <FormattedMessage {...messages.help} />
-          </span>
-        </Button>
+          <Button
+            variant="ghost"
+            className={cn(
+              "w-full justify-start gap-2.5 px-2.5",
+              collapsed && "justify-center px-0",
+            )}
+            data-guide="guide-button"
+          >
+            <CircleHelp aria-hidden />
+            <span className={collapsed ? "sr-only" : undefined}>
+              <FormattedMessage {...messages.help} />
+            </span>
+          </Button>
+        </Tooltip>
         <Menu
           placement="top start"
           aria-label={intl.formatMessage(messages.help)}
