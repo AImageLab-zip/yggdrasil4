@@ -95,6 +95,7 @@ describe("status actions", () => {
       "suspended",
     ]);
     expect(statusActions({ status: "archived", resumeStatus: null, wasActive: true })).toEqual([
+      "active",
       "read-only",
       "suspended",
     ]);
