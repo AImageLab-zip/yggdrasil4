@@ -11,9 +11,11 @@ import { assetPixelGeometry } from "@yggdrasil/cornerstone/labelmap";
 import type { AgreementCategory } from "@yggdrasil/plugin-api";
 import type { Manifest, Name, Task } from "@yggdrasil/specs";
 import {
+  Badge,
   Button,
   Cell,
   Column,
+  cn,
   EmptyState,
   ProgressBar,
   Row,
@@ -76,7 +78,7 @@ import {
 } from "./input.ts";
 import { onLoadProgress, projectAnnotationsQuery, snapshotStatsQuery } from "./load.ts";
 import { compareMasks, type MaskGroup } from "./masks.ts";
-import { type MethodsFacts, MethodsSection, type MethodsTask } from "./methods.tsx";
+import { type MethodsFacts, MethodsSection, type MethodsTask, MIN_ITEMS } from "./methods.tsx";
 import { CorrectionsSection, EffortSection, HumanAiSection } from "./research.tsx";
 import {
   CoverageTable,
@@ -138,6 +140,7 @@ const messages = defineMessages({
       "Reading times are shown to the project's admins and to each annotator for their own work.",
   },
   filters: { id: "stats.filters", defaultMessage: "Filters" },
+  tooFew: { id: "stats.tooFew", defaultMessage: "Too few items" },
   source: { id: "stats.source", defaultMessage: "Data" },
   sourceCurrent: { id: "stats.sourceCurrent", defaultMessage: "Annotations as they stand" },
   loadingSnapshot: {
@@ -1265,6 +1268,8 @@ function AgreementSummary({
         {({ stats }) => {
           const missing = missingFigure(stats);
           const figure = stats.group[0];
+          // On a handful of items a value is noise: shown muted, and said to be.
+          const few = !missing && figure !== undefined && figure.items < MIN_ITEMS;
           return (
             <Row id={stats.task}>
               <Cell>{taskName(stats.task)}</Cell>
@@ -1272,12 +1277,19 @@ function AgreementSummary({
                 {missing ? (
                   <span className="text-fg-muted">{intl.formatMessage(missing)}</span>
                 ) : figure ? (
-                  intl.formatMessage(measureNames[figure.measure])
+                  <span className="flex flex-wrap items-center gap-x-2">
+                    {intl.formatMessage(measureNames[figure.measure])}
+                    {few && (
+                      <Badge tone="warn" data-guide="stats-too-few">
+                        {intl.formatMessage(messages.tooFew)}
+                      </Badge>
+                    )}
+                  </span>
                 ) : (
                   ""
                 )}
               </Cell>
-              <Cell className="text-end font-mono tabular-nums">
+              <Cell className={cn("text-end font-mono tabular-nums", few && "text-fg-muted")}>
                 {!missing && figure ? formatFigure(intl, figure) : ""}
               </Cell>
               <Cell className="text-end font-mono tabular-nums">
