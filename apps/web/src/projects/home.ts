@@ -100,6 +100,42 @@ export interface ProjectSort {
   readonly direction: "ascending" | "descending";
 }
 
+const SORT_COLUMNS: readonly ProjectSort["column"][] = ["title", "status", "role"];
+
+/** Home's table state in the URL: the search text (`q`) and the sort (`sort`: `title`, `-title`, …). */
+export interface ProjectsSearch {
+  readonly q?: string;
+  readonly sort?: string;
+}
+
+export function parseProjectsSearch(search: Record<string, unknown>): ProjectsSearch {
+  const q = typeof search.q === "string" && search.q.trim() ? search.q.slice(0, 200) : undefined;
+  const sort = typeof search.sort === "string" && sortOf(search.sort) ? search.sort : undefined;
+  return { ...(q !== undefined && { q }), ...(sort && { sort }) };
+}
+
+/** The sort a `sort` parameter names, or null. */
+export function sortOf(value: string | undefined): ProjectSort | null {
+  if (!value) return null;
+  const descending = value.startsWith("-");
+  const column = SORT_COLUMNS.find((c) => c === (descending ? value.slice(1) : value));
+  return column ? { column, direction: descending ? "descending" : "ascending" } : null;
+}
+
+/** A sort as its `sort` parameter. */
+export function sortParam(sort: ProjectSort): string {
+  return sort.direction === "descending" ? `-${sort.column}` : sort.column;
+}
+
+/** A header's click: ascending, then descending, then the server's order again. */
+export function nextSort(
+  current: ProjectSort | null,
+  column: ProjectSort["column"],
+): ProjectSort | null {
+  if (current?.column !== column) return { column, direction: "ascending" };
+  return current.direction === "ascending" ? { column, direction: "descending" } : null;
+}
+
 /** Statuses in the order of a project's life. */
 const STATUS_ORDER: readonly Project["status"][] = [
   "shell",

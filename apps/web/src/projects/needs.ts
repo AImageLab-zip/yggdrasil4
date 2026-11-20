@@ -372,8 +372,14 @@ const itemOf = (target: AnnotationRow["target"] | null | undefined) =>
  * The lines of the box, besides invitations: each kind asked only of the projects whose
  * permissions allow it. `loading` while any answer is still awaited; failed answers are left out.
  */
-export function useNeeds(projects: readonly Project[]): { needs: Need[]; loading: boolean } {
+export function useNeeds(projects: readonly Project[]): {
+  needs: Need[];
+  loading: boolean;
+  /** How many projects were asked, when fewer than the member's: the most recent ones. */
+  scannedOf: { scanned: number; total: number } | null;
+} {
   const scanned = useMemo(() => needsProjects(projects), [projects]);
+  const total = useMemo(() => needsProjects(projects, Number.POSITIVE_INFINITY).length, [projects]);
   const since = useMemo(() => weekAgo().instant, []);
   const active = scanned.filter((project) => project.status === "active");
   const admins = scanned.filter(
@@ -455,5 +461,6 @@ export function useNeeds(projects: readonly Project[]): { needs: Need[]; loading
     ...progressQueries,
     ...consensusQueries,
   ].some((query) => query.isPending && query.fetchStatus !== "idle");
-  return { needs, loading };
+  const scannedOf = total > scanned.length ? { scanned: scanned.length, total } : null;
+  return { needs, loading, scannedOf };
 }

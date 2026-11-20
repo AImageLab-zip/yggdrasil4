@@ -22,6 +22,7 @@ import { KeyGate } from "./keys/KeyGate.tsx";
 import { parsePeopleSearch } from "./people/search.ts";
 import { parseJobsSearch } from "./processors/search.ts";
 import type { Project } from "./projects/data.ts";
+import { parseProjectsSearch } from "./projects/home.ts";
 import type { GatedPage } from "./projects/SetupFirst.tsx";
 import { parseReleasesSearch } from "./releases/search.ts";
 import { Layout } from "./shell/Layout.tsx";
@@ -159,6 +160,7 @@ const projectsRoute = createRoute({
   staticData: { title: "projects" },
   getParentRoute: () => keysRoute,
   path: "/",
+  validateSearch: parseProjectsSearch,
   component: lazyRouteComponent(() => import("./pages/Projects.tsx"), "ProjectsPage"),
 });
 

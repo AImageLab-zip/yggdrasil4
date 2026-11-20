@@ -1,7 +1,17 @@
 import { describe, expect, test } from "vitest";
 import type { Schemas } from "../api/client.ts";
 import type { Project } from "./data.ts";
-import { filterProjects, hasData, needsSetup, primaryAction, projectPages } from "./home.ts";
+import {
+  filterProjects,
+  hasData,
+  needsSetup,
+  nextSort,
+  parseProjectsSearch,
+  primaryAction,
+  projectPages,
+  sortOf,
+  sortParam,
+} from "./home.ts";
 import { progressRows, type TaskProgress } from "./progress.ts";
 
 type Permission = Schemas["Permission"];
@@ -148,5 +158,26 @@ describe("the projects list's search", () => {
     expect(filterProjects(list, "torace radiografie").map((p) => p.slug)).toEqual(["lung-xr"]);
     expect(filterProjects(list, "citta").map((p) => p.slug)).toEqual(["derm"]);
     expect(filterProjects(list, "liver torace")).toEqual([]);
+  });
+});
+
+describe("the table's state in the URL", () => {
+  test("keeps a search and a known sort, drops the rest", () => {
+    expect(parseProjectsSearch({ q: "liver", sort: "-status" })).toEqual({
+      q: "liver",
+      sort: "-status",
+    });
+    expect(parseProjectsSearch({ q: "  ", sort: "size", other: 1 })).toEqual({});
+    expect(sortOf("-title")).toEqual({ column: "title", direction: "descending" });
+    expect(sortParam({ column: "role", direction: "ascending" })).toBe("role");
+  });
+
+  test("cycles a header through ascending, descending and no sort", () => {
+    const up = nextSort(null, "title");
+    expect(up).toEqual({ column: "title", direction: "ascending" });
+    const down = nextSort(up, "title");
+    expect(down).toEqual({ column: "title", direction: "descending" });
+    expect(nextSort(down, "title")).toBeNull();
+    expect(nextSort(down, "role")).toEqual({ column: "role", direction: "ascending" });
   });
 });
