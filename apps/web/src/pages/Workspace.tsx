@@ -730,6 +730,21 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
       250,
     );
   };
+  // An `asset` that is not an image of the open series (a link kept from another series, or
+  // typed) leaves the address rather than naming an image nobody shows.
+  const seriesAssets = useQuery({
+    ...seriesAssetsQuery(project.id, series?.id ?? ""),
+    enabled: series !== undefined && asset !== undefined,
+  });
+  const foreignAsset =
+    asset !== undefined &&
+    seriesAssets.data !== undefined &&
+    !seriesAssets.data.assets.some(({ row }) => row.id === asset);
+  useEffect(() => {
+    if (!foreignAsset) return;
+    void navigate({ search: { item, volume, ...(repeat && { repeat }) }, replace: true });
+    // Once per foreign `asset`: the move itself changes nothing else here.
+  }, [foreignAsset]);
   // Undo and redo per item, and per image where the panel follows the viewer's image (asset-level
   // tasks): each keeps its history while the item is open, and in annotation mode for the whole
   // session, so coming back to an item brings its history back (never undoing what is off screen).

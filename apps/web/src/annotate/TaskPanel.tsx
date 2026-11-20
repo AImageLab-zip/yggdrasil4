@@ -9,6 +9,7 @@
  * focus mode).
  */
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
+import { stackImages } from "@yggdrasil/cornerstone/stack";
 import {
   type AnnotationServices,
   AnnotationServicesContext,
@@ -394,7 +395,14 @@ export function TaskPanel({
     enabled:
       series !== undefined && manifest !== undefined && hasAssetTasks(manifest, series.modality),
   });
-  const assetList = assets.data?.assets ?? [];
+  // Numbered as the stack viewer shows them ("Image 2 of 5" is the same picture in both), not
+  // as the server lists them.
+  const assetList = useMemo(() => {
+    const listed = assets.data?.assets ?? [];
+    const byId = new Map(listed.map((asset) => [asset.row.id, asset]));
+    const shown = stackImages(listed.map(({ row, meta }) => ({ id: row.id, meta })));
+    return [...new Set(shown.map(({ assetId }) => assetId))].flatMap((id) => byId.get(id) ?? []);
+  }, [assets.data]);
   // A series of one image answers its asset-level tasks on that image.
   const only = assetList.length === 1 ? assetList[0]?.row.id : undefined;
   const item = useMemo(

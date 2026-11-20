@@ -48,6 +48,10 @@ export const imageIdOf = ({ assetId, frame }: StackImage) =>
 const assetOf = (imageId: string) => imageId.slice(SCHEME.length + 1).replace(/\?.*$/, "");
 
 const sources = new Map<string, ImageSource>();
+/** How many open viewers and kept volumes registered each asset. */
+const holders = new Map<string, number>();
+/** Image IDs that viewers already done with an asset showed, dropped with its last release. */
+const shown = new Map<string, Set<string>>();
 /** Part 10 instances registered with the metadata store, by asset. */
 const instances = new Map<string, Promise<void>>();
 /** Assets whose Part 10 instance is in the metadata store. */
@@ -61,16 +65,33 @@ const released = new Set<string>();
 /** Each video's decoder, by asset. */
 const videos = new Map<string, VideoFrames>();
 
-/** Makes `assetId` loadable; a viewer calls this before showing its images. */
+/**
+ * Makes `assetId` loadable; a viewer calls this before showing its images, and `releaseAsset`
+ * once when it closes. Viewers of one series share the asset (a stack opened while another
+ * layout's volume is kept, `volumes.ts`): a later registration keeps the placement an earlier
+ * one gave, which a volume needs for instances not yet downloaded.
+ */
 export function registerSource(assetId: string, source: ImageSource): void {
-  sources.set(assetId, source);
+  holders.set(assetId, (holders.get(assetId) ?? 0) + 1);
+  const dicom = source.dicom ?? sources.get(assetId)?.dicom;
+  sources.set(assetId, dicom ? { ...source, dicom } : source);
 }
 
 /**
- * Forgets an asset: its source, its Part 10 instance and decoded images in Cornerstone's caches,
- * and its metadata. Called when a viewer closes, so plaintext does not outlive it.
+ * One viewer is done with an asset. The last one out forgets it: its source, its Part 10 instance
+ * and decoded images in Cornerstone's caches, and its metadata, so plaintext does not outlive the
+ * viewers. While another viewer or a kept volume still shows the asset, nothing is dropped.
  */
 export function releaseAsset(assetId: string, imageIds: readonly string[]): void {
+  const left = (holders.get(assetId) ?? 1) - 1;
+  const ids = new Set([...(shown.get(assetId) ?? []), ...imageIds]);
+  if (left > 0) {
+    holders.set(assetId, left);
+    shown.set(assetId, ids);
+    return;
+  }
+  holders.delete(assetId);
+  shown.delete(assetId);
   sources.delete(assetId);
   videos.get(assetId)?.close();
   videos.delete(assetId);
@@ -78,7 +99,7 @@ export function releaseAsset(assetId: string, imageIds: readonly string[]): void
   naturalized.delete(assetId);
   decodes.delete(assetId);
   released.delete(assetId);
-  for (const imageId of imageIds) {
+  for (const imageId of ids) {
     uncacheImage(imageId);
     pictures.delete(imageId);
   }
@@ -98,6 +119,8 @@ export function uncacheImage(imageId: string): void {
 /** Forgets every asset (the keys locked). */
 export function releaseAll(): void {
   sources.clear();
+  holders.clear();
+  shown.clear();
   for (const frames of videos.values()) frames.close();
   videos.clear();
   instances.clear();
@@ -187,6 +210,24 @@ function reacquire(assetId: string): Promise<void> {
   return prefetchInstance(assetId);
 }
 
+const VOI_FUNCTIONS: ReadonlySet<unknown> = new Set(Object.values(Enums.VOILUTFunctionType));
+
+/**
+ * The VOI LUT function Cornerstone windows an image with. One it does not know makes the stack
+ * viewport throw once the image is decoded: the image shows without a window and the viewport
+ * never says it changed image. (The DICOM loader takes the first element of VOI LUT Function,
+ * which the naturalized data set gives as a string: its first letter.) The instance's own value
+ * when Cornerstone knows it, else LINEAR, the default of PS3.3 C.11.2.1.3.
+ */
+export function voiFunction(loaded: unknown, stated: unknown): Enums.VOILUTFunctionType {
+  if (VOI_FUNCTIONS.has(loaded)) return loaded as Enums.VOILUTFunctionType;
+  const [value] = [stated].flat();
+  const name = typeof value === "string" ? value.trim().toUpperCase() : value;
+  return VOI_FUNCTIONS.has(name)
+    ? (name as Enums.VOILUTFunctionType)
+    : Enums.VOILUTFunctionType.LINEAR;
+}
+
 async function loadDicom(imageId: string, options: Record<string, unknown>) {
   const assetId = assetOf(imageId);
   await (released.has(assetId) ? reacquire(assetId) : prefetchInstance(assetId));
@@ -200,6 +241,10 @@ async function loadDicom(imageId: string, options: Record<string, unknown>) {
   try {
     const image = (await wadouri.loadImageFromNaturalizedMetadata(imageId, options)
       .promise) as Types.IImage;
+    const natural = metaData.get(MetadataEnums.MetadataModules.NATURALIZED, baseImageId(assetId)) as
+      | { VOILUTFunction?: unknown }
+      | undefined;
+    image.voiLUTFunction = voiFunction(image.voiLUTFunction, natural?.VOILUTFunction);
     decoding.frames.add(frameOf(imageId) ?? 1);
     return image;
   } finally {

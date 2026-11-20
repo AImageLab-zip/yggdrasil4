@@ -42,6 +42,11 @@ export interface Volume {
   readonly loaded: Promise<void>;
   /** Drops the volume, its images and the decrypted instances. */
   release(): void;
+  /**
+   * Releases the volume and keeps it from the next viewer: its views failed after it loaded, so
+   * the next attempt loads it afresh. It goes once no viewer holds it.
+   */
+  discard(): void;
 }
 
 export type VolumeErrorCode = NotAVolume | "format" | "unsupported" | "geometry";
@@ -66,7 +71,13 @@ export const KEEP_VOLUME_MS = 30_000;
  */
 const shared = new Map<
   string,
-  { readonly promise: Promise<Volume>; users: number; timer?: ReturnType<typeof setTimeout> }
+  {
+    readonly promise: Promise<Volume>;
+    users: number;
+    timer?: ReturnType<typeof setTimeout>;
+    /** Taken out of the map by a failed viewer: released when its last viewer is. */
+    discarded?: boolean;
+  }
 >();
 
 function drop(key: string): void {
@@ -109,16 +120,30 @@ export async function loadVolume(
     throw error;
   }
   let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    held.users--;
+    if (held.users > 0) return;
+    if (held.discarded) {
+      loaded.release();
+      return;
+    }
+    if (shared.get(key) !== held) return;
+    held.timer = setTimeout(() => {
+      if (held.users === 0 && shared.get(key) === held) drop(key);
+    }, KEEP_VOLUME_MS);
+  };
   return {
     ...loaded,
-    release() {
+    release,
+    discard() {
       if (released) return;
-      released = true;
-      held.users--;
-      if (held.users > 0 || shared.get(key) !== held) return;
-      held.timer = setTimeout(() => {
-        if (held.users === 0 && shared.get(key) === held) drop(key);
-      }, KEEP_VOLUME_MS);
+      if (shared.get(key) === held) {
+        shared.delete(key);
+        held.discarded = true;
+      }
+      release();
     },
   };
 }
@@ -160,6 +185,10 @@ async function dicom(assets: readonly ViewerAsset[], read: ViewerData["read"]): 
     });
     const series = metaData.get(Enums.MetadataModules.GENERAL_SERIES, imageIds[0] ?? "");
     const modality = series?.modality as string | undefined;
+    const releaseVolume = () => {
+      if (cache.getVolume(volumeId)) cache.removeVolumeLoadObject(volumeId);
+      release();
+    };
     return {
       volumeId,
       geometry: layout.geometry,
@@ -167,10 +196,8 @@ async function dicom(assets: readonly ViewerAsset[], read: ViewerData["read"]): 
       hounsfield: modality === "CT",
       volumes: 1,
       loaded,
-      release() {
-        if (cache.getVolume(volumeId)) cache.removeVolumeLoadObject(volumeId);
-        release();
-      },
+      release: releaseVolume,
+      discard: releaseVolume,
     };
   } catch (error) {
     release();
@@ -199,18 +226,22 @@ async function local(asset: ViewerAsset, read: ViewerData["read"], index: number
   const bytes = cached ?? (await read(asset.id));
   const whole = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength;
   // The worker takes the buffer it parses: a file kept for switching goes as a copy.
-  const several = async () => {
-    try {
-      return (await readVolumeLayout(bytes, asset.meta.format)).volumes > 1;
-    } catch {
-      return false;
-    }
+  let held: Promise<number> | undefined;
+  const fileVolumes = () => {
+    held ??= readVolumeLayout(bytes, asset.meta.format).then(
+      (layout) => layout.volumes,
+      () => 1,
+    );
+    return held;
   };
-  const keep = cached !== undefined || (bytes.byteLength <= KEPT_FILE_BYTES && (await several()));
+  const keep =
+    cached !== undefined || (bytes.byteLength <= KEPT_FILE_BYTES && (await fileVolumes()) > 1);
+  // A volume the file does not hold (an address kept from another file, or typed): its first.
+  const shown = index > 0 && index >= (await fileVolumes()) ? 0 : index;
   const reply = await parse({
     bytes: whole && !keep ? bytes.buffer : bytes.slice().buffer,
     format: asset.meta.format,
-    volume: index,
+    volume: shown,
   });
   if (reply.ok && reply.volume.volumes > 1 && keep) kept = { id: asset.id, bytes };
   if (!reply.ok) {
@@ -249,6 +280,10 @@ async function local(asset: ViewerAsset, read: ViewerData["read"], index: number
   // A local volume's texture is uploaded only for frames marked as changed.
   (volume as unknown as { invalidate(): void }).invalidate();
   const [lower, upper] = reply.range;
+  const releaseVolume = () => {
+    if (cache.getVolume(volumeId)) cache.removeVolumeLoadObject(volumeId);
+    for (const imageId of volume.imageIds) uncacheImage(imageId);
+  };
   return {
     volumeId,
     geometry,
@@ -256,10 +291,8 @@ async function local(asset: ViewerAsset, read: ViewerData["read"], index: number
     hounsfield: reply.hounsfield,
     volumes: reply.volume.volumes,
     loaded: Promise.resolve(),
-    release() {
-      if (cache.getVolume(volumeId)) cache.removeVolumeLoadObject(volumeId);
-      for (const imageId of volume.imageIds) uncacheImage(imageId);
-    },
+    release: releaseVolume,
+    discard: releaseVolume,
   };
 }
 

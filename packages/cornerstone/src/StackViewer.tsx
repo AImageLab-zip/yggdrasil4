@@ -20,7 +20,7 @@ import {
 } from "@cornerstonejs/core";
 import { ToolGroupManager, Enums as ToolsEnums } from "@cornerstonejs/tools";
 import type { ViewerAsset, ViewerProps } from "@yggdrasil/plugin-api";
-import { Spinner } from "@yggdrasil/ui";
+import { Button, Spinner } from "@yggdrasil/ui";
 import {
   annotationFrames,
   type PictureTransform,
@@ -35,7 +35,7 @@ import {
   useViewerCell,
 } from "@yggdrasil/viewer-shell";
 import { Contrast, Hand, RotateCcw, Search, ZoomIn } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ToggleButtonGroup } from "react-aria-components";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
 import { AssistOverlay } from "./AssistOverlay.tsx";
@@ -100,6 +100,7 @@ const messages = defineMessages({
   next: { id: "stackViewer.next", defaultMessage: "Next image" },
   loading: { id: "stackViewer.loading", defaultMessage: "Loading the images…" },
   failed: { id: "stackViewer.failed", defaultMessage: "Images failed to load." },
+  retry: { id: "stackViewer.retry", defaultMessage: "Try again" },
   someFailed: {
     id: "stackViewer.someFailed",
     defaultMessage: "Some images failed to load.",
@@ -179,7 +180,13 @@ interface ViewState {
 
 let viewports = 0;
 
-export default function StackViewer({ target, assets, read }: ViewerProps) {
+/** The stack viewer; "Try again" on a failed load opens it afresh. */
+export default function StackViewer(props: ViewerProps) {
+  const [attempt, setAttempt] = useState(0);
+  return <StackView key={attempt} {...props} onRetry={() => setAttempt((n) => n + 1)} />;
+}
+
+function StackView({ target, assets, read, onRetry }: ViewerProps & { onRetry: () => void }) {
   const intl = useIntl();
   const { stack: undo } = useUndo();
   const { active, link } = useViewerCell();
@@ -514,8 +521,14 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
         if (imageIds.includes(event.detail?.imageId)) setLoadFailed(true);
       }) as EventListener);
 
-      // A video or cine loop starts at its first frame, other stacks in their middle.
-      await viewport.setStack(imageIds, loop ? 0 : Math.floor((imageIds.length - 1) / 2));
+      // The image the workspace asks for (the address' `asset`) comes first, so the first image
+      // reported is the one asked for and the address keeps it; else a video or cine loop starts
+      // at its first frame, other stacks in their middle.
+      const wanted = layerRef.current?.image;
+      const asked = wanted === undefined ? -1 : images.findIndex((i) => i.assetId === wanted);
+      const opening = loop ? 0 : Math.floor((imageIds.length - 1) / 2);
+      const first = asked < 0 || (!loop && images[opening]?.assetId === wanted) ? opening : asked;
+      await viewport.setStack(imageIds, first);
       if (closed) return;
       present(true);
       viewport.render();
@@ -1008,7 +1021,10 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
           className="absolute inset-x-0 top-0 bg-surface px-3 py-1 text-sm text-warn-fg"
           data-guide="stack-load-failed"
         >
-          {intl.formatMessage(messages.someFailed)}
+          {intl.formatMessage(messages.someFailed)}{" "}
+          <Button variant="ghost" className="ms-2" onPress={onRetry}>
+            {intl.formatMessage(messages.retry)}
+          </Button>
         </p>
       )}
       {status.kind === "loading" && (
@@ -1017,7 +1033,16 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
           className="pointer-events-none absolute inset-0"
         />
       )}
-      {status.kind === "error" && <Note alert>{intl.formatMessage(messages[status.message])}</Note>}
+      {status.kind === "error" && (
+        <Note
+          alert
+          {...(status.message === "failed" && {
+            action: <Button onPress={onRetry}>{intl.formatMessage(messages.retry)}</Button>,
+          })}
+        >
+          {intl.formatMessage(messages[status.message])}
+        </Note>
+      )}
       {status.kind === "codec" && (
         <Note alert>{intl.formatMessage(codecMessage, { codec: status.codec })}</Note>
       )}
@@ -1107,15 +1132,25 @@ function Overlays({ overlay, video }: { overlay: Overlay; video: boolean }) {
   );
 }
 
-function Note({ children, alert = false }: { children: string; alert?: boolean }) {
+function Note({
+  children,
+  alert = false,
+  action,
+}: {
+  children: string;
+  alert?: boolean;
+  /** A way out of the state the note describes (Try again). */
+  action?: ReactNode;
+}) {
   return (
-    <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center">
+    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 p-6 text-center">
       <p
         role={alert ? "alert" : "status"}
         className="max-w-sm rounded-control bg-surface px-3 py-2 text-sm text-fg-muted"
       >
         {children}
       </p>
+      {action && <div className="pointer-events-auto">{action}</div>}
     </div>
   );
 }

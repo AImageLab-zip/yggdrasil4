@@ -30,7 +30,7 @@ import {
 } from "@cornerstonejs/tools";
 import type { ViewerProps } from "@yggdrasil/plugin-api";
 import type { VolumeGeometry, VolumeKey } from "@yggdrasil/specs";
-import { Spinner, ToggleButton } from "@yggdrasil/ui";
+import { Button, Spinner, ToggleButton } from "@yggdrasil/ui";
 import {
   ToolAction,
   ToolButton,
@@ -126,6 +126,7 @@ const messages = defineMessages({
   loading: { id: "volumeViewer.loading", defaultMessage: "Loading the volume…" },
   streaming: { id: "volumeViewer.streaming", defaultMessage: "Loading slices…" },
   failed: { id: "volumeViewer.failed", defaultMessage: "Volume failed to load." },
+  retry: { id: "volumeViewer.retry", defaultMessage: "Try again" },
   someFailed: {
     id: "volumeViewer.someFailed",
     defaultMessage: "Some slices failed to load.",
@@ -284,11 +285,18 @@ export default function VolumeViewer(props: ViewerProps) {
   // A DICOM series of several volumes (§7): one is shown at a time.
   const split = useMemo(() => (dicom ? splitVolumes(assets) : null), [assets, dicom]);
   const [own, setOwn] = useState(requestedVolume ?? 0);
+  /** "Try again" on a failed load opens the views afresh. */
+  const [attempt, setAttempt] = useState(0);
   const requested = onVolume ? (requestedVolume ?? 0) : own;
   /** A NIfTI file's volume count, once its header is read. */
   const [fileVolumes, setFileVolumes] = useState<number | null>(null);
-  const count = split?.length ?? fileVolumes;
+  // A DICOM series that does not split holds one volume.
+  const count = split?.length ?? (dicom ? 1 : fileVolumes);
   const selected = count !== null && requested >= count ? 0 : requested;
+  // A volume the series does not hold leaves the address (a link kept from another series).
+  useEffect(() => {
+    if (onVolume && count !== null && requested >= count && requested > 0) onVolume(0);
+  }, [onVolume, count, requested]);
   const choose = (next: number) => {
     if (next === selected) return;
     if (onVolume) onVolume(next);
@@ -341,6 +349,8 @@ export default function VolumeViewer(props: ViewerProps) {
   }
   return (
     <VolumeViews
+      key={attempt}
+      onRetry={() => setAttempt((n) => n + 1)}
       {...props}
       assets={shown}
       volume={selected}
@@ -511,6 +521,8 @@ interface VolumeViewsProps extends ViewerProps {
   readonly selector: ReactNode;
   /** How many volumes the loaded file holds (a 4D NIfTI file's). */
   readonly onVolumes: (count: number) => void;
+  /** Opens the views afresh after a failed load. */
+  readonly onRetry: () => void;
 }
 
 /** Cameras of a volume being replaced by another volume of the series, kept for it. */
@@ -529,6 +541,7 @@ function VolumeViews({
   canonical,
   selector,
   onVolumes,
+  onRetry,
 }: VolumeViewsProps) {
   const intl = useIntl();
   const { active, link } = useViewerCell();
@@ -942,6 +955,9 @@ function VolumeViews({
     })().catch((error: unknown) => {
       if (closed) return;
       console.error(error);
+      // The views failed on a loaded volume: the next attempt (another layout, Try again) loads
+      // it afresh rather than taking this one.
+      volume?.discard();
       labelmapLayer.current?.geometry(target.id, null);
       setStatus({
         kind: "error",
@@ -1413,7 +1429,10 @@ function VolumeViews({
           className="absolute inset-x-0 top-0 bg-surface px-3 py-1 text-sm text-warn-fg"
           data-guide="volume-load-failed"
         >
-          {intl.formatMessage(messages.someFailed)}
+          {intl.formatMessage(messages.someFailed)}{" "}
+          <Button variant="ghost" className="ms-2" onPress={onRetry}>
+            {intl.formatMessage(messages.retry)}
+          </Button>
         </p>
       )}
       {ready && !complete && (
@@ -1431,7 +1450,16 @@ function VolumeViews({
           className="pointer-events-none absolute inset-0"
         />
       )}
-      {status.kind === "error" && <Note alert>{intl.formatMessage(messages[status.message])}</Note>}
+      {status.kind === "error" && (
+        <Note
+          alert
+          {...(status.message === "failed" && {
+            action: <Button onPress={onRetry}>{intl.formatMessage(messages.retry)}</Button>,
+          })}
+        >
+          {intl.formatMessage(messages[status.message])}
+        </Note>
+      )}
     </div>
   );
 }
@@ -1491,15 +1519,25 @@ function Overlays({ overlay }: { overlay: Overlay }) {
   );
 }
 
-function Note({ children, alert = false }: { children: string; alert?: boolean }) {
+function Note({
+  children,
+  alert = false,
+  action,
+}: {
+  children: string;
+  alert?: boolean;
+  /** A way out of the state the note describes (Try again). */
+  action?: ReactNode;
+}) {
   return (
-    <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center">
+    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 p-6 text-center">
       <p
         role={alert ? "alert" : "status"}
         className="max-w-sm rounded-control bg-surface px-3 py-2 text-sm text-fg-muted"
       >
         {children}
       </p>
+      {action && <div className="pointer-events-auto">{action}</div>}
     </div>
   );
 }
