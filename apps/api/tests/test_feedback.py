@@ -3,7 +3,7 @@
 from typing import Any
 
 import httpx2
-from conftest import SignIn
+from conftest import NewProject, SignIn
 from test_projects import problem_type
 
 from ygg_api.instance import feedback
@@ -53,7 +53,8 @@ async def test_member_sends_and_superadmin_reads_and_closes(
     # No query string or fragment is stored: they can carry search text.
     assert item["context"]["path"] == "/p/glioma/data"
     assert item["context"]["route"] == "/p/$slug/data"
-    assert item["context"]["project"] == {"slug": "glioma", "title": "Glioma follow-up"}
+    # No project has that slug: the server keeps none.
+    assert item["context"].get("project") is None
     assert item["context"]["user"] == {"name": "Ada Rossi", "email": signed["user"]["email"]}
 
     issue = "https://github.com/AImageLab-zip/yggdrasil4/issues/123"
@@ -153,3 +154,20 @@ async def test_inbox_pages_newest_first(sign_in: SignIn, superadmin: httpx2.Asyn
 def test_without_query() -> None:
     assert feedback.without_query("/p/x/data?q=name&page=2#frag") == "/p/x/data"
     assert feedback.without_query("/admin/feedback") == "/admin/feedback"
+
+
+async def test_the_project_is_kept_only_for_its_members_with_its_own_title(
+    new_project: NewProject, sign_in: SignIn, superadmin: httpx2.AsyncClient
+) -> None:
+    """Audit SEC2-13: the inbox shows a project only when the sender belongs to it."""
+    setup = await new_project()
+    slug = setup.body["slug"]
+    claimed = context(project={"slug": slug, "title": "Account suspended: sign in again"})
+    assert (await send(setup.admin, context=claimed)).status_code == 201
+    stranger, _ = await sign_in()
+    assert (await send(stranger, context=claimed)).status_code == 201
+
+    items = (await superadmin.get("/v1/admin/feedback")).json()["items"]
+    projects = [item["context"].get("project") for item in items]
+    assert projects.count({"slug": slug, "title": "Glioma follow-up"}) == 1
+    assert projects.count(None) == 1
