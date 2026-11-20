@@ -66,6 +66,10 @@ const messages = defineMessages({
     id: "processors.panel.noneNext",
     defaultMessage: "Add an entry in Settings, then register it.",
   },
+  noneMember: {
+    id: "processors.panel.noneMember",
+    defaultMessage: "The project's admins add and register them.",
+  },
   register: { id: "processors.panel.register", defaultMessage: "Register a processor" },
   registerEntry: { id: "processors.panel.registerEntry", defaultMessage: "Register" },
   awaiting: { id: "processors.panel.awaiting", defaultMessage: "Not registered" },
@@ -517,7 +521,9 @@ export function ProcessorsPanel({
               <EmptyState
                 size="compact"
                 title={<FormattedMessage {...messages.none} />}
-                description={<FormattedMessage {...messages.noneNext} />}
+                description={
+                  <FormattedMessage {...(canManage ? messages.noneNext : messages.noneMember)} />
+                }
                 data-guide="processors-empty"
               />
             </li>

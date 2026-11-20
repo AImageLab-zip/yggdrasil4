@@ -85,7 +85,7 @@ const messages = defineMessages({
   },
   emptyMember: {
     id: "processors.pipeline.emptyMember",
-    defaultMessage: "No processors yet.",
+    defaultMessage: "The project's admins add and register them.",
   },
   addInSetup: { id: "processors.pipeline.addInSetup", defaultMessage: "Add in Settings" },
   attention: { id: "processors.pipeline.attention", defaultMessage: "Needs attention" },

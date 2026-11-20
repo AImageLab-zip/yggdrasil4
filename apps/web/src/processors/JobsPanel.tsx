@@ -573,7 +573,11 @@ export function JobsPanel({ project, userId }: { project: Project; userId: strin
           <EmptyState
             size="compact"
             title={<FormattedMessage {...messages.none} />}
-            description={<FormattedMessage {...messages.noneNext} />}
+            description={
+              project.membership?.permissions.includes("jobs.run") ? (
+                <FormattedMessage {...messages.noneNext} />
+              ) : undefined
+            }
             data-guide="jobs-empty"
           />
         )
