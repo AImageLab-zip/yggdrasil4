@@ -5,6 +5,9 @@
  *   resolve to a file in `dist/`, and a `#fragment` must name an element of the target page.
  * - Other links must be absolute `https:` URLs (or the configured local defaults, `http:` on
  *   localhost). They are not fetched: the check runs offline and must not depend on other sites.
+ *   Before a release, `YGG_LANDING_CHECK_EXTERNAL=1` also fetches each `https:` link once (HEAD,
+ *   then GET) and fails on an error status, such as the 404 a private repository answers.
+ * - "Edit page" links into the source host only when the build asks for it (`YGG_EDIT_LINKS`).
  *
  * - Every page names its language (`<html lang>`): `it` under `/it/`, `en` elsewhere. A
  *   link from an Italian page to another page of the site stays in Italian (`/it/…`), except the
@@ -12,14 +15,21 @@
  *   original).
  * - The legal texts (`/terms/`, `/privacy/`, in each language) show their draft banner until the
  *   build puts them in force (`YGG_TERMS_DATE`, `YGG_PRIVACY_DATE`), and no banner or placeholder
- *   after.
+ *   after. A site in force names its own security contact, not the repository's default.
  *
  * Exits with status 1 and lists every broken link.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { JSDOM } from "jsdom";
-import { privacyInForce, privacyInForceIt, termsInForce, termsInForceIt } from "../src/config.ts";
+import {
+  editLinks,
+  privacyInForce,
+  privacyInForceIt,
+  sourceUrl,
+  termsInForce,
+  termsInForceIt,
+} from "../src/config.ts";
 
 const dist = new URL("../dist/", import.meta.url).pathname;
 const SITE = "http://site.invalid";
@@ -69,6 +79,8 @@ const ATTRIBUTES: [selector: string, attribute: string][] = [
 
 const problems: string[] = [];
 let checked = 0;
+/** Each external `https:` link, with the first page that has it (for the opt-in fetch). */
+const external = new Map<string, string>();
 
 const files = htmlFiles(dist);
 if (files.length === 0) {
@@ -116,6 +128,13 @@ for (const file of files) {
       if (url.origin !== SITE) {
         const local = url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname);
         if (url.protocol !== "https:" && !local) problems.push(`${where}: not https`);
+        if (url.protocol === "https:" && !external.has(url.href)) external.set(url.href, where);
+        // Starlight's "Edit page" is the source link in the page footer's meta line.
+        if (!editLinks && selector === "a[href]" && element.closest("footer .meta")) {
+          if (url.href.startsWith(sourceUrl)) {
+            problems.push(`${where}: an "Edit page" link, but YGG_EDIT_LINKS is off`);
+          }
+        }
         continue;
       }
       const found = target(url.pathname);
@@ -166,6 +185,46 @@ for (const [path, draft] of [
   ) {
     problems.push(`${path}: in force, but still a draft banner or a placeholder`);
   }
+}
+
+// A site in force must name a reachable security contact (config.ts requires the setting): the
+// default, the repository's private vulnerability reporting, answers 404 while it is private.
+if (termsInForce || privacyInForce) {
+  const securityTxt = join(dist, ".well-known/security.txt");
+  const contact = existsSync(securityTxt)
+    ? /^Contact: (.*)$/m.exec(readFileSync(securityTxt, "utf8"))?.[1]
+    : undefined;
+  if (!contact) problems.push("/.well-known/security.txt: no Contact");
+  else if (contact === `${sourceUrl}/security/advisories/new`) {
+    problems.push("/.well-known/security.txt: in force, but Contact is the repository's default");
+  }
+}
+
+/** The status `href` answers with, HEAD first and GET where a site refuses HEAD. */
+async function fetchStatus(href: string): Promise<number> {
+  const options = { redirect: "follow", signal: AbortSignal.timeout(15_000) } as const;
+  const head = await fetch(href, { ...options, method: "HEAD" });
+  if (head.status < 400 || ![403, 405, 501].includes(head.status)) return head.status;
+  const get = await fetch(href, { ...options, method: "GET" });
+  await get.body?.cancel();
+  return get.status;
+}
+
+if (/^(true|1|yes|on)$/i.test(process.env.YGG_LANDING_CHECK_EXTERNAL?.trim() ?? "")) {
+  const entries = [...external];
+  for (let i = 0; i < entries.length; i += 8) {
+    await Promise.all(
+      entries.slice(i, i + 8).map(async ([href, where]) => {
+        try {
+          const status = await fetchStatus(href);
+          if (status >= 400) problems.push(`${where}: answers ${status}`);
+        } catch (error) {
+          problems.push(`${where}: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      }),
+    );
+  }
+  console.log(`External: ${entries.length} distinct https links fetched.`);
 }
 
 if (problems.length > 0) {

@@ -1,7 +1,7 @@
 import starlight from "@astrojs/starlight";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig, passthroughImageService } from "astro/config";
-import { siteUrl, sourceFile } from "./src/config.ts";
+import { editLinks, siteUrl, sourceFile } from "./src/config.ts";
 
 // The landing page (`src/pages/index.astro`) and the docs (Starlight, under /docs/) are one static
 // site with no tracking: no cookies, no analytics, no third-party requests (spec §16). English is
@@ -31,7 +31,9 @@ export default defineConfig({
         // The source link, labelled in the page's language (Starlight's `social` labels are not).
         SocialIcons: "./src/components/DocsSocialIcons.astro",
       },
-      editLink: { baseUrl: sourceFile("apps/landing/") },
+      // "Edit page" links into the source host: opt-in (`YGG_EDIT_LINKS`), as they answer 404
+      // while the repository is private.
+      ...(editLinks ? { editLink: { baseUrl: sourceFile("apps/landing/") } } : {}),
       sidebar: [
         { label: "Overview", translations: { it: "Panoramica" }, link: "/docs/" },
         {

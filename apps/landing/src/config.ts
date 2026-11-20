@@ -7,8 +7,12 @@
  * - `YGG_SOURCE_URL`: the source of the running version (AGPL §13), as for the web app. A fork
  *   points it at its own repository.
  * - `YGG_STATUS_URL`: the status page, if the operator has one. Unset, the footer omits the link.
- * - `YGG_SECURITY_CONTACT`: where vulnerabilities are reported (security.txt `Contact`). Defaults
- *   to the repository's private vulnerability reporting.
+ * - `YGG_SECURITY_CONTACT`: where vulnerabilities are reported (security.txt `Contact`), an
+ *   `https:` page or a `mailto:` address. Defaults to the repository's private vulnerability
+ *   reporting, which answers 404 while the repository is private; a build that puts the terms of
+ *   use or the privacy notice in force (a production site) must set it.
+ * - `YGG_EDIT_LINKS`: true to show "Edit page" on the docs, linking into `YGG_SOURCE_URL`. Off by
+ *   default: those links answer 404 while the repository is private.
  * - `YGG_OPERATOR`, `YGG_OPERATOR_ADDRESS`, `YGG_OPERATOR_EMAIL`, `YGG_OPERATOR_COURTS`: the
  *   institution that runs this installation for its own projects (spec §16), named in the terms
  *   of use and the privacy notice. Unset, those pages show placeholders: the software ships no
@@ -23,11 +27,12 @@
  * - `YGG_LLM_PROVIDER_NAME`: the AI model provider the API's LLM assistant uses, as the privacy
  *   notice names it ("Anthropic"). Unset, the notice says AI models may be used without naming one.
  * - `YGG_TERMS_DATE`: the date (YYYY-MM-DD) the terms of use take effect. Unset, they are a draft
- *   with a "DRAFT, pending review" banner; set, every operator setting is required.
+ *   with a "DRAFT, pending review" banner; set, every operator setting and `YGG_SECURITY_CONTACT`
+ *   are required.
  * - `YGG_PRIVACY_*` (`privacySettings` below): the privacy notice's details from the operator's
  *   data protection officer, each with an optional `_IT` variant for the Italian page.
- *   `YGG_PRIVACY_DATE` (YYYY-MM-DD) puts the notice in force and requires every one of them and
- *   every operator setting; unset, the notice is a draft with placeholders and a banner.
+ *   `YGG_PRIVACY_DATE` (YYYY-MM-DD) puts the notice in force and requires every one of them,
+ *   every operator setting and `YGG_SECURITY_CONTACT`; unset, the notice is a draft with placeholders and a banner.
  */
 
 function url(name: string, fallback: string): string {
@@ -44,6 +49,12 @@ export const appUrl = url("YGG_APP_URL", "http://localhost:5173");
 export const sourceUrl = url("YGG_SOURCE_URL", "https://github.com/AImageLab-zip/yggdrasil4");
 export const statusUrl = optional("YGG_STATUS_URL");
 export const securityContact = url("YGG_SECURITY_CONTACT", `${sourceUrl}/security/advisories/new`);
+
+/** The security contact as a reader sees it: a `mailto:` address without its scheme. */
+export const securityContactLabel = securityContact.replace(/^mailto:/, "");
+
+/** "Edit page" on the docs, linking into the source host: only when the build asks for it. */
+export const editLinks = /^(true|1|yes|on)$/i.test(process.env.YGG_EDIT_LINKS?.trim() ?? "");
 
 /** The public request form of the web app (spec §16; architecture §15, deviation 6). */
 export const requestUrl = `${appUrl}/request`;
@@ -126,6 +137,9 @@ const OPERATOR_SETTINGS = [
   "YGG_OPERATOR_ADDRESS",
   "YGG_OPERATOR_EMAIL",
   "YGG_OPERATOR_COURTS",
+  // A site in force names where vulnerabilities go (security.txt): the default, the source
+  // repository's private reporting, answers 404 while that repository is private.
+  "YGG_SECURITY_CONTACT",
 ] as const;
 
 /** The day the terms of use took effect ("10 October 2026"), or undefined while they are a draft. */
