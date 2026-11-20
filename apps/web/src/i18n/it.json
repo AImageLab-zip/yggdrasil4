@@ -2197,6 +2197,7 @@
   "processors.jobs.anyProcessor": "Qualsiasi processore",
   "processors.jobs.anyStatus": "Qualsiasi stato",
   "processors.jobs.cancel": "Annulla il job",
+  "processors.jobs.cancelled": "Job annullato",
   "processors.jobs.clearFilters": "Azzera i filtri",
   "processors.jobs.decrypting": "Decifratura del log…",
   "processors.jobs.details": "Dettagli",

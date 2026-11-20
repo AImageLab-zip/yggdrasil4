@@ -16,7 +16,6 @@ import {
   TextField,
 } from "@yggdrasil/ui";
 import { ChevronDown, ChevronRight } from "lucide-react";
-import { useState } from "react";
 import {
   defineMessage,
   defineMessages,
@@ -29,6 +28,7 @@ import type { ProjectIndex } from "../data/projectIndex.ts";
 import { projectIndexQuery } from "../data/sync.ts";
 import { errorMessage } from "../errors.ts";
 import type { Project } from "../projects/data.ts";
+import { toasts } from "../toasts.ts";
 import {
   cancelJob,
   type Job,
@@ -62,6 +62,7 @@ const messages = defineMessages({
   loading: { id: "processors.jobs.loading", defaultMessage: "Loading the jobs…" },
   details: { id: "processors.jobs.details", defaultMessage: "Details" },
   cancel: { id: "processors.jobs.cancel", defaultMessage: "Cancel the job" },
+  cancelled: { id: "processors.jobs.cancelled", defaultMessage: "Job cancelled" },
   progress: { id: "processors.jobs.progress", defaultMessage: "Progress" },
   log: { id: "processors.jobs.log", defaultMessage: "Log" },
   noLog: { id: "processors.jobs.noLog", defaultMessage: "No log lines yet." },
@@ -206,7 +207,11 @@ function JobDetails({ project, job, userId }: { project: Project; job: Job; user
     ...jobStatementQuery(project.id, shown),
     enabled: detail.data !== undefined,
   });
-  const cancel = useMutation({ mutationFn: () => cancelJob(queryClient, project.id, job.id) });
+  const cancel = useMutation({
+    mutationFn: () => cancelJob(queryClient, project.id, job.id),
+    onSuccess: () =>
+      toasts.add({ title: intl.formatMessage(messages.cancelled), tone: "ok" }, { timeout: 4000 }),
+  });
   const permissions = project.membership?.permissions ?? [];
   const mine = job.createdBy === userId;
   const canCancel =
@@ -473,7 +478,9 @@ export function JobsPanel({ project, userId }: { project: Project; userId: strin
   const processors = useQuery(processorsQuery(project.id));
   // Pseudonyms and series names come from the decrypted index, never from the server.
   const index = useQuery(projectIndexQuery(project.id));
-  const [open, setOpen] = useState<string | null>(null);
+  // The open job is in the URL too: a reload or a shared link opens it again.
+  const open = search.job ?? null;
+  const setOpen = (job: string | null) => setSearch({ job: job ?? undefined });
   const byId = new Map((processors.data ?? []).map((p) => [p.id, p]));
   const items = jobs.data?.pages.flatMap((page) => page.items) ?? [];
   return (
