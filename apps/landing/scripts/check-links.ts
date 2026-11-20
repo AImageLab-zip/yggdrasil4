@@ -16,6 +16,8 @@
  * - The legal texts (`/terms/`, `/privacy/`, in each language) show their draft banner until the
  *   build puts them in force (`YGG_TERMS_DATE`, `YGG_PRIVACY_DATE`), and no banner or placeholder
  *   after. A site in force names its own security contact, not the repository's default.
+ * - The docs name the app's pages as the app does: no page or label the app no longer has
+ *   (`STALE_NAMES`).
  *
  * Exits with status 1 and lists every broken link.
  */
@@ -77,6 +79,23 @@ const ATTRIBUTES: [selector: string, attribute: string][] = [
   ["source[srcset]", "srcset"],
 ];
 
+/**
+ * Names of pages and steps the app no longer has, in either language: the docs say Settings,
+ * Releases (tabs Releases, Snapshots, Archive) and the console's Status instead.
+ */
+const STALE_NAMES = [
+  /\bwizard\b/i,
+  /\bExport page\b/i,
+  /\bSnapshots page\b/i,
+  /\bInstance health\b/i,
+  /\bexports list\b/i,
+  /procedura guidata/i,
+  /pagina Esportazione/i,
+  /pagina Snapshot\b/i,
+  /Stato dell'istanza/i,
+  /elenco delle esportazioni/i,
+];
+
 const problems: string[] = [];
 let checked = 0;
 /** Each external `https:` link, with the first page that has it (for the opt-in fetch). */
@@ -105,6 +124,14 @@ for (const file of files) {
   const lang = document.documentElement.getAttribute("lang");
   if (lang !== (italian ? "it" : "en")) {
     problems.push(`${pagePath(file)}: <html lang="${lang}">, expected ${italian ? "it" : "en"}`);
+  }
+  if (/^\/(it\/)?docs\//.test(pagePath(file))) {
+    const text = document.querySelector("main")?.textContent ?? "";
+    for (const name of STALE_NAMES) {
+      const found = name.exec(text);
+      if (found)
+        problems.push(`${pagePath(file)}: names "${found[0]}", which the app no longer has`);
+    }
   }
   for (const [selector, attribute] of ATTRIBUTES) {
     for (const [element, raw] of [...document.querySelectorAll(selector)].flatMap((element) =>
@@ -228,7 +255,7 @@ if (/^(true|1|yes|on)$/i.test(process.env.YGG_LANDING_CHECK_EXTERNAL?.trim() ?? 
 }
 
 if (problems.length > 0) {
-  console.error(`${problems.length} broken link(s):\n${problems.join("\n")}`);
+  console.error(`${problems.length} problem(s):\n${problems.join("\n")}`);
   process.exit(1);
 }
 console.log(`Links: ${checked} checked in ${files.length} pages, none broken.`);

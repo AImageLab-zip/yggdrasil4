@@ -97,4 +97,4 @@ A task can carry research options, chosen when the project is set up:
 ## Further reading
 
 - [Privacy and security model](/docs/privacy-security/): what the server can and cannot see of this work.
-- [Exporting data](/docs/export/): how admins take annotations out of the platform.
+- [Releases and exports](/docs/export/): how admins take annotations out of the platform.

@@ -90,8 +90,8 @@ export default defineConfig({
           link: "/docs/cli/",
         },
         {
-          label: "Exporting data",
-          translations: { it: "Esportare i dati" },
+          label: "Releases and exports",
+          translations: { it: "Rilasci ed esportazioni" },
           link: "/docs/export/",
         },
         {

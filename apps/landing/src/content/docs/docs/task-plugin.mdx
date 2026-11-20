@@ -5,7 +5,7 @@ description: "Add an annotation type to an installation, from the template plugi
 
 import { sourceFile } from "../../../config.ts";
 
-A task plugin adds an **annotation type**: what a reader answers (the body), how a project admin sets up a task of the type (its configuration), the reader's control and the wizard's editor. This guide builds the <a href={sourceFile("examples/plugin-template/")}>template plugin</a>, `org.example.rating@1`: a rating from one star to a task's maximum. Read [Plugins and the plugin catalog](/docs/plugins/) first for what a plugin is trusted with.
+A task plugin adds an **annotation type**: what a reader answers (the body), how a project admin sets up a task of the type (its configuration), the reader's control and the editor in the project's **Settings**. This guide builds the <a href={sourceFile("examples/plugin-template/")}>template plugin</a>, `org.example.rating@1`: a rating from one star to a task's maximum. Read [Plugins and the plugin catalog](/docs/plugins/) first for what a plugin is trusted with.
 
 ## 1. Copy the template
 
@@ -31,7 +31,7 @@ config: h.api.schemaCheck<RatingConfig>("urn:org.example.rating:config:1", confi
 
 Checks that need the configuration go in `validate` (here, at most `max` stars). Bodies are encrypted: only members' apps check them, never the server.
 
-## 3. Write the reader's control and the wizard's editor
+## 3. Write the reader's control and the settings editor
 
 Components get React, React Intl and the design system from the host, so they share the app's React and look like the app:
 
@@ -88,7 +88,7 @@ pnpm --filter @yggdrasil/plugin-template build
 
 ## 7. Add it to an installation
 
-A superadmin adds every file of `dist/` in the console's **Plugins** section, checks the details and enables the plugin ([Plugins and the plugin catalog](/docs/plugins/)). Reload the app; the type is then in the setup wizard's task types, and a project's manifest can name it:
+A superadmin adds every file of `dist/` in the console's **Plugins** section, checks the details and enables the plugin ([Plugins and the plugin catalog](/docs/plugins/)). Reload the app; the type is then among the task types of **Settings** › **Annotation tasks**, and a project's manifest can name it:
 
 ```json
 { "id": "quality", "name": "Image quality", "type": "org.example.rating@1", "level": "patient", "config": { "max": 5 } }

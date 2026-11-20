@@ -15,7 +15,7 @@ export default definePlugin((h) => ({
 
 ## The descriptor
 
-A modality plugin is described by a modality descriptor (schema <a href={sourceFile("specs/modality/descriptor-v1.schema.json")}>modality/descriptor-v1</a>): its ID and version (manifests name it `id@major`), its name and catalog category, the selector spaces its viewers use, its formats, its de-identification profiles and options, its layouts and hanging protocols, and the annotation types its viewers can show (`annotationTypes`, built-in or its own). The wizard's Modalities step offers exactly what it lists; the app checks the descriptor against the schema when it loads the plugin. [Supported formats](/docs/formats/) lists the built-in plugins' formats, DICOM Modality values and layouts.
+A modality plugin is described by a modality descriptor (schema <a href={sourceFile("specs/modality/descriptor-v1.schema.json")}>modality/descriptor-v1</a>): its ID and version (manifests name it `id@major`), its name and catalog category, the selector spaces its viewers use, its formats, its de-identification profiles and options, its layouts and hanging protocols, and the annotation types its viewers can show (`annotationTypes`, built-in or its own). **Settings** › **Modalities** offers exactly what it lists; the app checks the descriptor against the schema when it loads the plugin. [Supported formats](/docs/formats/) lists the built-in plugins' formats, DICOM Modality values and layouts.
 
 `deid` gives every profile and option the descriptor lists a name and a description in English, with the catalog IDs that translate them (`nameId`, `descriptionId`), and each option's default. `messageIds` names the IDs that translate the descriptor's name, description and format names (plugin API 1.10.0; [translations](/docs/plugins/#translations)). The built-in profiles are `ps3.15-basic` (DICOM's Basic Application Level Confidentiality Profile) and `strip-metadata`; a plugin that takes DICOM uses the first.
 
@@ -49,9 +49,9 @@ The worker has no host: it can use only what the plugin bundles (`@yggdrasil/plu
 
 `viewers` maps each of the descriptor's layouts to a React component. It gets the series' assets with their decrypted metadata and a `read(assetId, start?, end?)` function that returns decrypted bytes, and renders the toolbar and side panel it needs through the viewer shell's slots. Plugins never reach the API or the keys: the host gives them only what the member opened.
 
-## The wizard's preview: sample series
+## The settings preview: sample series
 
-The wizard's workspace preview shows a draft's entries on sample images, never on project data. A plugin gives its own with `previewSamples(sequences)` (plugin API 1.1.0): sample series (one per sequence, if the plugin shows sequences apart), each a list of assets with the metadata its ingest would write and a function making the bytes, synthetic and made in the page. Without it, the preview says it has no sample for the plugin.
+The **Workspace preview** in the project's **Settings** shows a draft's entries on sample images, never on project data. A plugin gives its own with `previewSamples(sequences)` (plugin API 1.1.0): sample series (one per sequence, if the plugin shows sequences apart), each a list of assets with the metadata its ingest would write and a function making the bytes, synthetic and made in the page. Without it, the preview says it has no sample for the plugin.
 
 ## Annotations on the data
 

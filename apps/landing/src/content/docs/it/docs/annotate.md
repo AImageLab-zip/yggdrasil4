@@ -97,4 +97,4 @@ Un'attività può avere opzioni di ricerca, scelte quando si configura il proget
 ## Approfondimenti
 
 - [Modello di privacy e sicurezza](/it/docs/privacy-security/): cosa il server può e non può vedere di questo lavoro.
-- [Esportare i dati](/it/docs/export/): come gli amministratori portano le annotazioni fuori dalla piattaforma.
+- [Rilasci ed esportazioni](/it/docs/export/): come gli amministratori portano le annotazioni fuori dalla piattaforma.

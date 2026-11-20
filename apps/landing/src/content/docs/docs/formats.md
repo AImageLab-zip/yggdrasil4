@@ -3,7 +3,7 @@ title: Supported formats
 description: Which files Yggdrasil reads, how it recognises them, which modality takes each one and which viewer opens it.
 ---
 
-A project takes the formats its modalities list: the setup wizard's Modalities step shows each modality's formats, and a project admin picks among them. The Upload page and the [`ygg` command](/docs/cli/) read a file only when one of the project's modalities takes its format, and they say why they leave out any other file. Nothing is converted: the platform stores each file as it came, with only what identifies the patient removed, and viewers read the stored format.
+A project takes the formats its modalities list: the project's **Settings**, section **Modalities**, shows each modality's formats, and a project admin picks among them. The Upload page and the [`ygg` command](/docs/cli/) read a file only when one of the project's modalities takes its format, and they say why they leave out any other file. Nothing is converted: the platform stores each file as it came, with only what identifies the patient removed, and viewers read the stored format.
 
 ## Formats
 
@@ -52,7 +52,7 @@ A modality is a plugin: it says which formats it takes and, for DICOM, which Mod
 | Signals (`ygg.signal`) | DICOM, EDF, BDF, WFDB | `ECG`, `EEG`, `EMG`, `EOG`, `HD`, `RESP` |
 | Forms only (`ygg.forms`) | none | none |
 
-The setup wizard groups them by category: projection radiography (2D images), volumetric radiology (volumes), ultrasound, video, digital pathology (whole-slide images), surface mesh, signals and forms.
+**Settings** › **Modalities** groups them by category: projection radiography (2D images), volumetric radiology (volumes), ultrasound, video, digital pathology (whole-slide images), surface mesh, signals and forms.
 
 When two modalities of a project take the same format (an ultrasound and a video modality both take MP4), the first one in the manifest that takes the file gets it. Each DICOM waveform instance is a series of its own. The label, overview and thumbnail pictures of a DICOM whole-slide image are left out, since they show the glass slide's label.
 
@@ -70,7 +70,7 @@ Catalog plugins can add modalities and formats of their own: see [Writing a moda
 | Surface mesh | `mesh` | 3D mesh viewer |
 | Signals | `waveform` | Waveform viewer with channels, gain and time scale |
 
-A project's manifest picks the layout of each modality; the setup wizard offers the layouts its plugin lists.
+A project's manifest picks the layout of each modality; **Settings** › **Modalities** offers the layouts its plugin lists.
 
 ## Not supported
 
