@@ -4450,6 +4450,7 @@
   "workspace.worklist.scope": "Site: {site}",
   "workspace.worklist.search": "Search pseudonyms",
   "workspace.worklist.site": "Site",
+  "workspace.worklist.study": "Study {number}",
   "workspace.worklist.to": "{field} to",
   "workspace.worklist.unreadable": "{count, plural, one {# record} other {# records}} hidden (unverified).",
   "workspace.worklist.yes": "Yes"

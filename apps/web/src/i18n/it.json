@@ -4450,6 +4450,7 @@
   "workspace.worklist.scope": "Centro: {site}",
   "workspace.worklist.search": "Cerca pseudonimi",
   "workspace.worklist.site": "Centro",
+  "workspace.worklist.study": "Studio {number}",
   "workspace.worklist.to": "{field} a",
   "workspace.worklist.unreadable": "{count, plural, one {# record nascosto} other {# record nascosti}} (non verificati).",
   "workspace.worklist.yes": "Sì"

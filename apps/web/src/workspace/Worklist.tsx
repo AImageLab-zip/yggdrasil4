@@ -1,5 +1,5 @@
 import type { AnnotationTypePlugin } from "@yggdrasil/plugin-api";
-import type { Name } from "@yggdrasil/specs";
+import type { ManifestModality, Name } from "@yggdrasil/specs";
 import {
   Button,
   EmptyState,
@@ -24,6 +24,7 @@ import {
   type UrlFormFilters,
   withUrlFilter,
 } from "./formFilters.ts";
+import { modalityName, seriesName, studyMessage, studyName } from "./names.ts";
 import { ancestorKeys, locate, type WorklistNode, worklistTree } from "./worklist.ts";
 
 const messages = defineMessages({
@@ -126,7 +127,11 @@ export interface WorklistProps {
   thumbnail?: (seriesId: string) => ReactNode;
   /** Names the processor of a derived series (architecture §39) by registration ID. */
   processorName?: (registrationId: string) => string;
+  /** The manifest's modality entries, by ID: series are named by their sequences and names. */
+  entries?: ReadonlyMap<string, ManifestModality>;
 }
+
+const NO_ENTRIES: ReadonlyMap<string, ManifestModality> = new Map();
 
 /** The worklist zone: search and site filter over the decrypted index, as a virtualized tree. */
 export function Worklist({
@@ -142,6 +147,7 @@ export function Worklist({
   form,
   thumbnail,
   processorName,
+  entries = NO_ENTRIES,
 }: WorklistProps) {
   const intl = useIntl();
   const { dismissPanels } = useShell();
@@ -201,7 +207,9 @@ export function Worklist({
     }
     if (node.kind === "study") {
       const { meta } = node.entry;
-      const name = meta.label ?? meta.timepoint ?? meta.date ?? String(node.entry.ordinal + 1);
+      // Ordinals count from 1.
+      const name =
+        studyName(node.entry) ?? intl.formatMessage(studyMessage, { number: node.entry.ordinal });
       return (
         <TreeItem
           id={node.id}
@@ -226,7 +234,9 @@ export function Worklist({
       );
     }
     const { entry } = node;
-    const name = entry.meta.description ?? entry.modality;
+    const name = seriesName(entries, entry);
+    // The modality beside the count, unless the name already is it.
+    const modality = modalityName(entries, entry.modality);
     const images =
       entry.assetCount === 0
         ? intl.formatMessage(messages.noImages)
@@ -246,12 +256,16 @@ export function Worklist({
             {processorName && (
               <DerivedBadge index={index} entry={entry} processorName={processorName} />
             )}
+            {/* The modality and count yield before the name does. */}
             <span
-              className="ms-auto shrink-0 font-mono text-[0.6875rem] text-fg-muted tabular-nums"
+              className="ms-auto min-w-0 shrink-[100] truncate font-mono text-[0.6875rem] text-fg-muted tabular-nums"
               title={images}
             >
-              {entry.modality}
-              <span aria-hidden> · {intl.formatNumber(entry.assetCount)}</span>
+              {modality !== name && modality}
+              <span aria-hidden>
+                {modality !== name && " · "}
+                {intl.formatNumber(entry.assetCount)}
+              </span>
               {/* The count in words, for assistive technology and the row's text. */}
               <span className="sr-only">{images}</span>
             </span>

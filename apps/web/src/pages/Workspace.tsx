@@ -109,6 +109,7 @@ import { AccountMenu } from "../shell/Layout.tsx";
 import { DerivedFrom, useDerivedNames } from "../workspace/DerivedFrom.tsx";
 import { fieldTypes, formFilterControls, type UrlFormFilters } from "../workspace/formFilters.ts";
 import { loadCounter } from "../workspace/loadProgress.ts";
+import { modalityName, seriesName, studyMessage, studyName } from "../workspace/names.ts";
 import { SeriesThumbnail } from "../workspace/SeriesThumbnail.tsx";
 import { Worklist, type WorklistView } from "../workspace/Worklist.tsx";
 import { type Located, locate } from "../workspace/worklist.ts";
@@ -438,7 +439,13 @@ function SeriesViewer({
 }
 
 /** What is open, above the tasks: one row per fact, each on one line. */
-function ItemSummary({ located }: { located: Located }) {
+function ItemSummary({
+  located,
+  entries,
+}: {
+  located: Located;
+  entries: ReadonlyMap<string, ManifestModality>;
+}) {
   const intl = useIntl();
   // On a desktop the side bar's panel names it.
   const { compact } = useShell();
@@ -457,16 +464,20 @@ function ItemSummary({ located }: { located: Located }) {
     [intl.formatMessage(messages.patient), patient.meta.pseudonym, true],
   ];
   if (study) {
-    const { label, timepoint, date } = study.meta;
+    const name = studyName(study) ?? intl.formatMessage(studyMessage, { number: study.ordinal });
     rows.push([
       intl.formatMessage(messages.study),
-      [label ?? timepoint, date].filter(Boolean).join(" · ") || "—",
+      [name, study.meta.date].filter(Boolean).join(" · "),
       false,
     ]);
   }
   if (series) {
-    rows.push([intl.formatMessage(messages.series), series.meta.description ?? "—", false]);
-    rows.push([intl.formatMessage(messages.modality), series.modality, true]);
+    rows.push([intl.formatMessage(messages.series), seriesName(entries, series), false]);
+    rows.push([
+      intl.formatMessage(messages.modality),
+      modalityName(entries, series.modality),
+      false,
+    ]);
     rows.push([intl.formatMessage(messages.images), intl.formatNumber(series.assetCount), true]);
   }
   return (
@@ -520,9 +531,16 @@ function TopBar({
   const crowded = useMediaQuery(CROWDED_QUERY);
   const { patient, study, series } = located;
   // What is open under the patient, in words: the study, then the series.
+  const entries = new Map((manifest?.modalities ?? []).map((entry) => [entry.id, entry]));
   const context = [
-    study && [study.meta.label ?? study.meta.timepoint, study.meta.date].filter(Boolean).join(" "),
-    series?.meta.description,
+    study &&
+      [
+        studyName(study) ?? intl.formatMessage(studyMessage, { number: study.ordinal }),
+        study.meta.date,
+      ]
+        .filter(Boolean)
+        .join(" "),
+    series && seriesName(entries, series),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -1148,6 +1166,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
         onSelect={(id) => void navigate({ search: { item: id } })}
         view={view}
         onViewChange={setView}
+        entries={entries}
         syncing={index.isFetching}
         onRefresh={() => void index.refetch()}
         thumbnail={(seriesId) => <SeriesThumbnail projectId={project.id} seriesId={seriesId} />}
@@ -1221,7 +1240,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                           manifest={manifest}
                           registry={registry}
                           item={open}
-                          summary={<ItemSummary located={located} />}
+                          summary={<ItemSummary located={located} entries={entries} />}
                           session={session}
                           sync={sync}
                           unsaved={unsaved}
