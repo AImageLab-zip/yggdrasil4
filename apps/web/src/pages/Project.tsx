@@ -1,5 +1,5 @@
 import { type UseQueryResult, useQuery } from "@tanstack/react-query";
-import { getRouteApi } from "@tanstack/react-router";
+import { getRouteApi, Link } from "@tanstack/react-router";
 import type { Tour } from "@yggdrasil/specs";
 import { Button, cn } from "@yggdrasil/ui";
 import { ChevronRight, ShieldCheck } from "lucide-react";
@@ -58,7 +58,8 @@ const messages = defineMessages({
   secrets: { id: "project.secrets", defaultMessage: "Project secrets" },
   secretsText: {
     id: "project.secretsText",
-    defaultMessage: "Shared tool keys, e.g. the de-identification key.",
+    defaultMessage:
+      "Keys the app uses for you, e.g. to replace patient IDs with pseudonyms on upload. Nobody needs to type them.",
   },
   noSecrets: { id: "project.noSecrets", defaultMessage: "No project secrets." },
   logTitle: { id: "project.logTitle", defaultMessage: "Signed history" },
@@ -68,6 +69,10 @@ const messages = defineMessages({
     defaultMessage: "No signed history yet.",
   },
   details: { id: "project.details", defaultMessage: "Keys and signed history" },
+  reveal: { id: "project.secretReveal", defaultMessage: "Show" },
+  hide: { id: "project.secretHide", defaultMessage: "Hide" },
+  verified: { id: "project.historyVerified", defaultMessage: "History verified" },
+  keyChanges: { id: "project.openKeyChanges", defaultMessage: "Open key changes" },
 });
 
 const logMessage = defineMessage<{ records: number; root: string; epoch: number; keys: number }>({
@@ -182,6 +187,35 @@ function ProjectTexts({ project, notes = true }: { project: Project; notes?: boo
   );
 }
 
+/** A secret, masked until asked for: decrypted only once shown. */
+function MaskedSecret({ projectId, value }: { projectId: string; value: EncryptedText }) {
+  const [shown, setShown] = useState(false);
+  return (
+    <div className="flex items-start gap-2">
+      {shown ? (
+        <Opened
+          projectId={projectId}
+          value={value}
+          type="project-secret"
+          render={(bytes) => <code className="font-mono text-xs break-all">{asHex(bytes)}</code>}
+        />
+      ) : (
+        <code className="font-mono text-xs text-fg-muted" aria-hidden>
+          ••••••••
+        </code>
+      )}
+      <Button
+        variant="ghost"
+        className="h-auto shrink-0 px-1 text-xs text-fg-muted hover:text-fg"
+        onPress={() => setShown(!shown)}
+        aria-expanded={shown}
+      >
+        <FormattedMessage {...(shown ? messages.hide : messages.reveal)} />
+      </Button>
+    </div>
+  );
+}
+
 function Secrets({ projectId }: { projectId: string }) {
   const intl = useIntl();
   const secrets = useQuery(secretsQuery(projectId));
@@ -202,14 +236,7 @@ function Secrets({ projectId }: { projectId: string }) {
             <div key={secret.name} className="flex flex-col gap-0.5" data-guide="project-secret">
               <dt className="font-mono text-xs font-medium">{secret.name}</dt>
               <dd>
-                <Opened
-                  projectId={projectId}
-                  value={secret.value}
-                  type="project-secret"
-                  render={(bytes) => (
-                    <code className="font-mono text-xs break-all">{asHex(bytes)}</code>
-                  )}
-                />
+                <MaskedSecret projectId={projectId} value={secret.value} />
               </dd>
             </div>
           ))}
@@ -268,8 +295,37 @@ function LogSummary({ projectId, keys }: { projectId: string; keys: UseQueryResu
   );
 }
 
-/** The project's secrets and verified log, folded at the bottom of the page. */
+const keyChangesLink =
+  "rounded-control text-xs text-fg-muted underline-offset-2 outline-none hover:text-fg hover:underline focus-visible:focus-ring";
+
+/**
+ * The project's secrets and verified log, folded at the bottom of the page, for admins; other
+ * members get one line on the history and a link to Key changes, where the history lives.
+ */
 function Details({ project, keys }: { project: Project; keys: UseQueryResult<ProjectKeys> }) {
+  if (!project.membership?.permissions.includes("members.manage")) {
+    const log = keys.data?.log;
+    return (
+      <p
+        className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm"
+        data-guide="project-details"
+      >
+        {log && !log.alert && (
+          <span className="flex items-center gap-1.5">
+            <ShieldCheck aria-hidden className="size-4 shrink-0 text-ash-700" />
+            <FormattedMessage {...messages.verified} />
+          </span>
+        )}
+        <Link
+          to="/projects/$projectId/key-changes"
+          params={{ projectId: project.id }}
+          className={keyChangesLink}
+        >
+          <FormattedMessage {...messages.keyChanges} />
+        </Link>
+      </p>
+    );
+  }
   return (
     <details className="group rounded-panel border border-line" data-guide="project-details">
       <summary className="flex cursor-pointer list-none items-center gap-2 rounded-panel px-3 py-2 text-sm outline-none select-none hover:bg-subtle focus-visible:focus-ring [&::-webkit-details-marker]:hidden">
@@ -285,6 +341,13 @@ function Details({ project, keys }: { project: Project; keys: UseQueryResult<Pro
       <div className="flex flex-col gap-5 border-t border-line p-3">
         <Secrets projectId={project.id} />
         <LogSummary projectId={project.id} keys={keys} />
+        <Link
+          to="/projects/$projectId/key-changes"
+          params={{ projectId: project.id }}
+          className={cn(keyChangesLink, "self-start")}
+        >
+          <FormattedMessage {...messages.keyChanges} />
+        </Link>
       </div>
     </details>
   );
@@ -319,8 +382,8 @@ export function ProjectNeeds({ project }: { project: Project }) {
 /** The banner beside the title, summary and badges, with the main action at the end. */
 function Header({ project, children }: { project: Project; children?: ReactNode }) {
   return (
-    <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
-      <ProjectBanner project={project} className="w-full shrink-0 sm:w-40" />
+    <header className="flex flex-col gap-3 lg:flex-row lg:items-center lg:gap-4">
+      <ProjectBanner project={project} className="w-40 shrink-0 max-lg:hidden" />
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
           <h1 className="text-2xl font-semibold">{project.title}</h1>
@@ -330,7 +393,7 @@ function Header({ project, children }: { project: Project; children?: ReactNode 
         <ProjectBadges project={project} />
       </div>
       {children && (
-        <div className="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">{children}</div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2 lg:justify-end">{children}</div>
       )}
     </header>
   );
