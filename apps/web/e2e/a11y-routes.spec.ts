@@ -126,6 +126,8 @@ async function visit(page: Page, path: string, ready: Locator): Promise<void> {
   await expectNoViolations(page);
   // Work autosaves (CLAUDE.md's invariant): no route has a Save button.
   await expect(page.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
+  // Every page names itself in the document title (WCAG 2.4.2): "People · Project · Yggdrasil".
+  await expect(page).toHaveTitle(/^.+ · Yggdrasil$/);
   await expectNoPageScroll(page);
 }
 

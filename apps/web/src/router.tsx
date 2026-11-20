@@ -26,6 +26,8 @@ import { parseReleasesSearch } from "./releases/search.ts";
 import { Layout } from "./shell/Layout.tsx";
 import { MaintenanceBanner } from "./shell/MaintenanceBanner.tsx";
 import { NotFound, RouteError } from "./shell/RouteStates.tsx";
+import { RouteTitle } from "./shell/RouteTitle.tsx";
+import type { TitleKey } from "./shell/titles.ts";
 import { parseStatsSearch } from "./stats/tabs.ts";
 import { isStep, type StepId } from "./wizard/steps.ts";
 import { parseUrlFormFilters, type UrlFormFilters } from "./workspace/formFilters.ts";
@@ -59,6 +61,7 @@ export interface RouterContext {
 function Root() {
   return (
     <GuideProvider>
+      <RouteTitle />
       <MaintenanceBanner />
       <Outlet />
     </GuideProvider>
@@ -70,6 +73,7 @@ const rootRoute = createRootRouteWithContext<RouterContext>()({
 });
 
 const signInRoute = createRoute({
+  staticData: { title: "signIn" },
   getParentRoute: () => rootRoute,
   path: "sign-in",
   // The key is always returned: the router merges the validated search over the raw query, so a
@@ -87,6 +91,7 @@ const signInRoute = createRoute({
 
 /** Public sign-up of demo accounts (spec §9), when the instance takes them. */
 const signUpRoute = createRoute({
+  staticData: { title: "signUp" },
   getParentRoute: () => rootRoute,
   path: "sign-up",
   beforeLoad: async ({ context }) => {
@@ -100,6 +105,7 @@ const signUpRoute = createRoute({
  * have no account yet (architecture §15, deviation 6).
  */
 const requestRoute = createRoute({
+  staticData: { title: "request" },
   getParentRoute: () => rootRoute,
   path: "request",
   component: lazyRouteComponent(() => import("./pages/RequestProject.tsx"), "RequestProjectPage"),
@@ -110,6 +116,7 @@ const requestRoute = createRoute({
  * browser following `/x/<token>` here, with the token in the fragment.
  */
 const downloadRoute = createRoute({
+  staticData: { title: "download" },
   getParentRoute: () => rootRoute,
   path: "download",
   component: lazyRouteComponent(() => import("./pages/Download.tsx"), "DownloadPage"),
@@ -142,12 +149,14 @@ const keysRoute = createRoute({
 });
 
 const projectsRoute = createRoute({
+  staticData: { title: "projects" },
   getParentRoute: () => keysRoute,
   path: "/",
   component: lazyRouteComponent(() => import("./pages/Projects.tsx"), "ProjectsPage"),
 });
 
 const projectRoute = createRoute({
+  staticData: { title: "overview" },
   getParentRoute: () => keysRoute,
   path: "projects/$projectId",
   component: lazyRouteComponent(() => import("./pages/Project.tsx"), "ProjectPage"),
@@ -155,6 +164,7 @@ const projectRoute = createRoute({
 
 /** A project's people (spec §8), for its admins; `view` picks the tab. */
 const peopleRoute = createRoute({
+  staticData: { title: "people" },
   getParentRoute: () => keysRoute,
   path: "projects/$projectId/people",
   validateSearch: parsePeopleSearch,
@@ -172,6 +182,7 @@ const membersRoute = createRoute({
 
 /** A project's processors and jobs (spec §10). */
 const processorsRoute = createRoute({
+  staticData: { title: "processors" },
   getParentRoute: () => keysRoute,
   path: "projects/$projectId/processors",
   validateSearch: parseJobsSearch,
@@ -185,6 +196,7 @@ const processorsRoute = createRoute({
  * of one.
  */
 const releasesRoute = createRoute({
+  staticData: { title: "releases" },
   getParentRoute: () => keysRoute,
   path: "projects/$projectId/releases",
   validateSearch: parseReleasesSearch,
@@ -222,6 +234,7 @@ const snapshotsRoute = createRoute({
 
 /** A project's statistics, computed in the browser. */
 const statisticsRoute = createRoute({
+  staticData: { title: "statistics" },
   getParentRoute: () => keysRoute,
   path: "projects/$projectId/statistics",
   validateSearch: parseStatsSearch,
@@ -230,6 +243,7 @@ const statisticsRoute = createRoute({
 
 /** A project's key changes, for every member. */
 const keyChangesRoute = createRoute({
+  staticData: { title: "keyChanges" },
   getParentRoute: () => keysRoute,
   path: "projects/$projectId/key-changes",
   component: gatedPage(() => import("./pages/KeyChanges.tsx"), "KeyChangesPage", SHELL),
@@ -260,7 +274,7 @@ const archiveRoute = createRoute({
 const workspaceRoute = createRoute({
   getParentRoute: () => keysRoute,
   path: "projects/$projectId/workspace",
-  staticData: { immersive: true },
+  staticData: { immersive: true, title: "workspace" },
   validateSearch: (
     search: Record<string, unknown>,
   ): {
@@ -300,12 +314,14 @@ function parseRepeat(value: unknown): RepeatReading | undefined {
 
 /** Uploading data to a project (spec §7). */
 const uploadRoute = createRoute({
+  staticData: { title: "upload" },
   getParentRoute: () => keysRoute,
   path: "projects/$projectId/upload",
   component: gatedPage(() => import("./pages/Upload.tsx"), "UploadPage"),
 });
 
 const projectSetupRoute = createRoute({
+  staticData: { title: "settings" },
   getParentRoute: () => keysRoute,
   path: "projects/$projectId/setup",
   validateSearch: (search: Record<string, unknown>): { step?: StepId } =>
@@ -318,6 +334,7 @@ const projectSetupRoute = createRoute({
  * the ways to unlock them and the approval of a new device (spec §9).
  */
 const accountRoute = createRoute({
+  staticData: { title: "account" },
   getParentRoute: () => appRoute,
   path: "account",
   component: lazyRouteComponent(() => import("./account/AccountLayout.tsx"), "AccountLayout"),
@@ -333,18 +350,21 @@ const accountIndexRoute = createRoute({
 
 /** The account's profile, the research-use terms it accepted, language and theme. */
 const profileRoute = createRoute({
+  staticData: { title: "profile" },
   getParentRoute: () => accountRoute,
   path: "profile",
   component: lazyRouteComponent(() => import("./pages/Profile.tsx"), "ProfilePage"),
 });
 
 const passkeysRoute = createRoute({
+  staticData: { title: "passkeys" },
   getParentRoute: () => accountRoute,
   path: "passkeys",
   component: lazyRouteComponent(() => import("./pages/Passkeys.tsx"), "PasskeysPage"),
 });
 
 const devicesRoute = createRoute({
+  staticData: { title: "devices" },
   getParentRoute: () => accountRoute,
   path: "devices",
   component: lazyRouteComponent(() => import("./pages/Devices.tsx"), "DevicesPage"),
@@ -364,6 +384,7 @@ function parseApprove(search: Record<string, unknown>): { approve?: string | und
 }
 
 const securityRoute = createRoute({
+  staticData: { title: "security" },
   getParentRoute: () => accountKeysRoute,
   path: "security",
   validateSearch: parseApprove,
@@ -409,6 +430,7 @@ const oldSecurityRoute = createRoute({
  * to their start page.
  */
 const adminRoute = createRoute({
+  staticData: { title: "console" },
   getParentRoute: () => appRoute,
   path: "admin",
   beforeLoad: async ({ context }) => {
@@ -420,18 +442,21 @@ const adminRoute = createRoute({
 
 /** The console's start page: what needs a superadmin now. */
 const adminIndexRoute = createRoute({
+  staticData: { title: "consoleOverview" },
   getParentRoute: () => adminRoute,
   path: "/",
   component: lazyRouteComponent(() => import("./admin/OverviewPage.tsx"), "AdminOverviewPage"),
 });
 
 const adminProjectsRoute = createRoute({
+  staticData: { title: "consoleProjects" },
   getParentRoute: () => adminRoute,
   path: "projects",
   component: lazyRouteComponent(() => import("./admin/ProjectsPage.tsx"), "AdminProjectsPage"),
 });
 
 const adminProjectRoute = createRoute({
+  staticData: { title: "consoleProject" },
   getParentRoute: () => adminRoute,
   path: "projects/$projectId",
   component: lazyRouteComponent(() => import("./admin/ProjectPage.tsx"), "AdminProjectPage"),
@@ -453,6 +478,7 @@ function statusSearch(search: Record<string, unknown>): StatusSearch {
 
 /** Health, live users, maintenance windows and the instance audit chain, on one page. */
 const adminStatusRoute = createRoute({
+  staticData: { title: "status" },
   getParentRoute: () => adminRoute,
   path: "status",
   validateSearch: statusSearch,
@@ -486,30 +512,35 @@ const adminActivityRoute = createRoute({
 });
 
 const adminRequestsRoute = createRoute({
+  staticData: { title: "requests" },
   getParentRoute: () => adminRoute,
   path: "requests",
   component: lazyRouteComponent(() => import("./admin/RequestsPage.tsx"), "AdminRequestsPage"),
 });
 
 const adminRequestRoute = createRoute({
+  staticData: { title: "requestDetail" },
   getParentRoute: () => adminRoute,
   path: "requests/$requestId",
   component: lazyRouteComponent(() => import("./admin/RequestPage.tsx"), "AdminRequestPage"),
 });
 
 const adminFeedbackRoute = createRoute({
+  staticData: { title: "feedback" },
   getParentRoute: () => adminRoute,
   path: "feedback",
   component: lazyRouteComponent(() => import("./admin/FeedbackPage.tsx"), "AdminFeedbackPage"),
 });
 
 const adminUsersRoute = createRoute({
+  staticData: { title: "users" },
   getParentRoute: () => adminRoute,
   path: "users",
   component: lazyRouteComponent(() => import("./admin/UsersPage.tsx"), "AdminUsersPage"),
 });
 
 const adminUserRoute = createRoute({
+  staticData: { title: "user" },
   getParentRoute: () => adminRoute,
   path: "users/$userId",
   component: lazyRouteComponent(() => import("./admin/UserPage.tsx"), "AdminUserPage"),
@@ -525,6 +556,7 @@ const adminAuditRoute = createRoute({
 
 /** The installation's processor catalog. */
 const adminProcessorsRoute = createRoute({
+  staticData: { title: "catalogProcessors" },
   getParentRoute: () => adminRoute,
   path: "processors",
   component: lazyRouteComponent(() => import("./admin/ProcessorsPage.tsx"), "AdminProcessorsPage"),
@@ -532,6 +564,7 @@ const adminProcessorsRoute = createRoute({
 
 /** The installation's plugin catalog. */
 const adminPluginsRoute = createRoute({
+  staticData: { title: "plugins" },
   getParentRoute: () => adminRoute,
   path: "plugins",
   component: lazyRouteComponent(() => import("./admin/PluginsPage.tsx"), "AdminPluginsPage"),
@@ -609,5 +642,7 @@ declare module "@tanstack/react-router" {
   interface StaticDataRouteOption {
     /** The page brings its own chrome: the layout renders only the page (once keys are unlocked). */
     immersive?: boolean;
+    /** The page's name in the document title (`shell/RouteTitle.tsx`). */
+    title?: TitleKey;
   }
 }
