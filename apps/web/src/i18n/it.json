@@ -1236,6 +1236,7 @@
   "export.new.value": "Contiene",
   "export.new.what": "Cosa",
   "export.new.worker": "Worker di esportazione",
+  "export.new.workerRegistered": "{name}, registrato il {date}",
   "export.new.workerStorage": "Archivio del worker",
   "export.new.working": "Creazione dell’esportazione…",
   "export.phase.collect": "Verifica oggetti",

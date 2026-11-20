@@ -543,8 +543,11 @@ export function ProcessorsPanel({
                         })
                       : registeredName(intl, verifiedDescriptors, processor)}
                   </span>
-                  <span className="font-mono text-xs text-fg-muted">
-                    {intl.formatMessage(entryMessage, { id: processor.processor })} · {processor.id}
+                  <span
+                    className="text-xs text-fg-muted"
+                    title={canManage ? processor.id : undefined}
+                  >
+                    {intl.formatMessage(entryMessage, { id: processor.processor })}
                   </span>
                 </div>
                 <AccessBadge access={processor.access} />

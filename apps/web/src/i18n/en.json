@@ -1236,6 +1236,7 @@
   "export.new.value": "Contains",
   "export.new.what": "What",
   "export.new.worker": "Export worker",
+  "export.new.workerRegistered": "{name}, registered {date}",
   "export.new.workerStorage": "Worker storage",
   "export.new.working": "Creating the export…",
   "export.phase.collect": "Checking objects",

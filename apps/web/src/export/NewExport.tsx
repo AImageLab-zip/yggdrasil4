@@ -401,6 +401,11 @@ function usableWorkers(workers: readonly ExportWorker[]): ExportWorker[] {
   return workers.filter((w) => w.status === "active" && !w.stale);
 }
 
+const registeredOnMessage = defineMessage<{ name: string; date: string }>({
+  id: "export.new.workerRegistered",
+  defaultMessage: "{name}, registered {date}",
+});
+
 function addDays(days: number): Date {
   return new Date(Date.now() + days * 86_400_000);
 }
@@ -1383,11 +1388,22 @@ export function NewExport({
           onSelectionChange={(key) => typeof key === "string" && update({ worker: key })}
           data-guide="export-worker-select"
         >
-          {usable.map((w) => (
-            <SelectItem key={w.id} id={w.id}>
-              {`${workerDescriptorOf(w).name} · ${w.id.slice(0, 8)}`}
-            </SelectItem>
-          ))}
+          {usable.map((w) => {
+            const name = workerDescriptorOf(w).name;
+            // Told apart by when they were registered, only when two share a name.
+            const twin = usable.some((o) => o.id !== w.id && workerDescriptorOf(o).name === name);
+            const label = twin
+              ? intl.formatMessage(registeredOnMessage, {
+                  name,
+                  date: intl.formatDate(w.created, { dateStyle: "medium", timeStyle: "short" }),
+                })
+              : name;
+            return (
+              <SelectItem key={w.id} id={w.id} textValue={label}>
+                {label}
+              </SelectItem>
+            );
+          })}
         </Select>
         {check.data && check.data.status !== "verified" && (
           <p role="alert" className="text-sm text-error-fg">
