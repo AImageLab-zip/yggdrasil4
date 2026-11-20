@@ -672,12 +672,21 @@ async def test_invitation_checks(
     email = new_email()
     http, _ = await sign_in(email)
     await set_keys(http, Identity())
+    profile = {
+        "givenName": "Ada",
+        "familyName": "Lovelace",
+        "affiliation": "research",
+        "institution": "Modena",
+    }
+    assert (await http.put("/v1/me/profile", json=profile)).status_code == 200
     response, _ = await ring.invite(
         email, "annotator", flags={"canUpload": True}, siteId=site["id"]
     )
     assert response.status_code == 201, response.text
     member = response.json()
     assert member["state"] == "awaiting_key"
+    # Admins see the member's profile names (spec §4: profile names are plaintext).
+    assert (member["givenName"], member["familyName"]) == ("Ada", "Lovelace")
     assert member["siteId"] == site["id"]
     assert member["flags"] == {
         "canUpload": True,

@@ -58,6 +58,10 @@ PENDING = (MembershipState.INVITED, MembershipState.AWAITING_KEY)
 class MemberOut(ApiModel):
     user_id: uuid.UUID
     email: str
+    given_name: str | None
+    """The account's profile names (spec §4), so admins see people rather than addresses; null
+    until the account gives its profile."""
+    family_name: str | None
     role: str
     state: MembershipState
     flags: MemberFlags
@@ -77,6 +81,8 @@ class MemberOut(ApiModel):
         return cls(
             user_id=user.id,
             email=user.email,
+            given_name=user.given_name,
+            family_name=user.family_name,
             role=membership.role,
             state=membership.state,
             flags=MemberFlags(**{flag.value: flag in flags for flag in Flag}),

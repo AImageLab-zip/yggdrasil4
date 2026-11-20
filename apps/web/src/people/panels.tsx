@@ -45,7 +45,14 @@ import { DateTime } from "../i18n/DateTime.tsx";
 import { type Project, type ProjectKeys, projectKeysQuery } from "../projects/data.ts";
 import { dismissJoinRequest, joinRequestsQuery } from "../projects/demo.tsx";
 import { KeyNotice } from "../projects/KeyNotice.tsx";
-import { autoAdmitQuery, keyReviewQuery, type Member, membersQuery } from "../projects/members.ts";
+import {
+  autoAdmitQuery,
+  keyReviewQuery,
+  type Member,
+  memberName,
+  memberProfile,
+  membersQuery,
+} from "../projects/members.ts";
 import { RoleName } from "../projects/ProjectBadges.tsx";
 import { initials } from "../shell/AccountMenu.tsx";
 import {
@@ -217,6 +224,7 @@ function Permissions({ member }: { member: Member }) {
 function Person({ member, isMe }: { member: Member; isMe: boolean }) {
   const intl = useIntl();
   const pending = member.state === "invited";
+  const name = memberName(member);
   return (
     <span className="flex min-w-0 items-center gap-2.5">
       <span
@@ -226,10 +234,14 @@ function Person({ member, isMe }: { member: Member; isMe: boolean }) {
           pending ? "bg-subtle text-fg-muted" : "bg-ash-100 text-ash-800",
         )}
       >
-        {initials({ profile: null, email: member.email })}
+        {initials(memberProfile(member))}
       </span>
-      <span className="min-w-0 truncate font-medium" title={member.email}>
-        {member.email}
+      {/* The name from the profile, with the address below it; the address alone until then. */}
+      <span className="flex min-w-0 flex-col">
+        <span className="truncate font-medium" title={member.email}>
+          {name ?? member.email}
+        </span>
+        {name && <span className="truncate text-xs text-fg-muted">{member.email}</span>}
       </span>
       {isMe && <span className="shrink-0 text-fg-muted">{intl.formatMessage(messages.you)}</span>}
     </span>

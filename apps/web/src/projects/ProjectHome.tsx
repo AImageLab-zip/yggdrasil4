@@ -20,7 +20,7 @@ import { nameOf } from "../upload/StudyAssignment.tsx";
 import type { Project } from "./data.ts";
 import { type ProjectPageKey, primaryAction } from "./home.ts";
 import { usePublishedManifest } from "./manifest.ts";
-import { membersQuery } from "./members.ts";
+import { memberName, membersQuery } from "./members.ts";
 import { RoleName } from "./ProjectBadges.tsx";
 import { type ProgressRow, progressQuery, progressRows } from "./progress.ts";
 import { type ReaderProgress, readerProgressQuery } from "./readers.ts";
@@ -549,7 +549,9 @@ export function ReadersCard({ project, className }: { project: Project; classNam
                   ? processorName(reader.id)
                   : reader.id === me.data?.id
                     ? intl.formatMessage(messages.you)
-                    : (member?.email ?? intl.formatMessage(messages.formerMember));
+                    : member
+                      ? (memberName(member) ?? member.email)
+                      : intl.formatMessage(messages.formerMember);
               return (
                 <tr
                   key={`${reader.kind}:${reader.id}`}
@@ -557,7 +559,11 @@ export function ReadersCard({ project, className }: { project: Project; classNam
                   data-guide="project-reader"
                   data-kind={reader.kind}
                 >
-                  <th scope="row" className="max-w-56 truncate px-3 py-2 text-start font-medium">
+                  <th
+                    scope="row"
+                    className="max-w-56 truncate px-3 py-2 text-start font-medium"
+                    title={member?.email}
+                  >
                     {name}
                   </th>
                   <td className={cn(TD, "text-fg-muted")}>

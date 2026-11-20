@@ -8763,8 +8763,31 @@
             "title": "Email",
             "type": "string"
           },
+          "familyName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Familyname"
+          },
           "flags": {
             "$ref": "#/components/schemas/MemberFlags"
+          },
+          "givenName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The account's profile names (spec \u00a74), so admins see people rather than addresses; null\nuntil the account gives its profile.",
+            "title": "Givenname"
           },
           "invitationId": {
             "anyOf": [
@@ -8835,6 +8858,8 @@
         "required": [
           "userId",
           "email",
+          "givenName",
+          "familyName",
           "role",
           "state",
           "flags",
