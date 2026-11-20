@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { ApiError } from "../api/client.ts";
 import type { WorkingState } from "./labelmaps.ts";
 import type { SlotState } from "./session.ts";
-import { ApiError } from "../api/client.ts";
 import { type SyncInput, summarize, transientKind } from "./syncState.ts";
 
 const slot = (state: Partial<SlotState>): SlotState => ({

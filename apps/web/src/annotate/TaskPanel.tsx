@@ -93,7 +93,7 @@ import {
   shapeKey,
   slotKey,
 } from "./session.ts";
-import { SHAPE_KIND_ICONS } from "./shapeKinds.ts";
+import { SHAPE_KIND_ICONS, toolMessages } from "./shapeKinds.ts";
 import type { WorkspaceShapes } from "./shapes.ts";
 import type { DraftSync } from "./sync.ts";
 import { TaskGuidelines } from "./TaskGuidelines.tsx";
@@ -168,23 +168,6 @@ const interpolated = defineMessage<{ count: number; from: number; to: number }>(
 });
 
 const modeMessages = BRUSH_MODE_MESSAGES;
-
-const toolMessages = defineMessages({
-  point: { id: "tasks.tool.point", defaultMessage: "Point tool" },
-  box: { id: "tasks.tool.box", defaultMessage: "Box tool" },
-  polygon: { id: "tasks.tool.polygon", defaultMessage: "Polygon tool" },
-  line: { id: "tasks.tool.line", defaultMessage: "Line tool" },
-  polyline: { id: "tasks.tool.polyline", defaultMessage: "Polyline tool" },
-  angle: { id: "tasks.tool.angle", defaultMessage: "Angle tool" },
-  cobb: { id: "tasks.tool.cobb", defaultMessage: "Cobb angle tool" },
-  bidirectional: { id: "tasks.tool.bidirectional", defaultMessage: "Bidirectional tool" },
-  ellipse: { id: "tasks.tool.ellipse", defaultMessage: "Ellipse tool" },
-  freehand: { id: "tasks.tool.freehand", defaultMessage: "Freehand tool" },
-  probe: { id: "tasks.tool.probe", defaultMessage: "Probe tool" },
-  "oriented-box": { id: "tasks.tool.orientedBox", defaultMessage: "Oriented box tool" },
-  "mesh-region": { id: "tasks.tool.meshRegion", defaultMessage: "Mesh region brush" },
-  hole: { id: "tasks.tool.hole", defaultMessage: "Cut hole" },
-});
 
 /** The keys that arm each drawing tool (spec §12: keyboard shortcuts for every tool). */
 const labelShortcut = defineMessage<{ n: number; task: string }>({

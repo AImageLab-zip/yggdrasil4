@@ -440,9 +440,9 @@ export async function annotate(page: Page): Promise<void> {
  */
 export async function showTask(page: Page, name: string): Promise<void> {
   const switcher = page.locator('[data-guide="task-switcher"]');
-  // A single task: nothing to pick.
-  if (await switcher.getByRole("button").isDisabled()) {
-    await expect(switcher.getByRole("button")).toContainText(name);
+  // A single task: its name as a heading, nothing to pick.
+  if ((await switcher.getByRole("button").count()) === 0) {
+    await expect(switcher).toContainText(name);
     return;
   }
   await switcher.getByRole("button").click();
