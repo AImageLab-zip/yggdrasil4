@@ -1082,7 +1082,9 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   // A frame in the address (a hard example of a video's frame): the player goes there once the
   // video is ready. Any other move drops it from the address.
   useEffect(() => {
-    if (seriesId && frame !== undefined) setSeek({ seriesId, frame, nonce: ++seeks.current });
+    // The address counts frames from 1, as the player shows them.
+    if (seriesId && frame !== undefined)
+      setSeek({ seriesId, frame: frame - 1, nonce: ++seeks.current });
   }, [seriesId, frame]);
   const media = useMemo(
     () =>

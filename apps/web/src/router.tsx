@@ -270,7 +270,8 @@ const archiveRoute = createRoute({
  * (`volume`, from 0; volume-v1.md §7), the worklist's clinical-form filters (`form`: choices and
  * number ranges), annotation mode (`mode=annotate`, spec §12), a second reading the queue
  * brought back (`repeat`: its target and tasks, manifest `repeat`), and the video frame to show
- * on opening (`frame`, from 0: the statistics' hard examples link a video's frame), and the
+ * on opening (`frame`, from 1 as the player counts: the statistics' hard examples link a video's
+ * frame), and the
  * worklist's status filter and site (`status`, `site`; never its search text, which names
  * pseudonyms).
  */
@@ -301,7 +302,7 @@ const workspaceRoute = createRoute({
       ...(typeof search.item === "string" && { item: search.item }),
       ...(typeof search.asset === "string" && { asset: search.asset }),
       ...(search.volume !== undefined && Number.isSafeInteger(volume) && volume > 0 && { volume }),
-      ...(search.frame !== undefined && Number.isSafeInteger(frame) && frame >= 0 && { frame }),
+      ...(search.frame !== undefined && Number.isSafeInteger(frame) && frame >= 1 && { frame }),
       ...(form && { form }),
       ...(STATUS_FILTERS.includes(search.status as StatusFilter) && {
         status: search.status as StatusFilter,
