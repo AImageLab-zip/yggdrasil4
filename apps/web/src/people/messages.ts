@@ -22,6 +22,7 @@ export const messages = defineMessages({
   joinDismiss: { id: "members.join.dismiss", defaultMessage: "Dismiss" },
   tableLabel: { id: "members.tableLabel", defaultMessage: "Project members" },
   email: { id: "members.email", defaultMessage: "Email" },
+  emailInvalid: { id: "members.emailInvalid", defaultMessage: "Enter an email address." },
   role: { id: "members.role", defaultMessage: "Role" },
   person: { id: "members.person", defaultMessage: "Person" },
   sites: { id: "members.sites", defaultMessage: "Sites" },
