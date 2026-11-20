@@ -1,7 +1,13 @@
 // @vitest-environment jsdom
 import { act, cleanup, render } from "@testing-library/react";
 import type { Selector } from "@yggdrasil/specs";
-import { type ShapeLayer, ShapeLayerContext, type ShapeSketch } from "@yggdrasil/viewer-shell";
+import {
+  type ShapeLayer,
+  ShapeLayerContext,
+  type ShapeSketch,
+  ShellContext,
+  type ShellContextValue,
+} from "@yggdrasil/viewer-shell";
 import { IntlProvider } from "react-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Drafts, ShapeOverlay, type ShapeView } from "../src/ShapeOverlay.tsx";
@@ -303,6 +309,27 @@ describe("ShapeOverlay, edits without dragging", () => {
       min: [11, 10, 0],
       max: [20, 30, 0],
     });
+  });
+
+  it("lets a stroke of another tool (a brush) pass over shapes", () => {
+    const layer = layerWith({ shapes: [shapeOf("b", box)], selected: "b" });
+    const element = document.createElement("div");
+    document.body.append(element);
+    const shell = { annotationTool: { disarm: () => {} } } as unknown as ShellContextValue;
+    const { container } = render(
+      <IntlProvider locale="en">
+        <ShellContext.Provider value={shell}>
+          <ShapeLayerContext.Provider value={layer}>
+            <ShapeOverlay view={view(element)} seriesId="s" assets={[]} drafts={new Drafts()} />
+          </ShapeLayerContext.Provider>
+        </ShellContext.Provider>
+      </IntlProvider>,
+    );
+    const shape = container.querySelector('[data-guide="shape"]');
+    expect(shape).not.toBeNull();
+    const parts = [...(shape?.querySelectorAll<SVGElement>("[style]") ?? [])];
+    expect(parts.length).toBeGreaterThan(0);
+    expect(parts.every((part) => part.style.pointerEvents === "none")).toBe(true);
   });
 
   it("does not edit with a tool armed: the arrows stay the viewer's", () => {

@@ -99,7 +99,7 @@ const messages = defineMessages({
   unknownLabel: { id: "labelmap.unknownLabel", defaultMessage: "Unknown label" },
   none: { id: "labelmap.none", defaultMessage: "No mask yet." },
   show: { id: "labelmap.show", defaultMessage: "Show" },
-  edit: { id: "labelmap.edit", defaultMessage: "Start from this" },
+  edit: { id: "labelmap.edit", defaultMessage: "Use" },
   changed: {
     id: "labelmap.conflict.changed",
     defaultMessage: "Mask changed elsewhere.",
@@ -247,7 +247,7 @@ export interface LabelmapTaskFieldProps {
   proposals: readonly OpenedAnnotation[];
   /**
    * The task's lists of them (one card each), given the field's own controls of each: Show,
-   * Start from this, and the segments of one shown.
+   * Use, and the segments of one shown.
    */
   renderProposals: (extra: Pick<ProposalsProps, "actions" | "details">) => ReactNode;
   text: (name: Name) => string;
@@ -412,7 +412,7 @@ export function LabelmapTaskField({
     );
   };
 
-  /** Each proposal's controls: Show, Start from this, a propagation's frames, its segments. */
+  /** Each proposal's controls: Show, Use, a propagation's frames, its segments. */
   const proposalControls: Pick<ProposalsProps, "actions" | "details"> = {
     actions: (proposal) => {
       const actor = proposal.row.provenance.actor;

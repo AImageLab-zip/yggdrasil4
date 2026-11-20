@@ -9,6 +9,7 @@ import type { Name, Target, Task } from "@yggdrasil/specs";
 import { Button, IconButton, Select, SelectItem } from "@yggdrasil/ui";
 import { ToolButton } from "@yggdrasil/viewer-shell";
 import { Check, Lasso, MousePointerClick, PenLine, Undo2, WandSparkles, X } from "lucide-react";
+import { useEffect, useState } from "react";
 import { ToggleButtonGroup } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { selectKey } from "../i18n/index.ts";
@@ -23,6 +24,11 @@ const messages = defineMessages({
   label: { id: "smartSegment.label", defaultMessage: "Label" },
   starting: { id: "smartSegment.status.starting", defaultMessage: "Starting…" },
   waiting: { id: "smartSegment.status.waiting", defaultMessage: "Waiting for the processor…" },
+  noProcessor: {
+    id: "smartSegment.status.noProcessor",
+    defaultMessage:
+      "No processor is answering: it may be off. Use Region grow (L), or ask whoever runs it.",
+  },
   loading: { id: "smartSegment.status.loading", defaultMessage: "Opening the series…" },
   ready: { id: "smartSegment.status.ready", defaultMessage: "Ready" },
   prompts: { id: "smartSegment.prompts", defaultMessage: "Prompts" },
@@ -66,6 +72,21 @@ const errorMessage = defineMessage<{ message: string }>({
   defaultMessage: "Processor error: {message}",
 });
 
+/** How long a session may wait for its processor before the panel says none is answering. */
+const NO_PROCESSOR_MS = 12_000;
+
+/** Whether `waiting` has held for `ms` without a break. */
+function useLongWait(waiting: boolean, ms: number): boolean {
+  const [long, setLong] = useState(false);
+  useEffect(() => {
+    setLong(false);
+    if (!waiting) return;
+    const timer = setTimeout(() => setLong(true), ms);
+    return () => clearTimeout(timer);
+  }, [waiting, ms]);
+  return long;
+}
+
 export interface SmartSegmentProps {
   task: Task;
   target: Target;
@@ -91,6 +112,8 @@ export function SmartSegment({
   const intl = useIntl();
   const assist = useAssist();
   const processors = assist?.processorsFor(task.id) ?? [];
+  // A processor that does not pick the session up within a while is probably not running.
+  const waitedLong = useLongWait(assist?.status?.kind === "waiting", NO_PROCESSOR_MS);
   // Series-level tasks; on a video, its per-frame mask tasks (asset level) with frame results.
   const placed =
     target.kind === "series" ||
@@ -144,6 +167,11 @@ export function SmartSegment({
             )}
           </span>
         </div>
+        {waitedLong && status?.kind === "waiting" && (
+          <p role="status" className="text-xs text-warn-fg" data-guide="smart-segment-no-processor">
+            <FormattedMessage {...messages.noProcessor} />
+          </p>
+        )}
         {(processors.length > 1 || (kind === "polygon" && labels.length > 1)) && (
           <div className="flex flex-wrap items-end gap-2">
             {processors.length > 1 && (

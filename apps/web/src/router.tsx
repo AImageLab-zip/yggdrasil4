@@ -31,6 +31,7 @@ import type { TitleKey } from "./shell/titles.ts";
 import { parseStatsSearch } from "./stats/tabs.ts";
 import { isStep, type StepId } from "./wizard/steps.ts";
 import { parseUrlFormFilters, type UrlFormFilters } from "./workspace/formFilters.ts";
+import { STATUS_FILTERS, type StatusFilter } from "./workspace/work.ts";
 
 /**
  * A project page that needs an active project: while the project is still set up (spec §8), the
@@ -269,7 +270,10 @@ const archiveRoute = createRoute({
  * (`volume`, from 0; volume-v1.md §7), the worklist's clinical-form filters (`form`: choices and
  * number ranges), annotation mode (`mode=annotate`, spec §12), a second reading the queue
  * brought back (`repeat`: its target and tasks, manifest `repeat`), and the video frame to show
- * on opening (`frame`, from 0: the statistics' hard examples link a video's frame).
+ * on opening (`frame`, from 1 as the player counts: the statistics' hard examples link a video's
+ * frame), and the
+ * worklist's status filter and site (`status`, `site`; never its search text, which names
+ * pseudonyms).
  */
 const workspaceRoute = createRoute({
   getParentRoute: () => keysRoute,
@@ -285,6 +289,8 @@ const workspaceRoute = createRoute({
     mode?: "annotate";
     repeat?: RepeatReading;
     frame?: number;
+    status?: StatusFilter;
+    site?: string;
   } => {
     const volume = Number(search.volume);
     const frame = Number(search.frame);
@@ -296,8 +302,12 @@ const workspaceRoute = createRoute({
       ...(typeof search.item === "string" && { item: search.item }),
       ...(typeof search.asset === "string" && { asset: search.asset }),
       ...(search.volume !== undefined && Number.isSafeInteger(volume) && volume > 0 && { volume }),
-      ...(search.frame !== undefined && Number.isSafeInteger(frame) && frame >= 0 && { frame }),
+      ...(search.frame !== undefined && Number.isSafeInteger(frame) && frame >= 1 && { frame }),
       ...(form && { form }),
+      ...(STATUS_FILTERS.includes(search.status as StatusFilter) && {
+        status: search.status as StatusFilter,
+      }),
+      ...(typeof search.site === "string" && search.site !== "" && { site: search.site }),
     };
   },
   component: gatedPage(() => import("./pages/Workspace.tsx"), "WorkspacePage"),

@@ -100,6 +100,26 @@ describe("ordinal scale input", () => {
   });
 });
 
+describe("a long ordinal scale", () => {
+  test("is a list, never a ragged row, and keeps its number keys", async () => {
+    const user = userEvent.setup();
+    const long = ["1", "2", "3", "4", "5"].map((id) => ({ id, name: `Level ${id}` })) as [
+      { id: string; name: string },
+      { id: string; name: string },
+      ...{ id: string; name: string }[],
+    ];
+    const onChange = renderInput(ordinalScale, { scale: long });
+    const radios = screen.getAllByRole("radio");
+    expect(radios).toHaveLength(5);
+    expect(radios.every((radio) => radio.tagName === "INPUT")).toBe(true);
+    await user.click(screen.getByText("Level 1"));
+    expect(onChange).toHaveBeenLastCalledWith({ level: "1" });
+    await user.keyboard("5");
+    expect(onChange).toHaveBeenLastCalledWith({ level: "5" });
+    await expectNoAxeViolations();
+  });
+});
+
 describe("options editor", () => {
   test("edits names and IDs, flags bad IDs, adds, reorders and removes", async () => {
     const user = userEvent.setup();

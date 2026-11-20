@@ -32,10 +32,18 @@ import {
   type Shape,
   type ShapeLayer,
   type ShapeSketch,
+  ShellContext,
   useShapeLayer,
   useShortcut,
 } from "@yggdrasil/viewer-shell";
-import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  type ReactNode,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { defineMessages, useIntl } from "react-intl";
 import { add, dot, norm, scaled, sub, type Vec3 } from "./geometry.ts";
 import {
@@ -670,6 +678,10 @@ function Overlay({
 
   const drawing = plane ? drawingIn(layer, view, plane, seriesId, assets, visible) : null;
   const armed = drawing?.ok ? drawing : null;
+  // Another of the page's tools holds the primary button (a brush, smart segment): no shape takes
+  // the pointer, so a stroke over a shape paints instead of moving it.
+  const annotationTool = useContext(ShellContext)?.annotationTool ?? null;
+  const otherTool = annotationTool !== null && layer.tool === null;
   // The armed task's shape in progress here (a hole's for the hole tool), which presses continue.
   const active =
     armed && layer.tool
@@ -1406,11 +1418,12 @@ function Overlay({
           const { shape } = item;
           const selected = layer.selected === shape.key;
           // With a tool armed, presses draw; only the selected shape's handles stay live.
-          const live = shape.editable && !armed;
+          const live = shape.editable && !armed && !otherTool;
           const width = selected ? 2.5 : 1.5;
           const dash = shape.interpolated ? "2 3" : shape.own ? undefined : "5 3";
           const ring = item.view.rings[0] ?? [];
-          const handles = selected && shape.editable && item.view.geometry !== "Point";
+          const handles =
+            selected && shape.editable && !otherTool && item.view.geometry !== "Point";
           const pickedHere = pick?.key === shape.key ? pick.handle : undefined;
           const [cx, cy] = toCanvas(item.view.centre);
           return (

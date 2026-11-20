@@ -292,7 +292,9 @@ describe("relabelling", () => {
       body: { label: "centre" },
       selector: point(1),
     });
-    expect(screen.getByText("Lesion centre 1")).toBeTruthy();
+    // Numbered per label: the only Lesion centre has no number.
+    expect(screen.queryByText("Lesion centre 1")).toBeNull();
+    expect(screen.getAllByText("Lesion centre").length).toBeGreaterThan(0);
     await expectNoAxeViolations();
     act(() => {
       undo.undo();

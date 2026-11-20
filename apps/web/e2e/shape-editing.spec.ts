@@ -144,7 +144,7 @@ test("relabel a box, cut a hole in a polygon, move shapes by two clicks and by a
   await extent.locator('[data-guide="shape-relabel"] button').click();
   await page.getByRole("option", { name: "Cyst" }).click();
   await expect.poll(async () => (await shapesOf(page, "extent")).shapes[0]?.label).toBe("Cyst");
-  await expect(extent.locator('[data-guide="shape-item"]')).toContainText("Cyst 1");
+  await expect(extent.locator('[data-guide="shape-item"]')).toContainText("Cyst");
 
   // Tool down: a click on the box's centre handle picks it, a click on the image puts it there.
   await viewer.hover();

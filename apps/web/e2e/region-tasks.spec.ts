@@ -6,7 +6,7 @@
  * task is unanswered, naming the task. The box is marked in the shape list and the viewer until
  * it is answered, and deleting it deletes its region answer.
  *
- * A processor's answer on a box shows under it as a proposal ("Use this answer"); opinions
+ * A processor's answer on a box shows under it as a proposal ("Use"); opinions
  * mode lists region answers under their box, read-only; and "Next item" offers the
  * series while a box of the reader's there lacks its required region answer.
  */
@@ -328,7 +328,7 @@ const boxSaved = (id: string) =>
     )
     .toBe(true);
 
-test("a processor's answer on a box shows under it; Use this answer adopts it", async ({
+test("a processor's answer on a box shows under it; Use adopts it", async ({
   context,
   page,
 }, testInfo) => {

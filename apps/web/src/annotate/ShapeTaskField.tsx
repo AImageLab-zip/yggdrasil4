@@ -24,16 +24,16 @@ import {
 } from "@yggdrasil/ui";
 import { framedSelector, measurementText, ToolAction } from "@yggdrasil/viewer-shell";
 import { CircleAlert, Copy, Crosshair, EyeOff, Scissors, Trash2 } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { defineMessage, defineMessages, type IntlShape, useIntl } from "react-intl";
 import { ClearButton } from "./ClearButton.tsx";
-import { LabelChooser, LabelList } from "./LabelChooser.tsx";
+import { LabelChooser, LabelList, lastLabel } from "./LabelChooser.tsx";
 import { LabelColoursButton } from "./LabelColourPicker.tsx";
 import { FieldRow, PanelNote, PanelSection } from "./PanelSection.tsx";
 import { NothingOnSlice, SliceScope, useSliceScope } from "./SliceScope.tsx";
 import type { SlotState } from "./session.ts";
 import { editable } from "./session.ts";
-import { SHAPE_KIND_ICONS } from "./shapeKinds.ts";
+import { SHAPE_KIND_ICONS, toolMessages } from "./shapeKinds.ts";
 import {
   labelOf,
   measurementsOf,
@@ -100,7 +100,10 @@ const deleteShape = defineMessage<{ name: string }>({
   defaultMessage: "Delete {name}",
 });
 
-/** The names the list gives a task's shapes ("Lesion 2"), by slot key. */
+/**
+ * The names the list gives a task's shapes, by slot key: numbered per label ("Lesion 2"), and
+ * without a number when the label has one shape ("Posterior commissure").
+ */
 export function shapeNames(
   intl: IntlShape,
   entry: ShapeTask,
@@ -108,12 +111,20 @@ export function shapeNames(
   text: (name: Name) => string,
 ): Map<string, string> {
   const labels = new Map(entry.labels.map((label) => [label.id, label]));
+  const labelIds = states.map(([, state]) => labelOf(entry, state.value) ?? "");
+  const totals = new Map<string, number>();
+  for (const id of labelIds) totals.set(id, (totals.get(id) ?? 0) + 1);
+  const seen = new Map<string, number>();
   return new Map(
-    states.map(([key, state], n) => {
-      const label = labels.get(labelOf(entry, state.value) ?? "");
+    states.map(([key], i) => {
+      const id = labelIds[i] ?? "";
+      const label = labels.get(id);
+      const name = label ? text(label.name) : "?";
+      const n = (seen.get(id) ?? 0) + 1;
+      seen.set(id, n);
       return [
         key,
-        intl.formatMessage(shapeName, { label: label ? text(label.name) : "?", n: n + 1 }),
+        (totals.get(id) ?? 0) > 1 ? intl.formatMessage(shapeName, { label: name, n }) : name,
       ];
     }),
   );
@@ -170,6 +181,13 @@ export function ShapeTaskField({
   const labels = new Map(entry.labels.map((label) => [label.id, label]));
   const names = shapeNames(intl, entry, states, text);
   const kind = shapeKind(entry.type.shape);
+  // "Place in the view" before the tool is armed: it arms it, then places once the viewer has it.
+  const [placeArmed, setPlaceArmed] = useState(false);
+  useEffect(() => {
+    if (!placeArmed || !tool) return;
+    setPlaceArmed(false);
+    shapes.place();
+  }, [placeArmed, tool]);
   const { media } = useAnnotationServices();
   // On a volume (or a stack of images), the list shows the shapes on the slice of the current
   // view, the selected one and any in conflict; All lists every shape.
@@ -397,7 +415,8 @@ export function ShapeTaskField({
       counts.set(id, (counts.get(id) ?? 0) + 1);
     }
     const editableAny = canWrite && states.some(([, state]) => editable(state));
-    const toolLabel = tool ? labels.get(tool.labelId ?? "") : undefined;
+    // The label armed, else the one arming would use (the last used, else the first).
+    const toolLabel = labels.get(tool?.labelId ?? lastLabel(task.id) ?? entry.labels[0]?.id ?? "");
     return (
       <div className="flex flex-col">
         <PanelSection
@@ -482,7 +501,7 @@ export function ShapeTaskField({
         </PanelSection>
         {canWrite && (
           <PanelSection
-            title={entry.type.name}
+            title={intl.formatMessage(toolMessages[kind])}
             icon={SHAPE_KIND_ICONS[kind]}
             data-guide="shape-tool"
           >
@@ -495,26 +514,44 @@ export function ShapeTaskField({
                       className="size-3 shrink-0 rounded-[3px]"
                       style={{ backgroundColor: toolLabel.color }}
                     />
-                    <span className="truncate">{text(toolLabel.name)}</span>
+                    <span className={cn("truncate", !tool && "text-fg-muted")}>
+                      {text(toolLabel.name)}
+                    </span>
                   </>
                 ) : (
                   <span className="truncate text-fg-muted">–</span>
                 )}
               </span>
+              {/* The key as the toolbar's tooltips write it: one cap per key ("Shift" "K"). */}
               {toolKey && (
-                <Kbd aria-hidden className="h-4.5 text-[0.6875rem] text-fg-muted">
-                  {toolKey.toUpperCase()}
-                </Kbd>
+                <span aria-hidden className="flex shrink-0 items-center gap-0.5">
+                  {toolKey.split("+").map((cap, index) => (
+                    <Kbd
+                      // Caps are positional and never reorder.
+                      key={index}
+                      className="h-4.5 text-[0.6875rem] text-fg-muted"
+                    >
+                      {cap.length === 1 ? cap.toUpperCase() : cap[0]?.toUpperCase() + cap.slice(1)}
+                    </Kbd>
+                  ))}
+                </span>
               )}
             </FieldRow>
-            {tool && (
-              <div className="flex px-3 py-1">
-                <Button onPress={() => shapes.place()} data-guide="shape-place">
-                  <Crosshair aria-hidden />
-                  {intl.formatMessage(messages.place)}
-                </Button>
-              </div>
-            )}
+            <div className="flex px-3 py-1">
+              <Button
+                onPress={() => {
+                  if (tool) shapes.place();
+                  else {
+                    shapes.arm(task.id);
+                    setPlaceArmed(true);
+                  }
+                }}
+                data-guide="shape-place"
+              >
+                <Crosshair aria-hidden />
+                {intl.formatMessage(messages.place)}
+              </Button>
+            </div>
             {tool?.hole !== undefined && (
               <PanelNote data-guide="shape-hole-hint">
                 {intl.formatMessage(holeHint, { name: names.get(tool.hole) ?? "" })}

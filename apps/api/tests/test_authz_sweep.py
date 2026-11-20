@@ -310,6 +310,8 @@ GATES: dict[str, GateSpec] = {
     "annotations_get_progress": P.DATA_READ,
     "annotations_get_next": P.ANNOTATIONS_WRITE,
     "annotations_get_stages": P.ANNOTATIONS_WRITE,
+    # The caller's own work status (their annotations, open queue work, assignments).
+    "annotations_get_work": P.ANNOTATIONS_WRITE,
     "annotations_create_annotation": P.ANNOTATIONS_WRITE,
     "annotations_revise_annotation": P.ANNOTATIONS_WRITE,
     "annotations_delete_annotation": P.ANNOTATIONS_WRITE,

@@ -185,6 +185,10 @@ async def test_a_split_task_offers_each_item_to_its_readers(lab: Lab) -> None:  
     mine = await queued(lab, lab.annotator.http, "finding")
     theirs = await queued(lab, lab.other.http, "finding")
     assert len(mine) == 2 and len(theirs) == 2 and mine | theirs == set(series)
+    # The work status marks the caller's assigned items, and only theirs.
+    work = (await lab.annotator.http.get(f"{lab.url}/annotations/work")).json()["items"]
+    assigned = {item["target"]["id"] for item in work if item.get("assigned")}
+    assert assigned == mine
 
     # Only an item's reader starts an annotation of it.
     [foreign, *_] = sorted(theirs)

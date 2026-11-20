@@ -155,13 +155,15 @@ test("a third member sees both opinions and records their consensus", async ({ b
   await expect(card.locator('[data-guide="consensus-none"]')).toBeVisible();
   await expect(card).toContainText("Rule: Majority vote");
   await expect(
-    card.locator('[data-guide="consensus-computed"]').getByRole("radio", { name: "High" }),
-  ).toBeChecked();
+    card.locator('[data-guide="consensus-computed"] [data-guide="field-answer"]'),
+  ).toHaveText("High");
   await expectNoViolations(page);
   await card.locator('[data-guide="consensus-record"]').click();
   const recorded = card.locator('[data-guide="consensus-recorded"]');
   await expect(recorded).toBeVisible({ timeout: 30_000 });
-  await expect(recorded.getByRole("radio", { name: "High" })).toBeChecked();
+  // The write can be taken back for a few seconds.
+  await expect(card.locator('[data-guide="consensus-undo"]')).toBeVisible();
+  await expect(recorded.locator('[data-guide="field-answer"]')).toHaveText("High");
   await expect(recorded.locator('[data-guide="consensus-inputs"]')).toContainText(first.email);
   await expect(recorded.locator('[data-guide="consensus-inputs"]')).toContainText(second.email);
   // Recorded from the opinions as they are: nothing left to record.

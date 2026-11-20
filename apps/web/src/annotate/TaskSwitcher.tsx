@@ -139,6 +139,26 @@ export function TaskSwitcher({
     // the list has closed and put the focus back on its button.
     giveKeysBack();
   };
+  // One task: its name, and nothing to switch.
+  if (pages.length < 2) {
+    return (
+      <div className="flex h-11 shrink-0 items-center gap-2 border-b border-line px-2.5">
+        <h2
+          className="min-w-0 flex-1 truncate text-[0.8125rem] font-semibold"
+          title={current.name}
+          data-guide="task-switcher"
+        >
+          {current.name}
+        </h2>
+        {current.required && (
+          <span className="shrink-0 text-error-fg">
+            <span aria-hidden>*</span>
+            <span className="sr-only">{intl.formatMessage(messages.required)}</span>
+          </span>
+        )}
+      </div>
+    );
+  }
   return (
     <div className="shrink-0 border-b border-line">
       <div className="flex h-11 items-center gap-1 ps-2.5 pe-1.5">
@@ -256,7 +276,8 @@ export function TaskFooter({
   pages: readonly TaskPage[];
   current: TaskPage | undefined;
   onNext: (id: string) => void;
-  nextItem: (hidden: boolean) => ReactNode;
+  /** `missing`: the required tasks on screen not done yet. */
+  nextItem: (hidden: boolean, missing: number) => ReactNode;
   /** One line on the work's state (saved, kept on this device…), if any. */
   status?: ReactNode;
 }) {
@@ -290,7 +311,7 @@ export function TaskFooter({
             <ArrowRight aria-hidden className="rtl:rotate-180" />
           </Button>
         )}
-        {nextItem(after !== undefined)}
+        {nextItem(after !== undefined, pages.filter((page) => page.required && !page.done).length)}
       </div>
     </footer>
   );

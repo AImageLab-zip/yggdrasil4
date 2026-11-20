@@ -90,6 +90,7 @@ import {
   readingKey,
   type SlotState,
 } from "./session.ts";
+import { transientKind } from "./syncState.ts";
 import type { RepeatReading } from "./tasks.ts";
 
 const messages = defineMessages({
@@ -342,7 +343,7 @@ interface Draft extends KeptDraft {
 const BLOCKED = new Set(["no-slot", "not-editable"]);
 
 function errorCode(error: unknown): string {
-  if (isTransient(error)) return "offline";
+  if (isTransient(error)) return transientKind(error);
   if (error instanceof ApiError) return error.slug || `http-${error.status}`;
   if (error instanceof Error && "code" in error) return String(error.code);
   return "error";

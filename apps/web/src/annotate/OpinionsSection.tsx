@@ -43,7 +43,7 @@ const messages = defineMessages({
     id: "review.unreadable",
     defaultMessage: "Cannot be decrypted or verified.",
   },
-  showMask: { id: "review.showMask", defaultMessage: "Show in the viewer" },
+  showMask: { id: "review.showMask", defaultMessage: "Show" },
   regions: { id: "review.regions", defaultMessage: "Region tasks" },
   gone: { id: "review.gone", defaultMessage: "a deleted annotation" },
 });
@@ -152,6 +152,14 @@ export function OpinionsSection({
     return frames.size === 0 ? [undefined] : [...frames].sort((a, b) => a - b);
   };
 
+  /** The frames whose card shows: members who do not record one see a recorded one only. */
+  const cardFrames = (task: Task): (number | undefined)[] =>
+    consensusFrames(task).filter(
+      (frame) =>
+        canDecide || consensusOf(annotations, task.id, section.target.id, frame) !== undefined,
+    );
+  const cardsShown = consensusTasks.some((task) => cardFrames(task).length > 0);
+
   const proposer = useProposerName();
   const author = (item: OpenedAnnotation): string => {
     const actor = item.row.provenance.actor;
@@ -219,7 +227,9 @@ export function OpinionsSection({
             values={{ [task.id]: item.body }}
             onChange={() => {}}
             registry={registry}
-            disabled
+            // One line: the answer as text, under the card's task name.
+            asText
+            hiddenLabels
             density="compact"
           />
         )}
@@ -272,7 +282,7 @@ export function OpinionsSection({
       data-guide={`review-section-${section.level}`}
     >
       <h3 className="text-sm font-semibold">{heading}</h3>
-      {items.length === 0 && consensusTasks.length === 0 && (
+      {items.length === 0 && !cardsShown && (
         <EmptyState
           size="compact"
           title={<FormattedMessage {...messages.nothing} />}
@@ -282,24 +292,32 @@ export function OpinionsSection({
       )}
       {section.tasks.map((task) => [
         ...items.filter((entry) => entry.task === task).map(({ item }) => article(item, task)),
-        ...(consensusTasks.includes(task) ? consensusFrames(task) : []).map((frame) => (
-          <ConsensusCard
-            key={`consensus-${task.id}-${frame ?? ""}`}
-            projectId={projectId}
-            task={task}
-            taskRef={`${task.id}@${manifestVersion}`}
-            target={section.target}
-            rule={ruleOf(task, registry.annotationType(task.type))}
-            opinions={opinionsOf(annotations, task.id, section.target.id, frame)}
-            consensus={consensusOf(annotations, task.id, section.target.id, frame)}
-            {...(frame !== undefined && { frame })}
-            registry={registry}
-            canDecide={canDecide}
-            authorOf={authorOf}
-            labelmaps={labelmaps}
-            onRecorded={onRecorded}
-          />
-        )),
+        ...(consensusTasks.includes(task) ? consensusFrames(task) : [])
+          // Members who do not record one see a consensus once it is recorded.
+          .filter(
+            (frame) =>
+              canDecide ||
+              consensusOf(annotations, task.id, section.target.id, frame) !== undefined,
+          )
+          .map((frame) => (
+            <ConsensusCard
+              taskName={taskName(task)}
+              key={`consensus-${task.id}-${frame ?? ""}`}
+              projectId={projectId}
+              task={task}
+              taskRef={`${task.id}@${manifestVersion}`}
+              target={section.target}
+              rule={ruleOf(task, registry.annotationType(task.type))}
+              opinions={opinionsOf(annotations, task.id, section.target.id, frame)}
+              consensus={consensusOf(annotations, task.id, section.target.id, frame)}
+              {...(frame !== undefined && { frame })}
+              registry={registry}
+              canDecide={canDecide}
+              authorOf={authorOf}
+              labelmaps={labelmaps}
+              onRecorded={onRecorded}
+            />
+          )),
       ])}
     </section>
   );

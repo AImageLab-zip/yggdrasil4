@@ -471,7 +471,8 @@ export function HardExamples({
                     ? found
                     : {
                         name: intl.formatMessage(atFrame, { item: found.name, frame: h.frame + 1 }),
-                        ...(found.search && { search: { ...found.search, frame: h.frame } }),
+                        // The address counts frames from 1, as the player does.
+                        ...(found.search && { search: { ...found.search, frame: h.frame + 1 } }),
                       };
                 return (
                   <Row id={id}>

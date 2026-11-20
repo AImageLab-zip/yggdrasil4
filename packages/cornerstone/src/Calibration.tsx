@@ -6,8 +6,8 @@
  * only where the workspace lets the reader calibrate (members who may upload).
  */
 import { Enums } from "@cornerstonejs/core";
-import { Button, NumberField, ToggleButton } from "@yggdrasil/ui";
-import { ToolbarGroup, useShapeLayer } from "@yggdrasil/viewer-shell";
+import { Button, NumberField } from "@yggdrasil/ui";
+import { ToolButton, ToolbarGroup, useShapeLayer } from "@yggdrasil/viewer-shell";
 import { Ruler } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
@@ -155,19 +155,17 @@ export function Calibration({
     <>
       {allowed && (
         <ToolbarGroup label={intl.formatMessage(messages.group)} data-guide="stack-calibration">
-          <ToggleButton
-            aria-label={intl.formatMessage(messages.calibrate)}
+          <ToolButton
+            icon={Ruler}
+            label={intl.formatMessage(messages.calibrate)}
             isSelected={active}
             onChange={(on) => {
               // The drawing tools give the primary button back while the line is drawn.
               if (on) layer?.disarm();
               setActive(on);
             }}
-            className="px-2"
             data-guide="calibrate"
-          >
-            <Ruler aria-hidden className="size-4" />
-          </ToggleButton>
+          />
         </ToolbarGroup>
       )}
       {active && ends.length > 0 && (

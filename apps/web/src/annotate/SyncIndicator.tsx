@@ -22,6 +22,10 @@ const messages = defineMessages({
     id: "syncState.offline",
     defaultMessage: "Offline. Changes sync when back online.",
   },
+  server: {
+    id: "syncState.server",
+    defaultMessage: "The server is not responding. Changes are kept on this device and retried.",
+  },
   problem: { id: "syncState.problem", defaultMessage: "Some changes not synced." },
   conflicts: {
     id: "syncState.conflicts",
@@ -38,6 +42,7 @@ const icons: Record<SyncKind, LucideIcon> = {
   synced: CloudCheck,
   syncing: CloudUpload,
   offline: CloudOff,
+  server: CloudAlert,
   problem: CloudAlert,
 };
 
@@ -45,6 +50,7 @@ const shortMessages = defineMessages({
   synced: { id: "syncState.short.synced", defaultMessage: "All changes synced" },
   syncing: { id: "syncState.short.syncing", defaultMessage: "Saving…" },
   offline: { id: "syncState.short.offline", defaultMessage: "Offline (local)" },
+  server: { id: "syncState.short.server", defaultMessage: "Server not responding (local)" },
   problem: { id: "syncState.short.problem", defaultMessage: "Some changes not synced" },
 });
 
@@ -52,6 +58,7 @@ const dots: Record<SyncKind, string> = {
   synced: "bg-ash-600",
   syncing: "bg-fg-muted motion-safe:animate-pulse",
   offline: "bg-warn",
+  server: "bg-warn",
   problem: "bg-error",
 };
 
@@ -59,6 +66,7 @@ const tones: Record<SyncKind, string> = {
   synced: "text-ash-600",
   syncing: "text-fg-muted motion-safe:animate-pulse",
   offline: "text-warn-fg",
+  server: "text-warn-fg",
   problem: "text-error-fg",
 };
 

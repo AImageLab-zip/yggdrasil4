@@ -93,7 +93,7 @@ test("a forged author is flagged among the opinions and left out", async ({ page
 
   await opinions(page, honest);
   const item = page.locator('[data-guide="review-item"]');
-  await expect(item.getByRole("radio", { name: "High" })).toBeChecked();
+  await expect(item.locator('[data-guide="field-answer"]')).toHaveText("High");
   await expect(item.locator('[data-guide="annotation-author-unverified"]')).toHaveCount(0);
   await expect(item.locator('[data-guide="annotation-author-problem"]')).toHaveCount(0);
 
@@ -106,6 +106,6 @@ test("a forged author is flagged among the opinions and left out", async ({ page
     "Signature does not verify. Excluded from consensus and exports.",
   );
   // The content still shows; only its author is in doubt.
-  await expect(item.getByRole("radio", { name: "High" })).toBeChecked();
+  await expect(item.locator('[data-guide="field-answer"]')).toHaveText("High");
   await expectNoViolations(page);
 });

@@ -93,7 +93,7 @@ import {
   shapeKey,
   slotKey,
 } from "./session.ts";
-import { SHAPE_KIND_ICONS } from "./shapeKinds.ts";
+import { SHAPE_KIND_ICONS, toolMessages } from "./shapeKinds.ts";
 import type { WorkspaceShapes } from "./shapes.ts";
 import type { DraftSync } from "./sync.ts";
 import { TaskGuidelines } from "./TaskGuidelines.tsx";
@@ -169,23 +169,6 @@ const interpolated = defineMessage<{ count: number; from: number; to: number }>(
 
 const modeMessages = BRUSH_MODE_MESSAGES;
 
-const toolMessages = defineMessages({
-  point: { id: "tasks.tool.point", defaultMessage: "Point tool" },
-  box: { id: "tasks.tool.box", defaultMessage: "Box tool" },
-  polygon: { id: "tasks.tool.polygon", defaultMessage: "Polygon tool" },
-  line: { id: "tasks.tool.line", defaultMessage: "Line tool" },
-  polyline: { id: "tasks.tool.polyline", defaultMessage: "Polyline tool" },
-  angle: { id: "tasks.tool.angle", defaultMessage: "Angle tool" },
-  cobb: { id: "tasks.tool.cobb", defaultMessage: "Cobb angle tool" },
-  bidirectional: { id: "tasks.tool.bidirectional", defaultMessage: "Bidirectional tool" },
-  ellipse: { id: "tasks.tool.ellipse", defaultMessage: "Ellipse tool" },
-  freehand: { id: "tasks.tool.freehand", defaultMessage: "Freehand tool" },
-  probe: { id: "tasks.tool.probe", defaultMessage: "Probe tool" },
-  "oriented-box": { id: "tasks.tool.orientedBox", defaultMessage: "Oriented box tool" },
-  "mesh-region": { id: "tasks.tool.meshRegion", defaultMessage: "Mesh region brush" },
-  hole: { id: "tasks.tool.hole", defaultMessage: "Cut hole" },
-});
-
 /** The keys that arm each drawing tool (spec §12: keyboard shortcuts for every tool). */
 const labelShortcut = defineMessage<{ n: number; task: string }>({
   id: "tasks.labelShortcut",
@@ -247,7 +230,7 @@ export interface TaskPanelProps {
    * "Next item" at the foot of the panel in annotation mode, hidden while a next task comes first
    * (`TaskFooter`).
    */
-  nextItem?: (hidden: boolean, submits: boolean) => ReactNode;
+  nextItem?: (hidden: boolean, submits: boolean, missing: number) => ReactNode;
   /** One line at the foot of the panel in annotation mode: where the reader's work stands. */
   footerStatus?: ReactNode;
 }
@@ -1167,7 +1150,7 @@ export function TaskPanel({
     if (section.level === "series") {
       return [levelName.series, item.series?.meta.description].filter(Boolean).join(" · ");
     }
-    return assetIndex >= 0
+    return assetIndex >= 0 && assetList.length > 1
       ? intl.formatMessage(imageLabel, { n: assetIndex + 1, total: assetList.length })
       : levelName.asset;
   };
@@ -1222,8 +1205,14 @@ export function TaskPanel({
     const parent = parentFor(section);
     return parent && ((file: File) => attachFile(queryClient, project.id, parent, file));
   };
+  // Nothing to pick on a series of one image once it is the one shown.
+  const onlyImage = assetList.length === 1 && assetList[0]?.row.id === item.assetId;
   const imagePicker =
-    series && manifest && hasAssetTasks(manifest, series.modality) && assetList.length > 0 ? (
+    series &&
+    manifest &&
+    hasAssetTasks(manifest, series.modality) &&
+    assetList.length > 0 &&
+    !onlyImage ? (
       <Select
         label={intl.formatMessage(messages.image)}
         selectedKey={item.assetId ?? null}
@@ -1426,7 +1415,12 @@ export function TaskPanel({
         {drawing && (
           <TaskTools
             brush={brushTarget && { mode: labelmaps.tool ? labelmaps.brush.mode : null }}
-            onBrush={(mode) => brushShortcut(mode)?.run()}
+            // The toolbar's buttons choose a mode, radio-like: pressing the armed one keeps it
+            // (a label picked first arms the brush; Escape or the key puts it down).
+            onBrush={(mode) => {
+              if (labelmaps.tool && labelmaps.brush.mode === mode) return;
+              brushShortcut(mode)?.run();
+            }}
             interpolate={interpolates ? interpolate : null}
             shapeKinds={TOOL_KINDS.flatMap((kind) => {
               const target = toolTask(kind);
@@ -1493,7 +1487,9 @@ export function TaskPanel({
             current={page}
             onNext={turnTo}
             nextItem={
-              nextItem ? (hidden) => nextItem(hidden, submission === "explicit") : () => null
+              nextItem
+                ? (hidden, missing) => nextItem(hidden, submission === "explicit", missing)
+                : () => null
             }
             status={footerStatus}
           />

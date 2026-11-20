@@ -378,7 +378,7 @@ test("upload a video, step through its frames, draw at one frame per second, mar
     await viewer.hover();
     await page.keyboard.press("PageDown");
     await expectFrame(page, 20);
-    await field.getByRole("button", { name: "End Dissection here" }).click();
+    await field.locator('[data-guide="temporal-end"]').click();
     await expect(field.locator('[data-guide="temporal-interval-span"]')).toHaveText(
       "0:01.000 – 0:02.000 (frames 11–21)",
     );
@@ -1083,7 +1083,8 @@ test("a propagation's masks start the reader's on every frame at once", async ({
 
   await test.step("an address with a frame opens the video on it", async () => {
     // As a hard example of a video's frame links it from the statistics page.
-    await page.goto(`/projects/${project.id}/workspace?item=${series}&asset=${video.id}&frame=10`);
+    // The address counts frames from 1, as the player does: frame 11 is index 10.
+    await page.goto(`/projects/${project.id}/workspace?item=${series}&asset=${video.id}&frame=11`);
     await unlockHere(page);
     await viewerReady(page);
     await expectFrame(page, 10);

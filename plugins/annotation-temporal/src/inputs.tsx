@@ -183,6 +183,14 @@ export function IntervalInput(props: InputProps<TemporalIntervalBody, Labelled>)
       next.length > 0 ? { intervals: sortIntervals(next) as [TemporalInterval] } : undefined,
     );
   const canMark = !disabled && position !== null && chosen !== undefined;
+  // The interval just started, until its end is set: the main button ends it.
+  const [open, setOpen] = useState<{ label: string; start: number } | null>(null);
+  const openIndex = open
+    ? intervals.findIndex(
+        (item) => item.label === open.label && item.start === open.start && item.end === open.start,
+      )
+    : -1;
+  const openInterval = openIndex >= 0 ? intervals[openIndex] : undefined;
 
   return (
     <fieldset
@@ -204,22 +212,42 @@ export function IntervalInput(props: InputProps<TemporalIntervalBody, Labelled>)
             text={text}
           />
           <Where position={position} />
-          <Button
-            variant="secondary"
-            isDisabled={!canMark}
-            onPress={() => {
-              if (!position || !chosen) return;
-              const { frame, time } = position;
-              write([
-                ...intervals,
-                { label: chosen.id, start: frame, end: frame, startTime: time, endTime: time },
-              ]);
-            }}
-            data-guide="temporal-start"
-          >
-            <Plus aria-hidden className="size-4" />
-            {intl.formatMessage(messages.startHere)}
-          </Button>
+          {openInterval && position ? (
+            <Button
+              variant="primary"
+              isDisabled={disabled || position.frame === openInterval.start}
+              onPress={() => {
+                write(
+                  intervals.map((item, i) =>
+                    i === openIndex ? withEnd(item, "end", position) : item,
+                  ),
+                );
+                setOpen(null);
+              }}
+              data-guide="temporal-end"
+            >
+              <ArrowRightToLine aria-hidden className="size-4" />
+              {intl.formatMessage(rowMessages.setEnd, { label: nameOf(openInterval.label) })}
+            </Button>
+          ) : (
+            <Button
+              variant="secondary"
+              isDisabled={!canMark}
+              onPress={() => {
+                if (!position || !chosen) return;
+                const { frame, time } = position;
+                write([
+                  ...intervals,
+                  { label: chosen.id, start: frame, end: frame, startTime: time, endTime: time },
+                ]);
+                setOpen({ label: chosen.id, start: frame });
+              }}
+              data-guide="temporal-start"
+            >
+              <Plus aria-hidden className="size-4" />
+              {intl.formatMessage(messages.startHere)}
+            </Button>
+          )}
         </>
       )}
       {intervals.length === 0 ? (
@@ -234,8 +262,9 @@ export function IntervalInput(props: InputProps<TemporalIntervalBody, Labelled>)
               <li
                 // Intervals have no ID; their place in the sorted list names them.
                 key={`${interval.label}-${interval.start}-${interval.end}-${index}`}
-                className="flex flex-col gap-1 rounded-control border border-border p-2"
+                className={`flex flex-col gap-1 rounded-control border p-2 ${index === openIndex ? "border-ash-600" : "border-border"}`}
                 data-guide="temporal-interval"
+                data-open={index === openIndex || undefined}
               >
                 <div className="flex min-w-0 items-center gap-2 text-sm">
                   <Dot color={labels.get(interval.label)?.color} />
