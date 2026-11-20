@@ -126,7 +126,7 @@ test("uploads stub files through the ingest seam, resumes, and keeps real IDs lo
   // Files: grouped into patients and series by the ingest workers; the text file is not taken.
   await choose(page, "upload-choose-files", [...paths, notes]);
   await expect(page.locator('[data-guide="upload-scan"]')).toContainText(
-    "6 files: 3 series of 2 patients.",
+    "5 files, 1 left out: 3 series of 2 patients.",
   );
   await expect(
     page.locator('[data-guide="upload-rejected-reason"][data-reason="format"]'),

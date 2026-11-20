@@ -66,6 +66,8 @@ test.describe.configure({ mode: "serial" });
 
 let project: FreshProject;
 const patients: string[] = [];
+/** Each patient's series: Next item opens a patient-level item on its first series. */
+const seriesOf = new Map<string, string>();
 let reader: Account;
 
 test.beforeAll(async () => {
@@ -74,8 +76,9 @@ test.beforeAll(async () => {
   project = created.project;
   const siteId = created.sites.get("Modena") ?? "";
   for (const pseudonym of ["REP-001", "REP-002"]) {
-    const { patient } = await project.createSeries(siteId, pseudonym, "ct", "ygg.volume@1");
+    const { patient, series } = await project.createSeries(siteId, pseudonym, "ct", "ygg.volume@1");
     patients.push(patient);
+    seriesOf.set(patient, series);
   }
   reader = await Account.create(uniqueEmail("reader"));
   await project.admit(reader, "annotator");
@@ -112,13 +115,13 @@ test("an item comes back for a second reading that does not show the first", asy
   await grade(page).getByText("Low", { exact: true }).click();
   await confidence(page).getByText("Unsure", { exact: true }).click();
   await next(page);
-  await expect(page).toHaveURL(new RegExp(`item=${second}`));
+  await expect(page).toHaveURL(new RegExp(`item=${seriesOf.get(second)}`));
   await expect(option(page, "High")).not.toBeChecked();
   await grade(page).getByText("High", { exact: true }).click();
   await next(page);
 
   // The first patient again, unanswered: its first reading stays off screen.
-  await expect(page).toHaveURL(new RegExp(`item=${first}`));
+  await expect(page).toHaveURL(new RegExp(`item=${seriesOf.get(first)}`));
   await expect(grade(page)).toBeVisible({ timeout: 30_000 });
   await expect(option(page, "Low")).not.toBeChecked();
   await expect(option(page, "High")).not.toBeChecked();

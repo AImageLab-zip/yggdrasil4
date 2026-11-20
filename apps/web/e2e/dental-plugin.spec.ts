@@ -251,7 +251,7 @@ test("an upload shows the plugin's reason for a refused photo; photo series get 
   const chooser = page.waitForEvent("filechooser");
   await page.locator('[data-guide="upload-choose-folder"]').click();
   await (await chooser).setFiles(root);
-  await expect(page.locator('[data-guide="upload-scan"]')).toContainText("2 files");
+  await expect(page.locator('[data-guide="upload-scan"]')).toContainText("1 file, 1 left out");
   // The plugin's reason, not "could not be read".
   const refused = page.locator('[data-guide="upload-rejected-reason"][data-reason="plugin"]');
   await expect(refused).toContainText("names no intraoral view");
