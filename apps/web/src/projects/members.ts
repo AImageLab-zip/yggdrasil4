@@ -18,6 +18,26 @@ import type { KeyCandidate, Rotation, SignedByMe } from "../crypto/service.ts";
 import { allPages, invitationsQuery, projectKeysQuery, projectsQuery } from "./data.ts";
 
 export type Member = Schemas["MemberOut"];
+
+/** A member's name from their profile, or null until they give it. */
+export function memberName(member: Pick<Member, "givenName" | "familyName">): string | null {
+  const name = [member.givenName, member.familyName].filter(Boolean).join(" ").trim();
+  return name || null;
+}
+
+/** As `initials` takes it: the member's profile names and email (an empty name stays out). */
+export function memberProfile(member: Pick<Member, "givenName" | "familyName" | "email">) {
+  return {
+    email: member.email,
+    profile:
+      member.givenName || member.familyName
+        ? {
+            givenName: member.givenName ?? "",
+            familyName: member.familyName ?? "",
+          }
+        : null,
+  };
+}
 export type MemberFlags = Schemas["MemberFlags"];
 
 /** The built-in roles an admin assigns (spec §2). */

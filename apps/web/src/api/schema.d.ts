@@ -8661,7 +8661,15 @@ export interface components {
             createdAt: string;
             /** Email */
             email: string;
+            /** Familyname */
+            familyName: string | null;
             flags: components["schemas"]["MemberFlags"];
+            /**
+             * Givenname
+             * @description The account's profile names (spec §4), so admins see people rather than addresses; null
+             *     until the account gives its profile.
+             */
+            givenName: string | null;
             /**
              * Invitationid
              * @description The invitation that admitted or will admit the member; absent for the creator.

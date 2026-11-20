@@ -657,6 +657,10 @@ async def test_invitation_checks(
     assert response.status_code == 422 and problem_type(response) == "unknown-role"
     response, _ = await ring.invite("Someone@Example.org", advance=False)
     assert response.status_code == 422 and problem_type(response) == "record-rejected"
+    # A malformed address is the client's mistake, not a server error.
+    for malformed in ("not-an-email", "bad@@x.org", "a@b"):
+        response, _ = await ring.invite(malformed, advance=False)
+        assert response.status_code == 422 and problem_type(response) == "email-invalid"
     response, _ = await ring.invite(new_email(), advance=False, siteId=str(uuid.uuid7()))
     assert response.status_code == 422 and problem_type(response) == "unknown-site"
     response = await ring.admin.post(
@@ -668,12 +672,21 @@ async def test_invitation_checks(
     email = new_email()
     http, _ = await sign_in(email)
     await set_keys(http, Identity())
+    profile = {
+        "givenName": "Ada",
+        "familyName": "Lovelace",
+        "affiliation": "research",
+        "institution": "Modena",
+    }
+    assert (await http.put("/v1/me/profile", json=profile)).status_code == 200
     response, _ = await ring.invite(
         email, "annotator", flags={"canUpload": True}, siteId=site["id"]
     )
     assert response.status_code == 201, response.text
     member = response.json()
     assert member["state"] == "awaiting_key"
+    # Admins see the member's profile names (spec §4: profile names are plaintext).
+    assert (member["givenName"], member["familyName"]) == ("Ada", "Lovelace")
     assert member["siteId"] == site["id"]
     assert member["flags"] == {
         "canUpload": True,

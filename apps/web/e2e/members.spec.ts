@@ -41,7 +41,15 @@ const memberRow = (page: Page, email: string) =>
 /** The project's secret as a member's app decrypts it on the overview. */
 async function expectSecret(page: Page, project: FreshProject): Promise<void> {
   await page.getByRole("link", { name: project.title }).click();
+  const details = page.locator('[data-guide="project-details"]');
+  if (!(await details.evaluate((element) => (element as HTMLDetailsElement).open))) {
+    await details.locator("summary").click();
+  }
   const secret = page.locator('[data-guide="project-secret"]').filter({ hasText: "deid-uid" });
+  // Masked until shown: decrypted only then.
+  const show = secret.getByRole("button", { name: "Show" });
+  await expect(secret.getByRole("button", { name: /^(Show|Hide)$/ })).toBeVisible();
+  if (await show.isVisible()) await show.click();
   await expect(secret.locator("code")).toHaveText(project.secret);
 }
 
@@ -161,12 +169,12 @@ test("a changed key waits for the admin to confirm the safety code", async ({ br
   await expect(dialog).toBeHidden();
   await expect(row).toContainText("Has access");
   // The old keys still open the current project key: the app offers a rotation (R1-L3).
-  const rotate = admin.getByRole("dialog", { name: "Rotate the project key" });
+  const rotate = admin.getByRole("dialog", { name: "Renew the project key" });
   await expect(rotate).toContainText("Their old keys still open current data");
   await expectNoViolations(admin);
-  await rotate.getByRole("button", { name: "Rotate project key" }).click();
+  await rotate.getByRole("button", { name: "Renew project key" }).click();
   await expect(rotate).toBeHidden();
-  await expect(admin.getByText("Project key rotated")).toBeVisible();
+  await expect(admin.getByText("Project key renewed")).toBeVisible();
 
   // The same code stays at hand (Actions → Safety code), to read to the member, for instance
   // when their browser asks for it before resetting its trust in the project.
@@ -185,10 +193,10 @@ test("a changed key waits for the admin to confirm the safety code", async ({ br
   await expect(history.locator('[data-guide="key-change"]')).toHaveCount(2);
   await expectNoViolations(admin);
   await history.getByRole("button", { name: "Close" }).click();
-  // The project's access history lists both key epochs.
-  await admin.getByRole("tab", { name: "Access history" }).click();
+  // The project's key changes (their own page, linked from People) list both key epochs.
+  await admin.getByRole("link", { name: "Key changes", exact: true }).first().click();
   await expect(
-    admin.locator('[data-guide="key-changes"] [data-guide="key-change"][data-kind="epoch"]'),
+    admin.locator('[data-guide="key-changes-list"] [data-guide="key-change"][data-kind="epoch"]'),
   ).toHaveCount(2);
 
   await member.reload();
@@ -244,8 +252,8 @@ test("a member who starts over waits for the safety code; the other session and 
   await dialog.getByRole("button", { name: "Codes match: share key" }).click();
   await expect(dialog).toBeHidden();
   await expect(row).toContainText("Has access");
-  const rotate = admin.getByRole("dialog", { name: "Rotate the project key" });
-  await rotate.getByRole("button", { name: "Rotate project key" }).click();
+  const rotate = admin.getByRole("dialog", { name: "Renew the project key" });
+  await rotate.getByRole("button", { name: "Renew project key" }).click();
   await expect(rotate).toBeHidden();
 
   await phone.reload();
@@ -285,13 +293,13 @@ test("a removal rotates the key; the others still decrypt", async ({ browser }) 
   await actions(stayingEmail).click();
   await admin.getByRole("menuitem", { name: "Permissions and site" }).click();
   const access = admin.getByRole("dialog", { name: "Permissions and site" });
-  // Exporting is for admins only: no member flag grants it.
+  // Exporting is for admins only: no member flag grants it; a viewer's flags would add nothing.
   await expect(access.getByText("Can export")).toHaveCount(0);
-  await access.getByText("Can upload").click();
+  await expect(access.getByText("Can upload")).toHaveCount(0);
   await expectNoViolations(admin);
   await access.getByRole("button", { name: "Done" }).click();
   await expect(access).toBeHidden();
-  await expect(memberRow(admin, stayingEmail)).toContainText("Can upload");
+  await expect(memberRow(admin, stayingEmail)).toContainText("Read only");
 
   await memberRow(admin, leaving.email)
     .getByRole("button", { name: /^Actions for/ })
@@ -324,7 +332,8 @@ test("flags and site apply as they change and survive a reload; roles follow the
   test.setTimeout(120_000);
   const project = await FreshProject.create("inline-access");
   const member = await Account.create(uniqueEmail("inline-member"));
-  await project.admit(member, "viewer");
+  // Flags are an annotator's: an admin may do everything, a viewer only reads.
+  await project.admit(member, "annotator");
   ok(
     await project.admin.session.api.POST("/v1/projects/{project_id}/sites", {
       params: { path: { project_id: project.id } },
@@ -368,14 +377,15 @@ test("flags and site apply as they change and survive a reload; roles follow the
   const role = admin.getByRole("dialog", { name: "Change role" });
   await expect(role.getByRole("button", { name: "Save" })).toHaveCount(0);
   await role.getByRole("button", { name: /Role$/ }).click();
-  await admin.getByRole("option", { name: "Annotator" }).click();
-  await expect(row()).toContainText("Annotator");
+  await admin.getByRole("option", { name: "Viewer" }).click();
+  await expect(row()).toContainText("Viewer");
+  await expect(row()).toContainText("Read only");
   // A promotion to admin is confirmed in place first.
   await role.getByRole("button", { name: /Role$/ }).click();
   await admin.getByRole("option", { name: "Admin" }).click();
   const confirm = role.locator('[data-guide="role-confirm"]');
   await expect(confirm).toBeVisible();
-  await expect(row()).toContainText("Annotator");
+  await expect(row()).toContainText("Viewer");
   await expectNoViolations(admin);
   await confirm.getByRole("button", { name: "Make admin" }).click();
   await expect(row()).toContainText("Admin");

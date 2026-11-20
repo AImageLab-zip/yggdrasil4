@@ -86,10 +86,10 @@ describe("the projects list", () => {
     expect((await cards()).map((card) => within(card).getByRole("link").textContent)).toEqual([
       "Study 3",
     ]);
-    expect(screen.getByRole("status").textContent).toBe(`1 project of ${LIST_PAGE + 5} match`);
+    expect(screen.getByRole("status").textContent).toBe(`1 project of ${LIST_PAGE + 5} matches`);
     await user.clear(search);
     await user.type(search, "nothing like it");
-    expect(screen.getByText("No matches")).toBeTruthy();
+    expect(screen.getByText("No project matches “nothing like it”")).toBeTruthy();
   });
 
   test("sorting by a column, then the other way", async () => {
@@ -105,5 +105,10 @@ describe("the projects list", () => {
     );
     await user.click(screen.getByRole("button", { name: "Project" }));
     expect(await titles()).toEqual(["Study 2", "Study 1", "Study 0"]);
+    // A third click goes back to the server's order.
+    await user.click(screen.getByRole("button", { name: "Project" }));
+    expect(screen.getByRole("columnheader", { name: "Project" }).getAttribute("aria-sort")).toBe(
+      "none",
+    );
   });
 });

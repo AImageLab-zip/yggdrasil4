@@ -79,6 +79,9 @@ test("a seeded member opens the project and sees its decrypted texts and secret"
   await expect(page.locator('[data-guide="project-secret"]')).toBeHidden();
   await page.locator('[data-guide="project-details"] summary').click();
   const secret = page.locator('[data-guide="project-secret"]').filter({ hasText: "deid-uid" });
+  // Masked until shown.
+  await expect(secret.locator("code")).not.toHaveText(/[0-9a-f]{64}/);
+  await secret.getByRole("button", { name: "Show" }).click();
   await expect(secret.locator("code")).toHaveText(/^[0-9a-f]{64}$/);
   await expect(page.locator('[data-guide="log-status"]')).toContainText(
     /\d+ records verified\. Origin [0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4}\. Key version 1; 1 key held\./,
@@ -111,7 +114,8 @@ test("a pending invitee sees the invitation and no project data", async ({ page 
   const invitation = page.locator('[data-guide="invitation"]').filter({ hasText: SEED_TITLE });
   await expect(invitation).toContainText("Awaiting key");
   await expect(invitation).toContainText("Viewer");
-  await expect(page.getByText("No projects yet")).toBeVisible();
+  // With no project yet, the invitation is the page's main content, not "No projects yet".
+  await expect(page.getByText("No projects yet")).toHaveCount(0);
   await expect(page.locator('[data-guide="project-card"]')).toHaveCount(0);
   await expectNoViolations(page);
 

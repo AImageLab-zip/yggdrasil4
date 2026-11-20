@@ -22,6 +22,11 @@ const pageTours = defineMessages({
     defaultMessage:
       "About: the version, the licence, the exact source of this build, the terms of use and the privacy notice.",
   },
+  "guide.projects.needsYou": {
+    id: "guide.projects.needsYou",
+    defaultMessage:
+      "What waits for you across your projects, each with the page that deals with it. Invitations wait here too.",
+  },
   "guide.projects.list": {
     id: "guide.projects.list",
     defaultMessage: "The projects you are a member of. Open one to see its data and tasks.",
@@ -52,6 +57,11 @@ const pageTours = defineMessages({
     defaultMessage:
       "Status, your role and your site. E2E encrypted: only members' browsers hold the project key. Server encrypted: the server holds it too, for public data.",
   },
+  "guide.project.needs": {
+    id: "guide.project.needs",
+    defaultMessage:
+      "What waits for you in this project: people waiting for access, failed jobs, items ready for consensus, releases and your drafts. Shown only when something waits.",
+  },
   "guide.project.workspace": {
     id: "guide.project.workspace",
     defaultMessage: "The workspace: browse the patients, view their images and answer the tasks.",
@@ -64,51 +74,17 @@ const pageTours = defineMessages({
   "guide.project.pages": {
     id: "guide.project.pages",
     defaultMessage:
-      "The project's pages your role may open. The menu stays on every page of the project.",
+      "The project's pages your role may open, in the menu: Workspace, Upload, People, Processors, Statistics, Releases, Key changes and Settings. The menu stays on every page of the project.",
   },
   "guide.project.figures": {
     id: "guide.project.figures",
     defaultMessage:
-      "A figure per page at a glance: patients, active members, processors, exports, sealed snapshots and the manifest version. Each opens its page.",
+      "A figure per page at a glance: patients, active members, active processors, releases ready (and failed), sealed snapshots and the manifest version. Each opens its page.",
   },
   "guide.project.about": {
     id: "guide.project.about",
     defaultMessage:
       "The protocol and notes the admins wrote, and below them the keys and signed history this browser verified.",
-  },
-  "guide.project.details": {
-    id: "guide.project.details",
-    defaultMessage:
-      "The project's secrets and its signed history, as this browser decrypted and verified them.",
-  },
-  "guide.project.upload": {
-    id: "guide.project.upload",
-    defaultMessage:
-      "Upload: patients' files are de-identified and encrypted in this browser, then sent.",
-  },
-  "guide.project.setup": {
-    id: "guide.project.setup",
-    defaultMessage: "Set up the project: the manifest decides its modalities, tasks and guides.",
-  },
-  "guide.project.manifest": {
-    id: "guide.project.manifest",
-    defaultMessage: "The published manifest. Edit it to prepare the next version.",
-  },
-  "guide.project.members": {
-    id: "guide.project.members",
-    defaultMessage: "Members: invite people, change roles and share the project key.",
-  },
-  "guide.project.processors": {
-    id: "guide.project.processors",
-    defaultMessage: "Processors: external programs that run on the data, and their jobs.",
-  },
-  "guide.project.protocol": {
-    id: "guide.project.protocol",
-    defaultMessage: "The project's protocol and notes, decrypted in this browser.",
-  },
-  "guide.project.keyChanges": {
-    id: "guide.project.keyChanges",
-    defaultMessage: "Who holds the project key, as the signed history says, and the audit log.",
   },
   "guide.project.activation": {
     id: "guide.project.activation",
@@ -171,7 +147,7 @@ const pageTours = defineMessages({
   "guide.members.keyChanges": {
     id: "guide.members.keyChanges",
     defaultMessage:
-      "Access history: every key change in the signed history, with the admin who signed it. Check that each one was expected.",
+      "Key changes: every change of access in the signed history, with the admin who approved it, on its own page. Check that each one was expected.",
   },
   "guide.processors.views": {
     id: "guide.processors.views",
@@ -284,11 +260,6 @@ const pageTours = defineMessages({
     id: "guide.download.curl",
     defaultMessage: "On a server, download with curl: the command resumes an interrupted download.",
   },
-  "guide.project.releases": {
-    id: "guide.project.releases",
-    defaultMessage:
-      "Releases: download a chosen part of the data, freeze a version as a snapshot, and read what manifest edits archived.",
-  },
   "guide.project.readers": {
     id: "guide.project.readers",
     defaultMessage:
@@ -303,16 +274,6 @@ const pageTours = defineMessages({
     id: "guide.stats.tabs",
     defaultMessage:
       "The figures in tabs: the dataset, its labels and hard examples, agreement between readers, effort, and the methods text.",
-  },
-  "guide.project.statistics": {
-    id: "guide.project.statistics",
-    defaultMessage:
-      "Statistics: the dataset's figures, each task's progress and the agreement between annotators, computed in this browser.",
-  },
-  "guide.project.archive": {
-    id: "guide.project.archive",
-    defaultMessage:
-      "Archive: annotations and clinical form answers that manifest edits archived, still readable.",
   },
   "guide.export.source": {
     id: "guide.export.source",
@@ -1067,12 +1028,12 @@ const pageTours = defineMessages({
   "guide.whatsNew.migration": {
     id: "guide.whatsNew.migration",
     defaultMessage:
-      "New: a manifest edit can remove options, labels, tasks and form fields in use. Their annotations and answers are mapped to what stays or archived, and a project's Archive page shows the archived ones.",
+      "New: a manifest edit can remove options, labels, tasks and form fields in use. Their annotations and answers are mapped to what stays or archived, and the Archive tab of Releases shows the archived ones.",
   },
   "guide.whatsNew.snapshots": {
     id: "guide.whatsNew.snapshots",
     defaultMessage:
-      "New: admins freeze dataset releases as snapshots, with consensus applied, and export or compare them later on the project's Snapshots page.",
+      "New: admins freeze dataset releases as snapshots, with consensus applied, and export or compare them later in the Snapshots tab of Releases.",
   },
   "guide.whatsNew.signatures": {
     id: "guide.whatsNew.signatures",

@@ -1,5 +1,5 @@
 /** The People page's tabs, kept in the URL as `view` (the people table when absent). */
-export const PEOPLE_VIEWS = ["people", "readers", "requests", "history"] as const;
+export const PEOPLE_VIEWS = ["people", "readers", "requests"] as const;
 
 export type PeopleView = (typeof PEOPLE_VIEWS)[number];
 

@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { getRouteApi, Link } from "@tanstack/react-router";
 import { Badge, Button, buttonClasses, cn, EmptyState, Meter, TextField } from "@yggdrasil/ui";
 import {
   ArrowDown,
@@ -7,15 +7,9 @@ import {
   ArrowUpDown,
   ChevronDown,
   CircleCheck,
-  Download,
-  FilePen,
   FolderOpen,
   Hourglass,
-  KeyRound,
-  type LucideIcon,
-  Scale,
   Settings2,
-  TriangleAlert,
 } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { Button as AriaButton } from "react-aria-components";
@@ -37,22 +31,20 @@ import {
   filterProjects,
   hasData,
   LIST_PAGE,
+  nextSort,
   type ProjectSort,
   SEARCH_FROM,
+  sortOf,
+  sortParam,
   sortProjects,
 } from "../projects/home.ts";
-import {
-  canSetUp,
-  NEEDS_SHOWN,
-  type Need,
-  type NeedKind,
-  sortNeeds,
-  useNeeds,
-  weekAgo,
-} from "../projects/needs.ts";
+import { NeedItem } from "../projects/NeedItem.tsx";
+import { canSetUp, NEEDS_SHOWN, sortNeeds, useNeeds } from "../projects/needs.ts";
 import { EncryptionBadge, RoleName, SiteBadges, StatusBadge } from "../projects/ProjectBadges.tsx";
 import { ProjectBanner } from "../projects/ProjectBanner.tsx";
 import { progressQuery } from "../projects/progress.ts";
+
+const route = getRouteApi("/app/keys/");
 
 const messages = defineMessages({
   title: { id: "projects.title", defaultMessage: "Projects" },
@@ -69,17 +61,12 @@ const messages = defineMessages({
   listLabel: { id: "projects.listLabel", defaultMessage: "Your projects" },
   search: { id: "projects.search", defaultMessage: "Search projects" },
   searchPlaceholder: { id: "projects.searchPlaceholder", defaultMessage: "Title, slug or summary" },
-  noMatch: { id: "projects.noMatch", defaultMessage: "No matches" },
+  clearSearch: { id: "projects.clearSearch", defaultMessage: "Clear the search" },
   setUp: { id: "projects.setUp", defaultMessage: "Set up" },
   invitationsTitle: { id: "projects.invitationsTitle", defaultMessage: "Invitations" },
   needsYou: { id: "projects.needsYou", defaultMessage: "Needs you" },
   nothing: { id: "projects.nothing", defaultMessage: "Nothing waiting" },
-  needSetup: { id: "projects.need.setup", defaultMessage: "Setup unfinished" },
   needsList: { id: "projects.need.list", defaultMessage: "Waiting items" },
-  actionReview: { id: "projects.need.review", defaultMessage: "Review" },
-  actionOpen: { id: "projects.need.open", defaultMessage: "Open" },
-  actionDownload: { id: "projects.need.download", defaultMessage: "Download" },
-  actionContinue: { id: "projects.need.continue", defaultMessage: "Continue" },
   columnProject: { id: "projects.column.project", defaultMessage: "Project" },
   columnStatus: { id: "projects.column.status", defaultMessage: "Status" },
   columnRole: { id: "projects.column.role", defaultMessage: "Your role" },
@@ -94,18 +81,26 @@ const messages = defineMessages({
   },
   awaitingKeyText: {
     id: "projects.awaitingKeyShort",
-    defaultMessage: "Waiting for an admin to share the key. Admins were emailed.",
+    defaultMessage:
+      "Waiting for an admin to let you in; the admins were emailed. This page updates by itself.",
   },
   safetyCodes: {
     id: "projects.safetyCodes",
     defaultMessage: "If an admin calls, their safety code must match:",
   },
+  verifyByPhone: { id: "projects.verifyByPhone", defaultMessage: "Verify an admin by phone" },
+  waiting: { id: "projects.waiting", defaultMessage: "Waiting" },
 });
 
 const matching = defineMessage<{ count: number; total: number }>({
   id: "projects.matching",
   defaultMessage:
-    "{count, plural, =0 {No projects} one {# project} other {# projects}} of {total, number} match",
+    "{count, plural, one {# project of {total, number} matches} other {# projects of {total, number} match}}",
+});
+
+const noMatch = defineMessage<{ query: string }>({
+  id: "projects.noMatchQuery",
+  defaultMessage: "No project matches “{query}”",
 });
 
 const progressMessage = defineMessage<{ done: number; total: number }>({
@@ -113,36 +108,10 @@ const progressMessage = defineMessage<{ done: number; total: number }>({
   defaultMessage: "{done, number} of {total, number}",
 });
 
-const needKeys = defineMessage<{ count: number }>({
-  id: "projects.need.keys",
+const scannedMessage = defineMessage<{ scanned: number; total: number }>({
+  id: "projects.need.scanned",
   defaultMessage:
-    "{count, plural, one {# person waits for access} other {# people wait for access}}",
-});
-
-const needJobs = defineMessage<{ count: number }>({
-  id: "projects.need.jobs",
-  defaultMessage: "{count, plural, one {# failed job} other {# failed jobs}} this week",
-});
-
-const needConsensus = defineMessage<{ count: number }>({
-  id: "projects.need.consensus",
-  defaultMessage:
-    "{count, plural, one {# item ready for consensus} other {# items ready for consensus}}",
-});
-
-const needRelease = defineMessage<{ count: number }>({
-  id: "projects.need.release",
-  defaultMessage: "{count, plural, one {Release ready} other {# releases ready}}",
-});
-
-const needDrafts = defineMessage<{ count: number }>({
-  id: "projects.need.drafts",
-  defaultMessage: "{count, plural, one {# draft to finish} other {# drafts to finish}}",
-});
-
-const expiresOn = defineMessage<{ title: string; date: Date }>({
-  id: "projects.need.expires",
-  defaultMessage: "{title} · expires {date, date, medium}",
+    "Checked your {scanned, number} most recently changed projects of {total, number}.",
 });
 
 const moreNeeds = defineMessage<{ count: number }>({
@@ -221,11 +190,16 @@ function useInvitations() {
   return invitations;
 }
 
-function InvitationItem({ invitation }: { invitation: Invitation }) {
+function InvitationItem({ invitation, card = false }: { invitation: Invitation; card?: boolean }) {
   const awaiting = invitation.state === "awaiting_key";
   return (
     <li
-      className="flex flex-col gap-1.5 border-b border-line py-2.5 first:pt-0 last:border-0"
+      className={cn(
+        "flex flex-col gap-1.5",
+        card
+          ? "rounded-panel border border-line bg-surface p-4"
+          : "border-b border-line py-2.5 first:pt-0 last:border-0",
+      )}
       data-guide="invitation"
     >
       <div className="flex flex-wrap items-center gap-1.5">
@@ -242,8 +216,12 @@ function InvitationItem({ invitation }: { invitation: Invitation }) {
         <FormattedMessage {...(awaiting ? messages.awaitingKeyText : messages.invitedText)} />
       </p>
       {awaiting && invitation.admins.length > 0 && (
-        <>
-          <p className="text-xs text-fg-muted">
+        // The codes matter only when an admin calls: folded until then.
+        <details className="text-xs" data-guide="invitation-codes">
+          <summary className="cursor-pointer rounded-control text-fg-muted outline-none select-none hover:text-fg focus-visible:focus-ring">
+            <FormattedMessage {...messages.verifyByPhone} />
+          </summary>
+          <p className="mt-1 text-fg-muted">
             <FormattedMessage {...messages.safetyCodes} />
           </p>
           <ul className="flex flex-col gap-0.5">
@@ -251,117 +229,8 @@ function InvitationItem({ invitation }: { invitation: Invitation }) {
               <SafetyCode key={admin.keys.userId} projectId={invitation.projectId} admin={admin} />
             ))}
           </ul>
-        </>
+        </details>
       )}
-    </li>
-  );
-}
-
-const NEED_ICONS: Record<NeedKind, LucideIcon> = {
-  keys: KeyRound,
-  jobs: TriangleAlert,
-  consensus: Scale,
-  release: Download,
-  drafts: FilePen,
-  setup: Settings2,
-};
-
-const linkClasses = `${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`;
-
-/** The page a line's action opens, with its name. */
-function NeedAction({ need }: { need: Need }) {
-  const projectId = need.project.id;
-  switch (need.kind) {
-    case "keys":
-      return (
-        <Link to="/projects/$projectId/people" params={{ projectId }} className={linkClasses}>
-          <FormattedMessage {...messages.actionReview} />
-        </Link>
-      );
-    case "jobs":
-      return (
-        <Link
-          to="/projects/$projectId/processors"
-          params={{ projectId }}
-          search={{ view: "jobs", status: "failed", from: weekAgo().day }}
-          className={linkClasses}
-        >
-          <FormattedMessage {...messages.actionReview} />
-        </Link>
-      );
-    case "consensus":
-      return (
-        <Link
-          to="/projects/$projectId/workspace"
-          params={{ projectId }}
-          search={need.item ? { item: need.item } : {}}
-          className={linkClasses}
-        >
-          <FormattedMessage {...messages.actionOpen} />
-        </Link>
-      );
-    case "release":
-      return (
-        <Link to="/projects/$projectId/releases" params={{ projectId }} className={linkClasses}>
-          <FormattedMessage {...messages.actionDownload} />
-        </Link>
-      );
-    case "drafts":
-      return (
-        <Link to="/projects/$projectId/workspace" params={{ projectId }} className={linkClasses}>
-          <FormattedMessage {...messages.actionContinue} />
-        </Link>
-      );
-    case "setup":
-      return (
-        <Link
-          to="/projects/$projectId/setup"
-          params={{ projectId }}
-          className={linkClasses}
-          data-guide="needs-setup-continue"
-        >
-          <FormattedMessage {...messages.actionContinue} />
-        </Link>
-      );
-  }
-}
-
-function NeedItem({ need }: { need: Need }) {
-  const intl = useIntl();
-  const Icon = NEED_ICONS[need.kind];
-  const values = { count: need.count };
-  const text = {
-    keys: () => intl.formatMessage(needKeys, values),
-    jobs: () => intl.formatMessage(needJobs, values),
-    consensus: () => intl.formatMessage(needConsensus, values),
-    release: () => intl.formatMessage(needRelease, values),
-    drafts: () => intl.formatMessage(needDrafts, values),
-    setup: () => intl.formatMessage(messages.needSetup),
-  }[need.kind]();
-  const detail =
-    need.kind === "release" && need.expires
-      ? intl.formatMessage(expiresOn, { title: need.project.title, date: new Date(need.expires) })
-      : need.project.title;
-  return (
-    <li
-      className="flex items-center gap-3 border-b border-line py-2.5 last:border-0"
-      data-guide={need.kind === "setup" ? "needs-setup" : `needs-${need.kind}`}
-      data-project={need.project.id}
-    >
-      <Icon
-        aria-hidden
-        className={cn(
-          "size-4 shrink-0",
-          need.kind === "jobs" || need.kind === "keys" ? "text-warn-fg" : "text-fg-muted",
-        )}
-      />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-sm font-medium">{text}</span>
-        <span className="truncate text-xs text-fg-muted" title={detail}>
-          {detail}
-        </span>
-      </div>
-      <NeedAction need={need} />
     </li>
   );
 }
@@ -371,15 +240,29 @@ function NeedItem({ need }: { need: Need }) {
  * then one line per project and kind (`projects/needs.ts`), the first {@link NEEDS_SHOWN} until
  * "+N more".
  */
-function NeedsYou({ projects, className }: { projects: readonly Project[]; className?: string }) {
+function NeedsYou({
+  projects,
+  invitations,
+  showInvitations,
+  className,
+}: {
+  projects: readonly Project[];
+  invitations: ReturnType<typeof useInvitations>;
+  /** False when the main area lists them (no projects yet). */
+  showInvitations: boolean;
+  className?: string;
+}) {
   const intl = useIntl();
-  const invitations = useInvitations();
   const found = useNeeds(projects);
   const needs = useMemo(() => sortNeeds(found.needs, intl.locale), [found.needs, intl.locale]);
   const [all, setAll] = useState(false);
   const shown = all ? needs : needs.slice(0, NEEDS_SHOWN);
   const rest = needs.length - shown.length;
-  const count = (invitations.data?.length ?? 0) + needs.length;
+  const listed = showInvitations ? (invitations.data ?? []) : [];
+  // Only what the person can act on counts: an invitation awaiting its key waits for an admin.
+  const actionable = listed.filter((invitation) => invitation.state !== "awaiting_key");
+  const waiting = listed.filter((invitation) => invitation.state === "awaiting_key");
+  const count = actionable.length + needs.length;
   return (
     <section
       aria-labelledby="needs-you-title"
@@ -405,17 +288,23 @@ function NeedsYou({ projects, className }: { projects: readonly Project[]; class
           {errorMessage(intl, invitations.error)}
         </p>
       )}
-      {count === 0 && !invitations.isPending && !found.loading && (
+      {count === 0 && (invitations.isPending || found.loading) && (
+        <div aria-hidden className="flex flex-col gap-2" data-guide="needs-you-loading">
+          <span className="h-4 w-3/4 animate-pulse rounded-control bg-subtle motion-reduce:animate-none" />
+          <span className="h-4 w-1/2 animate-pulse rounded-control bg-subtle motion-reduce:animate-none" />
+        </div>
+      )}
+      {count === 0 && waiting.length === 0 && !invitations.isPending && !found.loading && (
         <p className="flex items-center gap-2 text-sm text-fg-muted" data-guide="needs-you-nothing">
           <CircleCheck aria-hidden className="size-4 shrink-0 text-ok-fg" />
           <FormattedMessage {...messages.nothing} />
         </p>
       )}
-      {count > 0 && (
+      {count + waiting.length > 0 && (
         <div className="-me-2 flex min-h-0 flex-col overflow-y-auto pe-2">
-          {!!invitations.data?.length && (
+          {actionable.length > 0 && (
             <ul aria-label={intl.formatMessage(messages.invitationsTitle)} data-guide="invitations">
-              {invitations.data.map((invitation) => (
+              {actionable.map((invitation) => (
                 <InvitationItem key={invitation.projectId} invitation={invitation} />
               ))}
             </ul>
@@ -437,6 +326,26 @@ function NeedsYou({ projects, className }: { projects: readonly Project[]; class
               <FormattedMessage {...moreNeeds} values={{ count: rest }} />
             </Button>
           )}
+          {found.scannedOf && (
+            <p className="mt-2 text-xs text-fg-muted" data-guide="needs-scanned">
+              {intl.formatMessage(scannedMessage, found.scannedOf)}
+            </p>
+          )}
+          {waiting.length > 0 && (
+            <>
+              <h3 className="mt-2 text-xs font-semibold text-fg-muted">
+                <FormattedMessage {...messages.waiting} />
+              </h3>
+              <ul
+                aria-label={intl.formatMessage(messages.waiting)}
+                data-guide="invitations-waiting"
+              >
+                {waiting.map((invitation) => (
+                  <InvitationItem key={invitation.projectId} invitation={invitation} />
+                ))}
+              </ul>
+            </>
+          )}
         </div>
       )}
     </section>
@@ -447,7 +356,27 @@ function NeedsYou({ projects, className }: { projects: readonly Project[]; class
 export function ProjectsPage() {
   usePageGuide(TOURS.projects, "projects");
   const intl = useIntl();
+  const search = route.useSearch();
+  const navigate = route.useNavigate();
+  const listState: ListState = {
+    query: search.q ?? "",
+    sort: sortOf(search.sort),
+    // Typing replaces the entry: Back leaves the page rather than undoing letters.
+    setQuery: (q) =>
+      void navigate({
+        search: (previous) => ({ ...previous, q: q || undefined }),
+        replace: true,
+      }),
+    setSort: (sort) =>
+      void navigate({
+        search: (previous) => ({ ...previous, sort: sort ? sortParam(sort) : undefined }),
+        replace: true,
+      }),
+  };
   const projects = useQuery(projectsQuery);
+  const invitations = useInvitations();
+  // With no project yet, invitations are the page's main content, not a side note.
+  const invitedOnly = projects.data?.length === 0 && !!invitations.data?.length;
   // Projects that left the list without being opened again forget their kept index here.
   const listed = projects.data?.map((project) => project.id).join(",");
   useEffect(() => {
@@ -475,7 +404,19 @@ export function ProjectsPage() {
               {errorMessage(intl, projects.error)}
             </p>
           )}
-          {projects.data?.length === 0 && (
+          {invitedOnly && (
+            <section className="flex flex-col gap-3" aria-labelledby="invitations-title">
+              <h2 id="invitations-title" className="text-sm font-semibold">
+                <FormattedMessage {...messages.invitationsTitle} />
+              </h2>
+              <ul className="flex flex-col gap-3" data-guide="invitations">
+                {invitations.data?.map((invitation) => (
+                  <InvitationItem key={invitation.projectId} invitation={invitation} card />
+                ))}
+              </ul>
+            </section>
+          )}
+          {projects.data?.length === 0 && !invitedOnly && !invitations.isPending && (
             <EmptyState
               icon={FolderOpen}
               title={<FormattedMessage {...messages.empty} />}
@@ -492,10 +433,12 @@ export function ProjectsPage() {
               data-guide="projects-empty"
             />
           )}
-          {!!projects.data?.length && <ProjectList projects={projects.data} />}
+          {!!projects.data?.length && <ProjectList projects={projects.data} state={listState} />}
         </div>
         <NeedsYou
           projects={projects.data ?? []}
+          invitations={invitations}
+          showInvitations={!invitedOnly}
           className="min-w-0 max-lg:order-first lg:max-h-full lg:self-start"
         />
       </div>
@@ -570,29 +513,44 @@ function SortHeader({
   );
 }
 
-/**
- * The user's projects as a table, sortable by title, status and role: a search over title, slug
- * and summary once the list is long enough to need one, and the first {@link LIST_PAGE} matches
- * with a "Show more" for the rest.
- */
-export function ProjectList({ projects }: { projects: readonly Project[] }) {
-  const intl = useIntl();
+/** The table's search and sort: in the URL on Home (`q`, `sort`), else held here. */
+export interface ListState {
+  readonly query: string;
+  readonly sort: ProjectSort | null;
+  readonly setQuery: (query: string) => void;
+  readonly setSort: (sort: ProjectSort | null) => void;
+}
+
+function useLocalListState(): ListState {
   const [query, setQuery] = useState("");
-  const [shown, setShown] = useState(LIST_PAGE);
   const [sort, setSort] = useState<ProjectSort | null>(null);
-  const searchable = projects.length >= SEARCH_FROM;
+  return { query, sort, setQuery, setSort };
+}
+
+/**
+ * The user's projects as a table, sortable by title, status and role (a third click goes back
+ * to the server's order): a search over title, slug and summary once the list is long enough to
+ * need one, and the first {@link LIST_PAGE} matches with a "Show more" for the rest.
+ */
+export function ProjectList({
+  projects,
+  state,
+}: {
+  projects: readonly Project[];
+  state?: ListState;
+}) {
+  const intl = useIntl();
+  const local = useLocalListState();
+  const { query, sort, setQuery, setSort } = state ?? local;
+  const [shown, setShown] = useState(LIST_PAGE);
+  const searchable = projects.length >= SEARCH_FROM || query !== "";
   const found = useMemo(() => {
     const matched = searchable ? filterProjects(projects, query) : [...projects];
     return sort ? sortProjects(matched, sort, intl.locale) : matched;
   }, [projects, query, searchable, sort, intl.locale]);
   const visible = found.slice(0, shown);
   const rest = found.length - visible.length;
-  const onSort = (column: ProjectSort["column"]) =>
-    setSort((current) =>
-      current?.column === column
-        ? { column, direction: current.direction === "ascending" ? "descending" : "ascending" }
-        : { column, direction: "ascending" },
-    );
+  const onSort = (column: ProjectSort["column"]) => setSort(nextSort(sort, column));
   return (
     <section className="flex min-h-0 flex-1 flex-col gap-3">
       {searchable && (
@@ -610,14 +568,20 @@ export function ProjectList({ projects }: { projects: readonly Project[] }) {
           />
           <p role="status" className="pb-2 text-xs text-fg-muted">
             {query.trim() &&
+              found.length > 0 &&
               intl.formatMessage(matching, { count: found.length, total: projects.length })}
           </p>
         </div>
       )}
       {found.length === 0 && (
-        <p className="text-sm text-fg-muted" data-guide="projects-no-match">
-          <FormattedMessage {...messages.noMatch} />
-        </p>
+        <div className="flex flex-wrap items-center gap-3" data-guide="projects-no-match">
+          <p className="text-sm text-fg-muted">
+            {intl.formatMessage(noMatch, { query: query.trim() })}
+          </p>
+          <Button variant="ghost" onPress={() => setQuery("")}>
+            <FormattedMessage {...messages.clearSearch} />
+          </Button>
+        </div>
       )}
       {found.length > 0 && (
         <div className="min-h-0 overflow-auto rounded-panel border border-line bg-surface">
@@ -680,7 +644,8 @@ function ProjectRow({ project }: { project: Project }) {
   const { membership } = project;
   return (
     <tr
-      className="border-b border-line align-middle last:border-0 hover:bg-subtle"
+      // The title's link covers the row (its ::after); the Set up link sits above it.
+      className="relative cursor-pointer border-b border-line align-middle last:border-0 hover:bg-subtle"
       data-guide="project-card"
     >
       <td className="px-3 py-2">
@@ -694,7 +659,7 @@ function ProjectRow({ project }: { project: Project }) {
             <Link
               to="/projects/$projectId"
               params={{ projectId: project.id }}
-              className="self-start rounded-control font-medium underline-offset-2 outline-none hover:underline focus-visible:focus-ring"
+              className="self-start rounded-control font-medium underline-offset-2 outline-none after:absolute after:inset-0 hover:underline focus-visible:focus-ring"
             >
               {project.title}
             </Link>
@@ -729,12 +694,12 @@ function ProjectRow({ project }: { project: Project }) {
       <td className="px-3 py-2 max-lg:hidden">
         <ProjectProgress project={project} />
       </td>
-      <td className="px-3 py-2 text-end">
+      <td className="w-px px-3 py-2 text-end whitespace-nowrap">
         {canSetUp(project) && (
           <Link
             to="/projects/$projectId/setup"
             params={{ projectId: project.id }}
-            className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
+            className={`${buttonClasses("secondary")} relative z-10 whitespace-nowrap hover:bg-subtle focus-visible:focus-ring`}
             data-guide="project-setup"
           >
             <Settings2 aria-hidden />

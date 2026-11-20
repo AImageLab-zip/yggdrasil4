@@ -11,6 +11,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import {
   Badge,
   Button,
@@ -40,11 +41,18 @@ import { useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { TaskAssignments } from "../annotate/Assignments.tsx";
 import { meQuery } from "../auth/session.ts";
+import { DateTime } from "../i18n/DateTime.tsx";
 import { type Project, type ProjectKeys, projectKeysQuery } from "../projects/data.ts";
 import { dismissJoinRequest, joinRequestsQuery } from "../projects/demo.tsx";
-import { KeyHistory } from "../projects/KeyHistory.tsx";
 import { KeyNotice } from "../projects/KeyNotice.tsx";
-import { autoAdmitQuery, keyReviewQuery, type Member, membersQuery } from "../projects/members.ts";
+import {
+  autoAdmitQuery,
+  keyReviewQuery,
+  type Member,
+  memberName,
+  memberProfile,
+  membersQuery,
+} from "../projects/members.ts";
 import { RoleName } from "../projects/ProjectBadges.tsx";
 import { initials } from "../shell/AccountMenu.tsx";
 import {
@@ -180,7 +188,20 @@ function SiteName({ projectId, member }: { projectId: string; member: Member }) 
   return <span>{site ?? <FormattedMessage {...messages.allSites} />}</span>;
 }
 
+/**
+ * What the member may do beyond their role: admins everything, viewers read only (whatever flags
+ * are stored), annotators their flags.
+ */
 function Permissions({ member }: { member: Member }) {
+  if (member.role === "admin" || member.role === "viewer") {
+    return (
+      <span className="text-fg-muted">
+        <FormattedMessage
+          {...(member.role === "admin" ? messages.everything : messages.readOnly)}
+        />
+      </span>
+    );
+  }
   const flags = FLAGS.filter((flag) => member.flags[flag]);
   if (flags.length === 0) {
     return (
@@ -203,6 +224,7 @@ function Permissions({ member }: { member: Member }) {
 function Person({ member, isMe }: { member: Member; isMe: boolean }) {
   const intl = useIntl();
   const pending = member.state === "invited";
+  const name = memberName(member);
   return (
     <span className="flex min-w-0 items-center gap-2.5">
       <span
@@ -212,10 +234,14 @@ function Person({ member, isMe }: { member: Member; isMe: boolean }) {
           pending ? "bg-subtle text-fg-muted" : "bg-ash-100 text-ash-800",
         )}
       >
-        {initials({ profile: null, email: member.email })}
+        {initials(memberProfile(member))}
       </span>
-      <span className="min-w-0 truncate font-medium" title={member.email}>
-        {member.email}
+      {/* The name from the profile, with the address below it; the address alone until then. */}
+      <span className="flex min-w-0 flex-col">
+        <span className="truncate font-medium" title={member.email}>
+          {name ?? member.email}
+        </span>
+        {name && <span className="truncate text-xs text-fg-muted">{member.email}</span>}
       </span>
       {isMe && <span className="shrink-0 text-fg-muted">{intl.formatMessage(messages.you)}</span>}
     </span>
@@ -322,7 +348,21 @@ export function PeopleBoard({
   const intl = useIntl();
   const { data: me } = useQuery(meQuery);
   const [dialog, setDialog] = useState<DialogState>(null);
-  const close = () => setDialog(null);
+  // The menu item that opened a dialog is gone with its menu: focus goes back to the row's actions
+  // button once the dialog has closed, not to the first row.
+  const close = () => {
+    const id = dialog?.member.userId;
+    setDialog(null);
+    if (!id) return;
+    requestAnimationFrame(() =>
+      setTimeout(() => {
+        const button = document.querySelector<HTMLElement>(
+          `[data-guide="member-actions"][data-member="${CSS.escape(id)}"]`,
+        );
+        button?.focus();
+      }, 0),
+    );
+  };
   const log = keys?.log;
   const inLog = (member: Member) => log?.alert === null && log.members.includes(member.userId);
   // React Aria caches rendered rows per item: rows carry what they show besides the member.
@@ -363,27 +403,35 @@ export function PeopleBoard({
               {intl.formatMessage(messages.person)}
             </Column>
             <Column>{intl.formatMessage(messages.role)}</Column>
-            <Column>{intl.formatMessage(messages.sites)}</Column>
-            <Column>{intl.formatMessage(messages.permissions)}</Column>
+            <Column className="max-xl:hidden">{intl.formatMessage(messages.sites)}</Column>
+            <Column className="max-xl:hidden">{intl.formatMessage(messages.permissions)}</Column>
             <Column>{intl.formatMessage(messages.access)}</Column>
-            <Column className="max-xl:hidden">{intl.formatMessage(messages.added)}</Column>
-            <Column className="w-12">
+            <Column className="max-2xl:hidden">{intl.formatMessage(messages.added)}</Column>
+            <Column className="sticky end-0 w-12 bg-surface">
               <span className="sr-only">{intl.formatMessage(messages.actions)}</span>
             </Column>
           </TableHeader>
           <TableBody items={rows} renderEmptyState={() => intl.formatMessage(messages.noMembers)}>
             {({ member, inLog, isMe }) => (
               <Row data-guide="member-row">
-                <Cell className="max-w-80 py-2 ps-4 align-middle">
+                <Cell className="max-w-64 py-2 ps-4 align-middle">
                   <Person member={member} isMe={isMe} />
                 </Cell>
-                <Cell className="py-2 align-middle whitespace-nowrap">
-                  <RoleName role={member.role} />
+                <Cell className="py-2 align-middle">
+                  <span className="whitespace-nowrap">
+                    <RoleName role={member.role} />
+                  </span>
+                  {/* Narrower, sites and permissions are a second line here, not columns. */}
+                  <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-fg-muted xl:hidden">
+                    <SiteName projectId={project.id} member={member} />
+                    <span aria-hidden>·</span>
+                    <Permissions member={member} />
+                  </span>
                 </Cell>
-                <Cell className="py-2 align-middle whitespace-nowrap">
+                <Cell className="py-2 align-middle whitespace-nowrap max-xl:hidden">
                   <SiteName projectId={project.id} member={member} />
                 </Cell>
-                <Cell className="py-2 align-middle">
+                <Cell className="py-2 align-middle max-xl:hidden">
                   <Permissions member={member} />
                 </Cell>
                 <Cell className="py-2 align-middle">
@@ -393,15 +441,17 @@ export function PeopleBoard({
                     onConfirm={(review) => setDialog({ kind: "confirm", member, review })}
                   />
                 </Cell>
-                <Cell className="py-2 align-middle whitespace-nowrap text-fg-muted max-xl:hidden">
-                  {intl.formatDate(member.createdAt, { dateStyle: "medium" })}
+                <Cell className="py-2 align-middle whitespace-nowrap text-fg-muted max-2xl:hidden">
+                  <DateTime value={member.createdAt} mode="date" />
                 </Cell>
-                <Cell className="py-2 pe-2 text-end align-middle">
+                {/* Always in reach: the row's actions stay at the end when the table scrolls. */}
+                <Cell className="sticky end-0 bg-surface py-2 pe-2 text-end align-middle">
                   <MenuTrigger>
                     <IconButton
                       icon={Ellipsis}
                       label={intl.formatMessage(actionsLabel, { email: member.email })}
                       data-guide="member-actions"
+                      data-member={member.userId}
                     />
                     <Menu placement="bottom end" onAction={(key) => onAction(member, String(key))}>
                       {inLog ? (
@@ -533,7 +583,7 @@ export function MembersPanel({ project }: { project: Project }) {
       {current && <PeopleBoard project={project} members={current} keys={keys.data} />}
       {project.demo && <JoinRequests projectId={projectId} />}
       {current && <TaskAssignments project={project} members={current} />}
-      <KeyChanges projectId={projectId} keys={keys.data} />
+      <KeyChanges projectId={projectId} />
     </>
   );
 }
@@ -605,7 +655,7 @@ export function JoinRequests({ projectId }: { projectId: string }) {
                 </Cell>
                 <Cell className="align-middle">{row.email}</Cell>
                 <Cell className="align-middle whitespace-nowrap">
-                  {intl.formatDate(row.requestedAt, { dateStyle: "medium" })}
+                  <DateTime value={row.requestedAt} mode="date" />
                 </Cell>
                 <Cell className="align-middle">
                   <div className="flex flex-wrap justify-end gap-1">
@@ -634,23 +684,22 @@ export function JoinRequests({ projectId }: { projectId: string }) {
   );
 }
 
-/** The project's key changes, with their signers. */
-export function KeyChanges({
-  projectId,
-  keys,
-}: {
-  projectId: string;
-  keys: ProjectKeys | undefined;
-}) {
+/** Where the project's key changes are: their own page, the one place that lists them. */
+export function KeyChanges({ projectId }: { projectId: string }) {
   const intl = useIntl();
-  const names = useNames(projectId, keys);
   return (
     <section className="flex flex-col gap-2" data-guide="key-changes">
       <h2 className="text-sm font-semibold">{intl.formatMessage(messages.changesTitle)}</h2>
       <p className="text-xs text-fg-muted">
         <FormattedMessage {...messages.changesText} />
       </p>
-      <KeyHistory projectId={projectId} names={names} />
+      <Link
+        to="/projects/$projectId/key-changes"
+        params={{ projectId }}
+        className="self-start rounded-control text-sm underline underline-offset-2 outline-none hover:text-fg focus-visible:focus-ring"
+      >
+        <FormattedMessage {...messages.openKeyChanges} />
+      </Link>
     </section>
   );
 }

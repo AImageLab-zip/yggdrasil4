@@ -18,6 +18,7 @@ import { RefreshCw, ShieldCheck, UserPlus } from "lucide-react";
 import { type FormEvent, type ReactNode, useRef, useState } from "react";
 import { Form } from "react-aria-components";
 import { FormattedMessage, useIntl } from "react-intl";
+import { meQuery } from "../auth/session.ts";
 import { KEYED, keyWorker } from "../crypto/keys.ts";
 import { errorMessage } from "../errors.ts";
 import { type ProjectKeys, sitesQuery } from "../projects/data.ts";
@@ -40,6 +41,7 @@ import {
 } from "../projects/members.ts";
 import { RoleName, roleMessages } from "../projects/ProjectBadges.tsx";
 import { toasts } from "../toasts.ts";
+import { normalizeEmail } from "./email.ts";
 import {
   type ConfirmReview,
   codeTextMessage,
@@ -51,10 +53,12 @@ import {
   invitedCountMessage,
   inviteFailedMessage,
   messages,
+  notEmailsMessage,
   promoteMessage,
   reasonMessages,
   removeMessage,
   removeOpenMessage,
+  removeSelfMessage,
   revokeMessage,
   rotateOfferMessage,
   sendInvitationsMessage,
@@ -113,9 +117,11 @@ function MemberDialog({
 export function FlagsField({
   value,
   onChange,
+  autoFocus,
 }: {
   value: MemberFlags;
   onChange: (flags: MemberFlags) => void;
+  autoFocus?: boolean;
 }) {
   const intl = useIntl();
   return (
@@ -126,8 +132,8 @@ export function FlagsField({
         onChange(Object.fromEntries(FLAGS.map((f) => [f, selected.includes(f)])) as MemberFlags)
       }
     >
-      {FLAGS.map((flag) => (
-        <Checkbox key={flag} value={flag}>
+      {FLAGS.map((flag, i) => (
+        <Checkbox key={flag} value={flag} autoFocus={autoFocus && i === 0}>
           <FormattedMessage {...flagMessages[flag]} />
         </Checkbox>
       ))}
@@ -141,10 +147,12 @@ export function SiteField({
   projectId,
   value,
   onChange,
+  autoFocus,
 }: {
   projectId: string;
   value: string | null;
   onChange: (siteId: string | null) => void;
+  autoFocus?: boolean;
 }) {
   const intl = useIntl();
   const sites = useSites(projectId);
@@ -154,6 +162,7 @@ export function SiteField({
       description={intl.formatMessage(messages.siteDescription)}
       value={value ?? ALL_SITES}
       onChange={(key) => onChange(key === ALL_SITES || key === null ? null : String(key))}
+      autoFocus={autoFocus}
     >
       <SelectItem id={ALL_SITES}>{intl.formatMessage(messages.allSites)}</SelectItem>
       {sites.map((site) => (
@@ -169,10 +178,12 @@ export function RoleField({
   value,
   onChange,
   description,
+  autoFocus,
 }: {
   value: string;
   onChange: (role: string) => void;
   description?: string;
+  autoFocus?: boolean;
 }) {
   const intl = useIntl();
   return (
@@ -181,6 +192,7 @@ export function RoleField({
       description={description}
       value={value}
       onChange={(key) => key !== null && onChange(String(key))}
+      autoFocus={autoFocus}
       isRequired
     >
       {ROLES.map((role) => (
@@ -193,7 +205,6 @@ export function RoleField({
 }
 
 /** An email address as the invite forms take it: something@somewhere, no spaces. */
-const EMAIL = /^[^\s@]+@[^\s@]+$/;
 
 /**
  * An invitation's scope: admins upload and run processors everywhere, so an admin is invited
@@ -202,9 +213,8 @@ const EMAIL = /^[^\s@]+@[^\s@]+$/;
 function scoped<T extends { role: string; flags: MemberFlags; siteId: string | null }>(
   invitation: T,
 ): T {
-  return invitation.role === "admin"
-    ? { ...invitation, flags: NO_FLAGS, siteId: null }
-    : invitation;
+  if (invitation.role === "admin") return { ...invitation, flags: NO_FLAGS, siteId: null };
+  return invitation.role === "annotator" ? invitation : { ...invitation, flags: NO_FLAGS };
 }
 
 export function InviteDialog({
@@ -246,12 +256,16 @@ export function InviteDialog({
     setRole("annotator");
     setFlags(NO_FLAGS);
     setSiteId(null);
+    setChecked(false);
     send.reset();
     setOpen(true);
   };
+  const [checked, setChecked] = useState(false);
+  const malformed = email.trim() !== "" && normalizeEmail(email) === null;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (EMAIL.test(email.trim())) send.mutate();
+    setChecked(true);
+    if (!malformed) send.mutate();
   };
   return (
     <>
@@ -271,17 +285,15 @@ export function InviteDialog({
           </p>
           <TextField
             label={intl.formatMessage(messages.email)}
-            type="email"
+            inputMode="email"
+            autoComplete="off"
+            spellCheck="false"
             value={email}
             onChange={setEmail}
+            onBlur={() => setChecked(true)}
+            isInvalid={checked && malformed}
+            errorMessage={intl.formatMessage(notEmailsMessage, { count: 1, emails: email.trim() })}
             isRequired
-            // The app's own words, in the app's language, instead of the browser's bubble.
-            validationBehavior="aria"
-            validate={(value) =>
-              value.trim() && !EMAIL.test(value.trim())
-                ? intl.formatMessage(messages.emailInvalid)
-                : null
-            }
             autoFocus
           />
           <RoleField
@@ -293,11 +305,9 @@ export function InviteDialog({
                 : undefined
             }
           />
+          {role === "annotator" && <FlagsField value={flags} onChange={setFlags} />}
           {role !== "admin" && (
-            <>
-              <FlagsField value={flags} onChange={setFlags} />
-              <SiteField projectId={projectId} value={siteId} onChange={setSiteId} />
-            </>
+            <SiteField projectId={projectId} value={siteId} onChange={setSiteId} />
           )}
           <Failure error={send.error} />
           <Actions onCancel={() => setOpen(false)}>
@@ -311,14 +321,21 @@ export function InviteDialog({
   );
 }
 
-/** The addresses typed into the invite form: separated by commas, semicolons or spaces. */
-export function parseEmails(text: string): string[] {
-  const seen = new Set<string>();
+/**
+ * The addresses typed into the invite form, separated by commas, semicolons or spaces: those the
+ * server accepts, normalized and without repeats, and the malformed ones as typed.
+ */
+export function parseEmails(text: string): { valid: string[]; invalid: string[] } {
+  const valid = new Set<string>();
+  const invalid = new Set<string>();
   for (const part of text.split(/[\s,;]+/)) {
-    const email = part.trim();
-    if (email) seen.add(email);
+    const typed = part.trim();
+    if (!typed) continue;
+    const email = normalizeEmail(typed);
+    if (email) valid.add(email);
+    else invalid.add(typed);
   }
-  return [...seen];
+  return { valid: [...valid], invalid: [...invalid] };
 }
 
 /**
@@ -342,7 +359,8 @@ export function InviteForm({
   const [flags, setFlags] = useState<MemberFlags>(NO_FLAGS);
   const [siteId, setSiteId] = useState<string | null>(null);
   const [failures, setFailures] = useState<readonly { email: string; error: unknown }[]>([]);
-  const emails = parseEmails(text);
+  const { valid: emails, invalid } = parseEmails(text);
+  const [checked, setChecked] = useState(false);
   const send = useMutation({
     mutationFn: async (addresses: readonly string[]) => {
       const failed: { email: string; error: unknown }[] = [];
@@ -374,7 +392,9 @@ export function InviteForm({
   });
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (emails.length > 0) send.mutate(emails);
+    setChecked(true);
+    // Nothing is signed while an address is malformed: the person fixes or removes it first.
+    if (invalid.length === 0 && emails.length > 0) send.mutate(emails);
   };
   return (
     <Form
@@ -388,6 +408,12 @@ export function InviteForm({
         description={intl.formatMessage(messages.emailsHelp)}
         value={text}
         onChange={setText}
+        onBlur={() => setChecked(true)}
+        isInvalid={checked && invalid.length > 0}
+        errorMessage={intl.formatMessage(notEmailsMessage, {
+          count: invalid.length,
+          emails: invalid.join(", "),
+        })}
         inputMode="email"
         autoComplete="off"
         spellCheck="false"
@@ -403,12 +429,8 @@ export function InviteForm({
             : undefined
         }
       />
-      {role !== "admin" && (
-        <>
-          <FlagsField value={flags} onChange={setFlags} />
-          <SiteField projectId={projectId} value={siteId} onChange={setSiteId} />
-        </>
-      )}
+      {role === "annotator" && <FlagsField value={flags} onChange={setFlags} />}
+      {role !== "admin" && <SiteField projectId={projectId} value={siteId} onChange={setSiteId} />}
       {failures.length > 0 && (
         <ul role="alert" className="flex flex-col gap-1 text-sm text-error-fg">
           {failures.map(({ email, error }) => (
@@ -497,7 +519,7 @@ export function RoleDialog({
       guide="role-dialog"
     >
       <p className="text-sm font-medium">{member.email}</p>
-      <RoleField value={asked ?? role} onChange={pick} />
+      <RoleField value={asked ?? role} onChange={pick} autoFocus />
       {asked !== null && (
         <div
           className="flex flex-col gap-2 rounded-control border border-warn/40 bg-warn/10 p-2"
@@ -590,11 +612,19 @@ export function AccessDialog({
       <p className="text-xs text-fg-muted">
         <FormattedMessage {...messages.applyText} />
       </p>
-      <FlagsField value={access.flags} onChange={(flags) => change({ ...access, flags })} />
+      {/* Admins may do everything and viewers only read: the flags are annotators'. */}
+      {member.role === "annotator" && (
+        <FlagsField
+          value={access.flags}
+          onChange={(flags) => change({ ...access, flags })}
+          autoFocus
+        />
+      )}
       <SiteField
         projectId={projectId}
         value={access.siteId}
         onChange={(siteId) => change({ ...access, siteId })}
+        autoFocus={member.role !== "annotator"}
       />
       <Failure error={apply.error} />
       <div className="flex justify-end">
@@ -623,6 +653,7 @@ export function RemoveDialog({
 }) {
   const intl = useIntl();
   const queryClient = useQueryClient();
+  const me = useQuery(meQuery);
   const confirm = useMutation({
     mutationFn: () => remove(queryClient, projectId, member),
     onSuccess: () =>
@@ -645,7 +676,13 @@ export function RemoveDialog({
     >
       <p className="text-sm">
         <FormattedMessage
-          {...(holdsKey ? (open ? removeOpenMessage : removeMessage) : revokeMessage)}
+          {...(!holdsKey
+            ? revokeMessage
+            : member.userId === me.data?.id
+              ? removeSelfMessage
+              : open
+                ? removeOpenMessage
+                : removeMessage)}
           values={{ email: member.email }}
         />
       </p>

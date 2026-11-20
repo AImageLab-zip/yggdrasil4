@@ -58,6 +58,10 @@ PENDING = (MembershipState.INVITED, MembershipState.AWAITING_KEY)
 class MemberOut(ApiModel):
     user_id: uuid.UUID
     email: str
+    given_name: str | None
+    """The account's profile names (spec §4), so admins see people rather than addresses; null
+    until the account gives its profile."""
+    family_name: str | None
     role: str
     state: MembershipState
     flags: MemberFlags
@@ -77,6 +81,8 @@ class MemberOut(ApiModel):
         return cls(
             user_id=user.id,
             email=user.email,
+            given_name=user.given_name,
+            family_name=user.family_name,
             role=membership.role,
             state=membership.state,
             flags=MemberFlags(**{flag.value: flag in flags for flag in Flag}),
@@ -279,11 +285,15 @@ async def invite(
     project the server admits an invitee who already has keys at once (specs/ygg1 1.11)."""
     project = access.project
     record = _record(body.record, project, auth.user, "invitation")
+    email = record.str_field("email")
+    try:
+        normalized = normalize_email(email)
+    except ValueError:
+        raise ProblemError(422, "email-invalid", "Not an email address.") from None
+    if normalized != email:
+        raise ProblemError(422, "record-rejected", "Sign the email address in normalized form.")
     state = await log.append(db, project, body.record, record)
     role = _role(record)
-    email = record.str_field("email")
-    if normalize_email(email) != email:
-        raise ProblemError(422, "record-rejected", "Sign the email address in normalized form.")
     await _check_site(db, project, body.site_id)
     seats = await db.scalar(
         select(func.count())

@@ -45,13 +45,18 @@ const languageMessage = defineMessage<{ language: string }>({
 });
 
 /** The account's name from its profile, or nothing before the welcome form gave one. */
-export function displayName(me: Pick<Me, "profile">): string | null {
+/** What names a person: an account's profile, or a member's profile names. */
+type Named = {
+  readonly profile?: Pick<NonNullable<Me["profile"]>, "givenName" | "familyName"> | null;
+};
+
+export function displayName(me: Named): string | null {
   const name = [me.profile?.givenName, me.profile?.familyName].filter(Boolean).join(" ").trim();
   return name || null;
 }
 
 /** Up to two initials: of the name, else of the email address. */
-export function initials(me: Pick<Me, "profile" | "email">): string {
+export function initials(me: Named & Pick<Me, "email">): string {
   const name = displayName(me);
   const words = name ? name.split(/\s+/) : [me.email.split("@")[0] ?? ""];
   const letters = words

@@ -197,6 +197,36 @@ describe("GuideHighlight", () => {
     expect(none).toHaveBeenCalledTimes(1);
   });
 
+  test("starts on Next with no Previous, and gives focus back to the opener", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <div>
+        <button type="button">Help</button>
+        <span data-guide="a">A</span>
+        <span data-guide="b">B</span>
+      </div>,
+    );
+    screen.getByRole("button", { name: "Help" }).focus();
+    const steps: GuideStep[] = [
+      { anchor: "a", body: ["First."] },
+      { anchor: "b", body: ["Second."] },
+    ];
+    rerender(
+      <div>
+        <button type="button">Help</button>
+        <span data-guide="a">A</span>
+        <span data-guide="b">B</span>
+        <GuideHighlight steps={steps} labels={LABELS} onClose={() => undefined} />
+      </div>,
+    );
+    const dialog = await screen.findByRole("dialog");
+    const previous = dialog.querySelector<HTMLElement>(".driver-popover-prev-btn");
+    expect(!previous || previous.style.display === "none").toBe(true);
+    await waitFor(() => expect(document.activeElement?.textContent).toContain("Next"));
+    await user.keyboard("{Escape}");
+    expect(document.activeElement?.textContent).toBe("Help");
+  });
+
   test("stops without reporting when it unmounts", async () => {
     const onClose = vi.fn();
     const { unmount } = render(

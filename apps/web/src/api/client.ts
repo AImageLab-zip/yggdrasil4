@@ -24,6 +24,8 @@ export class ApiError extends Error {
   readonly retryAfterSeconds: number | undefined;
   /** Per-member problems of a 422, with JSON pointers into the request body. */
   readonly errors: readonly Schemas["InvalidParam"][];
+  /** The server's request ID (`X-Request-ID`), to quote when reporting an unexpected error. */
+  readonly requestId: string | undefined;
 
   constructor(response: Response, problem: unknown) {
     const body = isProblem(problem) ? problem : undefined;
@@ -34,6 +36,7 @@ export class ApiError extends Error {
     const retryAfter = Number(response.headers.get("Retry-After"));
     this.retryAfterSeconds = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : undefined;
     this.errors = body?.errors ?? [];
+    this.requestId = response.headers.get("X-Request-ID") ?? undefined;
   }
 }
 

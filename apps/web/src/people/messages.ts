@@ -4,9 +4,10 @@ import type { Member, MemberFlags } from "../projects/members.ts";
 
 export const messages = defineMessages({
   title: { id: "members.title", defaultMessage: "People" },
-  notAdmin: {
-    id: "members.notAdmin",
-    defaultMessage: "Only admins open People",
+  adminsTitle: { id: "members.adminsTitle", defaultMessage: "Admins of this project" },
+  adminsText: {
+    id: "members.adminsText",
+    defaultMessage: "Admins manage access: ask one of them for a role, a site or upload rights.",
   },
   loading: { id: "members.loading", defaultMessage: "Loading members…" },
   invite: { id: "members.invite", defaultMessage: "Invite" },
@@ -29,19 +30,21 @@ export const messages = defineMessages({
   permissions: { id: "members.permissions", defaultMessage: "Permissions" },
   added: { id: "members.added", defaultMessage: "Added" },
   none: { id: "members.none", defaultMessage: "None" },
+  everything: { id: "members.permissions.everything", defaultMessage: "Everything" },
+  readOnly: { id: "members.permissions.readOnly", defaultMessage: "Read only" },
   invitePeople: { id: "members.invitePeople", defaultMessage: "Invite people" },
   views: { id: "members.views", defaultMessage: "People views" },
   viewPeople: { id: "members.view.people", defaultMessage: "People" },
   viewReaders: { id: "members.view.readers", defaultMessage: "Readers" },
   viewRequests: { id: "members.view.requests", defaultMessage: "Requests" },
-  viewHistory: { id: "members.view.history", defaultMessage: "Access history" },
+  keyChangesLink: { id: "members.keyChangesLink", defaultMessage: "Key changes" },
   readersNone: {
     id: "members.readers.none",
-    defaultMessage: "No task assigns readers.",
+    defaultMessage: "No task assigns readers. Assign them in Settings, Tasks.",
   },
   autoAccess: {
     id: "members.autoAccess",
-    defaultMessage: "Access is granted while an admin is online.",
+    defaultMessage: "Access is granted when an admin opens the app or this page.",
   },
   needsYouTitle: { id: "members.needsYou.title", defaultMessage: "Needs you" },
   needsYouText: {
@@ -96,8 +99,9 @@ export const messages = defineMessages({
   changesTitle: { id: "members.changesTitle", defaultMessage: "Key changes" },
   changesText: {
     id: "members.changesText",
-    defaultMessage: "Verified key changes and their signers.",
+    defaultMessage: "Who joined, left or changed role, as the signed history says.",
   },
+  openKeyChanges: { id: "members.openKeyChanges", defaultMessage: "Open key changes" },
   close: { id: "members.close", defaultMessage: "Close" },
   changeRole: { id: "members.changeRole", defaultMessage: "Change role" },
   editAccess: { id: "members.editAccess", defaultMessage: "Permissions and site" },
@@ -138,14 +142,14 @@ export const messages = defineMessages({
   roleSaved: { id: "members.roleSaved", defaultMessage: "Role changed" },
   promote: { id: "members.promote", defaultMessage: "Make admin" },
   demote: { id: "members.demote", defaultMessage: "Remove admin role" },
-  removed: { id: "members.removed", defaultMessage: "Removed; key rotated" },
+  removed: { id: "members.removed", defaultMessage: "Removed; key renewed" },
   removedOpen: { id: "members.removedOpen", defaultMessage: "Removed" },
   revoked: { id: "members.revoked", defaultMessage: "Invitation revoked" },
   keyShared: { id: "members.keyShared", defaultMessage: "Project key shared" },
-  rotateTitle: { id: "members.rotateTitle", defaultMessage: "Rotate the project key" },
-  rotate: { id: "members.rotate", defaultMessage: "Rotate project key" },
+  rotateTitle: { id: "members.rotateTitle", defaultMessage: "Renew the project key" },
+  rotate: { id: "members.rotate", defaultMessage: "Renew project key" },
   notNow: { id: "members.notNow", defaultMessage: "Not now" },
-  keyRotated: { id: "members.keyRotated", defaultMessage: "Project key rotated" },
+  keyRotated: { id: "members.keyRotated", defaultMessage: "Project key renewed" },
 });
 
 export const flagMessages = defineMessages({
@@ -190,7 +194,7 @@ export const reasonMessages: Record<ConfirmReview["reason"], MessageDescriptor> 
 export const rotateOfferMessage = defineMessage<{ email: string }>({
   id: "members.rotateOffer",
   defaultMessage:
-    "Key shared with {email}. Their old keys still open current data: rotate now if a device was lost.",
+    "Key shared with {email}. Their old keys still open current data: renew the key now if a device was lost.",
 });
 
 export const compareMessage = defineMessage<{ email: string }>({
@@ -219,12 +223,17 @@ export const shareWithMessage = defineMessage<{ email: string }>({
 export const removeMessage = defineMessage<{ email: string }>({
   id: "members.removeText",
   defaultMessage:
-    "{email} loses access; the key is rotated. Already-decrypted data stays with them.",
+    "{email} loses access; the project key is renewed. Copies they already opened or downloaded stay with them.",
 });
 
 export const removeOpenMessage = defineMessage<{ email: string }>({
   id: "members.removeOpenText",
-  defaultMessage: "{email} loses access. Open project: the key is not rotated.",
+  defaultMessage: "{email} loses access. Open project: the key is not renewed.",
+});
+
+export const removeSelfMessage = defineMessage<{ email: string }>({
+  id: "members.removeSelfText",
+  defaultMessage: "You leave the project and lose access to its data.",
 });
 
 export const revokeMessage = defineMessage<{ email: string }>({
@@ -277,6 +286,12 @@ export const invitedCountMessage = defineMessage<{ count: number }>({
 export const sendInvitationsMessage = defineMessage<{ count: number }>({
   id: "members.sendInvitations",
   defaultMessage: "{count, plural, one {Send invitation} other {Send # invitations}}",
+});
+
+export const notEmailsMessage = defineMessage<{ count: number; emails: string }>({
+  id: "members.notEmails",
+  defaultMessage:
+    "{count, plural, one {Not an email address} other {Not email addresses}}: {emails}",
 });
 
 export const inviteFailedMessage = defineMessage<{ email: string; error: string }>({
