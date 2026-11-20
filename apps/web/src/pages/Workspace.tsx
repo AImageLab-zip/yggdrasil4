@@ -374,6 +374,8 @@ function SeriesViewer({
     if (!query.data) return undefined;
     const rows = new Map(query.data.assets.map(({ row }) => [row.id, row]));
     const loader = assetLoader(projectId);
+    // Every image of the series is read: their URLs come in one call rather than one per slot.
+    loader.presign(query.data.assets.map(({ row }) => row.id));
     const assets = query.data.assets.map(({ row, meta }) => ({
       id: row.id,
       meta,

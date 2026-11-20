@@ -107,8 +107,9 @@ describe("AssetLoader whole-asset reads", () => {
     expect(await loader.read(row)).toEqual(plaintext);
     // Whole reads are not cached: the next one fetches its chunks again, by range and
     // without the digest check.
+    // The first whole read: one request for a container of one run, header included.
+    expect(requests).toEqual([`bytes=0-${stored.length - 1}`]);
     const whole = requests.length;
-    expect(requests).toContain(`bytes=${HEADER}-${stored.length - 1}`);
     expect(await loader.read(row)).toEqual(plaintext);
     expect(requests.slice(whole)).toEqual([`bytes=${HEADER}-${stored.length - 1}`]);
     // Range reads are cached, and whole reads use what they cached.
@@ -159,5 +160,21 @@ describe("AssetLoader whole-asset reads", () => {
     const loader = new AssetLoader("project", { runChunks: 1 });
 
     await expect(loader.read(rowFor(stored))).rejects.toThrow("a chunk failed its tag");
+  });
+});
+
+describe("AssetLoader download URLs", () => {
+  it("asks for a series' URLs in one call, and reads then use them", async () => {
+    const plaintext = Uint8Array.from({ length: 100 }, (_, i) => i);
+    const stored = container(plaintext);
+    serve(stored);
+    const row = rowFor(stored);
+    const loader = new AssetLoader("project");
+    const others = Array.from({ length: 40 }, (_, i) => `01a10000-0000-7000-8000-0000000001${i}`);
+    loader.presign([row.id, ...others]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(downloads).toHaveBeenCalledTimes(1);
+    expect(await loader.read(row)).toEqual(plaintext);
+    expect(downloads).toHaveBeenCalledTimes(1);
   });
 });
