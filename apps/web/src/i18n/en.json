@@ -4301,6 +4301,8 @@
   "wizard.processors.toolIn": "Use {output} ({type}) as a tool in",
   "wizard.processors.trigger": "Trigger",
   "wizard.processors.unpublished": "Processors are registered once the manifest that enables them is published.",
+  "wizard.removed": "{name} removed",
+  "wizard.removed.undo": "Undo",
   "wizard.review.admins": "Admins",
   "wizard.review.alsoChanged": "Also changed",
   "wizard.review.change.added": "Added",

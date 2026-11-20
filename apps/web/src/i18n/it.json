@@ -4301,6 +4301,8 @@
   "wizard.processors.toolIn": "Usa {output} ({type}) come strumento in",
   "wizard.processors.trigger": "Attivazione",
   "wizard.processors.unpublished": "I processori si registrano una volta pubblicato il manifest che li abilita.",
+  "wizard.removed": "Rimosso: {name}",
+  "wizard.removed.undo": "Annulla",
   "wizard.review.admins": "Amministratori",
   "wizard.review.alsoChanged": "Modificato anche",
   "wizard.review.change.added": "Aggiunto",

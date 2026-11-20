@@ -23,6 +23,7 @@ import { registry } from "../plugins.ts";
 import type { DraftProblem } from "./manifest.ts";
 import type { DraftField } from "./model.ts";
 import { ProblemList } from "./ProblemList.tsx";
+import { useUndoableRemoval } from "./removal.tsx";
 
 const messages = defineMessages({
   name: { id: "wizard.item.name", defaultMessage: "Name" },
@@ -251,6 +252,7 @@ export function ItemCard({
   children: ReactNode;
 }) {
   const intl = useIntl();
+  const removal = useUndoableRemoval();
   return (
     <li
       className="flex flex-col gap-3 rounded-panel border border-line p-4"
@@ -275,7 +277,7 @@ export function ItemCard({
         <IconButton
           icon={Trash2}
           label={intl.formatMessage(cardMessages.remove, { name: title })}
-          onPress={onRemove}
+          onPress={() => removal(title, onRemove)}
         />
       </div>
       {children}

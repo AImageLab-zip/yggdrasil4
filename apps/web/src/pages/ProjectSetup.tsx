@@ -52,6 +52,7 @@ import {
 import { ProcessorsStep } from "../wizard/ProcessorsStep.tsx";
 import { Failure, stepLabel, type WizardState } from "../wizard/parts.tsx";
 import { ReviewStep } from "../wizard/ReviewStep.tsx";
+import { RemovalUndo } from "../wizard/removal.tsx";
 import { StructureStep } from "../wizard/StructureStep.tsx";
 import { declarationsQuery, manifestQuery } from "../wizard/setup.ts";
 import {
@@ -639,7 +640,9 @@ function Wizard({ project, step }: { project: Project; step: StepId }) {
             {intl.formatMessage(stepLabel(step, wizard.readOnly))}
           </h2>
           {loaded ? (
-            <StepBody wizard={wizard} step={step} />
+            <RemovalUndo text={wizard.text} setText={wizard.setText}>
+              <StepBody wizard={wizard} step={step} />
+            </RemovalUndo>
           ) : (
             <p role="status" className="text-sm text-fg-muted">
               <FormattedMessage {...messages.loading} />
