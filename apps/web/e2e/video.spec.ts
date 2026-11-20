@@ -378,7 +378,7 @@ test("upload a video, step through its frames, draw at one frame per second, mar
     await viewer.hover();
     await page.keyboard.press("PageDown");
     await expectFrame(page, 20);
-    await field.getByRole("button", { name: "End Dissection here" }).click();
+    await field.locator('[data-guide="temporal-end"]').click();
     await expect(field.locator('[data-guide="temporal-interval-span"]')).toHaveText(
       "0:01.000 – 0:02.000 (frames 11–21)",
     );

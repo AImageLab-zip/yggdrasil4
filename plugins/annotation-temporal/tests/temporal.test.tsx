@@ -46,10 +46,14 @@ describe("intervals", () => {
       intervals: [{ label: "dissection", start: 4, end: 4, startTime: 0.4, endTime: 0.4 }],
     });
     media.seek(12);
-    await user.click(await screen.findByRole("button", { name: "End Dissection here" }));
+    // While the interval is open, the main button ends it (the row's icon does too).
+    const [end] = await screen.findAllByRole("button", { name: "End Dissection here" });
+    expect(end?.dataset.guide).toBe("temporal-end");
+    await user.click(end as HTMLElement);
     expect(onChange).toHaveBeenLastCalledWith({
       intervals: [{ label: "dissection", start: 4, end: 12, startTime: 0.4, endTime: 1.2 }],
     });
+    expect(screen.getByRole("button", { name: "Start an interval here" })).toBeTruthy();
     // An end before the start swaps them.
     media.seek(2);
     await user.click(await screen.findByRole("button", { name: "End Dissection here" }));
