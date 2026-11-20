@@ -125,7 +125,7 @@ Each annotation revision the export holds is one JSON document shaped as a W3C W
 
 With `tables-csv`, `tables-jsonl` or `tables-parquet`, part 1 holds a table per exported task of a classification, value, geometry, ontology, attachment or temporal type (`tables/tasks/{task id}`), a row per annotation in annotation ID order, and, when the manifest has a clinical form and patients are exported, `tables/clinical-form`, a row per exported patient. Each table is written once per format asked for, with the same columns in the same order and the same values:
 
-- **CSV** (RFC 4180, UTF-8, `\n` line ends, a header row): booleans are `true`/`false`, absent values empty fields, JSON values (coordinates) compact JSON text.
+- **CSV** (RFC 4180, UTF-8, `\n` line ends, a header row): booleans are `true`/`false`, absent values empty fields, JSON values (coordinates) compact JSON text. A text value that a spreadsheet would read as a formula (its first character after any spaces is `=`, `+`, `-`, `@`, a tab or a carriage return), or that starts with an apostrophe, is written with one more apostrophe in front, as the upload's patient-mapping file does: spreadsheets then show it as text. JSON Lines and Parquet keep the value as it is.
 - **JSON Lines**: one object per row with every column (absent values `null`; coordinates as arrays).
 - **Parquet** (zstd): columns typed `string`, `int64`, `double` or `bool`; JSON values as strings.
 
