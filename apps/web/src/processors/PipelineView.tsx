@@ -87,7 +87,7 @@ const messages = defineMessages({
     id: "processors.pipeline.emptyMember",
     defaultMessage: "No processors yet.",
   },
-  addInSetup: { id: "processors.pipeline.addInSetup", defaultMessage: "Add in the setup" },
+  addInSetup: { id: "processors.pipeline.addInSetup", defaultMessage: "Add in Settings" },
   attention: { id: "processors.pipeline.attention", defaultMessage: "Needs attention" },
   legendWrites: { id: "processors.pipeline.legendWrites", defaultMessage: "Starts or writes" },
   legendWaits: { id: "processors.pipeline.legendWaits", defaultMessage: "Waits for, reads" },

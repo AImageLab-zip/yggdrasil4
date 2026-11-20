@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hasChanges, manifestDiff } from "./diff.ts";
+import { hasChanges, manifestDiff, settingChanges } from "./diff.ts";
 import { editManifest } from "./manifest.ts";
 import { type Draft, readDraft } from "./model.ts";
 import { STARTER_TEMPLATES } from "./templates.ts";
@@ -75,4 +75,19 @@ describe("manifestDiff", () => {
 
 it("reads drafts with the model's defaults", () => {
   expect(readDraft(next(() => undefined)).tasks).toHaveLength(2);
+});
+
+describe("setting changes", () => {
+  it("lists each setting that differs, with both values", () => {
+    const before = JSON.stringify({ manifestVersion: 1, settings: { retentionMonths: 120 } });
+    const after = JSON.stringify({
+      manifestVersion: 2,
+      settings: { retentionMonths: 96, submission: "explicit" },
+    });
+    expect(settingChanges(before, after)).toEqual([
+      { key: "retentionMonths", before: 120, after: 96 },
+      { key: "submission", before: undefined, after: "explicit" },
+    ]);
+    expect(settingChanges(before, before)).toEqual([]);
+  });
 });

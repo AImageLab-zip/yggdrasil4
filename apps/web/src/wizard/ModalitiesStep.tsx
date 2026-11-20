@@ -15,6 +15,7 @@ import {
   SelectItem,
   TextField,
 } from "@yggdrasil/ui";
+import { layoutLabel } from "@yggdrasil/viewer-shell";
 import { Plus } from "lucide-react";
 import { useId, useState } from "react";
 import {
@@ -45,7 +46,7 @@ import {
   useDraft,
 } from "./model.ts";
 import { ProblemList } from "./ProblemList.tsx";
-import { ReadOnly, Section, type WizardState } from "./parts.tsx";
+import { HelpTip, ReadOnly, Section, type WizardState } from "./parts.tsx";
 import { WorkspacePreview } from "./preview/WorkspacePreview.tsx";
 
 const messages = defineMessages({
@@ -65,8 +66,8 @@ const messages = defineMessages({
   addSequence: { id: "wizard.modalities.addSequence", defaultMessage: "Add sequence" },
   formats: { id: "wizard.modalities.formats", defaultMessage: "Accepted formats" },
   formatsText: {
-    id: "wizard.modalities.formatsText",
-    defaultMessage: "None ticked: all of the plugin's formats.",
+    id: "wizard.modalities.formatsAll",
+    defaultMessage: "All ticked by default. Untick the formats this project does not take.",
   },
   profile: { id: "wizard.modalities.profile", defaultMessage: "De-identification profile" },
   options: { id: "wizard.modalities.options", defaultMessage: "De-identification options" },
@@ -75,6 +76,7 @@ const messages = defineMessages({
     defaultMessage: "Keep data the profile would remove; uploaders check cleaned text at review.",
   },
   layout: { id: "wizard.modalities.layout", defaultMessage: "Default layout" },
+  pluginTopic: { id: "wizard.modalities.pluginTopic", defaultMessage: "The plugin behind it" },
   hangingProtocol: {
     id: "wizard.modalities.hangingProtocol",
     defaultMessage: "Default hanging protocol",
@@ -92,6 +94,15 @@ const messages = defineMessages({
 const addMessage = defineMessage<{ name: string }>({
   id: "wizard.modalities.add",
   defaultMessage: "Add {name}",
+});
+
+/** The built-in volume plugin's hanging protocols' names; another plugin's show their IDs. */
+const protocolNames: Readonly<Record<string, MessageDescriptor>> = defineMessages({
+  single: { id: "wizard.modalities.protocol.single", defaultMessage: "One series" },
+  "t1-t1c-t2-flair": {
+    id: "wizard.modalities.protocol.brainMri",
+    defaultMessage: "T1, T1c, T2 and FLAIR side by side",
+  },
 });
 
 const pluginMessage = defineMessage<{ plugin: string }>({
@@ -258,6 +269,7 @@ function EntryFields({
               label={intl.formatMessage(messages.layout)}
               value={entry.layout}
               choices={layouts}
+              name={(id) => layoutLabel(intl, id)}
               onChange={(layout) =>
                 update((e) => {
                   if (layout === undefined) delete e.layout;
@@ -271,6 +283,10 @@ function EntryFields({
               label={intl.formatMessage(messages.hangingProtocol)}
               value={entry.hangingProtocol}
               choices={protocols}
+              name={(id) => {
+                const known = protocolNames[id];
+                return known ? intl.formatMessage(known) : id;
+              }}
               onChange={(protocol) =>
                 update((e) => {
                   if (protocol === undefined) delete e.hangingProtocol;
@@ -290,11 +306,14 @@ function OptionalIdSelect({
   label,
   value,
   choices,
+  name,
   onChange,
 }: {
   label: string;
   value: string | undefined;
   choices: readonly string[];
+  /** A choice's name for people. */
+  name: (id: string) => string;
   onChange: (value: string | undefined) => void;
 }) {
   const intl = useIntl();
@@ -308,7 +327,7 @@ function OptionalIdSelect({
       <SelectItem id={NOT_SET}>{intl.formatMessage(messages.notSet)}</SelectItem>
       {choices.map((choice) => (
         <SelectItem key={choice} id={choice}>
-          {choice}
+          {name(choice)}
         </SelectItem>
       ))}
     </Select>
@@ -366,9 +385,13 @@ function Entries({ wizard }: { wizard: WizardState }) {
                 pointer={`/modalities/${index}`}
                 problems={problemsAt(wizard.shown, `/modalities/${index}`)}
               >
-                <p className="font-mono text-xs text-fg-muted">
-                  {intl.formatMessage(pluginMessage, { plugin: entry.plugin })}
-                </p>
+                <span className="flex items-center gap-1 text-xs text-fg-muted">
+                  <HelpTip topic={intl.formatMessage(messages.pluginTopic)}>
+                    <span className="font-mono">
+                      {intl.formatMessage(pluginMessage, { plugin: entry.plugin })}
+                    </span>
+                  </HelpTip>
+                </span>
                 <div className="flex flex-wrap items-start gap-2">
                   <NameField
                     label={intl.formatMessage(messages.displayName)}

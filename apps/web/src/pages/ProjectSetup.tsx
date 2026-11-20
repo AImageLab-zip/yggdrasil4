@@ -32,6 +32,7 @@ import {
   ProjectUnavailable,
   projectUnavailable,
 } from "../projects/ProjectState.tsx";
+import { StatusNotice } from "../projects/StatusNotice.tsx";
 import { toasts } from "../toasts.ts";
 import { BasicsStep } from "../wizard/BasicsStep.tsx";
 import { manifestDiff } from "../wizard/diff.ts";
@@ -46,11 +47,13 @@ import {
   type DraftProblem,
   editManifest,
   emptyManifest,
+  parseManifest,
   stepOf,
 } from "../wizard/manifest.ts";
 import { ProcessorsStep } from "../wizard/ProcessorsStep.tsx";
-import { Failure, stepMessages, type WizardState } from "../wizard/parts.tsx";
+import { Failure, HelpTip, stepLabel, type WizardState } from "../wizard/parts.tsx";
 import { ReviewStep } from "../wizard/ReviewStep.tsx";
+import { RemovalUndo } from "../wizard/removal.tsx";
 import { StructureStep } from "../wizard/StructureStep.tsx";
 import { declarationsQuery, manifestQuery } from "../wizard/setup.ts";
 import {
@@ -92,6 +95,12 @@ const messages = defineMessages({
   discardFailed: {
     id: "projectSetup.discardFailed",
     defaultMessage: "The draft was not discarded",
+  },
+  draftChip: { id: "projectSetup.draftChip", defaultMessage: "Draft on this device" },
+  draftChipText: {
+    id: "projectSetup.draftChipText",
+    defaultMessage:
+      "The draft is kept encrypted in this browser only: the server, other admins and your other devices do not have it until you publish. Export it (the download button) to move it.",
   },
   draftHere: {
     id: "projectSetup.draftHere",
@@ -148,9 +157,9 @@ const toDoMessage = defineMessage<{ count: number }>({
   defaultMessage: "{count, plural, one {# to do} other {# to do}}",
 });
 
-const stepOfMessage = defineMessage<{ number: number; count: number; name: string }>({
-  id: "projectSetup.stepOf",
-  defaultMessage: "Step {number} of {count} · {name}",
+const partOfMessage = defineMessage<{ number: number; count: number; name: string }>({
+  id: "projectSetup.partOf",
+  defaultMessage: "Part {number} of {count} · {name}",
 });
 
 /** Whether a step's own work is finished. */
@@ -159,6 +168,16 @@ function isDone(step: StepId, wizard: WizardState): boolean {
   if (step === "members") return wizard.project.status === "active";
   if (step === "review") return wizard.readOnly;
   return false;
+}
+
+/** The steps whose list is still empty in the draft: no modality, no task. */
+function emptySteps(text: string): ReadonlySet<StepId> {
+  const manifest = parseManifest(text);
+  const empty = new Set<StepId>();
+  if (!Array.isArray(manifest?.modalities) || manifest.modalities.length === 0)
+    empty.add("modalities");
+  if (!Array.isArray(manifest?.tasks) || manifest.tasks.length === 0) empty.add("tasks");
+  return empty;
 }
 
 /** The number of problems a step's link counts (none in the published version). */
@@ -200,7 +219,9 @@ function StepLink({
       )}
       data-guide={`wizard-step-${step}`}
     >
-      <span className="min-w-0 flex-1 truncate">{intl.formatMessage(stepMessages[step])}</span>
+      <span className="min-w-0 flex-1 break-words">
+        {intl.formatMessage(stepLabel(step, wizard.readOnly))}
+      </span>
       {isDone(step, wizard) && (
         <Check aria-label={intl.formatMessage(messages.done)} className="size-4 text-ok-fg" />
       )}
@@ -218,6 +239,7 @@ function GroupNav({ wizard, current }: { wizard: WizardState; current: StepId })
   const intl = useIntl();
   const problemsOf = useStepProblems(wizard);
   const currentGroup = groupIndexOf(current);
+  const empty = emptySteps(wizard.text);
   return (
     <nav
       aria-label={intl.formatMessage(messages.steps)}
@@ -228,7 +250,9 @@ function GroupNav({ wizard, current }: { wizard: WizardState; current: StepId })
           const steps: readonly StepId[] = group.steps;
           const open = index === currentGroup;
           const todo = steps.reduce((sum, step) => sum + problemsOf(step), 0);
-          const passed = index < currentGroup && todo === 0;
+          // Ticked once passed with nothing to do and none of its steps left empty.
+          const passed =
+            index < currentGroup && todo === 0 && !steps.some((step) => empty.has(step));
           const { title, sub } = groupMessages[group.id];
           return (
             <li
@@ -344,7 +368,7 @@ function StepFooter({ projectId, step }: { projectId: string; step: StepId }) {
       )}
       <span className="hidden truncate text-sm text-fg-muted sm:inline">
         {groupId &&
-          intl.formatMessage(stepOfMessage, {
+          intl.formatMessage(partOfMessage, {
             number: group + 1,
             count: STEP_GROUPS.length,
             name: intl.formatMessage(groupMessages[groupId].title),
@@ -393,7 +417,7 @@ function writePanel(shown: boolean): void {
 }
 
 /** Settings' version state and its actions: edit, discard, publish. */
-function VersionActions({ wizard }: { wizard: WizardState }) {
+function VersionActions({ wizard, frozen }: { wizard: WizardState; frozen: boolean }) {
   const intl = useIntl();
   const version = wizard.project.manifestVersion ?? 0;
   const changes = useMemo(() => {
@@ -429,7 +453,7 @@ function VersionActions({ wizard }: { wizard: WizardState }) {
             {intl.formatMessage(publishLinkMessage, { version: version + 1 })}
           </Link>
         </>
-      ) : (
+      ) : frozen ? null : (
         <Button
           variant="primary"
           isDisabled={wizard.base === undefined}
@@ -466,7 +490,9 @@ function Wizard({ project, step }: { project: Project; step: StepId }) {
     problems: readonly DraftProblem[];
   } | null>(null);
   const stored = draft.data ?? null;
-  const editing = published && stored !== null;
+  // An archived project allows reads only (architecture §7): its settings open read-only.
+  const frozen = project.status === "archived";
+  const editing = published && stored !== null && !frozen;
   const readOnly = published && !editing;
   const base = published && opened.data ? opened.data.text : undefined;
   const text = stored
@@ -567,11 +593,20 @@ function Wizard({ project, step }: { project: Project; step: StepId }) {
             )}
           </h1>
           {!published && <StatusBadge status={project.status} />}
-          {/* Open or not is chosen with the key: nothing to show before it exists. */}
-          {project.epoch > 0 && <EncryptionBadge project={project} />}
+          <EncryptionBadge project={project} />
+          {(!published || editing) && (
+            <span className="flex shrink-0 items-center gap-1" data-guide="wizard-draft-here">
+              <Badge tone="warn">
+                <FormattedMessage {...messages.draftChip} />
+              </Badge>
+              <HelpTip topic={intl.formatMessage(messages.draftChip)}>
+                <FormattedMessage {...messages.draftChipText} />
+              </HelpTip>
+            </span>
+          )}
         </div>
         {!published && <div className="flex-1" />}
-        {loaded && published && <VersionActions wizard={wizard} />}
+        {loaded && published && <VersionActions wizard={wizard} frozen={frozen} />}
         {loaded && <TemplateActions wizard={wizard} />}
         {published && (
           <Tooltip content={intl.formatMessage(messages.showManifest)}>
@@ -603,6 +638,7 @@ function Wizard({ project, step }: { project: Project; step: StepId }) {
           </Link>
         )}
       </header>
+      <StatusNotice project={project} className="rounded-none border-x-0 border-t-0" />
       <Failure error={draft.error ?? publishedText.error ?? opened.error ?? declared.error} />
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         {published ? (
@@ -610,23 +646,29 @@ function Wizard({ project, step }: { project: Project; step: StepId }) {
         ) : (
           <GroupNav wizard={wizard} current={step} />
         )}
-        <main
-          className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-4 lg:px-6"
+        {/* The layout's <main> holds the page: the step is a section of it. */}
+        <section
+          aria-labelledby="wizard-step-title"
+          className="relative flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-4 lg:px-6"
           data-guide={`wizard-${step}`}
           onBlur={(event) => {
             const left = leftPointers(event.target, event.relatedTarget);
             if (left.size > 0) wizard.touch(left);
           }}
         >
-          <h2 className="text-lg font-semibold">{intl.formatMessage(stepMessages[step])}</h2>
+          <h2 id="wizard-step-title" className="text-lg font-semibold">
+            {intl.formatMessage(stepLabel(step, wizard.readOnly))}
+          </h2>
           {loaded ? (
-            <StepBody wizard={wizard} step={step} />
+            <RemovalUndo text={wizard.text} setText={wizard.setText}>
+              <StepBody wizard={wizard} step={step} />
+            </RemovalUndo>
           ) : (
             <p role="status" className="text-sm text-fg-muted">
               <FormattedMessage {...messages.loading} />
             </p>
           )}
-        </main>
+        </section>
         {panel && <ManifestPanel wizard={wizard} />}
       </div>
       {!published && <StepFooter projectId={project.id} step={step} />}

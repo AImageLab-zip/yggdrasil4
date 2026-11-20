@@ -10,7 +10,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import type { ModalityPlugin, ViewerData } from "@yggdrasil/plugin-api";
 import type { Manifest, ManifestModality } from "@yggdrasil/specs";
-import { cn, EmptyState, LoadProgressContext, Spinner } from "@yggdrasil/ui";
+import { buttonClasses, cn, EmptyState, LoadProgressContext, Spinner } from "@yggdrasil/ui";
 import {
   AssistLayerContext,
   COMPACT_QUERY,
@@ -112,6 +112,7 @@ import { isVisitor, type Project, projectQuery, sitesQuery } from "../projects/d
 import { DemoBanner } from "../projects/demo.tsx";
 import { usePublishedManifest } from "../projects/manifest.ts";
 import { ProjectForgotten } from "../projects/ProjectForgotten.tsx";
+import { StatusNotice } from "../projects/StatusNotice.tsx";
 import { AccountMenu } from "../shell/Layout.tsx";
 import { AdjudicateButton } from "../workspace/AdjudicateButton.tsx";
 import { DerivedFrom, useDerivedNames } from "../workspace/DerivedFrom.tsx";
@@ -149,6 +150,15 @@ const messages = defineMessages({
     id: "workspace.noImages",
     defaultMessage: "No images here. The tasks are in the task panel.",
   },
+  noData: {
+    id: "workspace.noData",
+    defaultMessage: "No data yet. The admins have not uploaded anything.",
+  },
+  noDataUpload: {
+    id: "workspace.noDataUpload",
+    defaultMessage: "No data yet. Upload the first patients to start.",
+  },
+  uploadData: { id: "workspace.uploadData", defaultMessage: "Upload data" },
   noViewer: {
     id: "workspace.noViewer",
     defaultMessage: "No viewer for this series.",
@@ -268,8 +278,11 @@ function ViewerArea({
   entries,
   volume,
   onVolume,
+  canUpload,
 }: {
   projectId: string;
+  /** The member may upload now: the empty project offers Upload. */
+  canUpload: boolean;
   index: ProjectIndex | undefined;
   /** The address' item, found or not. */
   item: string | undefined;
@@ -309,6 +322,28 @@ function ViewerArea({
         entries={entries}
         onOpenItem={onOpenItem}
       />
+    );
+  }
+  if (!series && index && index.patients.size === 0) {
+    // Nothing uploaded yet: say so, and where to upload for those who may.
+    return (
+      <div
+        className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center"
+        data-guide="workspace-empty"
+      >
+        <p role="status" className="max-w-sm text-sm text-fg-muted">
+          <FormattedMessage {...(canUpload ? messages.noDataUpload : messages.noData)} />
+        </p>
+        {canUpload && (
+          <Link
+            to="/projects/$projectId/upload"
+            params={{ projectId }}
+            className={`${buttonClasses("primary")} hover:bg-ash-700 focus-visible:focus-ring`}
+          >
+            <FormattedMessage {...messages.uploadData} />
+          </Link>
+        )}
+      </div>
     );
   }
   if (!series) {
@@ -1535,7 +1570,16 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                           }
                         />
                       }
-                      notice={visitor && <DemoBanner project={project} />}
+                      notice={
+                        visitor ? (
+                          <DemoBanner project={project} />
+                        ) : (
+                          <StatusNotice
+                            project={project}
+                            className="rounded-none border-x-0 border-t-0"
+                          />
+                        )
+                      }
                       // Focus mode keeps where the work stands on screen.
                       focusStatus={
                         canWrite &&
@@ -1637,6 +1681,10 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                     >
                       <ViewerArea
                         projectId={project.id}
+                        canUpload={
+                          project.status === "active" &&
+                          !!project.membership?.permissions.includes("data.upload")
+                        }
                         index={index.data}
                         item={item ?? lostItem ?? undefined}
                         onOpenItem={(id) => void navigate({ search: { item: id } })}

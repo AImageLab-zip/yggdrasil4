@@ -105,6 +105,18 @@ async def change_status(
             "status-transition",
             f"A superadmin cannot make a {project.status.value} project {to.value}.",
         )
+    # `shell → keyed → active` stay the keys' (architecture §4): an archive goes back to
+    # read-only, and from there to active, only if the project was active before.
+    if (
+        to is S.READ_ONLY
+        and project.status is S.ARCHIVED
+        and not await status.ever_active(db, [project.id])
+    ):
+        raise ProblemError(
+            409,
+            "status-transition",
+            "This project was never active: its admins activate it by finishing its setup.",
+        )
     await status.set_status(db, project, to, actor_id=auth.user.id, instance=True)
     await db.commit()
     return await admin_project(db, project_id)

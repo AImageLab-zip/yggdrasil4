@@ -45,6 +45,7 @@ const project = (
     title: id,
     status,
     updatedAt,
+    manifestVersion: 1,
     membership: permissions && { role: "admin", permissions },
   }) as unknown as Project;
 
@@ -179,6 +180,9 @@ describe("the other items", () => {
     expect(canSetUp(project("a", "shell", ["manifest.edit"]))).toBe(true);
     expect(canSetUp(project("b", "active", ["manifest.edit"]))).toBe(false);
     expect(canSetUp(project("c", "keyed", ["data.read"]))).toBe(false);
+    // Active before its first version (the key activated it): still set up in the wizard.
+    const unpublished = { ...project("d", "active", ["manifest.edit"]), manifestVersion: null };
+    expect(canSetUp(unpublished)).toBe(true);
   });
 
   it("starts the week at local midnight seven days ago", () => {

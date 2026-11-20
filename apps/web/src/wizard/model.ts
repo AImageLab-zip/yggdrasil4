@@ -242,6 +242,44 @@ export function freshId(base: string, used: Iterable<string>): string {
   return `${base}-${n}`;
 }
 
+/** An ID made from a name: ASCII letters and digits joined by dashes, at most 48 long. */
+export function slugOf(name: string): string {
+  return name
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48)
+    .replace(/-+$/, "");
+}
+
+/**
+ * The ID a new item takes when its name changes from `before` to `after`: it follows the name
+ * while it is still the counter ID it was given (`<counter>-<n>`) or the one an earlier name made;
+ * once the admin typed an ID of their own it stays. Undefined when the ID stays as it is.
+ */
+export function idFollowingName(
+  id: string,
+  before: string,
+  after: string,
+  counter: string,
+  used: Iterable<string>,
+): string | undefined {
+  const made = slugOf(before);
+  const automatic =
+    new RegExp(`^${counter}-\\d+$`).test(id) ||
+    (made !== "" && (id === made || new RegExp(`^${made}-\\d+$`).test(id)));
+  if (!automatic) return undefined;
+  const base = slugOf(after);
+  if (base === "") return undefined;
+  const next = freshId(
+    base,
+    [...used].filter((other) => other !== id),
+  );
+  return next === id ? undefined : next;
+}
+
 /** The old and new ID when `next` renames exactly one item of `previous` in place. */
 export function renamed(
   previous: readonly { id: string }[],

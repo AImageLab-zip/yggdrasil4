@@ -80,7 +80,7 @@ test("a shell becomes an active project with a signed first manifest", async ({ 
 
   // Declarations, then the key.
   await goToStep(page, "keys", "Declarations and keys");
-  const create = page.getByRole("button", { name: "Create the project key" });
+  const create = page.locator('[data-guide="project-key-create"]');
   await expect(create).toBeDisabled();
   // React Aria checkboxes: the label takes the click for the visually hidden input.
   for (const name of [/only properly anonymized data/, /nobody can recover the data/]) {
@@ -108,7 +108,7 @@ test("a shell becomes an active project with a signed first manifest", async ({ 
 
   // Members: a second admin, admitted by this admin's app once they have keys.
   await goToStep(page, "members", "Members");
-  await expect(page.locator('[data-guide="wizard-admin-count"]')).toContainText("1 admin");
+  await expect(page.locator('[data-guide="two-admins"]')).toContainText("(1 now)");
   const email = uniqueEmail("second-admin");
   await page.getByRole("button", { name: "Invite", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Invite a member" });
@@ -156,9 +156,9 @@ test("a shell becomes an active project with a signed first manifest", async ({ 
   await expectNoViolations(page);
   await page.getByRole("button", { name: "Publish version 1" }).click();
   await expect(page.locator('[data-guide="manifest-published"]')).toHaveText(
-    "Version 1 of the manifest is published and signed.",
+    "Version 1 is live, published and signed.",
   );
-  await expect(page.locator('[data-guide="project-active"]')).toBeVisible();
+  await expect(page.locator('[data-guide="manifest-next"]')).toBeVisible();
   const published = await page.request.get(`/v1/projects/${project.id}/manifests/1`);
   expect(((await published.json()) as { manifest: string }).manifest).toBe(expected);
 
@@ -186,7 +186,11 @@ test("a project made open before its key is open for good, and says so", async (
   await page.getByText(/Public data only: the server holds the key/).click();
   await expect(page.getByRole("radio", { name: open })).toBeChecked();
   await expectNoViolations(page);
-  await page.getByRole("button", { name: "Create the project key" }).click();
+  // The button names the outcome, and the server-held key is confirmed first.
+  await page.getByRole("button", { name: "Create a server-held key" }).click();
+  const confirm = page.getByRole("alertdialog", { name: "Server encrypted, for good?" });
+  await expectNoViolations(page);
+  await confirm.getByRole("button", { name: "Create a server-held key" }).click();
   await expect(page.locator('[data-guide="project-keyed"]')).toBeVisible();
   await expect(page.locator('[data-guide="project-open"]')).toContainText(
     "Not end-to-end encrypted",
@@ -237,7 +241,7 @@ test("the first version needs a site; ethics and tasks are warnings; upload expl
     await page.getByText(name).click();
   }
   await page.getByRole("button", { name: "Record declarations" }).click();
-  await page.getByRole("button", { name: "Create the project key" }).click();
+  await page.locator('[data-guide="project-key-create"]').click();
   await expect(page.locator('[data-guide="project-keyed"]')).toBeVisible();
 
   await goToStep(page, "review", "Review and publish");
@@ -424,9 +428,17 @@ test("an imported manifest validates and exports byte for byte", async ({ browse
     mimeType: "application/json",
     buffer: Buffer.from('{"manifestVersion": 1}'),
   });
-  await expect(page.getByRole("alert").filter({ hasText: "Not imported" })).toContainText(
-    "the file is not a valid manifest.",
-  );
+  const refusal = page.getByRole("alertdialog");
+  await expect(refusal).toContainText("Not imported: the file is not a valid manifest.");
+  await refusal.getByRole("button", { name: "Close" }).click();
+  // A file that is no manifest at all is named once, without a list of fields.
+  await fileInput.setInputFiles({
+    name: "other.json",
+    mimeType: "application/json",
+    buffer: Buffer.from('{"hello": "world"}'),
+  });
+  await expect(refusal).toHaveText(/this file is not a project manifest/);
+  await refusal.getByRole("button", { name: "Close" }).click();
 
   // Tabs, no final newline and non-ASCII text survive the round trip.
   const template = JSON.parse(templateText("dental-cbct")) as {
@@ -460,12 +472,24 @@ test("an imported manifest validates and exports byte for byte", async ({ browse
     mimeType: "application/yaml",
     buffer: Buffer.from(stringify(forms)),
   });
+  // It would replace a draft with content: asked first, and Undo is offered after.
+  const replace = page.getByRole("alertdialog", { name: "Replace the draft?" });
+  await replace.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.locator('[data-guide="manifest-json"]')).toHaveText(text);
+  await fileInput.setInputFiles({
+    name: "forms.yaml",
+    mimeType: "application/yaml",
+    buffer: Buffer.from(stringify(forms)),
+  });
+  await replace.getByRole("button", { name: "Replace" }).click();
   await expect
     .poll(async () =>
       JSON.parse((await page.locator('[data-guide="manifest-json"]').textContent()) ?? "null"),
     )
     .toEqual(forms);
   expect(parse((await exportAs(page, "YAML")).toString("utf8"))).toEqual(forms);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator('[data-guide="manifest-json"]')).toHaveText(text);
 });
 
 test("a shell shows its setup and members only; other pages say to finish setup first", async ({
@@ -482,9 +506,14 @@ test("a shell shows its setup and members only; other pages say to finish setup 
   }
   for (const path of ["export", "workspace", "upload", "statistics", "key-changes"]) {
     await page.goto(`/projects/${project.id}/${path}`);
-    await expect(page.getByRole("heading", { name: "Finish setup first" })).toBeVisible();
+    await expect(page.locator('[data-guide="setup-first"] h1')).toContainText("once");
+    await expect(page.locator('[data-guide="activation-checklist"]')).toBeVisible();
     await expect(page.getByText("log was not verified")).toHaveCount(0);
   }
+  await page.goto(`/projects/${project.id}/upload`);
+  await expect(
+    page.getByRole("heading", { name: "Upload opens once setup is finished" }),
+  ).toBeVisible();
   await page.getByRole("link", { name: "Set up the project" }).click();
   await expect(page.getByRole("heading", { name: `Set up ${project.title}` })).toBeVisible();
   await page.goto(`/projects/${project.id}/members`);

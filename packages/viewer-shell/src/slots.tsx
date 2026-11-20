@@ -10,7 +10,7 @@ import { Box, Grid2x2, Layers, LayoutPanelLeft, type LucideIcon, Square } from "
 import { type ReactNode, useId, useState } from "react";
 import { Group, ToggleButtonGroup } from "react-aria-components";
 import { createPortal } from "react-dom";
-import { defineMessages, useIntl } from "react-intl";
+import { defineMessages, type IntlShape, useIntl } from "react-intl";
 import { type ToolbarSection, useShell } from "./context.ts";
 import { useViewerCell } from "./hanging.tsx";
 import { ToolButton } from "./ToolButton.tsx";
@@ -35,6 +35,11 @@ const LAYOUT_ICONS: Record<keyof typeof layoutNames, LucideIcon> = {
   stack: Layers,
 };
 const isKnownLayout = (id: string): id is keyof typeof layoutNames => id in layoutNames;
+
+/** A layout's name for people: the known ones' names, another plugin's layout its ID. */
+export function layoutLabel(intl: IntlShape, id: string): string {
+  return isKnownLayout(id) ? intl.formatMessage(layoutNames[id]) : id;
+}
 
 export interface ToolbarGroupProps {
   /** Names the group for assistive technology (the toolbar shows no captions). */

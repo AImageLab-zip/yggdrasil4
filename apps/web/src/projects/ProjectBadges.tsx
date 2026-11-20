@@ -103,9 +103,11 @@ export function SiteBadges({ project }: { project: Project }) {
  * verified log's when this browser has replayed it and it says open. Both are stored encrypted;
  * an open project's key is also wrapped to the server's escrow key, hence "Server encrypted".
  */
-export function EncryptionBadge({ project }: { project: Pick<Project, "id" | "open"> }) {
+export function EncryptionBadge({ project }: { project: Pick<Project, "id" | "open" | "epoch"> }) {
   // Only what this browser already verified: never a fetch, so lists stay cheap.
   const keys = useQuery({ ...projectKeysQuery(project.id), enabled: false });
+  // Open or not is chosen with the key: nothing to claim before it exists.
+  if (project.epoch === 0) return null;
   const log = keys.data?.log;
   const open = project.open || (!!log && !log.alert && log.open);
   return open ? (

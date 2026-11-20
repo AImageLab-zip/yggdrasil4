@@ -37,6 +37,7 @@ import {
   WorkspaceLink,
 } from "../projects/ProjectHome.tsx";
 import { ProjectUnavailable, projectUnavailable } from "../projects/ProjectState.tsx";
+import { StatusNotice } from "../projects/StatusNotice.tsx";
 
 const route = getRouteApi("/app/keys/projects/$projectId");
 
@@ -359,6 +360,7 @@ export function ProjectPage() {
       <Header project={data}>
         <ProjectAction project={data} />
       </Header>
+      <StatusNotice project={data} />
       <SetUpNote project={data} />
       <ActivationChecklist project={data} />
       <KeyNotice projectId={projectId} keys={keys.data} />

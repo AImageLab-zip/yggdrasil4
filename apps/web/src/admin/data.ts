@@ -191,7 +191,7 @@ export function actorQuery(actorId: string) {
 export type StatusAction = "read-only" | "active" | "archived" | "suspended" | "resume";
 
 export function statusActions(
-  project: Pick<AdminProject, "status" | "resumeStatus">,
+  project: Pick<AdminProject, "status" | "resumeStatus" | "wasActive">,
 ): StatusAction[] {
   switch (project.status) {
     case "shell":
@@ -202,7 +202,8 @@ export function statusActions(
     case "read-only":
       return ["active", "archived", "suspended"];
     case "archived":
-      return ["read-only", "suspended"];
+      // A project that was never active goes back only through its admins' setup.
+      return project.wasActive ? ["active", "read-only", "suspended"] : ["suspended"];
     case "suspended":
       return project.resumeStatus ? ["resume"] : [];
   }
@@ -215,18 +216,26 @@ function refresh(queryClient: QueryClient): Promise<void> {
 
 export async function setStatus(
   queryClient: QueryClient,
-  project: Pick<AdminProject, "id" | "resumeStatus">,
+  project: Pick<AdminProject, "id" | "resumeStatus" | "status">,
   action: StatusAction,
 ): Promise<void> {
   const status = action === "resume" ? project.resumeStatus : action;
   if (!status) throw new Error("This project has no status to resume.");
-  unwrap(
-    await api.POST("/v1/admin/projects/{project_id}/status", {
-      params: { path: { project_id: project.id } },
-      body: { status },
-    }),
-  );
-  await refresh(queryClient);
+  const post = async (to: Schemas["ProjectStatus"]) =>
+    unwrap(
+      await api.POST("/v1/admin/projects/{project_id}/status", {
+        params: { path: { project_id: project.id } },
+        body: { status: to },
+      }),
+    );
+  try {
+    // The server makes a project active only from read-only (`ygg_api.instance.actions`): an archive is
+    // restored through it, both steps in the chains.
+    if (status === "active" && project.status === "archived") await post("read-only");
+    await post(status);
+  } finally {
+    await refresh(queryClient);
+  }
 }
 
 export async function updateQuotas(

@@ -120,6 +120,25 @@ export function manifestDiff(published: string, draft: string): ManifestDiff {
   return { modalities, tasks, other, reordered };
 }
 
+/** One setting the draft changes: its key, and the values before and after (absent: unset). */
+export interface SettingChange {
+  readonly key: string;
+  readonly before: unknown;
+  readonly after: unknown;
+}
+
+/** The settings (`settings.*`) whose value differs between the two texts, in key order. */
+export function settingChanges(published: string, draft: string): SettingChange[] {
+  const before = parseManifest(published)?.settings;
+  const after = parseManifest(draft)?.settings;
+  const old = isHolder(before) ? before : {};
+  const next = isHolder(after) ? after : {};
+  const keys = [...new Set([...Object.keys(old), ...Object.keys(next)])].sort();
+  return keys
+    .filter((key) => stable(old[key]) !== stable(next[key]))
+    .map((key) => ({ key, before: old[key], after: next[key] }));
+}
+
 /** Whether the draft changes anything but its version number. */
 export function hasChanges(published: string, draft: string): boolean {
   const before = parseManifest(published) ?? {};

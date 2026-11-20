@@ -139,6 +139,19 @@ const messages = defineMessages({
     id: "errors.network",
     defaultMessage: "Server unreachable. Check the connection.",
   },
+  alreadyMember: {
+    id: "errors.alreadyMember",
+    defaultMessage: "Already a member or invited.",
+  },
+  memberQuota: {
+    id: "errors.memberQuota",
+    defaultMessage: "The project has no seat left. Ask the operator to raise its member limit.",
+  },
+  siteNameTaken: { id: "errors.siteNameTaken", defaultMessage: "Another site has this name." },
+  siteInUse: {
+    id: "errors.siteInUse",
+    defaultMessage: "Members or data still refer to this site.",
+  },
 });
 
 const rateLimitedMessage = defineMessage<{ minutes: number }>({
@@ -242,6 +255,14 @@ export function errorMessage(intl: IntlShape, error: unknown): string {
         return intl.formatMessage(messages.requestClosed);
       case "own-account":
         return intl.formatMessage(messages.ownAccount);
+      case "already-member":
+        return intl.formatMessage(messages.alreadyMember);
+      case "member-quota":
+        return intl.formatMessage(messages.memberQuota);
+      case "site-name-taken":
+        return intl.formatMessage(messages.siteNameTaken);
+      case "site-in-use":
+        return intl.formatMessage(messages.siteInUse);
       case "catalog-duplicate":
         return intl.formatMessage(catalogMessages.duplicate);
       case "catalog-withdrawn":

@@ -192,6 +192,21 @@ export function RoleField({
   );
 }
 
+/** An email address as the invite forms take it: something@somewhere, no spaces. */
+const EMAIL = /^[^\s@]+@[^\s@]+$/;
+
+/**
+ * An invitation's scope: admins upload and run processors everywhere, so an admin is invited
+ * with no permission flags and no site, whatever the form held before the role was chosen.
+ */
+function scoped<T extends { role: string; flags: MemberFlags; siteId: string | null }>(
+  invitation: T,
+): T {
+  return invitation.role === "admin"
+    ? { ...invitation, flags: NO_FLAGS, siteId: null }
+    : invitation;
+}
+
 export function InviteDialog({
   projectId,
   initialEmail = "",
@@ -215,7 +230,7 @@ export function InviteDialog({
   const [flags, setFlags] = useState<MemberFlags>(NO_FLAGS);
   const [siteId, setSiteId] = useState<string | null>(null);
   const send = useMutation({
-    mutationFn: () => invite(queryClient, projectId, { email, role, flags, siteId }),
+    mutationFn: () => invite(queryClient, projectId, scoped({ email, role, flags, siteId })),
     onSuccess: async () => {
       toasts.add({ title: intl.formatMessage(messages.invited), tone: "ok" }, { timeout: 5000 });
       setOpen(false);
@@ -236,7 +251,7 @@ export function InviteDialog({
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    send.mutate();
+    if (EMAIL.test(email.trim())) send.mutate();
   };
   return (
     <>
@@ -260,6 +275,13 @@ export function InviteDialog({
             value={email}
             onChange={setEmail}
             isRequired
+            // The app's own words, in the app's language, instead of the browser's bubble.
+            validationBehavior="aria"
+            validate={(value) =>
+              value.trim() && !EMAIL.test(value.trim())
+                ? intl.formatMessage(messages.emailInvalid)
+                : null
+            }
             autoFocus
           />
           <RoleField
@@ -271,8 +293,12 @@ export function InviteDialog({
                 : undefined
             }
           />
-          <FlagsField value={flags} onChange={setFlags} />
-          <SiteField projectId={projectId} value={siteId} onChange={setSiteId} />
+          {role !== "admin" && (
+            <>
+              <FlagsField value={flags} onChange={setFlags} />
+              <SiteField projectId={projectId} value={siteId} onChange={setSiteId} />
+            </>
+          )}
           <Failure error={send.error} />
           <Actions onCancel={() => setOpen(false)}>
             <Button type="submit" variant="primary" isPending={send.isPending}>
@@ -322,7 +348,7 @@ export function InviteForm({
       const failed: { email: string; error: unknown }[] = [];
       for (const email of addresses) {
         try {
-          await invite(queryClient, projectId, { email, role, flags, siteId });
+          await invite(queryClient, projectId, scoped({ email, role, flags, siteId }));
         } catch (error) {
           failed.push({ email, error });
         }
@@ -377,8 +403,12 @@ export function InviteForm({
             : undefined
         }
       />
-      <FlagsField value={flags} onChange={setFlags} />
-      <SiteField projectId={projectId} value={siteId} onChange={setSiteId} />
+      {role !== "admin" && (
+        <>
+          <FlagsField value={flags} onChange={setFlags} />
+          <SiteField projectId={projectId} value={siteId} onChange={setSiteId} />
+        </>
+      )}
       {failures.length > 0 && (
         <ul role="alert" className="flex flex-col gap-1 text-sm text-error-fg">
           {failures.map(({ email, error }) => (

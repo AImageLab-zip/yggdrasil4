@@ -30,6 +30,7 @@ import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-
 import { ApiError, api, type Schemas, unwrap } from "../api/client.ts";
 import { useAutosave } from "../autosave.ts";
 import { keyWorker, toBase64 } from "../crypto/keys.ts";
+import { errorMessage } from "../errors.ts";
 import {
   asText,
   type EncryptedText,
@@ -41,7 +42,7 @@ import {
 import { BannerEditor } from "./BannerEditor.tsx";
 import { BasicsAutosave, type BasicsBackend, type FieldState } from "./basics.ts";
 import { editManifest, parseManifest } from "./manifest.ts";
-import { Failure, Notice, Section, type WizardState } from "./parts.tsx";
+import { Failure, GoToStep, Notice, Section, type WizardState } from "./parts.tsx";
 
 const messages = defineMessages({
   publicTitle: { id: "wizard.basics.publicTitle", defaultMessage: "Public details" },
@@ -94,8 +95,12 @@ const messages = defineMessages({
   },
   retention: { id: "wizard.basics.retention", defaultMessage: "Retention period (months)" },
   retentionText: {
-    id: "wizard.basics.retentionText",
-    defaultMessage: "After the project ends",
+    id: "wizard.basics.retentionMonths",
+    defaultMessage: "After the project ends. Whole months, 1 to 1200.",
+  },
+  retentionRange: {
+    id: "wizard.basics.retentionRange",
+    defaultMessage: "Enter whole months from 1 to 1200.",
   },
   ethics: { id: "wizard.basics.ethics", defaultMessage: "Ethics approval reference" },
   submissionTitle: { id: "wizard.basics.submissionTitle", defaultMessage: "Submission" },
@@ -279,6 +284,8 @@ function PublicDetails({ project, store }: { project: Project; store: BasicsAuto
         onChange={(value) => store.change("title", value)}
         isDisabled={!title}
         isRequired
+        // The autosave state says why an empty title is not saved: no browser bubble too.
+        validationBehavior="aria"
         maxLength={200}
       />
       <TextArea
@@ -393,6 +400,7 @@ function PrivateDetails({ project, store }: { project: Project; store: BasicsAut
       ) : (
         <Notice>
           <FormattedMessage {...messages.privateLater} />
+          <GoToStep step="keys" />
         </Notice>
       )}
     </Section>
@@ -462,22 +470,34 @@ function Sites({ project }: { project: Project }) {
         <TextField
           label={intl.formatMessage(messages.siteName)}
           value={name}
-          onChange={setName}
+          onChange={(value) => {
+            setName(value);
+            add.reset();
+          }}
           maxLength={200}
           className="min-w-48 flex-1"
+          // A name in use is a field error, not a failure.
+          isInvalid={add.isError}
+          errorMessage={add.isError ? errorMessage(intl, add.error) : undefined}
         />
-        <Button type="submit" isPending={add.isPending}>
+        <Button type="submit" isPending={add.isPending} isDisabled={!name.trim()}>
           <Plus aria-hidden />
           <FormattedMessage {...messages.addSite} />
         </Button>
       </Form>
-      <Failure error={add.error} />
     </Section>
   );
 }
 
+/** Retention is whole months, 1 to 1200 (the manifest schema's range). */
+function validRetention(value: number): boolean {
+  return Number.isInteger(value) && value >= 1 && value <= 1200;
+}
+
 function Settings({ wizard }: { wizard: WizardState }) {
   const intl = useIntl();
+  // A retention typed outside the range, shown with its error and not written to the draft.
+  const [typedRetention, setTypedRetention] = useState<number | null>(null);
   const manifest = parseManifest(wizard.text);
   const settings = (manifest?.settings ?? {}) as Record<string, unknown>;
   const retention =
@@ -512,13 +532,18 @@ function Settings({ wizard }: { wizard: WizardState }) {
         <NumberField
           label={intl.formatMessage(messages.retention)}
           description={intl.formatMessage(messages.retentionText)}
-          value={retention}
-          onChange={(value) =>
-            setSetting("retentionMonths", Number.isNaN(value) ? undefined : value)
-          }
-          minValue={1}
-          maxValue={1200}
-          step={1}
+          value={typedRetention ?? retention}
+          onChange={(value) => {
+            // Out of range or not whole: kept as typed with an error, never changed silently.
+            if (!Number.isNaN(value) && !validRetention(value)) {
+              setTypedRetention(value);
+              return;
+            }
+            setTypedRetention(null);
+            setSetting("retentionMonths", Number.isNaN(value) ? undefined : value);
+          }}
+          isInvalid={typedRetention !== null}
+          errorMessage={intl.formatMessage(messages.retentionRange)}
           isDisabled={wizard.readOnly}
         />
         <TextField

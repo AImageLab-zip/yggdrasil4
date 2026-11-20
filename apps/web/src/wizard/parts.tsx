@@ -1,4 +1,5 @@
 /** Pieces the wizard's steps share: the wizard state, sections, failures and step names. */
+import { Link, useParams } from "@tanstack/react-router";
 import { Popover, PopoverTrigger, Tooltip } from "@yggdrasil/ui";
 import { CircleHelp } from "lucide-react";
 import type { ReactNode } from "react";
@@ -69,6 +70,38 @@ export const stepMessages = defineMessages({
   guides: { id: "wizard.step.guides", defaultMessage: "Guides" },
   review: { id: "wizard.step.review", defaultMessage: "Review and publish" },
 }) satisfies Record<StepId, MessageDescriptor>;
+
+const summaryMessage = defineMessage({ id: "wizard.step.summary", defaultMessage: "Summary" });
+
+/** A step's name: in Settings with nothing being edited, the last one is the version's summary. */
+export function stepLabel(step: StepId, readOnly: boolean): MessageDescriptor {
+  return readOnly && step === "review" ? summaryMessage : stepMessages[step];
+}
+
+/** A link to another step, for a note that says what that step must do first. */
+export function GoToStep({ step }: { step: StepId }) {
+  const intl = useIntl();
+  const { projectId } = useParams({ strict: false }) as { projectId?: string };
+  if (!projectId) return null;
+  return (
+    <>
+      {" "}
+      <Link
+        to="/projects/$projectId/setup"
+        params={{ projectId }}
+        search={{ step }}
+        className="rounded-control underline outline-none focus-visible:focus-ring"
+      >
+        {intl.formatMessage(goToMessage, { step: intl.formatMessage(stepMessages[step]) })}
+      </Link>
+    </>
+  );
+}
+
+const goToMessage = defineMessage<{ step: string }>({
+  id: "wizard.goToStep",
+  defaultMessage: "Go to {step}",
+});
 
 export function Failure({ error }: { error: unknown }) {
   const intl = useIntl();

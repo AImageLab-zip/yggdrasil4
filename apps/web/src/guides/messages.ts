@@ -113,7 +113,7 @@ const pageTours = defineMessages({
   "guide.project.activation": {
     id: "guide.project.activation",
     defaultMessage:
-      "What the project still needs before it is active, each with the setup step that does it. It goes away once two admins hold the project key, or once the key exists in an open project.",
+      "What the setup still needs, each with the step that does it. It goes away once the project is active and its first version is published.",
   },
   "guide.project.logAlert": {
     id: "guide.project.logAlert",
@@ -195,7 +195,7 @@ const pageTours = defineMessages({
   "guide.processors.pipelineEmpty": {
     id: "guide.processors.pipelineEmpty",
     defaultMessage:
-      "No processor yet: add one in the setup, from the catalog or from a descriptor file, then register it.",
+      "No processor yet: add one in Settings, from the catalog or from a descriptor file, then register it.",
   },
   "guide.processors.panel": {
     id: "guide.processors.panel",
@@ -219,7 +219,7 @@ const pageTours = defineMessages({
   "guide.processors.catalog": {
     id: "guide.processors.catalog",
     defaultMessage:
-      "Processors this installation offers. Add one to the manifest in the setup wizard, then register it here.",
+      "Processors this installation offers. Add one to the manifest in Settings (Processors), then register it here.",
   },
   "guide.processors.jobs": {
     id: "guide.processors.jobs",
@@ -347,7 +347,7 @@ const pageTours = defineMessages({
   "guide.setupFirst.page": {
     id: "guide.setupFirst.page",
     defaultMessage:
-      "This page works once the project is active. Until then, a project has only its home, its members and its setup.",
+      "This page opens once the setup is finished: the project key held by enough admins and the first version published. Until then, a project has its home, its members and its setup.",
   },
   "guide.setupFirst.links": {
     id: "guide.setupFirst.links",
@@ -1048,7 +1048,7 @@ const pageTours = defineMessages({
   "guide.whatsNew.catalog.catalog": {
     id: "guide.whatsNew.catalog.catalog",
     defaultMessage:
-      "Admins can add processors this installation offers from the setup wizard's Processors step, instead of uploading a descriptor file. They still register each one with its operator's keys.",
+      "Admins can add processors this installation offers in the Processors section of the setup or of Settings, instead of uploading a descriptor file. They still register each one with its operator's keys.",
   },
   "guide.whatsNew.catalog.institution": {
     id: "guide.whatsNew.catalog.institution",

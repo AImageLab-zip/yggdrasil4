@@ -22,7 +22,7 @@ import {
 } from "../projects/banner.ts";
 import { type Project, projectKeysQuery } from "../projects/data.ts";
 import { ProjectBanner } from "../projects/ProjectBanner.tsx";
-import { Failure, Notice, Section } from "./parts.tsx";
+import { Failure, GoToStep, Notice, Section } from "./parts.tsx";
 
 const messages = defineMessages({
   title: { id: "wizard.banner.title", defaultMessage: "Banner" },
@@ -162,6 +162,7 @@ export function BannerEditor({ project }: { project: Project }) {
       {!holdsKey ? (
         <Notice>
           <FormattedMessage {...messages.later} />
+          <GoToStep step="keys" />
         </Notice>
       ) : cropping ? (
         <div className="flex flex-col gap-3">

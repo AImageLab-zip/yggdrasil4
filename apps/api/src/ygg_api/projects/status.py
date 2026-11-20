@@ -6,7 +6,9 @@ restores exactly that one.
 """
 
 import uuid
+from collections.abc import Collection
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit
@@ -23,6 +25,22 @@ TRANSITIONS: dict[ProjectStatus, frozenset[ProjectStatus]] = {
     S.ARCHIVED: frozenset({S.READ_ONLY, S.SUSPENDED}),
     S.SUSPENDED: frozenset(),  # Only back to `resume_status`.
 }
+
+
+async def ever_active(db: AsyncSession, project_ids: Collection[uuid.UUID]) -> set[uuid.UUID]:
+    """The projects of ``project_ids`` that were active at some time, as their own chains record
+    (`set_status` appends ``project.active`` on every activation)."""
+    if not project_ids:
+        return set()
+    rows = await db.scalars(
+        select(audit.AuditEvent.project_id)
+        .where(
+            audit.AuditEvent.project_id.in_(project_ids),
+            audit.AuditEvent.action == audit.status_action(S.ACTIVE.value),
+        )
+        .distinct()
+    )
+    return {project_id for project_id in rows if project_id is not None}
 
 
 def can_move(project: Project, to: ProjectStatus) -> bool:

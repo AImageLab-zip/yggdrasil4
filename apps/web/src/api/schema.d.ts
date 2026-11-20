@@ -4790,6 +4790,12 @@ export interface components {
              */
             updatedAt: string;
             usage: components["schemas"]["ProjectUsage"];
+            /**
+             * Wasactive
+             * @description Whether the project was ever active (its chain records it): an archived project goes back
+             *     to read-only only then.
+             */
+            wasActive: boolean;
         };
         /** AdminProjectDetail */
         AdminProjectDetail: {
@@ -4875,6 +4881,12 @@ export interface components {
              */
             updatedAt: string;
             usage: components["schemas"]["ProjectUsage"];
+            /**
+             * Wasactive
+             * @description Whether the project was ever active (its chain records it): an archived project goes back
+             *     to read-only only then.
+             */
+            wasActive: boolean;
         };
         /**
          * AdminProjectPage

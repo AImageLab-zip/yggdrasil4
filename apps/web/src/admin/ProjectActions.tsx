@@ -74,8 +74,9 @@ const statusCopy = {
       button: { id: "admin.actions.readOnly", defaultMessage: "Set read-only" },
       title: { id: "admin.actions.readOnlyTitle", defaultMessage: "Make read-only?" },
       text: {
-        id: "admin.actions.readOnlyText",
-        defaultMessage: "Members can read but not upload, annotate or run processors.",
+        id: "admin.actions.readOnlyDetail",
+        defaultMessage:
+          "Members can view, see statistics and export, but not upload, annotate or run processors. Admins can still change settings and members. Members see a notice on the project; nobody is emailed.",
       },
       confirm: { id: "admin.actions.readOnlyConfirm", defaultMessage: "Set read-only" },
     }),
@@ -98,8 +99,9 @@ const statusCopy = {
       button: { id: "admin.actions.archive", defaultMessage: "Archive" },
       title: { id: "admin.actions.archiveTitle", defaultMessage: "Archive this project?" },
       text: {
-        id: "admin.actions.archiveText",
-        defaultMessage: "The project becomes read-only for members.",
+        id: "admin.actions.archiveDetail",
+        defaultMessage:
+          "Stricter than read-only: members can only view and export; settings and members can no longer change either. Members see a notice on the project; nobody is emailed. Make active restores it if it was active before.",
       },
       confirm: { id: "admin.actions.archiveConfirm", defaultMessage: "Archive" },
     }),

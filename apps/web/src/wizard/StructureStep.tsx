@@ -25,11 +25,12 @@ import {
   ShowIfField,
   useText,
 } from "./items.tsx";
-import { problemsAt } from "./manifest.ts";
+import { parseManifest, problemsAt } from "./manifest.ts";
 import {
   type DraftField,
   dropRefs,
   freshId,
+  idFollowingName,
   type Named,
   readDraft,
   renamed,
@@ -38,7 +39,7 @@ import {
   useDraft,
 } from "./model.ts";
 import { fieldError, ProblemList } from "./ProblemList.tsx";
-import { ReadOnly, Section, type WizardState } from "./parts.tsx";
+import { GoToStep, ReadOnly, Section, type WizardState } from "./parts.tsx";
 import { WorkspacePreview } from "./preview/WorkspacePreview.tsx";
 
 const messages = defineMessages({
@@ -250,6 +251,7 @@ function RequiredSeries({ wizard }: { wizard: WizardState }) {
       {draft.modalities.length === 0 ? (
         <p className="text-sm text-fg-muted">
           <FormattedMessage {...messages.noModalities} />
+          <GoToStep step="modalities" />
         </p>
       ) : (
         <Button
@@ -387,7 +389,34 @@ function FormFields({ wizard }: { wizard: WizardState }) {
                         wizard.shown,
                         `/structure/clinicalForm/${index}/name`,
                       )}
-                      onChange={(name) => update(index, (f) => (f.name = name))}
+                      onChange={(name) =>
+                        edit((d) => {
+                          const fields = d.structure?.clinicalForm ?? [];
+                          const target = fields[index];
+                          if (!target) return;
+                          // A new field's ID follows its name until the admin types one.
+                          const next = publishedFields(wizard.base).has(target.id)
+                            ? undefined
+                            : idFollowingName(
+                                target.id,
+                                typeof target.name === "string" ? target.name : "",
+                                name,
+                                "field",
+                                fields.map((f) => f.id),
+                              );
+                          if (next) {
+                            renameRefs(
+                              d,
+                              "field",
+                              fields.map((f) => f.id),
+                              target.id,
+                              next,
+                            );
+                            target.id = next;
+                          }
+                          target.name = name;
+                        })
+                      }
                     />
                     <IdField
                       value={field.id}
@@ -477,6 +506,17 @@ function FormFields({ wizard }: { wizard: WizardState }) {
         </Section>
       )}
     </>
+  );
+}
+
+/** The clinical form fields of the published version, whose IDs stay as they are. */
+function publishedFields(base: string | undefined): ReadonlySet<string> {
+  const structure = base === undefined ? undefined : parseManifest(base)?.structure;
+  const form = (structure as { clinicalForm?: unknown } | undefined)?.clinicalForm;
+  return new Set(
+    Array.isArray(form)
+      ? form.flatMap((field: { id?: unknown }) => (typeof field.id === "string" ? [field.id] : []))
+      : [],
   );
 }
 

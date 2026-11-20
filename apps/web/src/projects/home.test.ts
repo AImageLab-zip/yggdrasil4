@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { Schemas } from "../api/client.ts";
 import type { Project } from "./data.ts";
-import { filterProjects, primaryAction, projectPages } from "./home.ts";
+import { filterProjects, hasData, needsSetup, primaryAction, projectPages } from "./home.ts";
 import { progressRows, type TaskProgress } from "./progress.ts";
 
 type Permission = Schemas["Permission"];
@@ -66,20 +66,37 @@ describe("the project's home", () => {
     ]);
   });
 
-  test("a read-only project offers no upload and no manifest edit", () => {
+  test("a read-only project offers no upload; its settings stay (admin writes are allowed)", () => {
     const pages = projectPages(project({ status: "read-only" }, ADMIN));
     expect(pages).not.toContain("upload");
-    expect(pages).not.toContain("manifest");
+    expect(pages).toContain("manifest");
     expect(pages).toContain("export");
+    // Archived: the settings open read-only, still reachable from the rail.
+    expect(projectPages(project({ status: "archived" }, ADMIN))).toContain("manifest");
   });
 
   test("before setup, admins set the project up and others only read key changes", () => {
     expect(primaryAction(project({ status: "shell", manifestVersion: null }, ADMIN))).toBe("setup");
     expect(primaryAction(project({ status: "keyed", manifestVersion: null }, []))).toBeNull();
     expect(projectPages(project({ status: "shell", manifestVersion: null, epoch: 0 }, []))).toEqual(
-      ["keyChanges"],
+      [],
     );
+    expect(projectPages(project({ status: "keyed", manifestVersion: null }, []))).toEqual([
+      "keyChanges",
+    ]);
     expect(projectPages(project({ membership: null }))).toEqual(["statistics", "processors"]);
+  });
+
+  test("an active project with no published manifest still needs its setup", () => {
+    const unpublished = { status: "active", manifestVersion: null } as const;
+    expect(needsSetup(unpublished)).toBe(true);
+    expect(needsSetup({ status: "active", manifestVersion: 1 })).toBe(false);
+    expect(needsSetup({ status: "read-only", manifestVersion: null })).toBe(false);
+    expect(primaryAction(project(unpublished, ADMIN))).toBe("setup");
+    // Nothing to open in the workspace before the first version.
+    expect(primaryAction(project(unpublished, ["data.read"]))).toBeNull();
+    expect(hasData(project(unpublished))).toBe(false);
+    expect(projectPages(project(unpublished, ADMIN))).toEqual(["members", "keyChanges"]);
   });
 });
 

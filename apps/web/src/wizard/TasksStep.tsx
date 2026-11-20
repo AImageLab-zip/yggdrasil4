@@ -61,12 +61,13 @@ import {
   type DraftTask,
   dropRefs,
   freshId,
+  idFollowingName,
   renameRefs,
   repeatable,
   useDraft,
 } from "./model.ts";
 import { describeProblem, ProblemList } from "./ProblemList.tsx";
-import { Notice, ReadOnly, Section, type WizardState } from "./parts.tsx";
+import { GoToStep, Notice, ReadOnly, Section, type WizardState } from "./parts.tsx";
 import { WorkspacePreview } from "./preview/WorkspacePreview.tsx";
 import { templateNames } from "./TemplateActions.tsx";
 import { TypeHelp } from "./TypeHelp.tsx";
@@ -588,7 +589,28 @@ function TaskFields({
           value={task.name}
           error={fieldErrors("name").errorMessage}
           onChange={(name) =>
-            update((t) => {
+            update((t, d) => {
+              // A new task's ID follows its name until the admin types one (published IDs stay:
+              // exports and statistics name them).
+              const next = publishedTasks(wizard.base).has(t.id)
+                ? undefined
+                : idFollowingName(
+                    t.id,
+                    typeof t.name === "string" ? t.name : "",
+                    name,
+                    "task",
+                    d.tasks.map((x) => x.id),
+                  );
+              if (next) {
+                renameRefs(
+                  d,
+                  "task",
+                  d.tasks.map((x) => x.id),
+                  t.id,
+                  next,
+                );
+                t.id = next;
+              }
               t.name = name;
             })
           }
@@ -1169,7 +1191,12 @@ export function TasksStep({ wizard }: { wizard: WizardState }) {
       d.tasks.push(task);
     });
   return (
-    <div className="flex flex-col gap-4">
+    // The preview sits beside the tasks on wide screens, and above them otherwise: an edit's
+    // effect shows without scrolling past every card.
+    <div className="grid items-start gap-4 2xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+      <div className="min-w-0 2xl:sticky 2xl:top-0 2xl:order-last">
+        <WorkspacePreview draft={draft} />
+      </div>
       <ReadOnly wizard={wizard}>
         <Section
           title={intl.formatMessage(messages.tasksTitle)}
@@ -1181,6 +1208,7 @@ export function TasksStep({ wizard }: { wizard: WizardState }) {
           {draft.modalities.length === 0 && (
             <Notice>
               <FormattedMessage {...messages.noModalities} />
+              <GoToStep step="modalities" />
             </Notice>
           )}
           {draft.tasks.length === 0 ? (
@@ -1281,7 +1309,6 @@ export function TasksStep({ wizard }: { wizard: WizardState }) {
           />
         </Section>
       </ReadOnly>
-      <WorkspacePreview draft={draft} />
     </div>
   );
 }

@@ -910,6 +910,11 @@
           },
           "usage": {
             "$ref": "#/components/schemas/ProjectUsage"
+          },
+          "wasActive": {
+            "description": "Whether the project was ever active (its chain records it): an archived project goes back\nto read-only only then.",
+            "title": "Wasactive",
+            "type": "boolean"
           }
         },
         "required": [
@@ -919,6 +924,7 @@
           "summary",
           "status",
           "resumeStatus",
+          "wasActive",
           "quotas",
           "manifestVersion",
           "epoch",
@@ -1081,6 +1087,11 @@
           },
           "usage": {
             "$ref": "#/components/schemas/ProjectUsage"
+          },
+          "wasActive": {
+            "description": "Whether the project was ever active (its chain records it): an archived project goes back\nto read-only only then.",
+            "title": "Wasactive",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1090,6 +1101,7 @@
           "summary",
           "status",
           "resumeStatus",
+          "wasActive",
           "quotas",
           "manifestVersion",
           "epoch",
