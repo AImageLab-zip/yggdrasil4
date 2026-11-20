@@ -41,10 +41,17 @@ test("the first sign-in needs only the email code; a reload unlocks with the dev
 }) => {
   const email = createUser(uniqueEmail());
   await signInWithOtp(page, email);
-  // No prompt: the keys are made and this browser trusted.
-  await setUpKeys(page);
+  // No prompt: the keys are made and this browser trusted; a toast says it is the only way in
+  // and leads to Security, which says so too.
+  await expect(projects(page)).toBeVisible();
+  const oneWay = page
+    .getByRole("alertdialog")
+    .filter({ hasText: "Only this browser opens your data" });
+  await expect(oneWay).toBeVisible();
+  await oneWay.getByRole("button", { name: "Add a passkey" }).click();
+  await expect(page).toHaveURL("/account/security");
+  await expect(page.locator('[data-guide="security-one-way"]')).toBeVisible();
 
-  await accountMenu(page, email, "Security");
   const slots = page.locator('[data-guide="key-slot"]');
   await expect(slots).toHaveCount(1);
   await expect(slots).toHaveAttribute("data-kind", "device");

@@ -379,10 +379,25 @@ export async function approveDevice(trusted: Page, fresh: Page): Promise<void> {
 
 /**
  * First sign-in: the keys are set up without a prompt, trusted to this browser. Waits for the
- * start page.
+ * start page, and closes the toast that says this browser is the only way to unlock (it stays
+ * until closed and would cover the page's lower corner).
  */
 export async function setUpKeys(page: Page): Promise<void> {
   await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
+  await closeOneWayToast(page);
+}
+
+/** Closes the "Only this browser opens your data" toast of a first key setup, if shown. */
+export async function closeOneWayToast(page: Page): Promise<void> {
+  const toast = page
+    .getByRole("alertdialog")
+    .filter({ hasText: /Only this browser opens your data|Solo questo browser apre i tuoi dati/ });
+  // It is added as the setup ends, a moment after the start page may show.
+  const shown = await toast
+    .waitFor({ timeout: 2000 })
+    .then(() => true)
+    .catch(() => false);
+  if (shown) await toast.getByRole("button").last().click();
 }
 
 /** Opens the account menu and picks `item`. */
