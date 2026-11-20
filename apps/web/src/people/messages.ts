@@ -4,9 +4,10 @@ import type { Member, MemberFlags } from "../projects/members.ts";
 
 export const messages = defineMessages({
   title: { id: "members.title", defaultMessage: "People" },
-  notAdmin: {
-    id: "members.notAdmin",
-    defaultMessage: "Only admins open People",
+  adminsTitle: { id: "members.adminsTitle", defaultMessage: "Admins of this project" },
+  adminsText: {
+    id: "members.adminsText",
+    defaultMessage: "Admins manage access: ask one of them for a role, a site or upload rights.",
   },
   loading: { id: "members.loading", defaultMessage: "Loading members…" },
   invite: { id: "members.invite", defaultMessage: "Invite" },

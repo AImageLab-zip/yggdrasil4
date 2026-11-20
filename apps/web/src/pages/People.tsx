@@ -36,7 +36,7 @@ import {
   useKeysAndShares,
 } from "../people/panels.tsx";
 import { PEOPLE_VIEWS, type PeopleView } from "../people/search.ts";
-import { type Project, projectQuery } from "../projects/data.ts";
+import { isVisitor, type Project, projectQuery } from "../projects/data.ts";
 import { joinRequestsQuery } from "../projects/demo.tsx";
 import { KeyNotice } from "../projects/KeyNotice.tsx";
 import { StatusBadge } from "../projects/ProjectBadges.tsx";
@@ -45,6 +45,7 @@ import {
   ProjectUnavailable,
   projectUnavailable,
 } from "../projects/ProjectState.tsx";
+import { adminsQuery } from "../projects/trust.ts";
 
 const route = getRouteApi("/app/keys/projects/$projectId/people");
 
@@ -198,6 +199,46 @@ function Board({ project }: { project: Project }) {
   );
 }
 
+/**
+ * People for a member who is not an admin: who the admins are (any member may list them), so
+ * that they know whom to ask; the people table stays the admins'.
+ */
+function AdminsOnly({ project }: { project: Project }) {
+  const admins = useQuery(adminsQuery(project.id));
+  return (
+    <>
+      <header className="flex flex-col gap-1">
+        <h1 className="text-2xl font-semibold">
+          <FormattedMessage {...messages.title} />
+        </h1>
+        <p className="text-sm text-fg-muted">
+          <FormattedMessage {...messages.adminsText} />
+        </p>
+      </header>
+      <section className={cn(panel, "flex flex-col gap-2")} data-guide="members-admins">
+        <h2 className="text-sm font-semibold">
+          <FormattedMessage {...messages.adminsTitle} />
+        </h2>
+        <Failure error={admins.error} />
+        {admins.data && (
+          <ul className="flex flex-col gap-1 text-sm">
+            {admins.data.map((admin) => (
+              <li key={admin.keys.userId}>
+                <a
+                  href={`mailto:${admin.email}`}
+                  className="rounded-control underline-offset-2 outline-none hover:underline focus-visible:focus-ring"
+                >
+                  {admin.email}
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </>
+  );
+}
+
 /** A project's people, for its admins: invite, roles, permissions and sites, removal, access. */
 export function PeoplePage() {
   usePageGuide(TOURS.members);
@@ -220,11 +261,11 @@ export function PeoplePage() {
     <div className="mx-auto flex h-full w-full max-w-[110rem] flex-col gap-4">
       {manages ? (
         <Board project={project.data} />
+      ) : // A demo project's visitor sees nothing of its members, admins included (spec §9).
+      isVisitor(project.data) ? (
+        <ProjectRestricted projectId={projectId} title={<FormattedMessage {...messages.title} />} />
       ) : (
-        <ProjectRestricted
-          projectId={projectId}
-          title={<FormattedMessage {...messages.notAdmin} />}
-        />
+        <AdminsOnly project={project.data} />
       )}
     </div>
   );
