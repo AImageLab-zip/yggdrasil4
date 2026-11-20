@@ -2995,6 +2995,7 @@
   "smartSegment.prompts.scribble": "Tratto",
   "smartSegment.status.ended": "Terminata ({key, select, idle {inattività} cancelled {annullata} signedOut {disconnesso} processorLeft {processore uscito} leaseLost {processore fermato} notAuthentic {verifica fallita} other {{reason}}}). Riprova per riavviare.",
   "smartSegment.status.loading": "Apertura della serie…",
+  "smartSegment.status.noProcessor": "Nessun processore risponde: potrebbe essere spento. Usa Accresci regione (L), o chiedi a chi lo gestisce.",
   "smartSegment.status.ready": "Pronto",
   "smartSegment.status.starting": "Avvio…",
   "smartSegment.status.waiting": "In attesa del processore…",

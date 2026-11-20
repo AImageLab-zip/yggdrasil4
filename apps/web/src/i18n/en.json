@@ -2995,6 +2995,7 @@
   "smartSegment.prompts.scribble": "Scribble",
   "smartSegment.status.ended": "Ended ({key, select, idle {idle} cancelled {cancelled} signedOut {signed out} processorLeft {processor left} leaseLost {processor stopped} notAuthentic {verification failed} other {{reason}}}). Prompt to restart.",
   "smartSegment.status.loading": "Opening the series…",
+  "smartSegment.status.noProcessor": "No processor is answering: it may be off. Use Region grow (L), or ask whoever runs it.",
   "smartSegment.status.ready": "Ready",
   "smartSegment.status.starting": "Starting…",
   "smartSegment.status.waiting": "Waiting for the processor…",
