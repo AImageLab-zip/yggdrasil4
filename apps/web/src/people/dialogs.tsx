@@ -18,6 +18,7 @@ import { RefreshCw, ShieldCheck, UserPlus } from "lucide-react";
 import { type FormEvent, type ReactNode, useRef, useState } from "react";
 import { Form } from "react-aria-components";
 import { FormattedMessage, useIntl } from "react-intl";
+import { meQuery } from "../auth/session.ts";
 import { KEYED, keyWorker } from "../crypto/keys.ts";
 import { errorMessage } from "../errors.ts";
 import { type ProjectKeys, sitesQuery } from "../projects/data.ts";
@@ -57,6 +58,7 @@ import {
   reasonMessages,
   removeMessage,
   removeOpenMessage,
+  removeSelfMessage,
   revokeMessage,
   rotateOfferMessage,
   sendInvitationsMessage,
@@ -642,6 +644,7 @@ export function RemoveDialog({
 }) {
   const intl = useIntl();
   const queryClient = useQueryClient();
+  const me = useQuery(meQuery);
   const confirm = useMutation({
     mutationFn: () => remove(queryClient, projectId, member),
     onSuccess: () =>
@@ -664,7 +667,13 @@ export function RemoveDialog({
     >
       <p className="text-sm">
         <FormattedMessage
-          {...(holdsKey ? (open ? removeOpenMessage : removeMessage) : revokeMessage)}
+          {...(!holdsKey
+            ? revokeMessage
+            : member.userId === me.data?.id
+              ? removeSelfMessage
+              : open
+                ? removeOpenMessage
+                : removeMessage)}
           values={{ email: member.email }}
         />
       </p>

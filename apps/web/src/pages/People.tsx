@@ -5,8 +5,19 @@
  * the access history (the signed key changes). The tab is in the URL (`view`).
  */
 import { useQuery } from "@tanstack/react-query";
-import { getRouteApi } from "@tanstack/react-router";
-import { Badge, Button, cn, Dialog, Modal, Tab, TabList, TabPanel, Tabs } from "@yggdrasil/ui";
+import { getRouteApi, Link } from "@tanstack/react-router";
+import {
+  Badge,
+  Button,
+  buttonClasses,
+  cn,
+  Dialog,
+  Modal,
+  Tab,
+  TabList,
+  TabPanel,
+  Tabs,
+} from "@yggdrasil/ui";
 import { useMediaQuery } from "@yggdrasil/viewer-shell";
 import { History, ListChecks, UserPlus, UserRoundPlus, Users } from "lucide-react";
 import { useState } from "react";
@@ -18,7 +29,6 @@ import { messages } from "../people/messages.ts";
 import {
   ActivationNotice,
   JoinRequests,
-  KeyChanges,
   PeopleBoard,
   Readers,
   RolesLegend,
@@ -55,7 +65,9 @@ function Board({ project }: { project: Project }) {
   const projectId = project.id;
   const search = route.useSearch();
   const navigate = route.useNavigate();
-  const view: PeopleView = search.view ?? "people";
+  // A view this project has no tab for (requests outside demo projects) is the people table.
+  const view: PeopleView =
+    search.view && (search.view !== "requests" || project.demo) ? search.view : "people";
   const [inviting, setInviting] = useState(false);
   const members = useCurrentMembers(projectId);
   const { keys, error } = useKeysAndShares(projectId);
@@ -86,6 +98,15 @@ function Board({ project }: { project: Project }) {
             <StatusBadge status={project.status} />
           </div>
         </div>
+        <Link
+          to="/projects/$projectId/key-changes"
+          params={{ projectId }}
+          className={cn(buttonClasses("secondary"), "hover:bg-subtle focus-visible:focus-ring")}
+          data-guide="members-view-history"
+        >
+          <History aria-hidden />
+          <FormattedMessage {...messages.keyChangesLink} />
+        </Link>
         <Button
           variant="primary"
           onPress={invite}
@@ -125,10 +146,6 @@ function Board({ project }: { project: Project }) {
               <RequestsCount projectId={projectId} />
             </Tab>
           )}
-          <Tab id="history" data-guide="members-view-history">
-            <History aria-hidden />
-            <FormattedMessage {...messages.viewHistory} />
-          </Tab>
         </TabList>
         <TabPanel
           id="people"
@@ -176,9 +193,6 @@ function Board({ project }: { project: Project }) {
             <JoinRequests projectId={projectId} />
           </TabPanel>
         )}
-        <TabPanel id="history" className={cn(panel, "mt-4 flex-1 py-4")}>
-          <KeyChanges projectId={projectId} keys={keys.data} />
-        </TabPanel>
       </Tabs>
     </>
   );

@@ -71,7 +71,6 @@ const messages = defineMessages({
   details: { id: "project.details", defaultMessage: "Keys and signed history" },
   reveal: { id: "project.secretReveal", defaultMessage: "Show" },
   hide: { id: "project.secretHide", defaultMessage: "Hide" },
-  verified: { id: "project.historyVerified", defaultMessage: "History verified" },
   keyChanges: { id: "project.openKeyChanges", defaultMessage: "Open key changes" },
 });
 
@@ -299,33 +298,10 @@ const keyChangesLink =
   "rounded-control text-xs text-fg-muted underline-offset-2 outline-none hover:text-fg hover:underline focus-visible:focus-ring";
 
 /**
- * The project's secrets and verified log, folded at the bottom of the page, for admins; other
- * members get one line on the history and a link to Key changes, where the history lives.
+ * The project's secrets (masked until shown) and verified log, folded at the bottom of the page,
+ * with a link to Key changes, where the history itself lives.
  */
 function Details({ project, keys }: { project: Project; keys: UseQueryResult<ProjectKeys> }) {
-  if (!project.membership?.permissions.includes("members.manage")) {
-    const log = keys.data?.log;
-    return (
-      <p
-        className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm"
-        data-guide="project-details"
-      >
-        {log && !log.alert && (
-          <span className="flex items-center gap-1.5">
-            <ShieldCheck aria-hidden className="size-4 shrink-0 text-ash-700" />
-            <FormattedMessage {...messages.verified} />
-          </span>
-        )}
-        <Link
-          to="/projects/$projectId/key-changes"
-          params={{ projectId: project.id }}
-          className={keyChangesLink}
-        >
-          <FormattedMessage {...messages.keyChanges} />
-        </Link>
-      </p>
-    );
-  }
   return (
     <details className="group rounded-panel border border-line" data-guide="project-details">
       <summary className="flex cursor-pointer list-none items-center gap-2 rounded-panel px-3 py-2 text-sm outline-none select-none hover:bg-subtle focus-visible:focus-ring [&::-webkit-details-marker]:hidden">

@@ -11,6 +11,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import {
   Badge,
   Button,
@@ -43,7 +44,6 @@ import { meQuery } from "../auth/session.ts";
 import { DateTime } from "../i18n/DateTime.tsx";
 import { type Project, type ProjectKeys, projectKeysQuery } from "../projects/data.ts";
 import { dismissJoinRequest, joinRequestsQuery } from "../projects/demo.tsx";
-import { KeyHistory } from "../projects/KeyHistory.tsx";
 import { KeyNotice } from "../projects/KeyNotice.tsx";
 import { autoAdmitQuery, keyReviewQuery, type Member, membersQuery } from "../projects/members.ts";
 import { RoleName } from "../projects/ProjectBadges.tsx";
@@ -534,7 +534,7 @@ export function MembersPanel({ project }: { project: Project }) {
       {current && <PeopleBoard project={project} members={current} keys={keys.data} />}
       {project.demo && <JoinRequests projectId={projectId} />}
       {current && <TaskAssignments project={project} members={current} />}
-      <KeyChanges projectId={projectId} keys={keys.data} />
+      <KeyChanges projectId={projectId} />
     </>
   );
 }
@@ -635,23 +635,22 @@ export function JoinRequests({ projectId }: { projectId: string }) {
   );
 }
 
-/** The project's key changes, with their signers. */
-export function KeyChanges({
-  projectId,
-  keys,
-}: {
-  projectId: string;
-  keys: ProjectKeys | undefined;
-}) {
+/** Where the project's key changes are: their own page, the one place that lists them. */
+export function KeyChanges({ projectId }: { projectId: string }) {
   const intl = useIntl();
-  const names = useNames(projectId, keys);
   return (
     <section className="flex flex-col gap-2" data-guide="key-changes">
       <h2 className="text-sm font-semibold">{intl.formatMessage(messages.changesTitle)}</h2>
       <p className="text-xs text-fg-muted">
         <FormattedMessage {...messages.changesText} />
       </p>
-      <KeyHistory projectId={projectId} names={names} />
+      <Link
+        to="/projects/$projectId/key-changes"
+        params={{ projectId }}
+        className="self-start rounded-control text-sm underline underline-offset-2 outline-none hover:text-fg focus-visible:focus-ring"
+      >
+        <FormattedMessage {...messages.openKeyChanges} />
+      </Link>
     </section>
   );
 }

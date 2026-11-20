@@ -101,9 +101,17 @@ function shortKeys(keys: string | undefined): string {
 }
 
 /** A user's or processor's name: the email or entry the caller knows, else the ID's start. */
+/**
+ * A short form of a UUID for technical views: its last 8 hex digits. UUIDv7s start with their
+ * creation time, so accounts made in the same minute share their first 8 digits.
+ */
+export function shortId(id: string): string {
+  return id.replaceAll("-", "").slice(-8);
+}
+
 function nameOf(names: ReadonlyMap<string, string>, id: string | null): string {
   if (!id) return "";
-  return names.get(id) ?? id.slice(0, 8);
+  return names.get(id) ?? shortId(id);
 }
 
 /**

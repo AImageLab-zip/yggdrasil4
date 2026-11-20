@@ -2,10 +2,12 @@
  * A project's key changes, for every member: who could open the project's data and when that
  * changed, in plain words, from its signed history as this browser replayed and verified it
  * (specs/ygg1 §14.3), each with the admin who approved it. Admins see the same changes on the
- * Members page too. Names: this account, the admins (any member may list them) and processors by
- * their manifest entry; anyone else by a short ID. For auditors, under "Technical details": the
- * signed records with their key fingerprints, and the project's audit log (every change to the
- * project, in the server's hash chain).
+ * People page's members too. Names: this account, the admins (any member may list them) and
+ * processors by their manifest entry; anyone else as "Member N", numbered in the order they first
+ * appear (never an ID: UUIDv7 prefixes are shared by accounts made in the same minute). For
+ * auditors, under "Technical details", below the table: the signed records with their key
+ * fingerprints, and the project's audit log (every change to the project, in the server's hash
+ * chain).
  */
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
@@ -41,8 +43,8 @@ const messages = defineMessages({
     id: "keyChanges.intro",
     defaultMessage: "Who can open the data, and who approved it.",
   },
-  changes: { id: "keyChanges.changes", defaultMessage: "Access changes" },
-  changesLabel: { id: "keyChanges.changesLabel", defaultMessage: "Access changes, newest first" },
+  changes: { id: "keyChanges.changes", defaultMessage: "Who got or lost access" },
+  changesLabel: { id: "keyChanges.changesLabel", defaultMessage: "Key changes, newest first" },
   when: { id: "keyChanges.when", defaultMessage: "When" },
   what: { id: "keyChanges.what", defaultMessage: "What happened" },
   approvedBy: { id: "keyChanges.approvedBy", defaultMessage: "Approved by" },
@@ -61,6 +63,16 @@ const messages = defineMessages({
   records: { id: "keyChanges.records", defaultMessage: "Signed records" },
   audit: { id: "keyChanges.audit", defaultMessage: "Audit log" },
   you: { id: "keyChanges.you", defaultMessage: "You" },
+});
+
+const memberLabel = defineMessage<{ number: number }>({
+  id: "keyChanges.member",
+  defaultMessage: "Member {number, number}",
+});
+
+const firstEpoch: MessageDescriptor = defineMessage({
+  id: "keyChanges.plain.firstEpoch",
+  defaultMessage: "The first project key was made",
 });
 
 /** Each change in plain words: no keys, records or epochs. */
@@ -130,7 +142,7 @@ function Disclosure({
         />
         {title}
       </summary>
-      <div className="border-t border-line p-3">{children}</div>
+      <div className="overflow-x-auto border-t border-line p-3">{children}</div>
     </details>
   );
 }
@@ -141,7 +153,7 @@ const PANEL = "flex min-h-0 min-w-0 flex-col gap-3 rounded-panel border border-l
 function Changes({ projectId, names }: { projectId: string; names: ReadonlyMap<string, string> }) {
   const intl = useIntl();
   const history = useQuery(keyHistoryQuery(projectId));
-  const name = (id: string | null) => (id ? (names.get(id) ?? id.slice(0, 8)) : "");
+  const name = (id: string | null) => (id ? (names.get(id) ?? labels.get(id) ?? "") : "");
   const roleName = (role: string) =>
     role in roleMessages
       ? intl.formatMessage(roleMessages[role as keyof typeof roleMessages])
@@ -160,6 +172,16 @@ function Changes({ projectId, names }: { projectId: string; names: ReadonlyMap<s
       </p>
     );
   }
+  // People the page cannot name, numbered in the order the history first mentions them.
+  const labels = new Map<string, string>();
+  for (const change of history.data.changes) {
+    for (const id of [change.subjectId, change.byServer ? null : change.signer]) {
+      if (!id || names.has(id) || labels.has(id) || change.kind === "invitation-revoked") continue;
+      if (change.kind.startsWith("processor-") && id === change.subjectId) continue;
+      labels.set(id, intl.formatMessage(memberLabel, { number: labels.size + 1 }));
+    }
+  }
+  const firstEpochSeq = history.data.changes.find((change) => change.kind === "epoch")?.seq;
   const changes = [...history.data.changes].reverse();
   if (changes.length === 0) {
     return (
@@ -203,7 +225,7 @@ function Changes({ projectId, names }: { projectId: string; names: ReadonlyMap<s
                 </td>
                 <td className="px-3 py-2">
                   <FormattedMessage
-                    {...plainMessages[change.kind]}
+                    {...(change.seq === firstEpochSeq ? firstEpoch : plainMessages[change.kind])}
                     values={{
                       subject: name(change.subjectId),
                       role: change.role ? roleName(change.role) : "",
@@ -211,7 +233,12 @@ function Changes({ projectId, names }: { projectId: string; names: ReadonlyMap<s
                   />
                 </td>
                 <td className="px-3 py-2 text-fg-muted">
-                  {change.byServer ? intl.formatMessage(messages.server) : name(change.signer)}
+                  {change.byServer
+                    ? intl.formatMessage(messages.server)
+                    : // Nobody approves their own start of the project.
+                      change.signer === change.subjectId
+                      ? "—"
+                      : name(change.signer)}
                 </td>
               </tr>
             ))}
@@ -257,14 +284,17 @@ export function KeyChangesPage() {
         </p>
       </header>
       <KeyNotice projectId={projectId} keys={keys.data} />
-      <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <section className={PANEL} data-guide="key-changes-list">
+      <div className="flex min-h-0 flex-1 flex-col gap-4">
+        <section className={cn(PANEL, "min-h-48 flex-1")} data-guide="key-changes-list">
           <h2 className="text-sm font-semibold">
             <FormattedMessage {...messages.changes} />
           </h2>
           <Changes projectId={projectId} names={names} />
         </section>
-        <section className={cn(PANEL, "overflow-y-auto")} data-guide="key-changes-technical">
+        <section
+          className={cn(PANEL, "max-h-[60%] shrink-0 overflow-y-auto")}
+          data-guide="key-changes-technical"
+        >
           <h2 className="text-sm font-semibold">
             <FormattedMessage {...messages.technical} />
           </h2>

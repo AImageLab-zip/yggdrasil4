@@ -268,7 +268,15 @@ test("sign out everywhere else ends the other sessions only", async ({ browser, 
 
 /** The project's secret as a member's app decrypts it on the overview. */
 async function expectSecret(page: Page, project: FreshProject): Promise<void> {
+  const details = page.locator('[data-guide="project-details"]');
+  if (!(await details.evaluate((element) => (element as HTMLDetailsElement).open))) {
+    await details.locator("summary").click();
+  }
   const secret = page.locator('[data-guide="project-secret"]').filter({ hasText: "deid-uid" });
+  // Masked until shown: decrypted only then.
+  const show = secret.getByRole("button", { name: "Show" });
+  await expect(secret.getByRole("button", { name: /^(Show|Hide)$/ })).toBeVisible();
+  if (await show.isVisible()) await show.click();
   await expect(secret.locator("code")).toHaveText(project.secret);
 }
 

@@ -205,11 +205,6 @@ for (const language of LANGUAGES) {
           .nth(1),
       );
       await visit(page, `${base}/people?view=readers`, page.locator('[data-guide="readers-none"]'));
-      await visit(
-        page,
-        `${base}/people?view=history`,
-        page.locator('[data-guide="key-changes"] [data-guide="key-change"]').first(),
-      );
       await visit(page, `${base}/processors`, page.locator('[data-guide="pipeline"]'));
       await visit(page, `${base}/processors?view=jobs`, page.locator('[data-guide="jobs-panel"]'));
       await visit(

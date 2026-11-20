@@ -165,7 +165,7 @@ test("a shell becomes an active project with a signed first manifest", async ({ 
   // The declarations are in the audit chain.
   await page.getByRole("link", { name: "Open the project" }).click();
   await page.locator('[data-guide="project-key-changes"]').click();
-  const events = page.getByRole("table", { name: "Access changes, newest first" });
+  const events = page.getByRole("table", { name: "Key changes, newest first" });
   await expect(
     events.getByRole("row").filter({ hasText: "You started the project" }),
   ).toContainText("You");

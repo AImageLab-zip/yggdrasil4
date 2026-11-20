@@ -1,14 +1,17 @@
 /**
  * A project's audit chain (spec §4, `GET …/audit`): every change to the project, newest pages
- * loaded on demand, each actor named when the reader may list members (admins) and by a short
- * ID otherwise; review reasons are decrypted here. Shown on the Key changes page.
+ * loaded on demand, each actor named when the reader may list members (admins), a processor by
+ * its manifest entry, and anyone else by a short ID; review reasons are decrypted here. Shown on the Key changes page.
  */
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Button, Cell, Column, Row, Table, TableBody, TableHeader } from "@yggdrasil/ui";
+import { useMemo } from "react";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { meQuery } from "../auth/session.ts";
 import { DateTime } from "../i18n/DateTime.tsx";
+import { processorsQuery } from "../processors/api.ts";
 import { auditQuery } from "./data.ts";
+import { shortId } from "./KeyHistory.tsx";
 import { membersQuery } from "./members.ts";
 import { DecryptedText, Failure, Opened } from "./Opened.tsx";
 
@@ -38,7 +41,16 @@ export function AuditLog({
   const { data: me } = useQuery(meQuery);
   // Admins see who acted; other members see short IDs (emails are usage metadata).
   const members = useQuery({ ...membersQuery(projectId), enabled: canReadMembers });
-  const emails = new Map(members.data?.map((member) => [member.userId, member.email]));
+  // Processors act under their registration: named by their manifest entry.
+  const processors = useQuery(processorsQuery(projectId));
+  const names = useMemo(
+    () =>
+      new Map<string, string>([
+        ...(processors.data ?? []).map((p) => [p.id, p.processor] as const),
+        ...(members.data ?? []).map((member) => [member.userId, member.email] as const),
+      ]),
+    [members.data, processors.data],
+  );
   if (chain.isError) return <Failure error={chain.error} />;
   if (!chain.data) {
     return (
@@ -58,24 +70,30 @@ export function AuditLog({
           <Column>{intl.formatMessage(messages.actor)}</Column>
           <Column>{intl.formatMessage(messages.reason)}</Column>
         </TableHeader>
-        <TableBody items={events} renderEmptyState={() => intl.formatMessage(messages.noEvents)}>
+        <TableBody
+          items={events}
+          // React Aria caches rendered rows per item: names that answer after the events must
+          // render them again.
+          dependencies={[names, me?.id]}
+          renderEmptyState={() => intl.formatMessage(messages.noEvents)}
+        >
           {(event) => (
             <Row id={event.id}>
               <Cell className="font-mono text-xs text-fg-muted">{event.seq}</Cell>
               <Cell className="whitespace-nowrap">
                 <DateTime value={event.occurredAt} />
               </Cell>
-              <Cell className="font-mono text-xs">{event.action}</Cell>
+              <Cell className="font-mono text-xs whitespace-nowrap">{event.action}</Cell>
               <Cell>
                 {event.actorId === null ? (
                   intl.formatMessage(messages.system)
                 ) : event.actorId === me?.id ? (
                   intl.formatMessage(messages.you)
-                ) : emails.has(event.actorId) ? (
-                  emails.get(event.actorId)
+                ) : names.has(event.actorId) ? (
+                  names.get(event.actorId)
                 ) : (
                   <span className="font-mono text-xs" title={event.actorId}>
-                    {event.actorId.slice(0, 8)}
+                    {shortId(event.actorId)}
                   </span>
                 )}
               </Cell>

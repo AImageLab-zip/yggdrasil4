@@ -147,7 +147,7 @@ const pageTours = defineMessages({
   "guide.members.keyChanges": {
     id: "guide.members.keyChanges",
     defaultMessage:
-      "Access history: every key change in the signed history, with the admin who signed it. Check that each one was expected.",
+      "Key changes: every change of access in the signed history, with the admin who approved it, on its own page. Check that each one was expected.",
   },
   "guide.processors.views": {
     id: "guide.processors.views",
