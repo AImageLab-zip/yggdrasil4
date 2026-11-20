@@ -90,6 +90,17 @@ export function dicomCine(
   return { times, duration: frames * step, timed };
 }
 
+/**
+ * Whether a DICOM instance's frames are a clip to play (an ultrasound or angiography loop) rather
+ * than slices: several frames that the instance does not place in space. A clip without a stated
+ * timing plays at {@link ASSUMED_FRAME_RATE}.
+ */
+export function isClip(
+  dicom: { frames?: number; framePositions?: readonly unknown[] } | undefined,
+): boolean {
+  return (dicom?.frames ?? 1) > 1 && !dicom?.framePositions?.length;
+}
+
 /** Ascending, with missing values last. */
 function compare(a: number | undefined, b: number | undefined): number {
   if (a === undefined || b === undefined) return a === b ? 0 : a === undefined ? 1 : -1;

@@ -61,6 +61,7 @@ import {
   edgeLabels,
   exifPresentation,
   imageAtFraction,
+  isClip,
   NEAREST_FROM,
   nearestImage,
   patientOrientationEdges,
@@ -305,7 +306,14 @@ function StackView({ target, assets, read, onRetry }: ViewerProps & { onRetry: (
       for (const asset of assets) {
         if (track && asset.id === videoId) {
           timing.set(asset.id, { times: track.times, duration: track.duration, timed: true });
-        } else if (asset.meta.dicom) timing.set(asset.id, dicomCine(asset.meta.dicom));
+        } else if (asset.meta.dicom) {
+          const cine = dicomCine(asset.meta.dicom);
+          // A clip without a stated frame time still plays, at the assumed rate.
+          timing.set(
+            asset.id,
+            !cine.timed && isClip(asset.meta.dicom) ? { ...cine, timed: true } : cine,
+          );
+        }
       }
       /** A series of one cine loop (a video, or a timed multi-frame instance) starts at frame 0. */
       const loop = assets.length === 1 && (timing.get(assets[0]?.id ?? "")?.timed ?? false);
