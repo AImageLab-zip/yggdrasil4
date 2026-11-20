@@ -3748,6 +3748,7 @@
   "video.nextFrame": "Fotogramma successivo",
   "video.pause": "Pausa",
   "video.play": "Riproduci",
+  "video.playLocked": "La modalità di annotazione tiene fermo il fotogramma: riproduci in modalità visualizzazione (Esc).",
   "video.playPause": "Riproduci o metti in pausa",
   "video.position": "Posizione nel video",
   "video.previous": "Fotogramma di annotazione precedente",

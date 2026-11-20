@@ -9,7 +9,12 @@
  */
 import { Enums } from "@cornerstonejs/core";
 import { Button, IconButton, NumberField, ToggleButton } from "@yggdrasil/ui";
-import { type PictureTransform, ToolbarGroup, useShapeLayer } from "@yggdrasil/viewer-shell";
+import {
+  type PictureTransform,
+  ToolButton,
+  ToolbarGroup,
+  useShapeLayer,
+} from "@yggdrasil/viewer-shell";
 import {
   Crop,
   FlipHorizontal2,
@@ -290,18 +295,16 @@ export function PictureTools({
     <>
       {allowed && (
         <ToolbarGroup label={intl.formatMessage(messages.group)} data-guide="stack-picture">
-          <ToggleButton
-            aria-label={intl.formatMessage(messages.edit)}
+          <ToolButton
+            icon={ImageUpscale}
+            label={intl.formatMessage(messages.edit)}
             isSelected={open}
             onChange={(on) => {
               if (on) layer?.disarm();
               setOpen(on);
             }}
-            className="px-2"
             data-guide="picture-edit"
-          >
-            <ImageUpscale aria-hidden className="size-4" />
-          </ToggleButton>
+          />
         </ToolbarGroup>
       )}
       {rectangle && (

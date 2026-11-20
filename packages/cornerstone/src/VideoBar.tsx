@@ -7,7 +7,7 @@
  * but play pauses it.
  */
 import { parseTimePosition } from "@yggdrasil/plugin-api";
-import { Menu, MenuItem, MenuTrigger } from "@yggdrasil/ui";
+import { Menu, MenuItem, MenuTrigger, Tooltip } from "@yggdrasil/ui";
 import { annotationFrames, frameAt, timecode, useShortcut } from "@yggdrasil/viewer-shell";
 import { Gauge, Hash, Pause, Play, Repeat, StepBack, StepForward } from "lucide-react";
 import { useMemo, useState, useSyncExternalStore } from "react";
@@ -42,6 +42,10 @@ const messages = defineMessages({
   rate: { id: "video.rate", defaultMessage: "Playback rate" },
   loop: { id: "video.loop", defaultMessage: "Loop" },
   position: { id: "video.position", defaultMessage: "Position in the video" },
+  playLocked: {
+    id: "video.playLocked",
+    defaultMessage: "Annotation mode holds the frame: play in view mode (Esc).",
+  },
 });
 const where = defineMessage<{ time: string; duration: string; frame: number; frames: number }>({
   id: "video.where",
@@ -290,19 +294,26 @@ export function VideoBar({
         </SliderTrack>
       </Slider>
       <div className="flex flex-wrap items-center gap-1">
-        <RACButton
-          aria-label={playLabel}
-          className={button}
-          isDisabled={locked}
-          onPress={() => playback.toggle()}
-          data-guide="video-play"
-        >
-          {playing ? (
-            <Pause aria-hidden className="size-4" />
-          ) : (
-            <Play aria-hidden className="size-4" />
-          )}
-        </RACButton>
+        {/* Held in annotation mode (spec §12): it stays hoverable and says why. */}
+        <Tooltip content={locked ? intl.formatMessage(messages.playLocked) : playLabel}>
+          <RACButton
+            aria-label={playLabel}
+            {...(locked
+              ? {
+                  "aria-disabled": true,
+                  "aria-description": intl.formatMessage(messages.playLocked),
+                }
+              : { onPress: () => playback.toggle() })}
+            className={`${button} aria-disabled:opacity-40`}
+            data-guide="video-play"
+          >
+            {playing ? (
+              <Pause aria-hidden className="size-4" />
+            ) : (
+              <Play aria-hidden className="size-4" />
+            )}
+          </RACButton>
+        </Tooltip>
         {(["-10", "-1"] as const).map((seconds) => (
           <RACButton
             key={seconds}

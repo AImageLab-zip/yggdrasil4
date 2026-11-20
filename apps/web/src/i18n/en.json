@@ -3748,6 +3748,7 @@
   "video.nextFrame": "Next frame",
   "video.pause": "Pause",
   "video.play": "Play",
+  "video.playLocked": "Annotation mode holds the frame: play in view mode (Esc).",
   "video.playPause": "Play or pause",
   "video.position": "Position in the video",
   "video.previous": "Previous annotation frame",
