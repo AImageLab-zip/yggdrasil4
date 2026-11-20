@@ -1014,9 +1014,14 @@ function VolumeViews({
 
   const ready = status.kind === "ready";
   // The slab (a projection through a thickness) of the slice views, kept across layouts.
+  // Views no slab ever touched keep Cornerstone's own rendering (a reset slab thickness is not
+  // the default one: it samples a thicker slice).
+  const slabbed = useRef(false);
   useEffect(() => {
     const current = session.current;
     if (!ready || !current) return;
+    if (!slab && !slabbed.current) return;
+    slabbed.current = slab !== null;
     const blend = slab
       ? {
           mip: Enums.BlendModes.MAXIMUM_INTENSITY_BLEND,

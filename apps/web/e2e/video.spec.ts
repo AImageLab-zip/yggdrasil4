@@ -299,7 +299,9 @@ test("upload a video, step through its frames, draw at one frame per second, mar
 
   await test.step("each frame exactly: one at a time, and at one frame per second", async () => {
     await expect(time).toHaveText("0:00.000 / 0:03.000 · frame 1 of 30");
-    await expect(page.locator('[data-guide="video-rate-note"]')).toHaveText("Annotating 1 frame/s");
+    // In View mode nothing is annotated: no rate note. Page Down jumps ten frames (one second
+    // here), as it does through any stack.
+    await expect(page.locator('[data-guide="video-rate-note"]')).toHaveCount(0);
     await expectFrame(page, 0);
     await viewer.hover();
     await page.keyboard.press("PageDown");
@@ -312,8 +314,7 @@ test("upload a video, step through its frames, draw at one frame per second, mar
     await page.keyboard.press("ArrowLeft");
     await expectFrame(page, 11);
     await page.keyboard.press("PageDown");
-    await expectFrame(page, 20);
-    await page.keyboard.press("ArrowDown");
+    await expectFrame(page, 21);
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowDown");
     await expectFrame(page, 23);
