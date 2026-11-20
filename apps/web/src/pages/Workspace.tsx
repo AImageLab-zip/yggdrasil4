@@ -155,6 +155,10 @@ const messages = defineMessages({
   series: { id: "workspace.series", defaultMessage: "Series" },
   modality: { id: "workspace.modality", defaultMessage: "Modality" },
   images: { id: "workspace.imageCount", defaultMessage: "Images" },
+  matrix: { id: "workspace.matrix", defaultMessage: "Matrix" },
+  spacing: { id: "workspace.spacing", defaultMessage: "Spacing" },
+  thickness: { id: "workspace.sliceThickness", defaultMessage: "Slice thickness" },
+  scanner: { id: "workspace.scanner", defaultMessage: "Scanner" },
   noItem: { id: "workspace.noItem", defaultMessage: "Nothing open." },
   noItemNext: {
     id: "workspace.noItemNext",
@@ -169,6 +173,10 @@ const railMessages = defineMessages({
   opinions: { id: "workspace.rail.opinions", defaultMessage: "Opinions" },
   guidelines: { id: "workspace.rail.guidelines", defaultMessage: "Guidelines" },
   history: { id: "workspace.rail.history", defaultMessage: "History" },
+});
+const millimetres = defineMessage<{ value: string }>({
+  id: "workspace.millimetres",
+  defaultMessage: "{value} mm",
 });
 const unreadableAssets = defineMessage<{ count: number }>({
   id: "workspace.unreadableAssets",
@@ -577,6 +585,34 @@ function ItemSummary({
       false,
     ]);
     rows.push([intl.formatMessage(messages.images), intl.formatNumber(series.assetCount), true]);
+    // What the decrypted metadata says of the images: the volume's matrix and voxel size, and
+    // the header values de-identification kept.
+    const { geometry, header } = series.meta;
+    const number = (value: number) => intl.formatNumber(value, { maximumFractionDigits: 2 });
+    if (geometry) {
+      rows.push([
+        intl.formatMessage(messages.matrix),
+        geometry.dimensions.map((n) => intl.formatNumber(n)).join(" × "),
+        true,
+      ]);
+      rows.push([
+        intl.formatMessage(messages.spacing),
+        intl.formatMessage(millimetres, { value: geometry.spacing.map(number).join(" × ") }),
+        true,
+      ]);
+    }
+    const thickness = Number(header?.SliceThickness);
+    if (Number.isFinite(thickness) && thickness > 0) {
+      rows.push([
+        intl.formatMessage(messages.thickness),
+        intl.formatMessage(millimetres, { value: number(thickness) }),
+        true,
+      ]);
+    }
+    const scanner = [header?.Manufacturer, header?.ManufacturerModelName]
+      .filter((part) => typeof part === "string" && part !== "")
+      .join(" ");
+    if (scanner) rows.push([intl.formatMessage(messages.scanner), scanner, false]);
   }
   return (
     <section className="flex flex-col" data-guide="item-summary">
