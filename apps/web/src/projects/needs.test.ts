@@ -4,6 +4,8 @@ import {
   canSetUp,
   consensusTasks,
   draftsOf,
+  draftTasks,
+  firstDraft,
   type Need,
   needsProjects,
   pendingConsensus,
@@ -189,6 +191,30 @@ describe("the other items", () => {
     const { day, instant } = weekAgo(new Date(2026, 10, 19, 15, 30));
     expect(day).toBe("2026-11-12");
     expect(new Date(instant).getHours()).toBe(0);
+  });
+});
+
+describe("drafts", () => {
+  it("asks the tasks holding the user's drafts, most drafts first", () => {
+    const mine = (draft: number) => ({ draft }) as Parameters<typeof draftTasks>[0][number]["mine"];
+    expect(
+      draftTasks([
+        { task: "a", mine: mine(0) },
+        { task: "b", mine: mine(1) },
+        { task: "c", mine: mine(3) },
+      ]),
+    ).toEqual(["c", "b"]);
+  });
+
+  it("finds the user's own first live draft", () => {
+    const rows = [
+      row("me", "t1"),
+      row("other", "t2", { status: "draft" }),
+      row("me", "t3", { status: "draft", deletedAt: "2026-11-02T00:00:00Z" }),
+      row("me", "t4", { status: "draft" }),
+    ];
+    expect(firstDraft(rows, "me")).toEqual({ id: "t4", kind: "series" });
+    expect(firstDraft(rows, "nobody")).toBeUndefined();
   });
 });
 

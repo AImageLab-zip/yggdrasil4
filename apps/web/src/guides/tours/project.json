@@ -34,6 +34,14 @@
       ]
     },
     {
+      "anchor": "project-needs",
+      "body": [
+        {
+          "message": "guide.project.needs"
+        }
+      ]
+    },
+    {
       "anchor": "project-progress",
       "body": [
         {
@@ -74,98 +82,10 @@
       ]
     },
     {
-      "anchor": "project-upload",
-      "body": [
-        {
-          "message": "guide.project.upload"
-        }
-      ]
-    },
-    {
-      "anchor": "project-setup",
-      "body": [
-        {
-          "message": "guide.project.setup"
-        }
-      ]
-    },
-    {
-      "anchor": "project-manifest",
-      "body": [
-        {
-          "message": "guide.project.manifest"
-        }
-      ]
-    },
-    {
-      "anchor": "project-members",
-      "body": [
-        {
-          "message": "guide.project.members"
-        }
-      ]
-    },
-    {
-      "anchor": "project-processors",
-      "body": [
-        {
-          "message": "guide.project.processors"
-        }
-      ]
-    },
-    {
-      "anchor": "project-statistics",
-      "body": [
-        {
-          "message": "guide.project.statistics"
-        }
-      ]
-    },
-    {
-      "anchor": "project-archive",
-      "body": [
-        {
-          "message": "guide.project.archive"
-        }
-      ]
-    },
-    {
-      "anchor": "project-releases",
-      "body": [
-        {
-          "message": "guide.project.releases"
-        }
-      ]
-    },
-    {
-      "anchor": "project-key-changes",
-      "body": [
-        {
-          "message": "guide.project.keyChanges"
-        }
-      ]
-    },
-    {
       "anchor": "project-about",
       "body": [
         {
           "message": "guide.project.about"
-        }
-      ]
-    },
-    {
-      "anchor": "project-protocol",
-      "body": [
-        {
-          "message": "guide.project.protocol"
-        }
-      ]
-    },
-    {
-      "anchor": "project-details",
-      "body": [
-        {
-          "message": "guide.project.details"
         }
       ]
     }

@@ -24,6 +24,8 @@ import { JoinRequestButton } from "../projects/demo.tsx";
 import { hasData, projectPages } from "../projects/home.ts";
 import { TrustResets } from "../projects/KeyHistory.tsx";
 import { alertMessages, KeyNotice } from "../projects/KeyNotice.tsx";
+import { NeedItem } from "../projects/NeedItem.tsx";
+import { sortNeeds, useNeeds } from "../projects/needs.ts";
 import { DecryptedText, Failure, Opened } from "../projects/Opened.tsx";
 import { ProjectBadges } from "../projects/ProjectBadges.tsx";
 import { ProjectBanner } from "../projects/ProjectBanner.tsx";
@@ -43,6 +45,7 @@ const route = getRouteApi("/app/keys/projects/$projectId");
 
 const messages = defineMessages({
   about: { id: "project.about", defaultMessage: "About" },
+  needs: { id: "project.needs", defaultMessage: "Needs attention" },
   noAbout: {
     id: "project.noAbout",
     defaultMessage: "No protocol or notes yet.",
@@ -287,6 +290,32 @@ function Details({ project, keys }: { project: Project; keys: UseQueryResult<Pro
   );
 }
 
+/**
+ * What waits in this project for this member: Home's "Needs you" lines (`projects/needs.ts`,
+ * each kind asked only where the member's permissions allow it, with Home's queries), and
+ * nothing at all when nothing waits, so that the page keeps to one screen (spec §12).
+ */
+export function ProjectNeeds({ project }: { project: Project }) {
+  const intl = useIntl();
+  const projects = useMemo(() => [project], [project]);
+  const { needs } = useNeeds(projects);
+  // An unfinished setup is the header's own action here.
+  const shown = useMemo(
+    () => sortNeeds(needs, intl.locale).filter((need) => need.kind !== "setup"),
+    [needs, intl.locale],
+  );
+  if (shown.length === 0) return null;
+  return (
+    <Card title={<FormattedMessage {...messages.needs} />} guide="project-needs">
+      <ul aria-label={intl.formatMessage(messages.needs)}>
+        {shown.map((need) => (
+          <NeedItem key={need.kind} need={need} inProject />
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
 /** The banner beside the title, summary and badges, with the main action at the end. */
 function Header({ project, children }: { project: Project; children?: ReactNode }) {
   return (
@@ -365,6 +394,7 @@ export function ProjectPage() {
       <ActivationChecklist project={data} />
       <KeyNotice projectId={projectId} keys={keys.data} />
       <ProjectFigures project={data} pages={projectPages(data)} />
+      <ProjectNeeds project={data} />
       <div
         className={cn(
           "grid min-h-[24rem] flex-1 gap-4 lg:grid-cols-3",
@@ -372,7 +402,10 @@ export function ProjectPage() {
         )}
       >
         {progress && (
-          <ProgressCard project={data} className={cn("lg:col-span-2", readers && "lg:max-h-72")} />
+          <ProgressCard
+            project={data}
+            className={cn("lg:col-span-2", readers ? "lg:max-h-72" : "lg:self-start")}
+          />
         )}
         <Card
           title={<FormattedMessage {...messages.about} />}

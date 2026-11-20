@@ -7,15 +7,9 @@ import {
   ArrowUpDown,
   ChevronDown,
   CircleCheck,
-  Download,
-  FilePen,
   FolderOpen,
   Hourglass,
-  KeyRound,
-  type LucideIcon,
-  Scale,
   Settings2,
-  TriangleAlert,
 } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { Button as AriaButton } from "react-aria-components";
@@ -41,15 +35,8 @@ import {
   SEARCH_FROM,
   sortProjects,
 } from "../projects/home.ts";
-import {
-  canSetUp,
-  NEEDS_SHOWN,
-  type Need,
-  type NeedKind,
-  sortNeeds,
-  useNeeds,
-  weekAgo,
-} from "../projects/needs.ts";
+import { NeedItem } from "../projects/NeedItem.tsx";
+import { canSetUp, NEEDS_SHOWN, sortNeeds, useNeeds } from "../projects/needs.ts";
 import { EncryptionBadge, RoleName, SiteBadges, StatusBadge } from "../projects/ProjectBadges.tsx";
 import { ProjectBanner } from "../projects/ProjectBanner.tsx";
 import { progressQuery } from "../projects/progress.ts";
@@ -74,12 +61,7 @@ const messages = defineMessages({
   invitationsTitle: { id: "projects.invitationsTitle", defaultMessage: "Invitations" },
   needsYou: { id: "projects.needsYou", defaultMessage: "Needs you" },
   nothing: { id: "projects.nothing", defaultMessage: "Nothing waiting" },
-  needSetup: { id: "projects.need.setup", defaultMessage: "Setup unfinished" },
   needsList: { id: "projects.need.list", defaultMessage: "Waiting items" },
-  actionReview: { id: "projects.need.review", defaultMessage: "Review" },
-  actionOpen: { id: "projects.need.open", defaultMessage: "Open" },
-  actionDownload: { id: "projects.need.download", defaultMessage: "Download" },
-  actionContinue: { id: "projects.need.continue", defaultMessage: "Continue" },
   columnProject: { id: "projects.column.project", defaultMessage: "Project" },
   columnStatus: { id: "projects.column.status", defaultMessage: "Status" },
   columnRole: { id: "projects.column.role", defaultMessage: "Your role" },
@@ -111,38 +93,6 @@ const matching = defineMessage<{ count: number; total: number }>({
 const progressMessage = defineMessage<{ done: number; total: number }>({
   id: "projects.progress",
   defaultMessage: "{done, number} of {total, number}",
-});
-
-const needKeys = defineMessage<{ count: number }>({
-  id: "projects.need.keys",
-  defaultMessage:
-    "{count, plural, one {# person waits for access} other {# people wait for access}}",
-});
-
-const needJobs = defineMessage<{ count: number }>({
-  id: "projects.need.jobs",
-  defaultMessage: "{count, plural, one {# failed job} other {# failed jobs}} this week",
-});
-
-const needConsensus = defineMessage<{ count: number }>({
-  id: "projects.need.consensus",
-  defaultMessage:
-    "{count, plural, one {# item ready for consensus} other {# items ready for consensus}}",
-});
-
-const needRelease = defineMessage<{ count: number }>({
-  id: "projects.need.release",
-  defaultMessage: "{count, plural, one {Release ready} other {# releases ready}}",
-});
-
-const needDrafts = defineMessage<{ count: number }>({
-  id: "projects.need.drafts",
-  defaultMessage: "{count, plural, one {# draft to finish} other {# drafts to finish}}",
-});
-
-const expiresOn = defineMessage<{ title: string; date: Date }>({
-  id: "projects.need.expires",
-  defaultMessage: "{title} · expires {date, date, medium}",
 });
 
 const moreNeeds = defineMessage<{ count: number }>({
@@ -253,115 +203,6 @@ function InvitationItem({ invitation }: { invitation: Invitation }) {
           </ul>
         </>
       )}
-    </li>
-  );
-}
-
-const NEED_ICONS: Record<NeedKind, LucideIcon> = {
-  keys: KeyRound,
-  jobs: TriangleAlert,
-  consensus: Scale,
-  release: Download,
-  drafts: FilePen,
-  setup: Settings2,
-};
-
-const linkClasses = `${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`;
-
-/** The page a line's action opens, with its name. */
-function NeedAction({ need }: { need: Need }) {
-  const projectId = need.project.id;
-  switch (need.kind) {
-    case "keys":
-      return (
-        <Link to="/projects/$projectId/people" params={{ projectId }} className={linkClasses}>
-          <FormattedMessage {...messages.actionReview} />
-        </Link>
-      );
-    case "jobs":
-      return (
-        <Link
-          to="/projects/$projectId/processors"
-          params={{ projectId }}
-          search={{ view: "jobs", status: "failed", from: weekAgo().day }}
-          className={linkClasses}
-        >
-          <FormattedMessage {...messages.actionReview} />
-        </Link>
-      );
-    case "consensus":
-      return (
-        <Link
-          to="/projects/$projectId/workspace"
-          params={{ projectId }}
-          search={need.item ? { item: need.item } : {}}
-          className={linkClasses}
-        >
-          <FormattedMessage {...messages.actionOpen} />
-        </Link>
-      );
-    case "release":
-      return (
-        <Link to="/projects/$projectId/releases" params={{ projectId }} className={linkClasses}>
-          <FormattedMessage {...messages.actionDownload} />
-        </Link>
-      );
-    case "drafts":
-      return (
-        <Link to="/projects/$projectId/workspace" params={{ projectId }} className={linkClasses}>
-          <FormattedMessage {...messages.actionContinue} />
-        </Link>
-      );
-    case "setup":
-      return (
-        <Link
-          to="/projects/$projectId/setup"
-          params={{ projectId }}
-          className={linkClasses}
-          data-guide="needs-setup-continue"
-        >
-          <FormattedMessage {...messages.actionContinue} />
-        </Link>
-      );
-  }
-}
-
-function NeedItem({ need }: { need: Need }) {
-  const intl = useIntl();
-  const Icon = NEED_ICONS[need.kind];
-  const values = { count: need.count };
-  const text = {
-    keys: () => intl.formatMessage(needKeys, values),
-    jobs: () => intl.formatMessage(needJobs, values),
-    consensus: () => intl.formatMessage(needConsensus, values),
-    release: () => intl.formatMessage(needRelease, values),
-    drafts: () => intl.formatMessage(needDrafts, values),
-    setup: () => intl.formatMessage(messages.needSetup),
-  }[need.kind]();
-  const detail =
-    need.kind === "release" && need.expires
-      ? intl.formatMessage(expiresOn, { title: need.project.title, date: new Date(need.expires) })
-      : need.project.title;
-  return (
-    <li
-      className="flex items-center gap-3 border-b border-line py-2.5 last:border-0"
-      data-guide={need.kind === "setup" ? "needs-setup" : `needs-${need.kind}`}
-      data-project={need.project.id}
-    >
-      <Icon
-        aria-hidden
-        className={cn(
-          "size-4 shrink-0",
-          need.kind === "jobs" || need.kind === "keys" ? "text-warn-fg" : "text-fg-muted",
-        )}
-      />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-sm font-medium">{text}</span>
-        <span className="truncate text-xs text-fg-muted" title={detail}>
-          {detail}
-        </span>
-      </div>
-      <NeedAction need={need} />
     </li>
   );
 }

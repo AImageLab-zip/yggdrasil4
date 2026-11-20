@@ -7,9 +7,10 @@
  * decrypted. Only projects where the user holds the permission are asked, at most
  * {@link NEEDS_PROJECTS} of them (the most recently changed), a few requests at a time.
  */
-import { queryOptions, useQueries } from "@tanstack/react-query";
+import { queryOptions, useQueries, useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { api, type Schemas, unwrap } from "../api/client.ts";
+import { meQuery } from "../auth/session.ts";
 import type { Project } from "./data.ts";
 import { hasData, needsSetup } from "./home.ts";
 import { keyReviewQuery } from "./members.ts";
@@ -29,7 +30,7 @@ export interface Need {
   readonly count: number;
   /** A release's expiry (the soonest of the project's). */
   readonly expires?: string | null;
-  /** The workspace item to open (consensus: the first waiting target). */
+  /** The workspace item to open (consensus: the first waiting target; drafts: the first draft's). */
   readonly item?: string;
 }
 
@@ -116,6 +117,28 @@ export function readyReleases(
 /** The user's own drafts across the tasks. */
 export function draftsOf(tasks: readonly Pick<TaskProgress, "mine">[]): number {
   return tasks.reduce((sum, task) => sum + task.mine.draft, 0);
+}
+
+/** The tasks where the user holds drafts, those with most drafts first. */
+export function draftTasks(tasks: readonly Pick<TaskProgress, "task" | "mine">[]): string[] {
+  return tasks
+    .filter((task) => task.mine.draft > 0)
+    .sort((a, b) => b.mine.draft - a.mine.draft)
+    .map((task) => task.task);
+}
+
+/** The target of the user's first live draft among annotation rows. */
+export function firstDraft(
+  rows: readonly Pick<AnnotationRow, "target" | "status" | "provenance" | "deletedAt">[],
+  userId: string,
+): AnnotationRow["target"] | undefined {
+  return rows.find(
+    (row) =>
+      !row.deletedAt &&
+      row.status === "draft" &&
+      row.provenance.actor.kind === "user" &&
+      row.provenance.actor.id === userId,
+  )?.target;
 }
 
 /** Multi-reader tasks with completed targets: the ones that may wait for a consensus. */
@@ -324,6 +347,21 @@ const consensusQuery = (projectId: string, tasks: readonly { task: string; reade
     staleTime: STALE,
   });
 
+/** Where the user's first draft is, to open it: the first draft-holding task's rows, paged. */
+const draftQuery = (projectId: string, tasks: readonly string[], userId: string) =>
+  queryOptions({
+    queryKey: ["projects", projectId, "annotations", "first-draft", tasks, userId],
+    queryFn: async () => {
+      for (const task of tasks) {
+        const rows = await limited(() => taskRows(projectId, task));
+        const target = rows && firstDraft(rows, userId);
+        if (target) return target;
+      }
+      return null;
+    },
+    staleTime: STALE,
+  });
+
 /** The workspace item a target opens, when it is one the worklist shows. */
 const itemOf = (target: AnnotationRow["target"] | null | undefined) =>
   target && (target.kind === "patient" || target.kind === "study" || target.kind === "series")
@@ -369,6 +407,17 @@ export function useNeeds(projects: readonly Project[]): { needs: Need[]; loading
   const consensusQueries = useQueries({
     queries: adjudicated.map(({ project, tasks }) => consensusQuery(project.id, tasks)),
   });
+  // Where "Continue" opens: the first of the user's drafts, only where they hold some.
+  const me = useQuery(meQuery);
+  const drafting = readers.flatMap((project) => {
+    const tasks = progressOf.get(project.id);
+    if (!can(project, "annotations.write") || !tasks || !me.data) return [];
+    const held = draftTasks(tasks.tasks);
+    return held.length > 0 ? [{ project, tasks: held }] : [];
+  });
+  const draftQueries = useQueries({
+    queries: drafting.map(({ project, tasks }) => draftQuery(project.id, tasks, me.data?.id ?? "")),
+  });
 
   const needs: Need[] = [];
   for (const project of admins) {
@@ -391,8 +440,10 @@ export function useNeeds(projects: readonly Project[]): { needs: Need[]; loading
   });
   for (const project of readers) {
     const progress = progressOf.get(project.id);
-    if (can(project, "annotations.write") && progress)
-      needs.push({ kind: "drafts", project, count: draftsOf(progress.tasks) });
+    if (!can(project, "annotations.write") || !progress) continue;
+    const index = drafting.findIndex((entry) => entry.project === project);
+    const item = index < 0 ? undefined : itemOf(draftQueries[index]?.data);
+    needs.push({ kind: "drafts", project, count: draftsOf(progress.tasks), ...(item && { item }) });
   }
   for (const project of projects.filter(canSetUp)) needs.push({ kind: "setup", project, count: 1 });
 
