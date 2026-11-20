@@ -57,9 +57,11 @@ const messages = defineMessages({
   },
   deviceStale: {
     id: "unlock.deviceStale",
-    defaultMessage: "This device was removed. Forget it.",
+    defaultMessage:
+      "This browser's old key no longer opens your keys: they were replaced, or it was removed.",
   },
-  forgetDevice: { id: "unlock.forgetDevice", defaultMessage: "Forget this device" },
+  forgetDevice: { id: "unlock.forgetDevice", defaultMessage: "Forget the old key" },
+  more: { id: "unlock.more", defaultMessage: "More options" },
   trustTitle: { id: "unlock.trustTitle", defaultMessage: "Trust this device?" },
   trustText: {
     id: "unlock.trustText",
@@ -265,7 +267,19 @@ export function Unlock({ bundle, nested = false }: { bundle: StoredBundle; neste
           </p>
         </div>
       )}
-      {!asking && <StartOver bundle={bundle} />}
+      {/* After a replacement, approval from the browser that has the new keys is the way in;
+          starting over again would lock that one too, so it waits behind a disclosure. */}
+      {!asking &&
+        (staleDevice ? (
+          <details className="group text-sm" data-guide="unlock-more">
+            <summary className="cursor-default rounded-control text-xs text-fg-muted outline-none hover:text-fg focus-visible:focus-ring">
+              <FormattedMessage {...messages.more} />
+            </summary>
+            <StartOver bundle={bundle} />
+          </details>
+        ) : (
+          <StartOver bundle={bundle} />
+        ))}
     </Panel>
   );
 }

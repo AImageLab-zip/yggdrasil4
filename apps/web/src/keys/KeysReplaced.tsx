@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { Button } from "@yggdrasil/ui";
 import { TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -10,8 +11,9 @@ const messages = defineMessages({
   text: {
     id: "keysReplaced.text",
     defaultMessage:
-      "Not you? Tell your admins, confirm no safety codes, and sign out other sessions.",
+      "Started over yourself? Approve this browser from the one where you did. Not you? Tell your project admins and give nobody a safety code.",
   },
+  devices: { id: "keysReplaced.devices", defaultMessage: "See signed-in browsers" },
   dismiss: { id: "keysReplaced.dismiss", defaultMessage: "Dismiss" },
 });
 
@@ -90,7 +92,14 @@ export function KeysReplacedNotice({ at }: { at: string }) {
           />
         </p>
         <p>
-          <FormattedMessage {...messages.text} />
+          <FormattedMessage {...messages.text} />{" "}
+          <Link
+            to="/account/devices"
+            className="rounded-control font-medium underline outline-none focus-visible:focus-ring"
+            data-guide="keys-replaced-devices"
+          >
+            <FormattedMessage {...messages.devices} />
+          </Link>
         </p>
       </div>
       <Button

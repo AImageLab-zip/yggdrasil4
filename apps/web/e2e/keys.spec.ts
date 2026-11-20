@@ -239,7 +239,9 @@ test("a device key whose slot is gone is kept until the user forgets it", async 
   // This browser no longer unlocks by itself; it says why and offers to forget its key.
   await page.reload();
   await expect(unlockScreen(page)).toBeVisible();
-  await expect(page.getByText("This device was removed. Forget it.")).toBeVisible();
+  await expect(
+    page.getByText("This browser's old key no longer opens your keys", { exact: false }),
+  ).toBeVisible();
   await page.locator('[data-guide="unlock-forget-device"]').click();
   await expect(page.locator('[data-guide="unlock-forget-device"]')).toHaveCount(0);
   // Without a device key, this browser asks another device again.
