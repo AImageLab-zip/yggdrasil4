@@ -43,7 +43,14 @@ import {
   MessagesSquare,
 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { Button as RACButton } from "react-aria-components";
+import {
+  defineMessage,
+  defineMessages,
+  FormattedMessage,
+  type IntlShape,
+  useIntl,
+} from "react-intl";
 import { formatBytes } from "../admin/format.ts";
 import {
   type NextItem,
@@ -129,6 +136,11 @@ const messages = defineMessages({
     id: "workspace.selectSeries",
     defaultMessage: "Select a study or series.",
   },
+  notInProject: {
+    id: "workspace.notInProject",
+    defaultMessage: "This item is not in the project (removed, or outside your sites).",
+  },
+  noStudies: { id: "workspace.noStudies", defaultMessage: "No studies for this patient yet." },
   noViewer: {
     id: "workspace.noViewer",
     defaultMessage: "No viewer for this series.",
@@ -229,6 +241,8 @@ function CanvasNote({ children, alert = false }: { children: ReactNode; alert?: 
 function ViewerArea({
   projectId,
   index,
+  item,
+  onOpenItem,
   located,
   entries,
   volume,
@@ -236,13 +250,34 @@ function ViewerArea({
 }: {
   projectId: string;
   index: ProjectIndex | undefined;
+  /** The address' item, found or not. */
+  item: string | undefined;
+  onOpenItem: (id: string) => void;
   located: Located;
   entries: ReadonlyMap<string, ManifestModality>;
   /** The volume shown of the open series (`?volume=`), for series that hold several. */
   volume: number | undefined;
   onVolume: (volume: number) => void;
 }) {
-  const { series, study } = located;
+  const { patient, series, study } = located;
+  if (!patient && item !== undefined && index) {
+    return (
+      <CanvasNote>
+        <FormattedMessage {...messages.notInProject} />
+      </CanvasNote>
+    );
+  }
+  if (!study && patient && index) {
+    return (
+      <PatientOverview
+        projectId={projectId}
+        index={index}
+        patientId={patient.id}
+        entries={entries}
+        onOpenItem={onOpenItem}
+      />
+    );
+  }
   if (!series && study && index) {
     return (
       <StudyViewer
@@ -281,6 +316,69 @@ function ViewerArea({
     />
   );
 }
+
+/** A patient selected: its studies and their series, each a press away. */
+function PatientOverview({
+  projectId,
+  index,
+  patientId,
+  entries,
+  onOpenItem,
+}: {
+  projectId: string;
+  index: ProjectIndex;
+  patientId: string;
+  entries: ReadonlyMap<string, ManifestModality>;
+  onOpenItem: (id: string) => void;
+}) {
+  const intl = useIntl();
+  const studies = index.studiesOf(patientId);
+  if (studies.length === 0) {
+    return (
+      <CanvasNote>
+        <FormattedMessage {...messages.noStudies} />
+      </CanvasNote>
+    );
+  }
+  return (
+    <div className="h-full overflow-y-auto p-4" data-guide="patient-overview">
+      {studies.map((study) => (
+        <section key={study.id} className="mb-4" aria-label={studyLabel(intl, study)}>
+          <RACButton
+            className="mb-2 rounded-control text-start text-sm font-semibold text-fg outline-none hover:underline data-focus-visible:focus-ring"
+            onPress={() => onOpenItem(study.id)}
+          >
+            {studyLabel(intl, study)}
+          </RACButton>
+          <ul className="flex flex-wrap gap-2">
+            {index.seriesOf(study.id).map((series) => (
+              <li key={series.id}>
+                <RACButton
+                  className="flex w-44 items-center gap-2 rounded-control border border-line bg-surface px-2 py-1.5 text-start outline-none hover:border-line-strong data-focus-visible:focus-ring"
+                  onPress={() => onOpenItem(series.id)}
+                  data-guide="patient-overview-series"
+                >
+                  <SeriesThumbnail projectId={projectId} seriesId={series.id} />
+                  <span className="min-w-0 flex-1 truncate text-[0.8125rem]">
+                    {seriesName(entries, series)}
+                  </span>
+                  <span className="shrink-0 font-mono text-[0.6875rem] text-fg-muted tabular-nums">
+                    {intl.formatNumber(series.assetCount)}
+                  </span>
+                </RACButton>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+const studyLabel = (intl: IntlShape, study: StudyEntry) =>
+  [studyName(study) ?? intl.formatMessage(studyMessage, { number: study.ordinal }), study.meta.date]
+    .filter(Boolean)
+    .join(" · ");
 
 /**
  * A study laid out by the hanging protocol of its first modality entry (in manifest order) that
@@ -1317,6 +1415,8 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                       <ViewerArea
                         projectId={project.id}
                         index={index.data}
+                        item={item}
+                        onOpenItem={(id) => void navigate({ search: { item: id } })}
                         located={located}
                         entries={entries}
                         volume={volume}
