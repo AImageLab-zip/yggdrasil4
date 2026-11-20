@@ -79,7 +79,7 @@ async def test_sign_up_is_closed_by_default(client: httpx2.AsyncClient) -> None:
     challenge = await client.get("/v1/auth/sign-up/challenge")
     assert challenge.status_code == 404
     assert problem(challenge) == "sign-up-closed"
-    fake = {"salt": f"{'0' * 24}.1", "number": 0, "signature": "0" * 64}
+    fake = {"salt": f"{'0' * 24}.1700000000", "number": 0, "signature": "0" * 64}
     refused = await ask_code(client, new_email(), fake)
     assert refused.status_code == 404
     assert problem(refused) == "sign-up-closed"
@@ -149,10 +149,34 @@ async def test_an_expired_challenge_is_refused(
 ) -> None:
     salt = f"{'a' * 24}.{int((now() - timedelta(seconds=1)).timestamp())}"
     challenge = hashlib.sha256(f"{salt}7".encode()).hexdigest()
-    stale = {"salt": salt, "number": 7, "signature": signup._sign(sign_up_open, challenge)}
+    stale = {"salt": salt, "number": 7, "signature": signup._sign(sign_up_open, salt, challenge)}
     refused = await ask_code(client, new_email(), stale)
     assert refused.status_code == 400
     assert problem(refused) == "proof-invalid"
+
+
+async def test_a_spliced_salt_is_refused(
+    sign_up_open: Settings, client: httpx2.AsyncClient
+) -> None:
+    """Audit SEC2-01: moving digits of the number to the salt keeps SHA-256(salt ‖ number), but
+    gives another salt (another spent digest) and an expiry far ahead. The signature binds the
+    salt, so only the issued one is accepted."""
+    solved: dict[str, Any] = {}
+    while len(str(solved.get("number", 0))) < 2:
+        solved = await proof(client)
+    digits = str(solved["number"])
+    spliced = {**solved, "salt": solved["salt"] + digits[0], "number": int(digits[1:])}
+    assert problem(await ask_code(client, new_email(), spliced)) == "validation"
+    # Were the salt's form not checked, the signature would still not match: it covers the salt.
+    same = signup._hash(spliced["salt"], spliced["number"])
+    assert same == signup._hash(solved["salt"], solved["number"])
+    assert signup._sign(sign_up_open, spliced["salt"], same) != solved["signature"]
+    # A salt the server signed whose expiry lies further ahead than a challenge lives is refused.
+    far = f"{'b' * 24}.{int((now() + timedelta(days=1)).timestamp())}"
+    challenge = hashlib.sha256(f"{far}7".encode()).hexdigest()
+    ahead = {"salt": far, "number": 7, "signature": signup._sign(sign_up_open, far, challenge)}
+    assert problem(await ask_code(client, new_email(), ahead)) == "proof-invalid"
+    assert (await ask_code(client, new_email(), solved)).status_code == 202
 
 
 async def test_an_existing_account_is_signed_in_unchanged(
