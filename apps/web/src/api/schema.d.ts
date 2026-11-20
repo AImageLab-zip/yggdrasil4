@@ -838,7 +838,8 @@ export interface paths {
          * Change Superadmin
          * @description Make an account a superadmin, or stop it being one. Never the caller's own account (the
          *     installation keeps at least one superadmin) and never a demo account. Setting the current
-         *     role changes nothing.
+         *     role changes nothing. Granting the role needs the account's email typed and a fresh passkey
+         *     confirmation by the caller (a step-up: an unattended session cannot mint an operator).
          */
         post: operations["admin_change_superadmin"];
         delete?: never;
@@ -1495,6 +1496,28 @@ export interface paths {
          * @description Finish registering a passkey. Open to a superadmin's passkey-less session.
          */
         post: operations["me_register_passkey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/passkeys/confirm/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Passkey Confirmation
+         * @description Start confirming a sensitive action with one of the caller's own passkeys (a step-up:
+         *     the person at the keyboard proves it is them now). The assertion goes with the action's
+         *     request, which checks it with `confirm_with_passkey`.
+         */
+        post: operations["me_start_passkey_confirmation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -11436,6 +11459,16 @@ export interface components {
         /** SuperadminChange */
         SuperadminChange: {
             /**
+             * @description Granting: a fresh assertion by the caller's own passkey, over a challenge from
+             *     `POST /v1/me/passkeys/confirm/options` (403 `confirmation-required` without one).
+             */
+            assertion?: components["schemas"]["PasskeyAssertion"] | null;
+            /**
+             * Confirmemail
+             * @description Granting: the account's email, typed by the superadmin (422 `confirmation-mismatch`).
+             */
+            confirmEmail?: string | null;
+            /**
              * Superadmin
              * @description `true` makes the account a superadmin; `false` stops it being one.
              */
@@ -15371,6 +15404,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PasskeyCredential"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    me_start_passkey_confirmation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CeremonyOptions"];
                 };
             };
             /** @description Client error */

@@ -14411,6 +14411,29 @@
       "SuperadminChange": {
         "additionalProperties": false,
         "properties": {
+          "assertion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PasskeyAssertion"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Granting: a fresh assertion by the caller's own passkey, over a challenge from\n`POST /v1/me/passkeys/confirm/options` (403 `confirmation-required` without one)."
+          },
+          "confirmEmail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Granting: the account's email, typed by the superadmin (422 `confirmation-mismatch`).",
+            "title": "Confirmemail"
+          },
           "superadmin": {
             "description": "`true` makes the account a superadmin; `false` stops it being one.",
             "title": "Superadmin",
@@ -18520,7 +18543,7 @@
     },
     "/v1/admin/users/{user_id}/superadmin": {
       "post": {
-        "description": "Make an account a superadmin, or stop it being one. Never the caller's own account (the\ninstallation keeps at least one superadmin) and never a demo account. Setting the current\nrole changes nothing.",
+        "description": "Make an account a superadmin, or stop it being one. Never the caller's own account (the\ninstallation keeps at least one superadmin) and never a demo account. Setting the current\nrole changes nothing. Granting the role needs the account's email typed and a fresh passkey\nconfirmation by the caller (a step-up: an unattended session cannot mint an operator).",
         "operationId": "admin_change_superadmin",
         "parameters": [
           {
@@ -20339,6 +20362,48 @@
           }
         },
         "summary": "Register Passkey",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/v1/me/passkeys/confirm/options": {
+      "post": {
+        "description": "Start confirming a sensitive action with one of the caller's own passkeys (a step-up:\nthe person at the keyboard proves it is them now). The assertion goes with the action's\nrequest, which checks it with `confirm_with_passkey`.",
+        "operationId": "me_start_passkey_confirmation",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CeremonyOptions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Start Passkey Confirmation",
         "tags": [
           "me"
         ]

@@ -56,7 +56,13 @@ from ygg_api.auth.models import (
     UserStatus,
 )
 from ygg_api.auth.models import Session as SessionRow
-from ygg_api.auth.sessions import Superadmin, revoke_passkey_sessions, revoke_user_sessions
+from ygg_api.auth.passkeys import PasskeyAssertion, confirm_with_passkey
+from ygg_api.auth.sessions import (
+    AppSettings,
+    Superadmin,
+    revoke_passkey_sessions,
+    revoke_user_sessions,
+)
 from ygg_api.auth.users import AccountProfile, profile_of
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
@@ -326,15 +332,25 @@ async def change_user_status(
 class SuperadminChange(ApiModel):
     superadmin: bool
     """`true` makes the account a superadmin; `false` stops it being one."""
+    confirm_email: str | None = None
+    """Granting: the account's email, typed by the superadmin (422 `confirmation-mismatch`)."""
+    assertion: PasskeyAssertion | None = None
+    """Granting: a fresh assertion by the caller's own passkey, over a challenge from
+    `POST /v1/me/passkeys/confirm/options` (403 `confirmation-required` without one)."""
 
 
 @router.post("/{user_id}/superadmin")
 async def change_superadmin(
-    user_id: uuid.UUID, body: SuperadminChange, auth: Superadmin, db: Session
+    user_id: uuid.UUID,
+    body: SuperadminChange,
+    auth: Superadmin,
+    db: Session,
+    settings: AppSettings,
 ) -> AdminUserDetail:
     """Make an account a superadmin, or stop it being one. Never the caller's own account (the
     installation keeps at least one superadmin) and never a demo account. Setting the current
-    role changes nothing."""
+    role changes nothing. Granting the role needs the account's email typed and a fresh passkey
+    confirmation by the caller (a step-up: an unattended session cannot mint an operator)."""
     if user_id == auth.user.id:
         raise ProblemError(409, "own-account", "Superadmins cannot change their own role.")
     user = await _locked(db, user_id)
@@ -342,6 +358,12 @@ async def change_superadmin(
         raise ProblemError(409, "demo-account", "A demo account cannot be a superadmin.")
     if body.superadmin and user.status is not UserStatus.ACTIVE:
         raise ProblemError(409, "suspended", "Reinstate the account first.")
+    if body.superadmin and not user.is_superadmin:
+        typed = (body.confirm_email or "").strip().casefold()
+        if typed != user.email.casefold():
+            raise ProblemError(422, "confirmation-mismatch", "Type the account's email to confirm.")
+        await confirm_with_passkey(db, auth.user, body.assertion, settings)
+        user = await _locked(db, user_id)  # the confirmation committed: lock the row again
     if user.is_superadmin is not body.superadmin:
         user.is_superadmin = body.superadmin
         await audit.append(

@@ -5,12 +5,22 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx2
-from conftest import ClientFactory, CodeReader, NewProject, SignIn, create_user, give_identity
+from conftest import (
+    WEB_ORIGIN,
+    ClientFactory,
+    CodeReader,
+    NewProject,
+    SignIn,
+    create_user,
+    give_identity,
+)
 from fastapi import FastAPI
 from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from test_auth_keys import keys
+from test_auth_passkeys import register
 from test_projects import problem_type
+from webauthn_soft import SoftAuthenticator
 
 from ygg_api import audit, jobs
 from ygg_api.auth.models import KeySlot, OtpChallenge, SlotKind, User
@@ -623,6 +633,19 @@ async def test_suspension_stops_sessions_and_reinstating_needs_a_new_sign_in(
     assert (missing.status_code, problem_type(missing)) == (404, "not-found")
 
 
+async def confirm(http: httpx2.AsyncClient, authenticator: SoftAuthenticator) -> dict[str, Any]:
+    """A step-up assertion by `authenticator` for the account of `http`."""
+    started = await http.post("/v1/me/passkeys/confirm/options")
+    assert started.status_code == 200, started.text
+    body = started.json()
+    return {
+        "assertion": {
+            "challengeId": body["challengeId"],
+            "credential": authenticator.authenticate(body["options"]),
+        }
+    }
+
+
 async def test_a_superadmin_makes_another_one_and_stops_it(
     superadmin: httpx2.AsyncClient,
     sign_in: SignIn,
@@ -633,8 +656,48 @@ async def test_a_superadmin_makes_another_one_and_stops_it(
     url = f"/v1/admin/users/{user_id}"
     assert (await http.get("/v1/admin/users")).status_code == 403
 
-    granted = await superadmin.post(f"{url}/superadmin", json={"superadmin": True})
+    # Granting needs the account's email typed and a fresh confirmation by the caller's passkey.
+    email = signed_in["user"]["email"]
+    authenticator = SoftAuthenticator(WEB_ORIGIN)
+    assert (await register(superadmin, authenticator)).status_code == 201
+    unconfirmed = await superadmin.post(
+        f"{url}/superadmin", json={"superadmin": True, "confirmEmail": email}
+    )
+    assert (unconfirmed.status_code, problem_type(unconfirmed)) == (403, "confirmation-required")
+    mistyped = await superadmin.post(
+        f"{url}/superadmin",
+        json={
+            "superadmin": True,
+            "confirmEmail": "other@example.org",
+            **await confirm(superadmin, authenticator),
+        },
+    )
+    assert (mistyped.status_code, problem_type(mistyped)) == (422, "confirmation-mismatch")
+    # Another account's passkey does not confirm for the caller.
+    stranger = SoftAuthenticator(WEB_ORIGIN)
+    assert (await register(http, stranger)).status_code == 201
+    started = (await superadmin.post("/v1/me/passkeys/confirm/options")).json()
+    foreign = {
+        "challengeId": started["challengeId"],
+        "credential": stranger.authenticate(started["options"]),
+    }
+    borrowed = await superadmin.post(
+        f"{url}/superadmin",
+        json={"superadmin": True, "confirmEmail": email, "assertion": foreign},
+    )
+    assert (borrowed.status_code, problem_type(borrowed)) == (400, "passkey-invalid")
+    assertion = await confirm(superadmin, authenticator)
+    granted = await superadmin.post(
+        f"{url}/superadmin",
+        json={"superadmin": True, "confirmEmail": f" {email.upper()} ", **assertion},
+    )
     assert granted.status_code == 200, granted.text
+    # An assertion confirms one action.
+    replayed = await superadmin.post(
+        f"/v1/admin/users/{user_id}/superadmin",
+        json={"superadmin": True, "confirmEmail": email, **assertion},
+    )
+    assert replayed.status_code == 200  # already a superadmin: nothing to confirm
     assert granted.json()["isSuperadmin"] is True
     # Superadmin at once; an email-code session may only register a passkey.
     refused = await http.get("/v1/admin/users")

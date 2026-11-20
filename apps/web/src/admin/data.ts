@@ -9,6 +9,7 @@ import {
   type QueryClient,
   queryOptions,
 } from "@tanstack/react-query";
+import { type PublicKeyCredentialRequestOptionsJSON, startAuthentication } from "@simplewebauthn/browser";
 import { ApiError, api, type Schemas, unwrap } from "../api/client.ts";
 import type { operations } from "../api/schema.d.ts";
 import { consoleSettingsQuery } from "./settings.ts";
@@ -473,16 +474,33 @@ export async function setUserStatus(
   await refresh(queryClient);
 }
 
-/** Makes the account a superadmin (`superadmin`), or stops it being one. */
+/**
+ * A fresh assertion by one of the signed-in account's own passkeys (a step-up), for an action
+ * the server asks to confirm.
+ */
+export async function confirmWithPasskey(): Promise<Schemas["PasskeyAssertion"]> {
+  const { challengeId, options } = unwrap(await api.POST("/v1/me/passkeys/confirm/options"));
+  const credential = await startAuthentication({
+    optionsJSON: options as unknown as PublicKeyCredentialRequestOptionsJSON,
+  });
+  return { challengeId, credential: credential as unknown as Record<string, unknown> };
+}
+
+/**
+ * Makes the account a superadmin (`superadmin`), or stops it being one. Granting sends the
+ * email the superadmin typed and a fresh passkey confirmation.
+ */
 export async function setSuperadmin(
   queryClient: QueryClient,
   userId: string,
   superadmin: boolean,
+  confirmEmail?: string,
 ): Promise<void> {
+  const assertion = superadmin ? await confirmWithPasskey() : undefined;
   unwrap(
     await api.POST("/v1/admin/users/{user_id}/superadmin", {
       params: { path: { user_id: userId } },
-      body: { superadmin },
+      body: { superadmin, confirmEmail: confirmEmail ?? null, assertion: assertion ?? null },
     }),
   );
   await refresh(queryClient);

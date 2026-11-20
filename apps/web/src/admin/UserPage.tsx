@@ -19,6 +19,7 @@ import {
   TableHeader,
   TabPanel,
   Tabs,
+  TextField,
 } from "@yggdrasil/ui";
 import { Ban, KeyRound, LogOut, Play, ShieldCheck, Trash2, UserX } from "lucide-react";
 import { type ReactNode, useState } from "react";
@@ -145,6 +146,11 @@ const messages = defineMessages({
   grantText: {
     id: "admin.user.grantText",
     defaultMessage: "Full console access. No project data unless invited. Needs a passkey.",
+  },
+  grantEmail: { id: "admin.user.grantEmail", defaultMessage: "Type the account's email" },
+  grantEmailHelp: {
+    id: "admin.user.grantEmailHelp",
+    defaultMessage: "Your passkey confirms the change next.",
   },
   grantConfirm: { id: "admin.user.grantConfirm", defaultMessage: "Make superadmin" },
   granted: { id: "admin.user.granted", defaultMessage: "Now a superadmin." },
@@ -317,8 +323,10 @@ function SuperadminDialog({ user, close }: { user: AdminUserDetail; close: () =>
   const intl = useIntl();
   const queryClient = useQueryClient();
   const grant = !user.isSuperadmin;
+  const [typed, setTyped] = useState("");
+  const matches = typed.trim().toLowerCase() === user.email.toLowerCase();
   const change = useMutation({
-    mutationFn: () => setSuperadmin(queryClient, user.id, grant),
+    mutationFn: () => setSuperadmin(queryClient, user.id, grant, grant ? typed.trim() : undefined),
     onSuccess: () => {
       toasts.add(
         { title: intl.formatMessage(grant ? messages.granted : messages.revoked), tone: "ok" },
@@ -335,12 +343,29 @@ function SuperadminDialog({ user, close }: { user: AdminUserDetail; close: () =>
       guide="console-superadmin-dialog"
       alert
     >
+      <p className="text-sm font-medium break-all">{user.email}</p>
       <p className="text-sm">
         <FormattedMessage {...(grant ? messages.grantText : messages.revokeText)} />
       </p>
+      {grant && (
+        <TextField
+          label={intl.formatMessage(messages.grantEmail)}
+          description={intl.formatMessage(messages.grantEmailHelp)}
+          value={typed}
+          onChange={setTyped}
+          autoComplete="off"
+          autoFocus
+          data-guide="console-superadmin-email"
+        />
+      )}
       <Failure error={change.error} />
       <Footer close={close}>
-        <Button variant="danger" onPress={() => change.mutate()} isPending={change.isPending}>
+        <Button
+          variant="danger"
+          onPress={() => change.mutate()}
+          isPending={change.isPending}
+          isDisabled={grant && !matches}
+        >
           <ShieldCheck aria-hidden />
           <FormattedMessage {...(grant ? messages.grantConfirm : messages.revokeConfirm)} />
         </Button>

@@ -235,6 +235,9 @@ test("a superadmin suspends, reinstates and resets an account", async ({ page })
   await role.click();
   const grant = page.getByRole("alertdialog", { name: "Make superadmin?" });
   await expectNoViolations(page);
+  // The email typed, then the superadmin's own passkey (the virtual authenticator) confirms.
+  await expect(grant.getByRole("button", { name: "Make superadmin" })).toBeDisabled();
+  await grant.getByRole("textbox", { name: "Type the account's email" }).fill(email);
   await grant.getByRole("button", { name: "Make superadmin" }).click();
   await expect(grant).toBeHidden();
   await expect(role).toHaveText("Remove superadmin");
