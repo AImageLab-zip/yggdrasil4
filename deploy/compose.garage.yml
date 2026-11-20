@@ -21,6 +21,8 @@ services:
 
   garage:
     restart: unless-stopped
+    mem_limit: ${YGG_GARAGE_MEM_LIMIT:-2g}
+    pids_limit: 1024
     security_opt:
       - no-new-privileges:true
     cap_drop: [ALL]
