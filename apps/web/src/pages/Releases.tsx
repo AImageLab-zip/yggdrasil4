@@ -8,9 +8,9 @@
  * archive for every member who reads data. A view the member may not open is the not-found page.
  */
 import { useQuery } from "@tanstack/react-query";
-import { getRouteApi } from "@tanstack/react-router";
-import { Tab, TabList, TabPanel, Tabs } from "@yggdrasil/ui";
-import { Archive, Camera, PackageOpen } from "lucide-react";
+import { getRouteApi, Link } from "@tanstack/react-router";
+import { buttonClasses, PageState, Tab, TabList, TabPanel, Tabs } from "@yggdrasil/ui";
+import { Archive, ArrowLeft, Camera, Lock, PackageOpen } from "lucide-react";
 import { useState } from "react";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../api/client.ts";
@@ -49,6 +49,12 @@ const messages = defineMessages({
   snapshots: { id: "releasesPage.snapshots", defaultMessage: "Snapshots" },
   archive: { id: "releasesPage.archive", defaultMessage: "Archive" },
   loading: { id: "releasesPage.loading", defaultMessage: "Loading the project…" },
+  adminsOnly: {
+    id: "releasesPage.adminsOnly",
+    defaultMessage: "Releases and snapshots are made by the project's admins.",
+  },
+  openArchive: { id: "releasesPage.openArchive", defaultMessage: "Open the archive" },
+  overview: { id: "releasesPage.overview", defaultMessage: "Back to the overview" },
 });
 
 /**
@@ -78,6 +84,41 @@ function useViewGuide(view: ReleaseView) {
 /** A view's panel: it fills what is left of the window, its panels scrolling on their own. */
 const PANEL = "flex min-h-0 flex-1 flex-col pb-0 max-lg:overflow-y-auto";
 
+/** Releases for a member without `data.export`: who makes them, and the archive if readable. */
+function ReleasesRestricted({ project, archive }: { project: Project; archive: boolean }) {
+  return (
+    <PageState
+      icon={Lock}
+      title={<FormattedMessage {...messages.title} />}
+      description={<FormattedMessage {...messages.adminsOnly} />}
+      action={
+        archive ? (
+          <Link
+            to="/projects/$projectId/releases"
+            params={{ projectId: project.id }}
+            search={{ view: "archive" }}
+            className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
+            data-guide="releases-open-archive"
+          >
+            <Archive aria-hidden />
+            <FormattedMessage {...messages.openArchive} />
+          </Link>
+        ) : (
+          <Link
+            to="/projects/$projectId"
+            params={{ projectId: project.id }}
+            className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
+          >
+            <ArrowLeft aria-hidden />
+            <FormattedMessage {...messages.overview} />
+          </Link>
+        )
+      }
+      data-guide="releases-restricted"
+    />
+  );
+}
+
 function Page({
   project,
   view,
@@ -92,7 +133,14 @@ function Page({
   const manifest = usePublishedManifest(project);
   const views = allowedViews(project, view);
   const [again, setAgain] = useState<{ snapshot: string | null; at: number }>();
-  if (!views.includes(view)) return <NotFoundInLayout />;
+  if (!views.includes(view)) {
+    // Releases and snapshots exist for every project: say who makes them, and offer what this
+    // member may open instead of a page that "does not exist".
+    if (view !== "archive" && hasData(project)) {
+      return <ReleasesRestricted project={project} archive={views.includes("archive")} />;
+    }
+    return <NotFoundInLayout />;
+  }
   const archiveOnly = views.length === 1 && views[0] === "archive";
   return (
     <>

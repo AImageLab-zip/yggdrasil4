@@ -624,7 +624,12 @@ test("export: annotators and viewers see nothing of it", async ({ browser }) => 
     await expect(page.locator('[data-guide="project-releases"]')).toHaveCount(0);
     await page.goto(`/projects/${project.id}/export`);
     await unlockHere(page);
-    await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
+    // With data, the page says who makes releases; without, there is nothing to release.
+    await expect(
+      page
+        .locator('[data-guide="releases-restricted"]')
+        .or(page.getByRole("heading", { name: "Page not found" })),
+    ).toBeVisible();
     await expect(page.locator('[data-guide="export-page"]')).toHaveCount(0);
     await page.context().close();
   }
