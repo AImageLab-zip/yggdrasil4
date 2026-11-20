@@ -94,7 +94,7 @@ import { assetGeometry, assetLoader, seriesAssetsQuery } from "../data/assets.ts
 import type { ProjectIndex, StudyEntry } from "../data/projectIndex.ts";
 import { projectIndexQuery } from "../data/sync.ts";
 import { errorMessage } from "../errors.ts";
-import { GuideOffer, usePageGuide, useStartGuide } from "../guides/GuideContext.tsx";
+import { usePageGuide, useStartGuide } from "../guides/GuideContext.tsx";
 import { workspaceTour } from "../guides/generate.ts";
 import { useTourOptions } from "../guides/hooks.ts";
 import { registry } from "../plugins.ts";
@@ -599,7 +599,8 @@ function TopBar({
       <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-line" />
       <ModeSwitch />
       {next}
-      <GuideOffer compact iconOnly />
+      {/* No tour offer here: the bar's Guide button starts the same tour, and a sparkle and a bare
+          X beside the mode switch read as an AI feature and as "leave". */}
       {/* The app's own buttons, at the top bar's height. */}
       <div className="flex shrink-0 items-center [&>button]:h-8 [&>button]:min-w-8 [&>button]:text-fg-muted">
         <HelpButton me={me.data} compact guide="workspace-help" />

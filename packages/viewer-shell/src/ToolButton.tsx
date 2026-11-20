@@ -152,10 +152,14 @@ export function ToolAction({
   note,
   placement = "bottom",
   className,
+  isDisabled = false,
+  onPress,
   ...props
 }: ToolActionProps) {
   const registered = useShortcutKeys(shortcut);
   const shown = registered ?? keys;
+  // Unavailable, it stays hoverable and focusable (aria-disabled) so its tooltip still names it:
+  // a disabled button shows none, and the faded icons (Undo, Redo at rest) could not be told.
   return (
     <Tooltip
       content={<ToolTip label={label} keys={shown} note={note} />}
@@ -164,11 +168,12 @@ export function ToolAction({
     >
       <RACButton
         {...props}
+        {...(isDisabled ? { "aria-disabled": true } : onPress ? { onPress } : {})}
         aria-label={label}
         {...(shown && { "aria-keyshortcuts": shown })}
         className={cn(
           TOOL_CLASSES,
-          "inline-flex shrink-0 items-center justify-center border outline-none data-focus-visible:focus-ring data-pressed:bg-bark-300",
+          "inline-flex shrink-0 items-center justify-center border outline-none data-focus-visible:focus-ring data-pressed:bg-bark-300 aria-disabled:opacity-35 aria-disabled:data-hovered:bg-transparent aria-disabled:data-pressed:bg-transparent",
           typeof className === "string" ? className : undefined,
         )}
       >
