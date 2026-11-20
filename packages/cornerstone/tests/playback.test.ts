@@ -118,6 +118,7 @@ describe("Playback", () => {
 
   it("stops at the end, and plays again from the start", async () => {
     const video = player();
+    video.playback.setLoop(false);
     video.playback.play();
     await video.settle();
     await video.advance(3500);
@@ -129,6 +130,19 @@ describe("Playback", () => {
     expect(video.decoding()).toEqual([0]);
   });
 
+  it("loops a short clip from its first frame", async () => {
+    const video = player();
+    expect(video.playback.snapshot().loop).toBe(true);
+    video.playback.play();
+    await video.settle();
+    await video.advance(3500);
+    expect(video.decoding()).toEqual([29]);
+    await video.decode();
+    await video.settle();
+    expect(video.decoding()).toEqual([0]);
+    expect(video.playback.playing).toBe(true);
+  });
+
   it("keeps playing at a new rate, from the frame on screen", async () => {
     const video = player();
     const states: boolean[] = [];
@@ -138,7 +152,7 @@ describe("Playback", () => {
     await video.advance(100);
     await video.decode();
     video.playback.setRate(4);
-    expect(video.playback.snapshot()).toEqual({ playing: true, rate: 4 });
+    expect(video.playback.snapshot()).toEqual({ playing: true, rate: 4, loop: true });
     await video.settle();
     await video.advance(100);
     // From frame 1, 0.1 s at four times real time: frame 5.

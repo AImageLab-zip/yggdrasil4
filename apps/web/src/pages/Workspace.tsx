@@ -43,7 +43,14 @@ import {
   MessagesSquare,
 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { Button as RACButton } from "react-aria-components";
+import {
+  defineMessage,
+  defineMessages,
+  FormattedMessage,
+  type IntlShape,
+  useIntl,
+} from "react-intl";
 import { formatBytes } from "../admin/format.ts";
 import {
   type NextItem,
@@ -94,7 +101,7 @@ import { assetGeometry, assetLoader, seriesAssetsQuery } from "../data/assets.ts
 import type { ProjectIndex, StudyEntry } from "../data/projectIndex.ts";
 import { projectIndexQuery } from "../data/sync.ts";
 import { errorMessage } from "../errors.ts";
-import { GuideOffer, usePageGuide, useStartGuide } from "../guides/GuideContext.tsx";
+import { usePageGuide, useStartGuide } from "../guides/GuideContext.tsx";
 import { workspaceTour } from "../guides/generate.ts";
 import { useTourOptions } from "../guides/hooks.ts";
 import { registry } from "../plugins.ts";
@@ -109,6 +116,7 @@ import { AccountMenu } from "../shell/Layout.tsx";
 import { DerivedFrom, useDerivedNames } from "../workspace/DerivedFrom.tsx";
 import { fieldTypes, formFilterControls, type UrlFormFilters } from "../workspace/formFilters.ts";
 import { loadCounter } from "../workspace/loadProgress.ts";
+import { modalityName, seriesName, studyMessage, studyName } from "../workspace/names.ts";
 import { SeriesThumbnail } from "../workspace/SeriesThumbnail.tsx";
 import { Worklist, type WorklistView } from "../workspace/Worklist.tsx";
 import { type Located, locate } from "../workspace/worklist.ts";
@@ -128,6 +136,11 @@ const messages = defineMessages({
     id: "workspace.selectSeries",
     defaultMessage: "Select a study or series.",
   },
+  notInProject: {
+    id: "workspace.notInProject",
+    defaultMessage: "This item is not in the project (removed, or outside your sites).",
+  },
+  noStudies: { id: "workspace.noStudies", defaultMessage: "No studies for this patient yet." },
   noViewer: {
     id: "workspace.noViewer",
     defaultMessage: "No viewer for this series.",
@@ -142,6 +155,10 @@ const messages = defineMessages({
   series: { id: "workspace.series", defaultMessage: "Series" },
   modality: { id: "workspace.modality", defaultMessage: "Modality" },
   images: { id: "workspace.imageCount", defaultMessage: "Images" },
+  matrix: { id: "workspace.matrix", defaultMessage: "Matrix" },
+  spacing: { id: "workspace.spacing", defaultMessage: "Spacing" },
+  thickness: { id: "workspace.sliceThickness", defaultMessage: "Slice thickness" },
+  scanner: { id: "workspace.scanner", defaultMessage: "Scanner" },
   noItem: { id: "workspace.noItem", defaultMessage: "Nothing open." },
   noItemNext: {
     id: "workspace.noItemNext",
@@ -156,6 +173,10 @@ const railMessages = defineMessages({
   opinions: { id: "workspace.rail.opinions", defaultMessage: "Opinions" },
   guidelines: { id: "workspace.rail.guidelines", defaultMessage: "Guidelines" },
   history: { id: "workspace.rail.history", defaultMessage: "History" },
+});
+const millimetres = defineMessage<{ value: string }>({
+  id: "workspace.millimetres",
+  defaultMessage: "{value} mm",
 });
 const unreadableAssets = defineMessage<{ count: number }>({
   id: "workspace.unreadableAssets",
@@ -228,6 +249,8 @@ function CanvasNote({ children, alert = false }: { children: ReactNode; alert?: 
 function ViewerArea({
   projectId,
   index,
+  item,
+  onOpenItem,
   located,
   entries,
   volume,
@@ -235,13 +258,34 @@ function ViewerArea({
 }: {
   projectId: string;
   index: ProjectIndex | undefined;
+  /** The address' item, found or not. */
+  item: string | undefined;
+  onOpenItem: (id: string) => void;
   located: Located;
   entries: ReadonlyMap<string, ManifestModality>;
   /** The volume shown of the open series (`?volume=`), for series that hold several. */
   volume: number | undefined;
   onVolume: (volume: number) => void;
 }) {
-  const { series, study } = located;
+  const { patient, series, study } = located;
+  if (!patient && item !== undefined && index) {
+    return (
+      <CanvasNote>
+        <FormattedMessage {...messages.notInProject} />
+      </CanvasNote>
+    );
+  }
+  if (!study && patient && index) {
+    return (
+      <PatientOverview
+        projectId={projectId}
+        index={index}
+        patientId={patient.id}
+        entries={entries}
+        onOpenItem={onOpenItem}
+      />
+    );
+  }
   if (!series && study && index) {
     return (
       <StudyViewer
@@ -280,6 +324,69 @@ function ViewerArea({
     />
   );
 }
+
+/** A patient selected: its studies and their series, each a press away. */
+function PatientOverview({
+  projectId,
+  index,
+  patientId,
+  entries,
+  onOpenItem,
+}: {
+  projectId: string;
+  index: ProjectIndex;
+  patientId: string;
+  entries: ReadonlyMap<string, ManifestModality>;
+  onOpenItem: (id: string) => void;
+}) {
+  const intl = useIntl();
+  const studies = index.studiesOf(patientId);
+  if (studies.length === 0) {
+    return (
+      <CanvasNote>
+        <FormattedMessage {...messages.noStudies} />
+      </CanvasNote>
+    );
+  }
+  return (
+    <div className="h-full overflow-y-auto p-4" data-guide="patient-overview">
+      {studies.map((study) => (
+        <section key={study.id} className="mb-4" aria-label={studyLabel(intl, study)}>
+          <RACButton
+            className="mb-2 rounded-control text-start text-sm font-semibold text-fg outline-none hover:underline data-focus-visible:focus-ring"
+            onPress={() => onOpenItem(study.id)}
+          >
+            {studyLabel(intl, study)}
+          </RACButton>
+          <ul className="flex flex-wrap gap-2">
+            {index.seriesOf(study.id).map((series) => (
+              <li key={series.id}>
+                <RACButton
+                  className="flex w-44 items-center gap-2 rounded-control border border-line bg-surface px-2 py-1.5 text-start outline-none hover:border-line-strong data-focus-visible:focus-ring"
+                  onPress={() => onOpenItem(series.id)}
+                  data-guide="patient-overview-series"
+                >
+                  <SeriesThumbnail projectId={projectId} seriesId={series.id} />
+                  <span className="min-w-0 flex-1 truncate text-[0.8125rem]">
+                    {seriesName(entries, series)}
+                  </span>
+                  <span className="shrink-0 font-mono text-[0.6875rem] text-fg-muted tabular-nums">
+                    {intl.formatNumber(series.assetCount)}
+                  </span>
+                </RACButton>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+const studyLabel = (intl: IntlShape, study: StudyEntry) =>
+  [studyName(study) ?? intl.formatMessage(studyMessage, { number: study.ordinal }), study.meta.date]
+    .filter(Boolean)
+    .join(" · ");
 
 /**
  * A study laid out by the hanging protocol of its first modality entry (in manifest order) that
@@ -374,6 +481,8 @@ function SeriesViewer({
     if (!query.data) return undefined;
     const rows = new Map(query.data.assets.map(({ row }) => [row.id, row]));
     const loader = assetLoader(projectId);
+    // Every image of the series is read: their URLs come in one call rather than one per slot.
+    loader.presign(query.data.assets.map(({ row }) => row.id));
     const assets = query.data.assets.map(({ row, meta }) => ({
       id: row.id,
       meta,
@@ -436,7 +545,13 @@ function SeriesViewer({
 }
 
 /** What is open, above the tasks: one row per fact, each on one line. */
-function ItemSummary({ located }: { located: Located }) {
+function ItemSummary({
+  located,
+  entries,
+}: {
+  located: Located;
+  entries: ReadonlyMap<string, ManifestModality>;
+}) {
   const intl = useIntl();
   // On a desktop the side bar's panel names it.
   const { compact } = useShell();
@@ -455,17 +570,49 @@ function ItemSummary({ located }: { located: Located }) {
     [intl.formatMessage(messages.patient), patient.meta.pseudonym, true],
   ];
   if (study) {
-    const { label, timepoint, date } = study.meta;
+    const name = studyName(study) ?? intl.formatMessage(studyMessage, { number: study.ordinal });
     rows.push([
       intl.formatMessage(messages.study),
-      [label ?? timepoint, date].filter(Boolean).join(" · ") || "—",
+      [name, study.meta.date].filter(Boolean).join(" · "),
       false,
     ]);
   }
   if (series) {
-    rows.push([intl.formatMessage(messages.series), series.meta.description ?? "—", false]);
-    rows.push([intl.formatMessage(messages.modality), series.modality, true]);
+    rows.push([intl.formatMessage(messages.series), seriesName(entries, series), false]);
+    rows.push([
+      intl.formatMessage(messages.modality),
+      modalityName(entries, series.modality),
+      false,
+    ]);
     rows.push([intl.formatMessage(messages.images), intl.formatNumber(series.assetCount), true]);
+    // What the decrypted metadata says of the images: the volume's matrix and voxel size, and
+    // the header values de-identification kept.
+    const { geometry, header } = series.meta;
+    const number = (value: number) => intl.formatNumber(value, { maximumFractionDigits: 2 });
+    if (geometry) {
+      rows.push([
+        intl.formatMessage(messages.matrix),
+        geometry.dimensions.map((n) => intl.formatNumber(n)).join(" × "),
+        true,
+      ]);
+      rows.push([
+        intl.formatMessage(messages.spacing),
+        intl.formatMessage(millimetres, { value: geometry.spacing.map(number).join(" × ") }),
+        true,
+      ]);
+    }
+    const thickness = Number(header?.SliceThickness);
+    if (Number.isFinite(thickness) && thickness > 0) {
+      rows.push([
+        intl.formatMessage(messages.thickness),
+        intl.formatMessage(millimetres, { value: number(thickness) }),
+        true,
+      ]);
+    }
+    const scanner = [header?.Manufacturer, header?.ManufacturerModelName]
+      .filter((part) => typeof part === "string" && part !== "")
+      .join(" ");
+    if (scanner) rows.push([intl.formatMessage(messages.scanner), scanner, false]);
   }
   return (
     <section className="flex flex-col" data-guide="item-summary">
@@ -518,9 +665,16 @@ function TopBar({
   const crowded = useMediaQuery(CROWDED_QUERY);
   const { patient, study, series } = located;
   // What is open under the patient, in words: the study, then the series.
+  const entries = new Map((manifest?.modalities ?? []).map((entry) => [entry.id, entry]));
   const context = [
-    study && [study.meta.label ?? study.meta.timepoint, study.meta.date].filter(Boolean).join(" "),
-    series?.meta.description,
+    study &&
+      [
+        studyName(study) ?? intl.formatMessage(studyMessage, { number: study.ordinal }),
+        study.meta.date,
+      ]
+        .filter(Boolean)
+        .join(" "),
+    series && seriesName(entries, series),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -579,7 +733,8 @@ function TopBar({
       <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-line" />
       <ModeSwitch />
       {next}
-      <GuideOffer compact iconOnly />
+      {/* No tour offer here: the bar's Guide button starts the same tour, and a sparkle and a bare
+          X beside the mode switch read as an AI feature and as "leave". */}
       {/* The app's own buttons, at the top bar's height. */}
       <div className="flex shrink-0 items-center [&>button]:h-8 [&>button]:min-w-8 [&>button]:text-fg-muted">
         <HelpButton me={me.data} compact guide="workspace-help" />
@@ -730,6 +885,21 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
       250,
     );
   };
+  // An `asset` that is not an image of the open series (a link kept from another series, or
+  // typed) leaves the address rather than naming an image nobody shows.
+  const seriesAssets = useQuery({
+    ...seriesAssetsQuery(project.id, series?.id ?? ""),
+    enabled: series !== undefined && asset !== undefined,
+  });
+  const foreignAsset =
+    asset !== undefined &&
+    seriesAssets.data !== undefined &&
+    !seriesAssets.data.assets.some(({ row }) => row.id === asset);
+  useEffect(() => {
+    if (!foreignAsset) return;
+    void navigate({ search: { item, volume, ...(repeat && { repeat }) }, replace: true });
+    // Once per foreign `asset`: the move itself changes nothing else here.
+  }, [foreignAsset]);
   // Undo and redo per item, and per image where the panel follows the viewer's image (asset-level
   // tasks): each keeps its history while the item is open, and in annotation mode for the whole
   // session, so coming back to an item brings its history back (never undoing what is off screen).
@@ -925,7 +1095,8 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   );
   const videoLayer = useMemo(
     (): VideoLayer => ({
-      ...(frameRate !== undefined && { frameRate }),
+      // Annotation frames (the bar's marks, steps and note) only where something is annotated.
+      ...(annotating && frameRate !== undefined && { frameRate }),
       ...(seek && { seek }),
       onFrame: (position) => {
         // A step or a jump of the reader's, in the process log (annotation mode holds the frame).
@@ -1131,6 +1302,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
         onSelect={(id) => void navigate({ search: { item: id } })}
         view={view}
         onViewChange={setView}
+        entries={entries}
         syncing={index.isFetching}
         onRefresh={() => void index.refetch()}
         thumbnail={(seriesId) => <SeriesThumbnail projectId={project.id} seriesId={seriesId} />}
@@ -1204,7 +1376,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                           manifest={manifest}
                           registry={registry}
                           item={open}
-                          summary={<ItemSummary located={located} />}
+                          summary={<ItemSummary located={located} entries={entries} />}
                           session={session}
                           sync={sync}
                           unsaved={unsaved}
@@ -1279,6 +1451,8 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                       <ViewerArea
                         projectId={project.id}
                         index={index.data}
+                        item={item}
+                        onOpenItem={(id) => void navigate({ search: { item: id } })}
                         located={located}
                         entries={entries}
                         volume={volume}

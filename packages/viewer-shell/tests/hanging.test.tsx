@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { HangingProtocol, ModalityPlugin, ViewerProps } from "@yggdrasil/plugin-api";
 import { Button } from "@yggdrasil/ui";
@@ -193,7 +193,7 @@ describe("HangingView", () => {
     // Another cell becomes active from its label; its viewer gets the tools and the key.
     const t2 = cells[2];
     if (!t2) throw new Error("no T2 cell");
-    await userEvent.click(within(t2).getByRole("button", { name: "T2: use the tools here" }));
+    await userEvent.click(within(t2).getByRole("button", { name: "T2: make active" }));
     expect(t2.dataset.active).toBe("true");
     expect(cells[0]?.dataset.active).toBe("false");
     expect(screen.queryByRole("button", { name: "Move s-t1" })).toBeNull();
@@ -207,19 +207,45 @@ describe("HangingView", () => {
 
   test("switches protocols; the single protocol shows the first sequence alone", async () => {
     render(<Study />);
-    // Without a manifest choice, the descriptor's first protocol.
+    // Without a manifest choice, the descriptor's first protocol that fills its cells.
     const protocols = screen.getByRole("radiogroup", { name: "Hanging protocol" });
     expect(
-      within(protocols).getByRole("radio", { name: "single" }).getAttribute("aria-checked"),
+      within(protocols).getByRole("radio", { name: "One series" }).getAttribute("aria-checked"),
     ).toBe("true");
     const main = screen.getByRole("main");
     expect(main.textContent).toContain("mpr viewer of s-t1 at start");
     // Alone, the viewer keeps its layout switch and needs no cell label.
     expect(screen.getByRole("radiogroup", { name: "Layout" })).toBeDefined();
     expect(main.querySelector('[data-guide="hanging-cell-label"]')).toBeNull();
-    await userEvent.click(within(protocols).getByRole("radio", { name: "quad" }));
+    await userEvent.click(within(protocols).getByRole("radio", { name: /^2 × 2: / }));
     expect(main.querySelectorAll('[data-guide="hanging-cell"]')).toHaveLength(4);
   });
+  test("a study that cannot fill the protocol opens in one that it can, on a filled cell", () => {
+    render(
+      <IntlProvider locale="en">
+        <WorkspaceShell header="Demo" worklist="Patients" taskPanel="Tasks">
+          <HangingView
+            plugin={plugin}
+            protocol="quad"
+            series={series(["s-flair", "FLAIR"])}
+            sequences={SEQUENCES}
+            renderSeries={(item) => <p>{`viewer of ${item.id}`}</p>}
+            fallback="no protocol"
+          />
+        </WorkspaceShell>
+      </IntlProvider>,
+    );
+    const main = screen.getByRole("main");
+    expect(
+      main.querySelector('[data-guide="hanging-protocol"]')?.getAttribute("data-protocol"),
+    ).toBe("single");
+    expect(main.textContent).toContain("viewer of s-flair");
+    // Chosen anyway, the grid makes the filled cell the active one.
+    fireEvent.click(screen.getByRole("radio", { name: /^2 × 2: / }));
+    const cells = [...main.querySelectorAll<HTMLElement>('[data-guide="hanging-cell"]')];
+    expect(cells.find((cell) => cell.dataset.active === "true")?.dataset.series).toBe("s-flair");
+  });
+
   test("a cell names the volume it shows; the viewer gets it through the slot", () => {
     function VolumeViewer({ target, volume }: ViewerProps) {
       return <p>{`${target.id} volume ${volume ?? "first"}`}</p>;

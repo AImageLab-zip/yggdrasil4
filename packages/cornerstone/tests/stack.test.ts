@@ -6,6 +6,7 @@ import {
   dicomCine,
   edgeLabels,
   exifPresentation,
+  isClip,
   orientationLabel,
   scaleBar,
   stackImages,
@@ -176,5 +177,23 @@ describe("dicomCine", () => {
     expect(untimed.timed).toBe(false);
     expect(untimed.times[1]).toBeCloseTo(1 / ASSUMED_FRAME_RATE);
     expect(dicomCine({})).toEqual({ times: [0], duration: 1 / ASSUMED_FRAME_RATE, timed: false });
+  });
+});
+
+describe("isClip", () => {
+  it("plays frames the instance does not place, and steps through placed ones", () => {
+    expect(isClip({ frames: 227 })).toBe(true);
+    expect(
+      isClip({
+        frames: 3,
+        framePositions: [
+          [0, 0, 0],
+          [0, 0, 1],
+          [0, 0, 2],
+        ],
+      }),
+    ).toBe(false);
+    expect(isClip({ frames: 1 })).toBe(false);
+    expect(isClip(undefined)).toBe(false);
   });
 });

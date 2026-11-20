@@ -219,6 +219,12 @@ test("touch on a tablet: taps draw a polygon, a finger paints and grows a mask, 
     await expect
       .poll(async () => JSON.stringify(await viewOf(page, series)))
       .not.toBe(JSON.stringify(before));
+    // On a colour picture that finger pans (there is no window to change): Reset puts the
+    // picture back where the steps below expect it.
+    await page.locator('[data-guide="stack-reset"]').tap();
+    await expect
+      .poll(async () => JSON.stringify(await viewOf(page, series)))
+      .toBe(JSON.stringify(before));
   });
 
   // Every tool below leaves the camera and the window as they are now.

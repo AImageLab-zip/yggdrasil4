@@ -20,7 +20,7 @@ import {
 } from "@cornerstonejs/core";
 import { ToolGroupManager, Enums as ToolsEnums } from "@cornerstonejs/tools";
 import type { ViewerAsset, ViewerProps } from "@yggdrasil/plugin-api";
-import { Spinner } from "@yggdrasil/ui";
+import { Button, Spinner } from "@yggdrasil/ui";
 import {
   annotationFrames,
   type PictureTransform,
@@ -34,8 +34,8 @@ import {
   useVideoLayer,
   useViewerCell,
 } from "@yggdrasil/viewer-shell";
-import { Contrast, Hand, RotateCcw, Search, ZoomIn } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChevronDown, ChevronUp, Contrast, Hand, RotateCcw, Search, ZoomIn } from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ToggleButtonGroup } from "react-aria-components";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
 import { AssistOverlay } from "./AssistOverlay.tsx";
@@ -61,6 +61,7 @@ import {
   edgeLabels,
   exifPresentation,
   imageAtFraction,
+  isClip,
   NEAREST_FROM,
   nearestImage,
   patientOrientationEdges,
@@ -82,6 +83,7 @@ import {
   InvertButton,
   presetName,
   type ShownWindow,
+  useImageKeys,
   WindowPresetButtons,
 } from "./WindowPresets.tsx";
 import { useCtrlWheel } from "./wheel.ts";
@@ -100,6 +102,13 @@ const messages = defineMessages({
   next: { id: "stackViewer.next", defaultMessage: "Next image" },
   loading: { id: "stackViewer.loading", defaultMessage: "Loading the images…" },
   failed: { id: "stackViewer.failed", defaultMessage: "Images failed to load." },
+  failedOne: { id: "stackViewer.failedOne", defaultMessage: "The image failed to load." },
+  failedVideo: { id: "stackViewer.failedVideo", defaultMessage: "The video failed to load." },
+  retry: { id: "stackViewer.retry", defaultMessage: "Try again" },
+  first: { id: "stackViewer.first", defaultMessage: "First image" },
+  last: { id: "stackViewer.last", defaultMessage: "Last image" },
+  back10: { id: "stackViewer.back10", defaultMessage: "Back 10 images" },
+  forward10: { id: "stackViewer.forward10", defaultMessage: "Forward 10 images" },
   someFailed: {
     id: "stackViewer.someFailed",
     defaultMessage: "Some images failed to load.",
@@ -166,7 +175,12 @@ interface Overlay {
 
 type Status =
   | { kind: "loading" }
-  | { kind: "ready"; modality?: string }
+  | {
+      kind: "ready";
+      modality?: string;
+      /** A colour picture: no window, so Pan holds the primary button and there is no Invert. */
+      colour?: boolean;
+    }
   | { kind: "error"; message: "failed" | "empty" | "noWebcodecs" }
   | { kind: "codec"; codec: string }
   | { kind: "unsupported"; format: string };
@@ -179,7 +193,13 @@ interface ViewState {
 
 let viewports = 0;
 
-export default function StackViewer({ target, assets, read }: ViewerProps) {
+/** The stack viewer; "Try again" on a failed load opens it afresh. */
+export default function StackViewer(props: ViewerProps) {
+  const [attempt, setAttempt] = useState(0);
+  return <StackView key={attempt} {...props} onRetry={() => setAttempt((n) => n + 1)} />;
+}
+
+function StackView({ target, assets, read, onRetry }: ViewerProps & { onRetry: () => void }) {
   const intl = useIntl();
   const { stack: undo } = useUndo();
   const { active, link } = useViewerCell();
@@ -298,7 +318,14 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
       for (const asset of assets) {
         if (track && asset.id === videoId) {
           timing.set(asset.id, { times: track.times, duration: track.duration, timed: true });
-        } else if (asset.meta.dicom) timing.set(asset.id, dicomCine(asset.meta.dicom));
+        } else if (asset.meta.dicom) {
+          const cine = dicomCine(asset.meta.dicom);
+          // A clip without a stated frame time still plays, at the assumed rate.
+          timing.set(
+            asset.id,
+            !cine.timed && isClip(asset.meta.dicom) ? { ...cine, timed: true } : cine,
+          );
+        }
       }
       /** A series of one cine loop (a video, or a timed multi-frame instance) starts at frame 0. */
       const loop = assets.length === 1 && (timing.get(assets[0]?.id ?? "")?.timed ?? false);
@@ -514,8 +541,14 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
         if (imageIds.includes(event.detail?.imageId)) setLoadFailed(true);
       }) as EventListener);
 
-      // A video or cine loop starts at its first frame, other stacks in their middle.
-      await viewport.setStack(imageIds, loop ? 0 : Math.floor((imageIds.length - 1) / 2));
+      // The image the workspace asks for (the address' `asset`) comes first, so the first image
+      // reported is the one asked for and the address keeps it; else a video or cine loop starts
+      // at its first frame, other stacks in their middle.
+      const wanted = layerRef.current?.image;
+      const asked = wanted === undefined ? -1 : images.findIndex((i) => i.assetId === wanted);
+      const opening = loop ? 0 : Math.floor((imageIds.length - 1) / 2);
+      const first = asked < 0 || (!loop && images[opening]?.assetId === wanted) ? opening : asked;
+      await viewport.setStack(imageIds, first);
       if (closed) return;
       present(true);
       viewport.render();
@@ -524,7 +557,14 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
         viewport.getCurrentImageId(),
       )?.modality as string | undefined;
       update();
-      setStatus({ kind: "ready", modality });
+      const colour = viewport.getCornerstoneImage()?.color === true;
+      if (colour) {
+        const primary = { mouseButton: MouseBindings.Primary };
+        toolGroup.setToolPassive("WindowLevel", { removeAllBindings: [primary] });
+        toolGroup.setToolActive("Pan", { bindings: [primary] });
+        setTool("pan");
+      }
+      setStatus({ kind: "ready", modality, colour });
       setCines(timing);
       exposeViewer(target.id, viewport, imageIds, host);
       if (link) {
@@ -654,6 +694,13 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
   }, [target.id, assets, read, unsupportedAsset, link, placedSeries, transformOf]);
 
   const ready = status.kind === "ready";
+  // A load that failed is tried again by itself once the connection is back.
+  const failedLoad = (status.kind === "error" && status.message === "failed") || loadFailed;
+  useEffect(() => {
+    if (!failedLoad) return;
+    window.addEventListener("online", onRetry);
+    return () => window.removeEventListener("online", onRetry);
+  }, [failedLoad, onRetry]);
   // In a hanging protocol, only the active cell's viewer has the toolbar and the keys.
   const controls = ready && active;
 
@@ -843,7 +890,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
     run,
   });
   useShortcut(
-    controls
+    controls && !(status.kind === "ready" && status.colour)
       ? shortcut("window-level", "w", intl.formatMessage(messages.windowLevel), () =>
           selectTool("window-level"),
         )
@@ -879,6 +926,23 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
       ? shortcut("next", "arrowdown", intl.formatMessage(messages.next), () => step(1))
       : null,
   );
+  // Jumps through the stack; fallbacks, so a video's Page Up and Down win.
+  const jump = (id: string, keys: string, label: string, delta: number) =>
+    stepping ? { ...shortcut(id, keys, label, () => step(delta)), fallback: true } : null;
+  useShortcut(jump("first", "home", intl.formatMessage(messages.first), -1_000_000));
+  useShortcut(jump("last", "end", intl.formatMessage(messages.last), 1_000_000));
+  useShortcut(jump("back-10", "pageup", intl.formatMessage(messages.back10), -10));
+  useShortcut(jump("forward-10", "pagedown", intl.formatMessage(messages.forward10), 10));
+
+  const presets = windowPresets(status.kind === "ready" ? status.modality : undefined);
+  const colour = status.kind === "ready" && status.colour === true;
+  useImageKeys({
+    enabled: controls,
+    group,
+    presets: presets.length > 0 || overlay.voi ? presets : null,
+    onApply: applyPreset,
+    invert: colour ? null : () => invert(!inverted),
+  });
 
   if (unsupportedAsset) {
     return (
@@ -886,9 +950,17 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
     );
   }
 
-  const presets = windowPresets(status.kind === "ready" ? status.modality : undefined);
   const tools: [Tool, typeof Contrast, keyof typeof messages, string][] = [
-    ["window-level", Contrast, "windowLevel", "W"],
+    ...(colour
+      ? []
+      : [
+          ["window-level", Contrast, "windowLevel", "W"] as [
+            Tool,
+            typeof Contrast,
+            keyof typeof messages,
+            string,
+          ],
+        ]),
     ["pan", Hand, "pan", "H"],
     ["zoom", ZoomIn, "zoom", "Z"],
     ["magnify", Search, "magnify", "M"],
@@ -927,6 +999,25 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
               />
             ))}
           </ToggleButtonGroup>
+          {/* A stack's other images are a press away, not only a wheel or a key. */}
+          {loop === null && overlay.count > 1 && (
+            <>
+              <ToolAction
+                icon={ChevronUp}
+                label={intl.formatMessage(messages.previous)}
+                shortcut="stack.previous"
+                onPress={() => step(-1)}
+                data-guide="stack-previous"
+              />
+              <ToolAction
+                icon={ChevronDown}
+                label={intl.formatMessage(messages.next)}
+                shortcut="stack.next"
+                onPress={() => step(1)}
+                data-guide="stack-next"
+              />
+            </>
+          )}
         </ToolbarGroup>
       )}
       {controls && (
@@ -942,7 +1033,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
             onApply={applyPreset}
             guide="stack"
           />
-          <InvertButton inverted={inverted} onChange={invert} guide="stack" />
+          {!colour && <InvertButton inverted={inverted} onChange={invert} guide="stack" />}
           <ToolAction
             icon={RotateCcw}
             label={intl.formatMessage(messages.reset)}
@@ -988,7 +1079,10 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
           ))}
         </svg>
       )}
-      {ready && <Overlays overlay={overlay} video={loop !== null} />}
+      {/* A single image that failed has no position, window or scale to show. */}
+      {ready && !(loadFailed && overlay.count === 1) && (
+        <Overlays overlay={overlay} video={loop !== null} />
+      )}
       {ready && loop && (
         <VideoBar
           seriesId={target.id}
@@ -1008,7 +1102,10 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
           className="absolute inset-x-0 top-0 bg-surface px-3 py-1 text-sm text-warn-fg"
           data-guide="stack-load-failed"
         >
-          {intl.formatMessage(messages.someFailed)}
+          {intl.formatMessage(overlay.count === 1 ? messages.failedOne : messages.someFailed)}{" "}
+          <Button variant="ghost" className="ms-2" onPress={onRetry}>
+            {intl.formatMessage(messages.retry)}
+          </Button>
         </p>
       )}
       {status.kind === "loading" && (
@@ -1017,7 +1114,24 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
           className="pointer-events-none absolute inset-0"
         />
       )}
-      {status.kind === "error" && <Note alert>{intl.formatMessage(messages[status.message])}</Note>}
+      {status.kind === "error" && (
+        <Note
+          alert
+          {...(status.message === "failed" && {
+            action: <Button onPress={onRetry}>{intl.formatMessage(messages.retry)}</Button>,
+          })}
+        >
+          {intl.formatMessage(
+            status.message !== "failed"
+              ? messages[status.message]
+              : assets.length === 1 && assets[0]?.meta.video
+                ? messages.failedVideo
+                : stackImages(assets).length === 1
+                  ? messages.failedOne
+                  : messages.failed,
+          )}
+        </Note>
+      )}
       {status.kind === "codec" && (
         <Note alert>{intl.formatMessage(codecMessage, { codec: status.codec })}</Note>
       )}
@@ -1063,14 +1177,20 @@ function Overlays({ overlay, video }: { overlay: Overlay; video: boolean }) {
   // A video's place is in its player's bar.
   if (video) return null;
   const text =
-    "pointer-events-none absolute font-mono text-xs text-white/85 [text-shadow:0_0_2px_black]";
+    "pointer-events-none absolute font-mono text-xs text-white/90 [text-shadow:0_0_2px_black,0_0_1px_black,1px_1px_0_black,-1px_-1px_0_black]";
   return (
     <>
-      <p className={`${text} start-2 bottom-2`} data-guide="stack-position">
+      <p
+        className={`${text} start-2 bottom-2 max-w-[calc(50%-0.75rem)] truncate`}
+        data-guide="stack-position"
+      >
         {intl.formatMessage(position, { index: index + 1, count })}
       </p>
       {voi && (
-        <p className={`${text} end-2 bottom-2`} data-guide="stack-voi">
+        <p
+          className={`${text} end-2 bottom-2 max-w-[calc(50%-0.75rem)] truncate`}
+          data-guide="stack-voi"
+        >
           {intl.formatMessage(windowValue, voi)}
         </p>
       )}
@@ -1081,7 +1201,7 @@ function Overlays({ overlay, video }: { overlay: Overlay; video: boolean }) {
         >
           <span>{intl.formatMessage(scaleValue, { mm: scale.mm })}</span>
           <span
-            className="block h-1.5 border-x border-b border-white/85"
+            className="block h-1.5 border-x border-b border-white/90 [filter:drop-shadow(0_0_1px_black)]"
             style={{ width: `${scale.pixels}px` }}
           />
         </div>
@@ -1107,15 +1227,25 @@ function Overlays({ overlay, video }: { overlay: Overlay; video: boolean }) {
   );
 }
 
-function Note({ children, alert = false }: { children: string; alert?: boolean }) {
+function Note({
+  children,
+  alert = false,
+  action,
+}: {
+  children: string;
+  alert?: boolean;
+  /** A way out of the state the note describes (Try again). */
+  action?: ReactNode;
+}) {
   return (
-    <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center">
+    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 p-6 text-center">
       <p
         role={alert ? "alert" : "status"}
         className="max-w-sm rounded-control bg-surface px-3 py-2 text-sm text-fg-muted"
       >
         {children}
       </p>
+      {action && <div className="pointer-events-auto">{action}</div>}
     </div>
   );
 }

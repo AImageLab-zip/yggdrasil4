@@ -30,7 +30,7 @@ import {
 } from "@cornerstonejs/tools";
 import type { ViewerProps } from "@yggdrasil/plugin-api";
 import type { VolumeGeometry, VolumeKey } from "@yggdrasil/specs";
-import { Spinner, ToggleButton } from "@yggdrasil/ui";
+import { Button, Spinner, ToggleButton } from "@yggdrasil/ui";
 import {
   ToolAction,
   ToolButton,
@@ -87,6 +87,7 @@ import {
   type ShapeView,
   useShapeEditing,
 } from "./ShapeOverlay.tsx";
+import { type Slab, SlabButton } from "./Slab.tsx";
 import StackViewer from "./StackViewer.tsx";
 import {
   edgeLabels,
@@ -105,6 +106,7 @@ import {
   InvertButton,
   presetName,
   type ShownWindow,
+  useImageKeys,
   WindowPresetButtons,
 } from "./WindowPresets.tsx";
 import { useCtrlWheel } from "./wheel.ts";
@@ -126,6 +128,11 @@ const messages = defineMessages({
   loading: { id: "volumeViewer.loading", defaultMessage: "Loading the volume…" },
   streaming: { id: "volumeViewer.streaming", defaultMessage: "Loading slices…" },
   failed: { id: "volumeViewer.failed", defaultMessage: "Volume failed to load." },
+  retry: { id: "volumeViewer.retry", defaultMessage: "Try again" },
+  first: { id: "volumeViewer.first", defaultMessage: "First slice" },
+  last: { id: "volumeViewer.last", defaultMessage: "Last slice" },
+  back10: { id: "volumeViewer.back10", defaultMessage: "Back 10 slices" },
+  forward10: { id: "volumeViewer.forward10", defaultMessage: "Forward 10 slices" },
   someFailed: {
     id: "volumeViewer.someFailed",
     defaultMessage: "Some slices failed to load.",
@@ -284,11 +291,18 @@ export default function VolumeViewer(props: ViewerProps) {
   // A DICOM series of several volumes (§7): one is shown at a time.
   const split = useMemo(() => (dicom ? splitVolumes(assets) : null), [assets, dicom]);
   const [own, setOwn] = useState(requestedVolume ?? 0);
+  /** "Try again" on a failed load opens the views afresh. */
+  const [attempt, setAttempt] = useState(0);
   const requested = onVolume ? (requestedVolume ?? 0) : own;
   /** A NIfTI file's volume count, once its header is read. */
   const [fileVolumes, setFileVolumes] = useState<number | null>(null);
-  const count = split?.length ?? fileVolumes;
+  // A DICOM series that does not split holds one volume.
+  const count = split?.length ?? (dicom ? 1 : fileVolumes);
   const selected = count !== null && requested >= count ? 0 : requested;
+  // A volume the series does not hold leaves the address (a link kept from another series).
+  useEffect(() => {
+    if (onVolume && count !== null && requested >= count && requested > 0) onVolume(0);
+  }, [onVolume, count, requested]);
   const choose = (next: number) => {
     if (next === selected) return;
     if (onVolume) onVolume(next);
@@ -341,6 +355,8 @@ export default function VolumeViewer(props: ViewerProps) {
   }
   return (
     <VolumeViews
+      key={attempt}
+      onRetry={() => setAttempt((n) => n + 1)}
       {...props}
       assets={shown}
       volume={selected}
@@ -511,6 +527,8 @@ interface VolumeViewsProps extends ViewerProps {
   readonly selector: ReactNode;
   /** How many volumes the loaded file holds (a 4D NIfTI file's). */
   readonly onVolumes: (count: number) => void;
+  /** Opens the views afresh after a failed load. */
+  readonly onRetry: () => void;
 }
 
 /** Cameras of a volume being replaced by another volume of the series, kept for it. */
@@ -529,6 +547,7 @@ function VolumeViews({
   canonical,
   selector,
   onVolumes,
+  onRetry,
 }: VolumeViewsProps) {
   const intl = useIntl();
   const { active, link } = useViewerCell();
@@ -557,6 +576,7 @@ function VolumeViews({
   armed.current = annotationTool !== null;
   const [plane, setPlane] = useState<Plane>("axial");
   const [loadFailed, setLoadFailed] = useState(false);
+  const [slab, setSlab] = useState<Slab | null>(null);
   /** Every slice is in; DICOM slices keep streaming in after the views appear. */
   const [complete, setComplete] = useState(false);
   const [shapeViews, setShapeViews] = useState<ReadonlyMap<string, ShapeView>>(new Map());
@@ -942,6 +962,9 @@ function VolumeViews({
     })().catch((error: unknown) => {
       if (closed) return;
       console.error(error);
+      // The views failed on a loaded volume: the next attempt (another layout, Try again) loads
+      // it afresh rather than taking this one.
+      volume?.discard();
       labelmapLayer.current?.geometry(target.id, null);
       setStatus({
         kind: "error",
@@ -990,6 +1013,36 @@ function VolumeViews({
   }, [target.id, assets, read, layout, link, order, volumeIndex, canonical]);
 
   const ready = status.kind === "ready";
+  // The slab (a projection through a thickness) of the slice views, kept across layouts.
+  // Views no slab ever touched keep Cornerstone's own rendering (a reset slab thickness is not
+  // the default one: it samples a thicker slice).
+  const slabbed = useRef(false);
+  useEffect(() => {
+    const current = session.current;
+    if (!ready || !current) return;
+    if (!slab && !slabbed.current) return;
+    slabbed.current = slab !== null;
+    const blend = slab
+      ? {
+          mip: Enums.BlendModes.MAXIMUM_INTENSITY_BLEND,
+          minip: Enums.BlendModes.MINIMUM_INTENSITY_BLEND,
+          mean: Enums.BlendModes.AVERAGE_INTENSITY_BLEND,
+        }[slab.mode]
+      : Enums.BlendModes.COMPOSITE;
+    for (const viewport of current.viewports.values()) {
+      viewport.setBlendMode(blend);
+      if (slab) viewport.setSlabThickness(slab.thickness);
+      else viewport.resetSlabThickness();
+      viewport.render();
+    }
+  }, [ready, slab]);
+  // A load that failed is tried again by itself once the connection is back.
+  const failedLoad = (status.kind === "error" && status.message === "failed") || loadFailed;
+  useEffect(() => {
+    if (!failedLoad) return;
+    window.addEventListener("online", onRetry);
+    return () => window.removeEventListener("online", onRetry);
+  }, [failedLoad, onRetry]);
 
   // The rendering shows the scan in grey and the shown masks of the series as surfaces (the
   // owner's review of 10 November 2026: the scan always shows, there is no toggle).
@@ -1188,6 +1241,16 @@ function VolumeViews({
   /** A shortcut of the views of slices, which `3d` has none of. */
   const sliceShortcut = (id: string, keys: string, label: string, run: () => void) =>
     slices ? shortcut(id, keys, label, run) : null;
+  // Jumps through the slices of the view under the pointer; fallbacks, so Page Up and Down still
+  // pick the volume of a series of several, and a video's keys win.
+  const jump = (id: string, keys: string, label: string, delta: number) => {
+    const found = sliceShortcut(id, keys, label, () => step(delta));
+    return found && { ...found, fallback: true };
+  };
+  useShortcut(jump("first", "home", intl.formatMessage(messages.first), -1_000_000));
+  useShortcut(jump("last", "end", intl.formatMessage(messages.last), 1_000_000));
+  useShortcut(jump("back-10", "pageup", intl.formatMessage(messages.back10), -10));
+  useShortcut(jump("forward-10", "pagedown", intl.formatMessage(messages.forward10), 10));
   useShortcut(
     mpr
       ? shortcut("crosshairs", "x", intl.formatMessage(messages.crosshairs), () =>
@@ -1239,6 +1302,13 @@ function VolumeViews({
   // CT window presets are in Hounsfield units: they apply to a volume whose values are.
   const presets = windowPresets(status.kind === "ready" && status.hounsfield ? "CT" : undefined);
   const shownWindow = overlays[keys[0] ?? ""]?.voi;
+  useImageKeys({
+    enabled: controls && slices,
+    group,
+    presets: presets.length > 0 || shownWindow ? presets : null,
+    onApply: applyPreset,
+    invert: () => invert(!inverted),
+  });
   const tools: [Tool, typeof Contrast, keyof typeof messages, string][] = [
     ...(mpr
       ? [
@@ -1338,6 +1408,7 @@ function VolumeViews({
                 onApply={applyPreset}
                 guide="volume"
               />
+              <SlabButton slab={slab} onChange={setSlab} />
               <InvertButton inverted={inverted} onChange={invert} guide="volume" />
             </>
           )}
@@ -1413,7 +1484,10 @@ function VolumeViews({
           className="absolute inset-x-0 top-0 bg-surface px-3 py-1 text-sm text-warn-fg"
           data-guide="volume-load-failed"
         >
-          {intl.formatMessage(messages.someFailed)}
+          {intl.formatMessage(messages.someFailed)}{" "}
+          <Button variant="ghost" className="ms-2" onPress={onRetry}>
+            {intl.formatMessage(messages.retry)}
+          </Button>
         </p>
       )}
       {ready && !complete && (
@@ -1431,7 +1505,16 @@ function VolumeViews({
           className="pointer-events-none absolute inset-0"
         />
       )}
-      {status.kind === "error" && <Note alert>{intl.formatMessage(messages[status.message])}</Note>}
+      {status.kind === "error" && (
+        <Note
+          alert
+          {...(status.message === "failed" && {
+            action: <Button onPress={onRetry}>{intl.formatMessage(messages.retry)}</Button>,
+          })}
+        >
+          {intl.formatMessage(messages[status.message])}
+        </Note>
+      )}
     </div>
   );
 }
@@ -1440,7 +1523,7 @@ function Overlays({ overlay }: { overlay: Overlay }) {
   const intl = useIntl();
   const { plane, index, count, voi, scale, edges } = overlay;
   const text =
-    "pointer-events-none absolute font-mono text-xs text-white/85 [text-shadow:0_0_2px_black]";
+    "pointer-events-none absolute font-mono text-xs text-white/90 [text-shadow:0_0_2px_black,0_0_1px_black,1px_1px_0_black,-1px_-1px_0_black]";
   return (
     <>
       <p
@@ -1450,11 +1533,17 @@ function Overlays({ overlay }: { overlay: Overlay }) {
       >
         {intl.formatMessage(planeNames[plane])}
       </p>
-      <p className={`${text} start-2 bottom-2`} data-guide="volume-position">
+      <p
+        className={`${text} start-2 bottom-2 max-w-[calc(50%-0.75rem)] truncate`}
+        data-guide="volume-position"
+      >
         {intl.formatMessage(position, { index: index + 1, count })}
       </p>
       {voi && (
-        <p className={`${text} end-2 bottom-2`} data-guide="volume-voi">
+        <p
+          className={`${text} end-2 bottom-2 max-w-[calc(50%-0.75rem)] truncate`}
+          data-guide="volume-voi"
+        >
           {intl.formatMessage(windowValue, voi)}
         </p>
       )}
@@ -1465,7 +1554,7 @@ function Overlays({ overlay }: { overlay: Overlay }) {
         >
           <span>{intl.formatMessage(scaleValue, { mm: scale.mm })}</span>
           <span
-            className="block h-1.5 border-x border-b border-white/85"
+            className="block h-1.5 border-x border-b border-white/90 [filter:drop-shadow(0_0_1px_black)]"
             style={{ width: `${scale.pixels}px` }}
           />
         </div>
@@ -1473,10 +1562,11 @@ function Overlays({ overlay }: { overlay: Overlay }) {
       {edges &&
         (
           [
-            ["top", "left-1/2 top-2 -translate-x-1/2"], // rtl: physical
-            ["bottom", "left-1/2 bottom-2 -translate-x-1/2"], // rtl: physical
-            ["left", "top-1/2 left-2 -translate-y-1/2"], // rtl: physical
-            ["right", "top-1/2 right-2 -translate-y-1/2"], // rtl: physical
+            // Beside the crosshair lines, which run through the middle of each edge.
+            ["top", "left-[calc(50%+0.375rem)] top-2"], // rtl: physical
+            ["bottom", "left-[calc(50%+0.375rem)] bottom-2"], // rtl: physical
+            ["left", "top-[calc(50%+0.375rem)] left-2"], // rtl: physical
+            ["right", "top-[calc(50%+0.375rem)] right-2"], // rtl: physical
           ] as const
         ).map(([edge, place]) => (
           <span
@@ -1491,15 +1581,25 @@ function Overlays({ overlay }: { overlay: Overlay }) {
   );
 }
 
-function Note({ children, alert = false }: { children: string; alert?: boolean }) {
+function Note({
+  children,
+  alert = false,
+  action,
+}: {
+  children: string;
+  alert?: boolean;
+  /** A way out of the state the note describes (Try again). */
+  action?: ReactNode;
+}) {
   return (
-    <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center">
+    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 p-6 text-center">
       <p
         role={alert ? "alert" : "status"}
         className="max-w-sm rounded-control bg-surface px-3 py-2 text-sm text-fg-muted"
       >
         {children}
       </p>
+      {action && <div className="pointer-events-auto">{action}</div>}
     </div>
   );
 }

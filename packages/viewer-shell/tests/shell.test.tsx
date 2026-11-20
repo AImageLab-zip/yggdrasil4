@@ -373,7 +373,7 @@ describe("WorkspaceShell", () => {
     const undo = () => zone("undo") as HTMLButtonElement;
     const redo = () => zone("redo") as HTMLButtonElement;
     const viewer = screen.getByRole("main");
-    expect(undo().disabled).toBe(true);
+    expect(undo().getAttribute("aria-disabled") === "true").toBe(true);
     await userEvent.click(screen.getByRole("button", { name: "Point" }));
     await userEvent.keyboard("p");
     expect(viewer.textContent).toContain("2 points");
@@ -382,12 +382,12 @@ describe("WorkspaceShell", () => {
     expect(viewer.textContent).toContain("1 points");
     await userEvent.keyboard("{Control>}z{/Control}");
     expect(viewer.textContent).toContain("0 points");
-    expect(undo().disabled).toBe(true);
+    expect(undo().getAttribute("aria-disabled") === "true").toBe(true);
     await userEvent.keyboard("{Control>}{Shift>}z{/Shift}{/Control}");
     expect(viewer.textContent).toContain("1 points");
     await userEvent.click(redo());
     expect(viewer.textContent).toContain("2 points");
-    expect(redo().disabled).toBe(true);
+    expect(redo().getAttribute("aria-disabled") === "true").toBe(true);
 
     // Another item on screen: nothing left to undo.
     rerender(
@@ -395,7 +395,7 @@ describe("WorkspaceShell", () => {
         <Shell undoScope="s2" />
       </IntlProvider>,
     );
-    expect(undo().disabled).toBe(true);
+    expect(undo().getAttribute("aria-disabled") === "true").toBe(true);
   });
 
   test("on phones the viewer fills the screen and panels open as bottom sheets", async () => {
