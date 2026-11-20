@@ -221,9 +221,9 @@ function Page({
         )}
         {views.includes("snapshots") && (
           <TabPanel id="snapshots" className={PANEL} data-guide="snapshots-page">
-            <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(20rem,26rem)_minmax(0,1fr)]">
+            <div className="grid min-h-0 flex-1 gap-4 max-lg:flex-none lg:grid-cols-[minmax(18rem,22rem)_minmax(0,1fr)]">
               <NewSnapshot project={project} />
-              <div className="grid min-h-0 min-w-0 gap-4 xl:grid-cols-2">
+              <div className="grid min-h-0 min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
                 <SnapshotsList project={project} />
                 <CompareSnapshots project={project} manifest={manifest} />
               </div>
