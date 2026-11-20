@@ -84,25 +84,31 @@ describe("console paging", () => {
 
 describe("status actions", () => {
   it("offers what the server allows from each status", () => {
-    expect(statusActions({ status: "active", resumeStatus: null })).toEqual([
+    expect(statusActions({ status: "active", resumeStatus: null, wasActive: true })).toEqual([
       "read-only",
       "archived",
       "suspended",
     ]);
-    expect(statusActions({ status: "read-only", resumeStatus: null })).toEqual([
+    expect(statusActions({ status: "read-only", resumeStatus: null, wasActive: true })).toEqual([
       "active",
       "archived",
       "suspended",
     ]);
-    expect(statusActions({ status: "archived", resumeStatus: null })).toEqual([
+    expect(statusActions({ status: "archived", resumeStatus: null, wasActive: true })).toEqual([
       "read-only",
       "suspended",
     ]);
-    expect(statusActions({ status: "shell", resumeStatus: null })).toEqual([
+    // An archive of a project that was never active goes back only through its setup.
+    expect(statusActions({ status: "archived", resumeStatus: null, wasActive: false })).toEqual([
+      "suspended",
+    ]);
+    expect(statusActions({ status: "shell", resumeStatus: null, wasActive: false })).toEqual([
       "archived",
       "suspended",
     ]);
-    expect(statusActions({ status: "suspended", resumeStatus: "keyed" })).toEqual(["resume"]);
+    expect(statusActions({ status: "suspended", resumeStatus: "keyed", wasActive: false })).toEqual(
+      ["resume"],
+    );
   });
 });
 

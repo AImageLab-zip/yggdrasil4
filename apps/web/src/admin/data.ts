@@ -191,7 +191,7 @@ export function actorQuery(actorId: string) {
 export type StatusAction = "read-only" | "active" | "archived" | "suspended" | "resume";
 
 export function statusActions(
-  project: Pick<AdminProject, "status" | "resumeStatus">,
+  project: Pick<AdminProject, "status" | "resumeStatus" | "wasActive">,
 ): StatusAction[] {
   switch (project.status) {
     case "shell":
@@ -202,7 +202,8 @@ export function statusActions(
     case "read-only":
       return ["active", "archived", "suspended"];
     case "archived":
-      return ["read-only", "suspended"];
+      // A project that was never active goes back only through its admins' setup.
+      return project.wasActive ? ["read-only", "suspended"] : ["suspended"];
     case "suspended":
       return project.resumeStatus ? ["resume"] : [];
   }

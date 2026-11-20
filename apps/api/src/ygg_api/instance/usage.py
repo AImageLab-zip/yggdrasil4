@@ -57,6 +57,7 @@ from ygg_api.projects.models import (
     Site,
 )
 from ygg_api.projects.routes import MemberFlags, Quotas
+from ygg_api.projects.status import ever_active
 from ygg_api.schema import ApiModel
 
 router = APIRouter(prefix="/admin/projects", tags=["admin"])
@@ -117,6 +118,9 @@ class AdminProject(ApiModel):
     status: ProjectStatus
     resume_status: ProjectStatus | None
     """While suspended, the status that resuming restores."""
+    was_active: bool
+    """Whether the project was ever active (its chain records it): an archived project goes back
+    to read-only only then."""
     quotas: Quotas
     manifest_version: int | None
     epoch: int
@@ -284,7 +288,9 @@ FIGURES = (
 )
 
 
-def _project_out(project: Project, figures: dict[str, Any], last: datetime | None) -> AdminProject:
+def _project_out(
+    project: Project, figures: dict[str, Any], last: datetime | None, was_active: bool
+) -> AdminProject:
     return AdminProject(
         id=project.id,
         slug=project.slug,
@@ -292,6 +298,7 @@ def _project_out(project: Project, figures: dict[str, Any], last: datetime | Non
         summary=project.summary,
         status=project.status,
         resume_status=project.resume_status,
+        was_active=was_active,
         quotas=Quotas.of(project),
         manifest_version=project.manifest_version,
         epoch=project.epoch,
@@ -331,8 +338,11 @@ async def admin_projects(db: AsyncSession, ids: Sequence[uuid.UUID]) -> list[Adm
     rows = await db.execute(
         query.add_columns(*columns, _last_activity()).where(Project.id.in_(ids))
     )
+    ever = await ever_active(db, ids)
     found = {
-        row[0].id: _project_out(row[0], dict(zip(names, row[1:-1], strict=True)), row[-1])
+        row[0].id: _project_out(
+            row[0], dict(zip(names, row[1:-1], strict=True)), row[-1], row[0].id in ever
+        )
         for row in rows
     }
     return [found[i] for i in ids if i in found]
