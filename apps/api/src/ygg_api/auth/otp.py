@@ -14,7 +14,12 @@ Abuse resistance (review findings M9 and L2):
   ``LIVE_CODES`` stay live, each with its own attempts, and a check tries all of them.
 - Failed checks are counted per address across codes and networks (``OtpGuard``): past
   ``otp_failures_per_day`` each one delays the next check, growing to
-  ``otp_failure_max_delay_seconds``. Passkey sign-in is unaffected. Addresses are counted by
+  ``otp_failure_max_delay_seconds``. Passkey sign-in is unaffected. So that wrong guesses from
+  elsewhere cannot keep the owner out (audit SEC2-04), a network that asked for one of the live
+  codes keeps checking its own codes while the address is delayed, under a budget of its own
+  (the same settings, per address and network); others wait. While the address is delayed a
+  guess thus tries one code (a new request replaces its network's), at most
+  ``otp_max_attempts`` times, and codes per hour are capped per address. Addresses are counted by
   their mailbox (``mailbox_key``: subaddresses count as their base address).
 
 Purpose ``sign-up`` (``auth.signup``) needs a solved proof of work per code request and, like
@@ -297,16 +302,7 @@ async def verify_code(
         db, settings, "otp-verify-ip", client_network(request), settings.auth_requests_per_ip
     )
     timestamp = now()
-    guard = await _guard(db, settings, body.email, timestamp)
-    if guard.next_at is not None and guard.next_at > timestamp:
-        await db.commit()  # the attempt counts against the client network
-        wait = math.ceil((guard.next_at - timestamp).total_seconds())
-        raise ProblemError(
-            429,
-            "rate-limited",
-            "Too many wrong codes for this address; try again later.",
-            headers={"Retry-After": str(wait)},
-        )
+    network = client_network(request)
     challenges = (
         await db.scalars(
             select(OtpChallenge)
@@ -321,6 +317,25 @@ async def verify_code(
             .with_for_update()
         )
     ).all()
+    mailbox = mailbox_key(body.email)
+    guard = await _guard(db, settings, "otp-failures", mailbox, timestamp)
+    # The codes this network asked for, and its own failures for the address (audit SEC2-04).
+    tag = ratelimit.subject_hash(settings, "otp-network", network)
+    own = [c for c in challenges if c.network_tag == tag]
+    own_guard = (
+        await _guard(db, settings, "otp-failures-network", f"{mailbox}\0{network}", timestamp)
+        if own
+        else None
+    )
+    if _delayed(guard, timestamp):
+        # Past the address's budget only a network that asked for a live code may still check
+        # it, its own codes only and within its own budget: someone else's wrong guesses must not
+        # keep the owner out.
+        if own_guard is None or _delayed(own_guard, timestamp):
+            await db.commit()  # the attempt counts against the client network
+            delayed = guard if own_guard is None else own_guard
+            raise _rate_limited(delayed, timestamp)
+        challenges = own
     expected = code_hash(settings, body.purpose, body.email, body.code)
     matches = [c for c in challenges if hmac.compare_digest(c.code_hash, expected)]
     if not matches:
@@ -330,6 +345,8 @@ async def verify_code(
             if challenge.attempts >= settings.otp_max_attempts:
                 challenge.used_at = timestamp
         _count_failure(guard, settings, timestamp)
+        if own_guard is not None:
+            _count_failure(own_guard, settings, timestamp)
         await db.commit()
         raise _invalid_code()
     challenge = matches[0]
@@ -364,9 +381,26 @@ async def verify_code(
     return SignedInResult(purpose="sign-in", user=me)
 
 
-async def _guard(db: AsyncSession, settings: Settings, email: str, timestamp: datetime) -> OtpGuard:
-    """The address's failure count, locked until the caller commits."""
-    subject = ratelimit.subject_hash(settings, "otp-failures", mailbox_key(email))
+def _delayed(guard: OtpGuard, timestamp: datetime) -> bool:
+    return guard.next_at is not None and guard.next_at > timestamp
+
+
+def _rate_limited(guard: OtpGuard, timestamp: datetime) -> ProblemError:
+    wait = math.ceil((guard.next_at - timestamp).total_seconds()) if guard.next_at else 1
+    return ProblemError(
+        429,
+        "rate-limited",
+        "Too many wrong codes for this address; try again later.",
+        headers={"Retry-After": str(wait)},
+    )
+
+
+async def _guard(
+    db: AsyncSession, settings: Settings, kind: str, key: str, timestamp: datetime
+) -> OtpGuard:
+    """A failure count (the address's, or an address's from one network), locked until the
+    caller commits."""
+    subject = ratelimit.subject_hash(settings, kind, key)
     await db.execute(
         insert(OtpGuard)
         .values(subject=subject, day=timestamp.date(), failures=0)
