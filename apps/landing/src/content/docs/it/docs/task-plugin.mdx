@@ -5,7 +5,7 @@ description: "Aggiungi un tipo di annotazione a un'installazione, a partire dal 
 
 import { sourceFile } from "../../../../config.ts";
 
-Un plugin di attività aggiunge un **tipo di annotazione**: cosa risponde un lettore (il body), come un amministratore del progetto imposta un'attività di quel tipo (la sua configurazione), il controllo del lettore e l'editor della procedura guidata. Questa guida costruisce il <a href={sourceFile("examples/plugin-template/")}>plugin modello</a>, `org.example.rating@1`: una valutazione da una stella al massimo previsto dall'attività. Leggi prima [I plugin e il catalogo dei plugin](/it/docs/plugins/) per sapere di cosa si affida a un plugin.
+Un plugin di attività aggiunge un **tipo di annotazione**: cosa risponde un lettore (il body), come un amministratore del progetto imposta un'attività di quel tipo (la sua configurazione), il controllo del lettore e l'editor nelle **Impostazioni** del progetto. Questa guida costruisce il <a href={sourceFile("examples/plugin-template/")}>plugin modello</a>, `org.example.rating@1`: una valutazione da una stella al massimo previsto dall'attività. Leggi prima [I plugin e il catalogo dei plugin](/it/docs/plugins/) per sapere di cosa si affida a un plugin.
 
 ## 1. Copia il modello
 
@@ -31,7 +31,7 @@ config: h.api.schemaCheck<RatingConfig>("urn:org.example.rating:config:1", confi
 
 I controlli che richiedono la configurazione vanno in `validate` (qui, al massimo `max` stelle). I body sono cifrati: li verificano solo le app dei membri, mai il server.
 
-## 3. Scrivi il controllo del lettore e l'editor della procedura guidata
+## 3. Scrivi il controllo del lettore e l'editor delle impostazioni
 
 I componenti ricevono React, React Intl e il design system dall'host, quindi condividono il React dell'app e ne hanno l'aspetto:
 
@@ -88,7 +88,7 @@ pnpm --filter @yggdrasil/plugin-template build
 
 ## 7. Aggiungilo a un'installazione
 
-Un superamministratore aggiunge tutti i file di `dist/` nella sezione **Plugin** della console, controlla i dettagli e abilita il plugin ([I plugin e il catalogo dei plugin](/it/docs/plugins/)). Ricarica l'app; il tipo compare allora tra i tipi di attività della procedura guidata di configurazione, e il manifest di un progetto può indicarlo:
+Un superamministratore aggiunge tutti i file di `dist/` nella sezione **Plugin** della console, controlla i dettagli e abilita il plugin ([I plugin e il catalogo dei plugin](/it/docs/plugins/)). Ricarica l'app; il tipo compare allora tra i tipi di attività di **Impostazioni** › **Attività di annotazione**, e il manifest di un progetto può indicarlo:
 
 ```json
 { "id": "quality", "name": "Image quality", "type": "org.example.rating@1", "level": "patient", "config": { "max": 5 } }

@@ -15,10 +15,12 @@ import {
 
 {!privacyInForce && (
   <Aside type="caution" title="DRAFT, pending review">
+    {/* For operators: the YGG_OPERATOR_* and YGG_PRIVACY_* build settings fill the placeholders,
+    then YGG_PRIVACY_DATE puts the notice in force (the install guide lists them). */}
     <strong data-legal-draft>DRAFT, pending review.</strong> This notice is not in force on this
-    installation. Text in [square brackets] is a placeholder: the operator sets it from its data
-    protection officer's review when it builds this site (the `YGG_OPERATOR_*` and `YGG_PRIVACY_*`
-    settings), then `YGG_PRIVACY_DATE`.
+    installation, and you cannot rely on it yet. Every passage marked [PLACEHOLDER: …] is still
+    missing: the institution that runs this service fills it in from its data protection officer's
+    review before the notice takes effect.
   </Aside>
 )}
 

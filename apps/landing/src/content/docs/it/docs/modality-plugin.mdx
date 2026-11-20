@@ -15,7 +15,7 @@ export default definePlugin((h) => ({
 
 ## Il descrittore
 
-Un plugin di modalità è descritto da un descrittore di modalità (schema <a href={sourceFile("specs/modality/descriptor-v1.schema.json")}>modality/descriptor-v1</a>): il suo ID e la versione (i manifest lo indicano come `id@major`), il nome e la categoria nel catalogo, gli spazi di selezione usati dai suoi visualizzatori, i formati, i profili e le opzioni di de-identificazione, i layout e gli hanging protocol, e i tipi di annotazione che i suoi visualizzatori possono mostrare (`annotationTypes`, integrati o propri). Il passo Modalità della procedura guidata offre esattamente ciò che elenca; l'app verifica il descrittore rispetto allo schema quando carica il plugin. [Formati supportati](/it/docs/formats/) elenca i formati, i valori di Modality DICOM e i layout dei plugin integrati.
+Un plugin di modalità è descritto da un descrittore di modalità (schema <a href={sourceFile("specs/modality/descriptor-v1.schema.json")}>modality/descriptor-v1</a>): il suo ID e la versione (i manifest lo indicano come `id@major`), il nome e la categoria nel catalogo, gli spazi di selezione usati dai suoi visualizzatori, i formati, i profili e le opzioni di de-identificazione, i layout e gli hanging protocol, e i tipi di annotazione che i suoi visualizzatori possono mostrare (`annotationTypes`, integrati o propri). **Impostazioni** › **Modalità** offre esattamente ciò che elenca; l'app verifica il descrittore rispetto allo schema quando carica il plugin. [Formati supportati](/it/docs/formats/) elenca i formati, i valori di Modality DICOM e i layout dei plugin integrati.
 
 `deid` dà a ogni profilo e opzione elencati dal descrittore un nome e una descrizione in inglese, con gli ID di catalogo che li traducono (`nameId`, `descriptionId`), e il valore predefinito di ogni opzione. `messageIds` indica gli ID che traducono il nome, la descrizione e i nomi dei formati del descrittore (API dei plugin 1.10.0; [traduzioni](/it/docs/plugins/#traduzioni)). I profili integrati sono `ps3.15-basic` (il Basic Application Level Confidentiality Profile di DICOM) e `strip-metadata`; un plugin che accetta DICOM usa il primo.
 
@@ -49,9 +49,9 @@ Il worker non ha un host: può usare solo ciò che il plugin include nel bundle 
 
 `viewers` associa ciascun layout del descrittore a un componente React. Il componente riceve gli asset della serie con i loro metadati decifrati e una funzione `read(assetId, start?, end?)` che restituisce byte decifrati, e renderizza la barra degli strumenti e il pannello laterale di cui ha bisogno tramite gli slot della shell del visualizzatore. I plugin non raggiungono mai l'API né le chiavi: l'host fornisce loro solo ciò che il membro ha aperto.
 
-## L'anteprima della procedura guidata: serie di esempio
+## L'anteprima delle impostazioni: serie di esempio
 
-L'anteprima dell'area di lavoro nella procedura guidata mostra le voci di una bozza su immagini di esempio, mai sui dati del progetto. Un plugin fornisce le proprie con `previewSamples(sequences)` (API dei plugin 1.1.0): serie di esempio (una per sequenza, se il plugin mostra le sequenze separatamente), ciascuna un elenco di asset con i metadati che la sua acquisizione scriverebbe e una funzione che produce i byte, sintetici e generati nella pagina. Senza di essa, l'anteprima indica che non ha esempi per il plugin.
+L'**Anteprima dell’area di lavoro** nelle **Impostazioni** del progetto mostra le voci di una bozza su immagini di esempio, mai sui dati del progetto. Un plugin fornisce le proprie con `previewSamples(sequences)` (API dei plugin 1.1.0): serie di esempio (una per sequenza, se il plugin mostra le sequenze separatamente), ciascuna un elenco di asset con i metadati che la sua acquisizione scriverebbe e una funzione che produce i byte, sintetici e generati nella pagina. Senza di essa, l'anteprima indica che non ha esempi per il plugin.
 
 ## Annotazioni sui dati
 

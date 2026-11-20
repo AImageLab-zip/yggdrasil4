@@ -15,7 +15,7 @@ Yggdrasil è una piattaforma open source per raccogliere, visualizzare, annotare
 - [Guida rapida all'SDK dei processori](/it/docs/processor-sdk/): esegui il tuo modello sui dati di un progetto con Python.
 - [Plugin e catalogo dei plugin](/it/docs/plugins/): aggiungi plugin di modalità e tipi di annotazione a un'installazione, e scrivi i tuoi.
 - [Caricamento massivo da riga di comando](/it/docs/cli/): carica grandi dataset con `ygg`, de-identificati e cifrati sul tuo computer.
-- [Esportare i dati](/it/docs/export/): scegli cosa esportare, chi lo decifra e come scaricare e verificare l'archivio.
+- [Rilasci ed esportazioni](/it/docs/export/): rilascia dalla pagina Rilasci una parte scelta di un progetto o uno snapshot, chi lo decifra e come scaricare e verificare l'archivio.
 
 ## Un'istituzione per installazione
 

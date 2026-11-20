@@ -166,7 +166,9 @@ test("a shell becomes an active project with a signed first manifest", async ({ 
   await page.getByRole("link", { name: "Open the project" }).click();
   await page.locator('[data-guide="project-key-changes"]').click();
   const events = page.getByRole("table", { name: "Access changes, newest first" });
-  await expect(events.getByRole("row").filter({ hasText: "You started the project" })).toContainText("You");
+  await expect(
+    events.getByRole("row").filter({ hasText: "You started the project" }),
+  ).toContainText("You");
 });
 
 test("a project made open before its key is open for good, and says so", async ({ browser }) => {

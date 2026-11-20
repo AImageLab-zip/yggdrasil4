@@ -5,7 +5,7 @@ description: "How an installation adds modality plugins and annotation types fro
 
 import { sourceFile } from "../../../config.ts";
 
-Modalities and annotation types are plugins: the built-in ones (`ygg.*`) ship with the app, and an installation can add others from its **plugin catalog**. A superadmin adds a plugin package in the console's **Plugins** section and enables it; every member's app then loads it when it starts, and the plugin's annotation types appear in the setup wizard beside the built-in ones.
+Modalities and annotation types are plugins: the built-in ones (`ygg.*`) ship with the app, and an installation can add others from its **plugin catalog**. A superadmin adds a plugin package in the console's **Plugins** section and enables it; every member's app then loads it when it starts, and the plugin's annotation types and modalities appear in each project's **Settings** (sections **Annotation tasks** and **Modalities**) beside the built-in ones.
 
 - [Writing a task plugin](/docs/task-plugin/): an annotation type, from the template plugin.
 - [Writing a modality plugin](/docs/modality-plugin/): a kind of data, with its formats, ingest and viewer.

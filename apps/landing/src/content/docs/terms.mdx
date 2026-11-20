@@ -9,10 +9,11 @@ import { operator, termsInForce } from "../../config.ts";
 
 {!termsInForce && (
   <Aside type="caution" title="DRAFT, pending review">
+    {/* For operators: the YGG_OPERATOR_* build settings fill the placeholders, then
+    YGG_TERMS_DATE puts the terms in force (the install guide lists them). */}
     <strong data-legal-draft>DRAFT, pending review.</strong> These terms are not in force on this
-    installation. Text in [square brackets] is a placeholder: the operator sets it when it builds
-    this site (`YGG_OPERATOR`, `YGG_OPERATOR_ADDRESS`, `YGG_OPERATOR_EMAIL`, `YGG_OPERATOR_COURTS`),
-    and `YGG_TERMS_DATE` once it has reviewed the terms.
+    installation, and you cannot rely on them yet. Every passage marked [PLACEHOLDER: …] is still
+    missing: the institution that runs this service fills it in once it has reviewed the terms.
   </Aside>
 )}
 

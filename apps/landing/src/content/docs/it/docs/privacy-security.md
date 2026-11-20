@@ -45,7 +45,7 @@ L'amministratore fornisce a un processore la **radice** del progetto (l'hash con
 
 ## Le esportazioni escono dalla cifratura, di proposito
 
-Solo gli amministratori del progetto esportano. Un **worker di esportazione** registrato dal progetto decifra esattamente i dati scelti dall'amministratore e scrive uno zip in chiaro, conservato dietro un link fino alla scadenza (da 1 a 30 giorni) e poi eliminato. Con il worker di esportazione di questo server, il gestore può vedere i dati mentre vengono impacchettati, e l'archivio è leggibile sul server fino alla scadenza; un worker gestito dall'istituzione tiene fuori l'host. L'amministratore viene informato di quale dei due si tratta prima di confermare, e il registro di audit registra ogni passaggio. Vedi [Esportare i dati](/it/docs/export/).
+Solo gli amministratori del progetto esportano. Un **worker di esportazione** registrato dal progetto decifra esattamente i dati scelti dall'amministratore e scrive uno zip in chiaro, conservato dietro un link fino alla scadenza (da 1 a 30 giorni) e poi eliminato. Con il worker di esportazione di questo server, il gestore può vedere i dati mentre vengono impacchettati, e l'archivio è leggibile sul server fino alla scadenza; un worker gestito dall'istituzione tiene fuori l'host. La pagina Rilasci dice all'amministratore quale dei due si tratta prima che il rilascio parta, e il registro di audit registra ogni passaggio. Vedi [Rilasci ed esportazioni](/it/docs/export/).
 
 ## I progetti aperti non sono cifrati end-to-end
 
