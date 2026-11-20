@@ -598,9 +598,35 @@ export function MethodsSection({
   };
   return (
     <section className="flex flex-col gap-3" data-guide="stats-methods">
-      <h2 className="text-lg font-semibold">
-        <FormattedMessage {...text.title} />
-      </h2>
+      {/* The actions above the text: a long paragraph does not push them below the fold. */}
+      <header className="flex max-w-prose flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-semibold">
+          <FormattedMessage {...text.title} />
+        </h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="secondary"
+            onPress={() =>
+              void navigator.clipboard?.writeText(paragraph).then(
+                () => setCopied(true),
+                () => setCopied(false),
+              )
+            }
+          >
+            <Copy aria-hidden />
+            <FormattedMessage {...text.copy} />
+          </Button>
+          <Button variant="secondary" onPress={save} data-guide="stats-card">
+            <Download aria-hidden />
+            <FormattedMessage {...text.download} />
+          </Button>
+          {copied && (
+            <span role="status" className="text-sm text-fg-muted">
+              <FormattedMessage {...text.copied} />
+            </span>
+          )}
+        </div>
+      </header>
       <p className="text-xs text-fg-muted">
         <FormattedMessage {...text.note} />
       </p>
@@ -610,29 +636,6 @@ export function MethodsSection({
       >
         {paragraph}
       </p>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          variant="secondary"
-          onPress={() =>
-            void navigator.clipboard?.writeText(paragraph).then(
-              () => setCopied(true),
-              () => setCopied(false),
-            )
-          }
-        >
-          <Copy aria-hidden />
-          <FormattedMessage {...text.copy} />
-        </Button>
-        <Button variant="secondary" onPress={save} data-guide="stats-card">
-          <Download aria-hidden />
-          <FormattedMessage {...text.download} />
-        </Button>
-        {copied && (
-          <span role="status" className="text-sm text-fg-muted">
-            <FormattedMessage {...text.copied} />
-          </span>
-        )}
-      </div>
       {project && <PolishParagraph project={project} paragraph={paragraph} />}
     </section>
   );
