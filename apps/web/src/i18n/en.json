@@ -4478,6 +4478,8 @@
   "workspace.study": "Study",
   "workspace.unknownPlugin": "Missing modality plugin {plugin}.",
   "workspace.unreadableAssets": "{count, plural, one {# image} other {# images}} could not be decrypted.",
+  "workspace.viewOnly": "View only",
+  "workspace.viewOnlyHint": "Your role views this project; it does not annotate.",
   "workspace.worklist.allSites": "All sites",
   "workspace.worklist.any": "Any",
   "workspace.worklist.assigned": "Assigned to you",

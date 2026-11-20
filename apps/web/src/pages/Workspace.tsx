@@ -172,6 +172,11 @@ const messages = defineMessages({
     id: "workspace.noItemNext",
     defaultMessage: "Pick an item in the worklist.",
   },
+  viewOnly: { id: "workspace.viewOnly", defaultMessage: "View only" },
+  viewOnlyHint: {
+    id: "workspace.viewOnlyHint",
+    defaultMessage: "Your role views this project; it does not annotate.",
+  },
 });
 
 /** The side bar's items (spec §12). */
@@ -678,6 +683,7 @@ function TopBar({
   located,
   next,
   sync,
+  viewOnly = false,
 }: {
   project: Project;
   manifest: Manifest | undefined;
@@ -687,6 +693,8 @@ function TopBar({
   next: ReactNode;
   /** The sync cloud: where the reader's work stands. */
   sync: ReactNode;
+  /** The member may not annotate: the bar says so where the mode switch would be. */
+  viewOnly?: boolean;
 }) {
   const intl = useIntl();
   const me = useQuery(meQuery);
@@ -762,6 +770,16 @@ function TopBar({
       <RunProcessorButton project={project} manifest={manifest} located={located} iconOnly />
       <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-line" />
       <ModeSwitch />
+      {viewOnly && (
+        <span
+          className="shrink-0 rounded-control border border-line px-2 py-0.5 text-xs text-fg-muted"
+          title={intl.formatMessage(messages.viewOnlyHint)}
+          data-guide="view-only"
+        >
+          <FormattedMessage {...messages.viewOnly} />
+          <span className="sr-only">: {intl.formatMessage(messages.viewOnlyHint)}</span>
+        </span>
+      )}
       {next}
       {/* No tour offer here: the bar's Guide button starts the same tour, and a sparkle and a bare
           X beside the mode switch read as an AI feature and as "leave". */}
@@ -885,6 +903,27 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     if (tracksWork)
       void queryClient.invalidateQueries({ queryKey: workQuery(project.id).queryKey });
   }, [item, annotating]);
+  // An item the index lacks (another site's, removed, a stale link) leaves the address, and
+  // the canvas says why; so does annotation mode for a member who may not annotate.
+  const [lostItem, setLostItem] = useState<string | null>(null);
+  const unknownItem = item !== undefined && index.data !== undefined && !located.patient;
+  useEffect(() => {
+    if (!unknownItem && !(urlMode === "annotate" && !canWrite)) return;
+    if (unknownItem) setLostItem(item ?? null);
+    void routeNavigate({
+      search: (previous) => {
+        const { item: _item, asset: _asset, volume: _volume, frame: _frame, ...rest } = previous;
+        const kept = unknownItem ? rest : previous;
+        if (canWrite) return kept;
+        const { mode: _mode, ...viewing } = kept;
+        return viewing;
+      },
+      replace: true,
+    });
+  }, [unknownItem, urlMode, canWrite]);
+  useEffect(() => {
+    if (item !== undefined && located.patient) setLostItem(null);
+  }, [item, located.patient]);
   const statusKeep = useCallback(
     (id: string) =>
       statusFilter !== undefined && matches(statusFilter, work.get(id), consensusItems.get(id)),
@@ -1451,6 +1490,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                           manifest={manifest}
                           index={index.data}
                           located={located}
+                          viewOnly={!canWrite}
                           sync={
                             canWrite &&
                             !visitor && (
@@ -1582,7 +1622,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                       <ViewerArea
                         projectId={project.id}
                         index={index.data}
-                        item={item}
+                        item={item ?? lostItem ?? undefined}
                         onOpenItem={(id) => void navigate({ search: { item: id } })}
                         located={located}
                         entries={entries}

@@ -4478,6 +4478,8 @@
   "workspace.study": "Studio",
   "workspace.unknownPlugin": "Plugin di modalità {plugin} mancante.",
   "workspace.unreadableAssets": "{count, plural, one {# immagine non decifrabile} other {# immagini non decifrabili}}.",
+  "workspace.viewOnly": "Solo visualizzazione",
+  "workspace.viewOnlyHint": "Il tuo ruolo visualizza questo progetto; non annota.",
   "workspace.worklist.allSites": "Tutti i centri",
   "workspace.worklist.any": "Qualsiasi",
   "workspace.worklist.assigned": "Assegnato a te",
