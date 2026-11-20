@@ -333,7 +333,7 @@ class SuperadminChange(ApiModel):
     superadmin: bool
     """`true` makes the account a superadmin; `false` stops it being one."""
     confirm_email: str | None = None
-    """Granting: the account's email, typed by the superadmin (422 `confirmation-mismatch`)."""
+    """Granting: the account's email, typed by the superadmin (422 `email-mismatch`)."""
     assertion: PasskeyAssertion | None = None
     """Granting: a fresh assertion by the caller's own passkey, over a challenge from
     `POST /v1/me/passkeys/confirm/options` (403 `confirmation-required` without one)."""
@@ -361,7 +361,7 @@ async def change_superadmin(
     if body.superadmin and not user.is_superadmin:
         typed = (body.confirm_email or "").strip().casefold()
         if typed != user.email.casefold():
-            raise ProblemError(422, "confirmation-mismatch", "Type the account's email to confirm.")
+            raise ProblemError(422, "email-mismatch", "Type the account's email to confirm.")
         await confirm_with_passkey(db, auth.user, body.assertion, settings)
         user = await _locked(db, user_id)  # the confirmation committed: lock the row again
     if user.is_superadmin is not body.superadmin:

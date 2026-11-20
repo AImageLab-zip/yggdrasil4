@@ -6,7 +6,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { Button, NumberField, TextArea, TextField } from "@yggdrasil/ui";
-import { Check, MessageSquare, X } from "lucide-react";
+import { Check, MessageSquare, Plus, X } from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { Form } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
@@ -21,6 +21,7 @@ import {
   adminRequestQuery,
   approveRequest,
   askForDetails,
+  createProject,
   declineRequest,
   isOpen,
   type ProjectRequest,
@@ -31,6 +32,7 @@ import { formatWhen, GIB } from "./format.ts";
 import { ActionDialog, Failure, Footer } from "./ProjectActions.tsx";
 import { RequestSummary } from "./RequestSummary.tsx";
 import { RequestStatusBadge, supportMessages } from "./requestStatus.tsx";
+import { consoleSettingsQuery } from "./settings.ts";
 
 const route = getRouteApi("/app/admin/requests/$requestId");
 
@@ -85,6 +87,18 @@ const messages = defineMessages({
   members: { id: "admin.request.members", defaultMessage: "Member quota" },
   processors: { id: "admin.request.processors", defaultMessage: "Processor quota" },
   approveConfirm: { id: "admin.request.approveConfirm", defaultMessage: "Approve and invite" },
+  newTitle: { id: "admin.request.newTitle", defaultMessage: "New project" },
+  newText: {
+    id: "admin.request.newText",
+    defaultMessage: "Creates an empty project and invites its first admin, who sets it up.",
+  },
+  adminEmail: { id: "admin.request.adminEmail", defaultMessage: "First admin's email" },
+  createConfirm: { id: "admin.request.createConfirm", defaultMessage: "Create and invite" },
+  created: { id: "admin.request.created", defaultMessage: "Created. Its admin was invited." },
+  noReplyAddress: {
+    id: "admin.request.noReplyAddress",
+    defaultMessage: "Set YGG_PROJECT_REQUESTS_REPLY_TO to ask: answers need a mailbox.",
+  },
   approved: {
     id: "admin.request.approved",
     defaultMessage: "Approved. Requester invited as admin.",
@@ -92,10 +106,7 @@ const messages = defineMessages({
   ask: { id: "admin.request.ask", defaultMessage: "Ask for details" },
   askShort: { id: "admin.request.askShort", defaultMessage: "Ask" },
   askTitle: { id: "admin.request.askTitle", defaultMessage: "Ask for details" },
-  askText: {
-    id: "admin.request.askText",
-    defaultMessage: "Emailed to the requester. The request stays open.",
-  },
+
   message: { id: "admin.request.message", defaultMessage: "Message" },
   askConfirm: { id: "admin.request.askConfirm", defaultMessage: "Send message" },
   asked: { id: "admin.request.asked", defaultMessage: "Message sent." },
@@ -103,7 +114,7 @@ const messages = defineMessages({
   declineTitle: { id: "admin.request.declineTitle", defaultMessage: "Decline this request?" },
   declineText: {
     id: "admin.request.declineText",
-    defaultMessage: "The requester is emailed. Cannot be reopened.",
+    defaultMessage: "The requester is emailed. A declined request cannot be reopened.",
   },
   declineMessage: { id: "admin.request.declineMessage", defaultMessage: "Message (optional)" },
   declineConfirm: { id: "admin.request.declineConfirm", defaultMessage: "Decline request" },
@@ -113,6 +124,27 @@ const messages = defineMessages({
 const fromMessage = defineMessage<{ name: string; institution: string; when: string }>({
   id: "admin.request.from",
   defaultMessage: "From {name}, {institution}, received {when}",
+});
+
+const askText = defineMessage<{ address: string }>({
+  id: "admin.request.askReplyTo",
+  defaultMessage: "Emailed to the requester. Answers go to {address}. The request stays open.",
+});
+
+const toMessage = defineMessage<{ name: string; email: string }>({
+  id: "admin.request.to",
+  defaultMessage: "To: {name} ({email})",
+});
+
+const askedFor = defineMessage<{ volume: string; annotators: number; duration: string }>({
+  id: "admin.request.askedFor",
+  defaultMessage:
+    "Asked for: {volume} · {annotators, plural, one {# annotator} other {# annotators}} · {duration}",
+});
+
+const actionNamed = defineMessage<{ action: string; title: string }>({
+  id: "admin.request.actionNamed",
+  defaultMessage: "{action}: {title}",
 });
 
 const handledBy = defineMessage<{ when: string; who: string }>({
@@ -129,45 +161,71 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-export function ApproveDialog({ request, close }: { request: ProjectRequest; close: () => void }) {
+/**
+ * Approves `request`, or, without one, creates a project whose first admin the superadmin names
+ * (`POST /v1/admin/projects`, the on-prem path).
+ */
+export function ApproveDialog({ request, close }: { request?: ProjectRequest; close: () => void }) {
   const intl = useIntl();
   const queryClient = useQueryClient();
-  const [slug, setSlug] = useState(() => slugify(request.projectTitle));
-  const [title, setTitle] = useState(request.projectTitle);
+  const [slug, setSlug] = useState(() => slugify(request?.projectTitle ?? ""));
+  const [title, setTitle] = useState(request?.projectTitle ?? "");
+  const [adminEmail, setAdminEmail] = useState("");
   const [summary, setSummary] = useState("");
-  const [storage, setStorage] = useState(100);
+  // No storage default: the operator sets what was agreed (the request says what it asked for).
+  const [storage, setStorage] = useState(Number.NaN);
   const [members, setMembers] = useState(50);
   const [processors, setProcessors] = useState(5);
   const approve = useMutation({
-    mutationFn: () =>
-      approveRequest(queryClient, request.id, {
+    mutationFn: async () => {
+      const fields = {
         slug,
-        title: title.trim() || request.projectTitle,
+        title: title.trim() || request?.projectTitle || slug,
         summary: summary.trim(),
         quotas: { storageBytes: Math.round(storage * GIB), members, processors },
-      }),
+      };
+      if (request) await approveRequest(queryClient, request.id, fields);
+      else await createProject(queryClient, { ...fields, adminEmail: adminEmail.trim() });
+    },
     onSuccess: () => {
-      toasts.add({ title: intl.formatMessage(messages.approved), tone: "ok" }, { timeout: 5000 });
+      const done = request ? messages.approved : messages.created;
+      toasts.add({ title: intl.formatMessage(done), tone: "ok" }, { timeout: 5000 });
       close();
     },
   });
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
-    if (SLUG_PATTERN.test(slug)) approve.mutate();
+    if (SLUG_PATTERN.test(slug) && Number.isFinite(storage)) approve.mutate();
   };
+  // A taken slug is the slug field's error, not a line under the form.
+  const slugTaken = approve.error instanceof ApiError && approve.error.slug === "slug-taken";
   return (
     <ActionDialog
-      title={intl.formatMessage(messages.approveTitle)}
+      title={intl.formatMessage(request ? messages.approveTitle : messages.newTitle)}
       isOpen
       close={close}
-      guide="console-approve-dialog"
+      guide={request ? "console-approve-dialog" : "console-new-project-dialog"}
       className="max-h-[90dvh] overflow-y-auto"
     >
-      <Form onSubmit={onSubmit} className="flex flex-col gap-3">
+      <Form
+        onSubmit={onSubmit}
+        className="flex flex-col gap-3"
+        validationErrors={slugTaken ? { slug: errorMessage(intl, approve.error) } : undefined}
+      >
         <p className="text-sm">
-          <FormattedMessage {...messages.approveText} />
+          <FormattedMessage {...(request ? messages.approveText : messages.newText)} />
         </p>
+        {request && (
+          <p className="text-sm text-fg-muted" data-guide="console-approve-asked">
+            {intl.formatMessage(askedFor, {
+              volume: request.dataVolume,
+              annotators: request.annotators,
+              duration: request.duration,
+            })}
+          </p>
+        )}
         <TextField
+          name="slug"
           label={intl.formatMessage(messages.slug)}
           description={intl.formatMessage(messages.slugHelp)}
           value={slug}
@@ -184,10 +242,25 @@ export function ApproveDialog({ request, close }: { request: ProjectRequest; clo
         <TextField
           label={intl.formatMessage(messages.title)}
           value={title}
-          onChange={setTitle}
+          onChange={(value) => {
+            if (!request && slug === slugify(title)) setSlug(slugify(value));
+            setTitle(value);
+          }}
           isRequired
           maxLength={200}
         />
+        {!request && (
+          <TextField
+            type="email"
+            label={intl.formatMessage(messages.adminEmail)}
+            value={adminEmail}
+            onChange={setAdminEmail}
+            isRequired
+            autoComplete="off"
+            maxLength={254}
+            data-guide="console-new-project-admin"
+          />
+        )}
         <TextArea
           label={intl.formatMessage(messages.publicSummary)}
           description={intl.formatMessage(messages.publicSummaryHelp)}
@@ -200,7 +273,7 @@ export function ApproveDialog({ request, close }: { request: ProjectRequest; clo
           unit="GiB"
           value={storage}
           onChange={setStorage}
-          minValue={0}
+          minValue={0.1}
           step={0.1}
           formatOptions={{ maximumFractionDigits: 3 }}
           isRequired
@@ -221,11 +294,11 @@ export function ApproveDialog({ request, close }: { request: ProjectRequest; clo
           step={1}
           isRequired
         />
-        <Failure error={approve.error} />
+        {!slugTaken && <Failure error={approve.error} />}
         <Footer close={close}>
           <Button type="submit" variant="primary" isPending={approve.isPending}>
             <Check aria-hidden />
-            <FormattedMessage {...messages.approveConfirm} />
+            <FormattedMessage {...(request ? messages.approveConfirm : messages.createConfirm)} />
           </Button>
         </Footer>
       </Form>
@@ -246,6 +319,7 @@ export function MessageDialog({
   const queryClient = useQueryClient();
   const [message, setMessage] = useState("");
   const ask = kind === "ask";
+  const replyTo = useQuery(consoleSettingsQuery).data?.requestReplyTo ?? null;
   const send = useMutation({
     mutationFn: () =>
       ask
@@ -265,15 +339,29 @@ export function MessageDialog({
   };
   return (
     <ActionDialog
-      title={intl.formatMessage(ask ? messages.askTitle : messages.declineTitle)}
+      title={intl.formatMessage(actionNamed, {
+        action: intl.formatMessage(ask ? messages.askTitle : messages.declineTitle),
+        title: request.projectTitle,
+      })}
       isOpen
       close={close}
       guide={ask ? "console-ask-dialog" : "console-decline-dialog"}
       alert={!ask}
     >
       <Form onSubmit={onSubmit} className="flex flex-col gap-3">
+        <p className="text-sm break-all text-fg-muted" data-guide="console-message-to">
+          {intl.formatMessage(toMessage, { name: request.requesterName, email: request.email })}
+        </p>
         <p className="text-sm">
-          <FormattedMessage {...(ask ? messages.askText : messages.declineText)} />
+          {ask ? (
+            replyTo ? (
+              intl.formatMessage(askText, { address: replyTo })
+            ) : (
+              <FormattedMessage {...messages.noReplyAddress} />
+            )
+          ) : (
+            <FormattedMessage {...messages.declineText} />
+          )}
         </p>
         <TextArea
           label={intl.formatMessage(ask ? messages.message : messages.declineMessage)}
@@ -289,7 +377,7 @@ export function MessageDialog({
           <Button
             type="submit"
             variant={ask ? "primary" : "danger"}
-            isDisabled={ask && !message.trim()}
+            isDisabled={ask && (!message.trim() || !replyTo)}
             isPending={send.isPending}
           >
             <FormattedMessage {...(ask ? messages.askConfirm : messages.declineConfirm)} />
@@ -313,7 +401,11 @@ export function RequestActions({
 }) {
   const [open, setOpen] = useState<"approve" | "ask" | "decline" | null>(null);
   const close = () => setOpen(null);
-  const which = compact ? <span className="sr-only">: {request.projectTitle}</span> : null;
+  const intl = useIntl();
+  // In a table row the buttons name the request in their accessible name (not an sr-only span,
+  // which a long title would let widen the page).
+  const named = (action: string) =>
+    compact ? intl.formatMessage(actionNamed, { action, title: request.projectTitle }) : undefined;
   return (
     <div
       className={compact ? "flex justify-end gap-1" : "flex flex-wrap gap-2"}
@@ -321,28 +413,32 @@ export function RequestActions({
     >
       {compact ? (
         <>
-          <Button variant="ghost" onPress={() => setOpen("ask")} data-guide="console-row-ask">
+          <Button
+            variant="ghost"
+            onPress={() => setOpen("ask")}
+            aria-label={named(intl.formatMessage(messages.askShort))}
+            data-guide="console-row-ask"
+          >
             <MessageSquare aria-hidden />
             <FormattedMessage {...messages.askShort} />
-            {which}
           </Button>
           <Button
             variant="ghost"
             onPress={() => setOpen("decline")}
+            aria-label={named(intl.formatMessage(messages.decline))}
             data-guide="console-row-decline"
           >
             <X aria-hidden />
             <FormattedMessage {...messages.decline} />
-            {which}
           </Button>
           <Button
             variant="primary"
             onPress={() => setOpen("approve")}
+            aria-label={named(intl.formatMessage(messages.approve))}
             data-guide="console-row-approve"
           >
             <Check aria-hidden />
             <FormattedMessage {...messages.approve} />
-            {which}
           </Button>
         </>
       ) : (
@@ -366,6 +462,20 @@ export function RequestActions({
         <MessageDialog request={request} kind={open} close={close} />
       )}
     </div>
+  );
+}
+
+/** "New project": a project for a first admin the superadmin names, without a request. */
+export function NewProjectButton() {
+  const [creating, setCreating] = useState(false);
+  return (
+    <>
+      <Button variant="primary" onPress={() => setCreating(true)} data-guide="console-new-project">
+        <Plus aria-hidden />
+        <FormattedMessage {...messages.newTitle} />
+      </Button>
+      {creating && <ApproveDialog close={() => setCreating(false)} />}
+    </>
   );
 }
 

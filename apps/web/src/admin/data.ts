@@ -3,13 +3,17 @@
  * `/v1/admin/…`, and the actions on a project. Nothing here touches keys; the console works
  * without them.
  */
+
+import {
+  type PublicKeyCredentialRequestOptionsJSON,
+  startAuthentication,
+} from "@simplewebauthn/browser";
 import {
   infiniteQueryOptions,
   keepPreviousData,
   type QueryClient,
   queryOptions,
 } from "@tanstack/react-query";
-import { type PublicKeyCredentialRequestOptionsJSON, startAuthentication } from "@simplewebauthn/browser";
 import { ApiError, api, type Schemas, unwrap } from "../api/client.ts";
 import type { operations } from "../api/schema.d.ts";
 import { consoleSettingsQuery } from "./settings.ts";
@@ -390,6 +394,15 @@ export async function approveRequest(
 }
 
 /** Emails `message` to the requester; the request stays open (`details-requested`). */
+/** Creates a project shell with `adminEmail` as its first admin, who is emailed (on-prem path). */
+export async function createProject(
+  queryClient: QueryClient,
+  project: Approval & { adminEmail: string },
+): Promise<void> {
+  unwrap(await api.POST("/v1/admin/projects", { body: project }));
+  await refresh(queryClient);
+}
+
 export async function askForDetails(
   queryClient: QueryClient,
   requestId: string,

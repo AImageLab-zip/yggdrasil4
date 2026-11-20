@@ -115,6 +115,8 @@ test("a request is approved and its requester sets the project up", async ({ bro
   const slug = title.toLowerCase().replaceAll(" ", "-");
   await expect(dialog.getByRole("textbox", { name: "Slug" })).toHaveValue(slug);
   await expect(dialog.getByRole("textbox", { name: "Project title" })).toHaveValue(title);
+  // No storage default: the operator sets what was agreed.
+  await dialog.getByRole("textbox", { name: "Storage quota" }).fill("100");
   await expectNoViolations(page);
   await dialog.getByRole("button", { name: "Approve and invite" }).click();
   await expect(dialog).toBeHidden();

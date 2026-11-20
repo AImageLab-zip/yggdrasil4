@@ -672,7 +672,7 @@ async def test_a_superadmin_makes_another_one_and_stops_it(
             **await confirm(superadmin, authenticator),
         },
     )
-    assert (mistyped.status_code, problem_type(mistyped)) == (422, "confirmation-mismatch")
+    assert (mistyped.status_code, problem_type(mistyped)) == (422, "email-mismatch")
     # Another account's passkey does not confirm for the caller.
     stranger = SoftAuthenticator(WEB_ORIGIN)
     assert (await register(http, stranger)).status_code == 201

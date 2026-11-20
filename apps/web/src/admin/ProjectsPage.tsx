@@ -28,6 +28,7 @@ import {
 } from "./data.ts";
 import { formatBytes } from "./format.ts";
 import { Pager, usePageSize } from "./Pager.tsx";
+import { NewProjectButton } from "./RequestPage.tsx";
 import { useSettled } from "./UsersPage.tsx";
 
 const messages = defineMessages({
@@ -142,6 +143,7 @@ export function AdminProjectsPage() {
     <ConsolePage
       title={<FormattedMessage {...messages.heading} />}
       help={<FormattedMessage {...messages.help} />}
+      actions={<NewProjectButton />}
     >
       <Toolbar>
         <TextField
