@@ -10745,6 +10745,19 @@
             "title": "Id",
             "type": "string"
           },
+          "lastSeenAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the processor last reached the server (its token or a signed claim), to the minute;\nnull if it never did. Nothing picks up its jobs when this is old.",
+            "title": "Lastseenat"
+          },
           "processor": {
             "description": "The processor entry of the manifest.",
             "title": "Processor",
@@ -10782,7 +10795,8 @@
           "descriptorDocument",
           "descriptorBytes",
           "holdsKey",
-          "revokedAt"
+          "revokedAt",
+          "lastSeenAt"
         ],
         "title": "ProjectProcessor",
         "type": "object"

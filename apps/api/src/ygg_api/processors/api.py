@@ -26,7 +26,7 @@ from typing import Annotated, Any, Literal, Protocol
 from fastapi import APIRouter, Depends, Query, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import Field
-from sqlalchemy import ScalarResult, func, select, tuple_
+from sqlalchemy import ScalarResult, func, or_, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit
@@ -176,7 +176,31 @@ async def authenticate(
         raise ProblemError(403, "forbidden", "The token belongs to another processor.")
     if project.status is ProjectStatus.SUSPENDED:
         raise ProblemError(409, "project-status", "The project is suspended.")
+    await mark_seen(db, processor.id)
     return Caller(processor, project)
+
+
+SEEN_EVERY = timedelta(minutes=1)
+"""How often a processor's requests stamp its `last_seen_at` (one write at most)."""
+
+
+async def mark_seen(db: AsyncSession, processor_id: uuid.UUID) -> None:
+    """Stamps the processor as seen now unless it was within `SEEN_EVERY`, and commits that
+    alone: the request may answer an error or (a long-poll claim) take a while. Nothing else is
+    pending when a route authenticates its caller."""
+    now = datetime.now(UTC)
+    stamped = await db.execute(
+        update(Processor)
+        .where(
+            Processor.id == processor_id,
+            or_(Processor.last_seen_at.is_(None), Processor.last_seen_at < now - SEEN_EVERY),
+        )
+        .values(last_seen_at=now)
+        .returning(Processor.id)
+        .execution_options(synchronize_session=False)
+    )
+    if stamped.first() is not None:
+        await db.commit()
 
 
 ProcessorCaller = Annotated[Caller, Depends(_caller)]

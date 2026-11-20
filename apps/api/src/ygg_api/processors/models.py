@@ -159,6 +159,9 @@ class Processor(TimestampMixin, Base):
     """The `processor` record in the signed log."""
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """When the processor last reached the server with its token or a signed claim (stamped at
+    most once a minute): members see whether anything picks up its jobs. Plaintext (spec §4)."""
 
 
 class Job(IdMixin, TimestampMixin, Base):
