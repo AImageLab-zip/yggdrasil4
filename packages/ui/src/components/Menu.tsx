@@ -32,7 +32,13 @@ export interface MenuProps<T> extends RACMenuProps<T>, GuideProps {
  */
 export function Menu<T extends object>({ placement, anchor, className, ...props }: MenuProps<T>) {
   return (
-    <Popover {...anchor} placement={placement} className={cn(overlayClasses, "min-w-40 p-1")}>
+    // The popover's max-height fits the viewport; a longer menu scrolls inside it instead of
+    // spilling over its trigger (where releasing the press would pick an item).
+    <Popover
+      {...anchor}
+      placement={placement}
+      className={cn(overlayClasses, "min-w-40 overflow-y-auto p-1")}
+    >
       <RACMenu {...props} className={withClassName(className, "outline-none")} />
     </Popover>
   );
