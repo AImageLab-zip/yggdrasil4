@@ -255,7 +255,8 @@ async function start(apiUrl: string, values: Values): Promise<void> {
         ),
       );
       for (const item of series) {
-        inputs.push(await grant("series", item.id, item.encMeta.epoch));
+        // A derived series (a processor wrote it) is under its own sealed key, not a derived one.
+        inputs.push(await grant("series", item.id, item.encMeta.epoch, item.encMeta.sealedKey));
         const assets = live(
           await all((cursor) =>
             api

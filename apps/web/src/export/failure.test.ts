@@ -19,7 +19,7 @@ const index = {
 
 describe("namedIn", () => {
   it("names the series a worker's text gives by ID, once, by pseudonym", () => {
-    const text = `the metadata of series ${SERIES} does not verify under parent ${STUDY} (authentication-failed)`;
+    const text = `the metadata of series ${SERIES} could not be opened with the granted key (wrong key, or not stored under parent ${STUDY}: authentication-failed)`;
     expect(namedIn(index, text)).toEqual(["CT-0001 › Projection"]);
   });
 
