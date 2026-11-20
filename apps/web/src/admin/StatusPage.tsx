@@ -16,10 +16,10 @@ import { TOURS } from "../guides/tours.ts";
 import { useNow } from "../shell/MaintenanceBanner.tsx";
 import { InstanceAudit } from "./AuditLog.tsx";
 import { ExportButton } from "./AuditTable.tsx";
-import { quietSlots, weeklyPattern } from "./activity.ts";
+import { weeklyPattern } from "./activity.ts";
 import { ConsolePage, Panel } from "./ConsolePage.tsx";
 import { activityQuery, healthQuery } from "./data.ts";
-import { NowTiles, OnlineTable, QuietTimes } from "./LiveUsers.tsx";
+import { NowTiles, OnlineTable } from "./LiveUsers.tsx";
 import { MaintenancePanel } from "./Maintenance.tsx";
 import { HealthBadge, Services } from "./Services.tsx";
 import { WeeklyHeatmap } from "./WeeklyHeatmap.tsx";
@@ -54,7 +54,7 @@ function Activity() {
   const data = activity.data;
   // The pattern is recomputed when the data changes, not on every clock tick.
   const pattern = useMemo(() => data && weeklyPattern(data.hours, new Date()), [data]);
-  const slots = useMemo(() => pattern && quietSlots(pattern, new Date()), [pattern]);
+
   if (activity.isError) {
     return (
       <p role="alert" className="text-sm text-error-fg">
@@ -62,7 +62,7 @@ function Activity() {
       </p>
     );
   }
-  if (!data || !pattern || !slots) {
+  if (!data || !pattern) {
     return (
       <p role="status" className="text-sm text-fg-muted">
         <FormattedMessage {...messages.loading} />
@@ -94,7 +94,6 @@ function Activity() {
           guide="console-activity-pattern"
           hideTitle
         />
-        <QuietTimes slots={slots} />
       </Panel>
     </>
   );
@@ -113,7 +112,8 @@ function Audit({ open }: { open: boolean }) {
       aria-labelledby="status-audit"
       className={cn(
         "flex min-h-0 shrink-0 flex-col rounded-panel border border-line bg-surface",
-        open && "h-[45%] min-h-72",
+        // Open, the log takes the page: sharing the height squeezed every panel above it.
+        open && "min-h-96 flex-1",
       )}
       data-guide="console-audit"
     >
@@ -172,7 +172,12 @@ export function AdminStatusPage() {
       guide="console-status"
       className="overflow-auto xl:overflow-hidden"
     >
-      <div className="grid min-h-0 flex-1 gap-3 xl:grid-cols-[17rem_minmax(0,1fr)_minmax(0,1fr)] xl:grid-rows-[auto_minmax(0,1fr)_minmax(0,1fr)]">
+      <div
+        className={cn(
+          "grid min-h-0 flex-1 gap-3 xl:grid-cols-[17rem_minmax(0,1fr)_minmax(0,1fr)] xl:grid-rows-[auto_minmax(0,1fr)_minmax(0,1fr)]",
+          audit && "hidden",
+        )}
+      >
         <Panel
           title={<FormattedMessage {...messages.services} />}
           labelledBy="status-services"

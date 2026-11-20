@@ -779,7 +779,7 @@ const pageTours = defineMessages({
   "guide.console.activity.quiet": {
     id: "guide.console.activity.quiet",
     defaultMessage:
-      "The quietest hours ahead. Schedule then opens the maintenance form at that time.",
+      "The quietest hours from a day ahead, at night when nothing tells them apart. Pressing one fills the Start field.",
   },
   "guide.console.audit.chain": {
     id: "guide.console.audit.chain",

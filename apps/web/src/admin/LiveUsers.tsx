@@ -17,7 +17,6 @@ import {
   type IntlShape,
   useIntl,
 } from "react-intl";
-import type { quietSlots } from "./activity.ts";
 import { StatTile } from "./charts.tsx";
 import type { Activity, OnlineUser } from "./data.ts";
 
@@ -35,19 +34,12 @@ const messages = defineMessages({
     id: "admin.activity.nobody",
     defaultMessage: "Nobody online in the last 15 minutes.",
   },
-  quiet: { id: "admin.activity.quiet", defaultMessage: "Quietest times in the next 7 days" },
-  scheduleThen: { id: "admin.activity.scheduleThen", defaultMessage: "Schedule then" },
   justNow: { id: "admin.activity.justNow", defaultMessage: "just now" },
 });
 
 const uploadsValue = defineMessage<{ uploads: string; uploaders: number }>({
   id: "admin.activity.uploadsValue",
   defaultMessage: "{uploads} ({uploaders, plural, one {# uploader} other {# uploaders}})",
-});
-
-const quietValue = defineMessage<{ when: string; average: string }>({
-  id: "admin.activity.quietValue",
-  defaultMessage: "{when}: {average} accounts on average",
 });
 
 function lastSeen(intl: IntlShape, at: string, now: number): string {
@@ -136,50 +128,5 @@ export function OnlineTable({ users, now }: { users: readonly OnlineUser[]; now:
         )}
       </TableBody>
     </Table>
-  );
-}
-
-/** The quietest hours ahead, each a link that proposes it as a maintenance start. */
-export function QuietTimes({ slots }: { slots: ReturnType<typeof quietSlots> }) {
-  const intl = useIntl();
-  return (
-    <section aria-labelledby="admin-activity-quiet" className="flex flex-col gap-2">
-      <h3 id="admin-activity-quiet" className="text-sm font-semibold">
-        <FormattedMessage {...messages.quiet} />
-      </h3>
-      <ul className="flex flex-col gap-1" data-guide="console-activity-quiet">
-        {slots.map((slot) => {
-          const when = intl.formatDate(slot.start, {
-            weekday: "long",
-            day: "numeric",
-            month: "short",
-            hour: "2-digit",
-            minute: "2-digit",
-          });
-          return (
-            <li
-              key={slot.start.getTime()}
-              className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-control bg-subtle px-3 py-1 text-sm"
-            >
-              <span className="min-w-0 flex-1">
-                {intl.formatMessage(quietValue, {
-                  when,
-                  average: intl.formatNumber(slot.average, { maximumFractionDigits: 1 }),
-                })}
-              </span>
-              <Link
-                to="/admin/status"
-                search={{ at: slot.start.toISOString() }}
-                className={`${buttonClasses("ghost")} focus-visible:focus-ring`}
-              >
-                <CalendarClock aria-hidden />
-                <FormattedMessage {...messages.scheduleThen} />
-                <span className="sr-only"> ({when})</span>
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
   );
 }
