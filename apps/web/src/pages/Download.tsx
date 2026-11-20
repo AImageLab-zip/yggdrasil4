@@ -40,6 +40,10 @@ type LinkIndex = Schemas["LinkIndex"];
 const TOKEN = /^ygx_[A-Za-z0-9_-]{43}$/;
 
 const messages = defineMessages({
+  checksums: {
+    id: "download.checksums",
+    defaultMessage: "Verify with `sha256sum`.",
+  },
   title: { id: "download.title", defaultMessage: "Export download" },
   intro: {
     id: "download.intro",

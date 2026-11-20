@@ -252,6 +252,8 @@ async def test_invite_keys_wrap_active(
             ),
             {"to": email},
         )
+    # The admin who sent it, by name when they have a profile, else by address.
+    assert str(queued.pop("inviter")).endswith("@example.org")
     assert queued == {
         "to": email,
         "project_title": "Glioma follow-up",
