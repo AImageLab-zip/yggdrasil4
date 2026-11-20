@@ -18,6 +18,7 @@ import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
 import { AskApproval } from "./AskApproval.tsx";
+import { tryAutoUnlock } from "./autoUnlock.ts";
 import { StartOver } from "./StartOver.tsx";
 
 const messages = defineMessages({
@@ -121,17 +122,10 @@ export function Unlock({ bundle }: { bundle: StoredBundle }) {
     if (!auto || deviceSlot.isPending || autoStarted.current) return;
     autoStarted.current = true;
     void (async () => {
-      const worker = keyWorker();
-      for (const method of ["device", "passkey"] as const) {
-        const available =
-          method === "device" ? hasDevice : (await worker.stashedPasskey()) !== null;
-        if (!available) continue;
-        try {
-          unlocked(await worker.unlock(bundle, { kind: method }), method);
-          return;
-        } catch {
-          // Fall through to the next method, then to the choices.
-        }
+      const result = await tryAutoUnlock(bundle);
+      if (result) {
+        unlocked(result.status, result.method);
+        return;
       }
       setAuto(false);
     })();
