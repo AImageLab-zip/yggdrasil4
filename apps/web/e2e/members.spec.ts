@@ -293,13 +293,13 @@ test("a removal rotates the key; the others still decrypt", async ({ browser }) 
   await actions(stayingEmail).click();
   await admin.getByRole("menuitem", { name: "Permissions and site" }).click();
   const access = admin.getByRole("dialog", { name: "Permissions and site" });
-  // Exporting is for admins only: no member flag grants it.
+  // Exporting is for admins only: no member flag grants it; a viewer's flags would add nothing.
   await expect(access.getByText("Can export")).toHaveCount(0);
-  await access.getByText("Can upload").click();
+  await expect(access.getByText("Can upload")).toHaveCount(0);
   await expectNoViolations(admin);
   await access.getByRole("button", { name: "Done" }).click();
   await expect(access).toBeHidden();
-  await expect(memberRow(admin, stayingEmail)).toContainText("Can upload");
+  await expect(memberRow(admin, stayingEmail)).toContainText("Read only");
 
   await memberRow(admin, leaving.email)
     .getByRole("button", { name: /^Actions for/ })
@@ -332,7 +332,8 @@ test("flags and site apply as they change and survive a reload; roles follow the
   test.setTimeout(120_000);
   const project = await FreshProject.create("inline-access");
   const member = await Account.create(uniqueEmail("inline-member"));
-  await project.admit(member, "viewer");
+  // Flags are an annotator's: an admin may do everything, a viewer only reads.
+  await project.admit(member, "annotator");
   ok(
     await project.admin.session.api.POST("/v1/projects/{project_id}/sites", {
       params: { path: { project_id: project.id } },
@@ -376,14 +377,15 @@ test("flags and site apply as they change and survive a reload; roles follow the
   const role = admin.getByRole("dialog", { name: "Change role" });
   await expect(role.getByRole("button", { name: "Save" })).toHaveCount(0);
   await role.getByRole("button", { name: /Role$/ }).click();
-  await admin.getByRole("option", { name: "Annotator" }).click();
-  await expect(row()).toContainText("Annotator");
+  await admin.getByRole("option", { name: "Viewer" }).click();
+  await expect(row()).toContainText("Viewer");
+  await expect(row()).toContainText("Read only");
   // A promotion to admin is confirmed in place first.
   await role.getByRole("button", { name: /Role$/ }).click();
   await admin.getByRole("option", { name: "Admin" }).click();
   const confirm = role.locator('[data-guide="role-confirm"]');
   await expect(confirm).toBeVisible();
-  await expect(row()).toContainText("Annotator");
+  await expect(row()).toContainText("Viewer");
   await expectNoViolations(admin);
   await confirm.getByRole("button", { name: "Make admin" }).click();
   await expect(row()).toContainText("Admin");

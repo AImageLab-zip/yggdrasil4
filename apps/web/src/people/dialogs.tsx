@@ -117,9 +117,11 @@ function MemberDialog({
 export function FlagsField({
   value,
   onChange,
+  autoFocus,
 }: {
   value: MemberFlags;
   onChange: (flags: MemberFlags) => void;
+  autoFocus?: boolean;
 }) {
   const intl = useIntl();
   return (
@@ -130,8 +132,8 @@ export function FlagsField({
         onChange(Object.fromEntries(FLAGS.map((f) => [f, selected.includes(f)])) as MemberFlags)
       }
     >
-      {FLAGS.map((flag) => (
-        <Checkbox key={flag} value={flag}>
+      {FLAGS.map((flag, i) => (
+        <Checkbox key={flag} value={flag} autoFocus={autoFocus && i === 0}>
           <FormattedMessage {...flagMessages[flag]} />
         </Checkbox>
       ))}
@@ -145,10 +147,12 @@ export function SiteField({
   projectId,
   value,
   onChange,
+  autoFocus,
 }: {
   projectId: string;
   value: string | null;
   onChange: (siteId: string | null) => void;
+  autoFocus?: boolean;
 }) {
   const intl = useIntl();
   const sites = useSites(projectId);
@@ -158,6 +162,7 @@ export function SiteField({
       description={intl.formatMessage(messages.siteDescription)}
       value={value ?? ALL_SITES}
       onChange={(key) => onChange(key === ALL_SITES || key === null ? null : String(key))}
+      autoFocus={autoFocus}
     >
       <SelectItem id={ALL_SITES}>{intl.formatMessage(messages.allSites)}</SelectItem>
       {sites.map((site) => (
@@ -173,10 +178,12 @@ export function RoleField({
   value,
   onChange,
   description,
+  autoFocus,
 }: {
   value: string;
   onChange: (role: string) => void;
   description?: string;
+  autoFocus?: boolean;
 }) {
   const intl = useIntl();
   return (
@@ -185,6 +192,7 @@ export function RoleField({
       description={description}
       value={value}
       onChange={(key) => key !== null && onChange(String(key))}
+      autoFocus={autoFocus}
       isRequired
     >
       {ROLES.map((role) => (
@@ -205,9 +213,8 @@ export function RoleField({
 function scoped<T extends { role: string; flags: MemberFlags; siteId: string | null }>(
   invitation: T,
 ): T {
-  return invitation.role === "admin"
-    ? { ...invitation, flags: NO_FLAGS, siteId: null }
-    : invitation;
+  if (invitation.role === "admin") return { ...invitation, flags: NO_FLAGS, siteId: null };
+  return invitation.role === "annotator" ? invitation : { ...invitation, flags: NO_FLAGS };
 }
 
 export function InviteDialog({
@@ -298,12 +305,8 @@ export function InviteDialog({
                 : undefined
             }
           />
-          {role !== "admin" && (
-            <>
-              <FlagsField value={flags} onChange={setFlags} />
-              <SiteField projectId={projectId} value={siteId} onChange={setSiteId} />
-            </>
-          )}
+          {role === "annotator" && <FlagsField value={flags} onChange={setFlags} />}
+          {role !== "admin" && <SiteField projectId={projectId} value={siteId} onChange={setSiteId} />}
           <Failure error={send.error} />
           <Actions onCancel={() => setOpen(false)}>
             <Button type="submit" variant="primary" isPending={send.isPending}>
@@ -424,12 +427,8 @@ export function InviteForm({
             : undefined
         }
       />
-      {role !== "admin" && (
-        <>
-          <FlagsField value={flags} onChange={setFlags} />
-          <SiteField projectId={projectId} value={siteId} onChange={setSiteId} />
-        </>
-      )}
+      {role === "annotator" && <FlagsField value={flags} onChange={setFlags} />}
+      {role !== "admin" && <SiteField projectId={projectId} value={siteId} onChange={setSiteId} />}
       {failures.length > 0 && (
         <ul role="alert" className="flex flex-col gap-1 text-sm text-error-fg">
           {failures.map(({ email, error }) => (
@@ -518,7 +517,7 @@ export function RoleDialog({
       guide="role-dialog"
     >
       <p className="text-sm font-medium">{member.email}</p>
-      <RoleField value={asked ?? role} onChange={pick} />
+      <RoleField value={asked ?? role} onChange={pick} autoFocus />
       {asked !== null && (
         <div
           className="flex flex-col gap-2 rounded-control border border-warn/40 bg-warn/10 p-2"
@@ -611,11 +610,19 @@ export function AccessDialog({
       <p className="text-xs text-fg-muted">
         <FormattedMessage {...messages.applyText} />
       </p>
-      <FlagsField value={access.flags} onChange={(flags) => change({ ...access, flags })} />
+      {/* Admins may do everything and viewers only read: the flags are annotators'. */}
+      {member.role === "annotator" && (
+        <FlagsField
+          value={access.flags}
+          onChange={(flags) => change({ ...access, flags })}
+          autoFocus
+        />
+      )}
       <SiteField
         projectId={projectId}
         value={access.siteId}
         onChange={(siteId) => change({ ...access, siteId })}
+        autoFocus={member.role !== "annotator"}
       />
       <Failure error={apply.error} />
       <div className="flex justify-end">

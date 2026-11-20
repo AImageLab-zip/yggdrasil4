@@ -181,7 +181,20 @@ function SiteName({ projectId, member }: { projectId: string; member: Member }) 
   return <span>{site ?? <FormattedMessage {...messages.allSites} />}</span>;
 }
 
+/**
+ * What the member may do beyond their role: admins everything, viewers read only (whatever flags
+ * are stored), annotators their flags.
+ */
 function Permissions({ member }: { member: Member }) {
+  if (member.role === "admin" || member.role === "viewer") {
+    return (
+      <span className="text-fg-muted">
+        <FormattedMessage
+          {...(member.role === "admin" ? messages.everything : messages.readOnly)}
+        />
+      </span>
+    );
+  }
   const flags = FLAGS.filter((flag) => member.flags[flag]);
   if (flags.length === 0) {
     return (
@@ -323,7 +336,21 @@ export function PeopleBoard({
   const intl = useIntl();
   const { data: me } = useQuery(meQuery);
   const [dialog, setDialog] = useState<DialogState>(null);
-  const close = () => setDialog(null);
+  // The menu item that opened a dialog is gone with its menu: focus goes back to the row's actions
+  // button once the dialog has closed, not to the first row.
+  const close = () => {
+    const id = dialog?.member.userId;
+    setDialog(null);
+    if (!id) return;
+    requestAnimationFrame(() =>
+      setTimeout(() => {
+        const button = document.querySelector<HTMLElement>(
+          `[data-guide="member-actions"][data-member="${CSS.escape(id)}"]`,
+        );
+        button?.focus();
+      }, 0),
+    );
+  };
   const log = keys?.log;
   const inLog = (member: Member) => log?.alert === null && log.members.includes(member.userId);
   // React Aria caches rendered rows per item: rows carry what they show besides the member.
@@ -364,27 +391,35 @@ export function PeopleBoard({
               {intl.formatMessage(messages.person)}
             </Column>
             <Column>{intl.formatMessage(messages.role)}</Column>
-            <Column>{intl.formatMessage(messages.sites)}</Column>
-            <Column>{intl.formatMessage(messages.permissions)}</Column>
+            <Column className="max-xl:hidden">{intl.formatMessage(messages.sites)}</Column>
+            <Column className="max-xl:hidden">{intl.formatMessage(messages.permissions)}</Column>
             <Column>{intl.formatMessage(messages.access)}</Column>
-            <Column className="max-xl:hidden">{intl.formatMessage(messages.added)}</Column>
-            <Column className="w-12">
+            <Column className="max-2xl:hidden">{intl.formatMessage(messages.added)}</Column>
+            <Column className="sticky end-0 w-12 bg-surface">
               <span className="sr-only">{intl.formatMessage(messages.actions)}</span>
             </Column>
           </TableHeader>
           <TableBody items={rows} renderEmptyState={() => intl.formatMessage(messages.noMembers)}>
             {({ member, inLog, isMe }) => (
               <Row data-guide="member-row">
-                <Cell className="max-w-80 py-2 ps-4 align-middle">
+                <Cell className="max-w-64 py-2 ps-4 align-middle">
                   <Person member={member} isMe={isMe} />
                 </Cell>
-                <Cell className="py-2 align-middle whitespace-nowrap">
-                  <RoleName role={member.role} />
+                <Cell className="py-2 align-middle">
+                  <span className="whitespace-nowrap">
+                    <RoleName role={member.role} />
+                  </span>
+                  {/* Narrower, sites and permissions are a second line here, not columns. */}
+                  <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-fg-muted xl:hidden">
+                    <SiteName projectId={project.id} member={member} />
+                    <span aria-hidden>·</span>
+                    <Permissions member={member} />
+                  </span>
                 </Cell>
-                <Cell className="py-2 align-middle whitespace-nowrap">
+                <Cell className="py-2 align-middle whitespace-nowrap max-xl:hidden">
                   <SiteName projectId={project.id} member={member} />
                 </Cell>
-                <Cell className="py-2 align-middle">
+                <Cell className="py-2 align-middle max-xl:hidden">
                   <Permissions member={member} />
                 </Cell>
                 <Cell className="py-2 align-middle">
@@ -394,15 +429,17 @@ export function PeopleBoard({
                     onConfirm={(review) => setDialog({ kind: "confirm", member, review })}
                   />
                 </Cell>
-                <Cell className="py-2 align-middle whitespace-nowrap text-fg-muted max-xl:hidden">
+                <Cell className="py-2 align-middle whitespace-nowrap text-fg-muted max-2xl:hidden">
                   <DateTime value={member.createdAt} mode="date" />
                 </Cell>
-                <Cell className="py-2 pe-2 text-end align-middle">
+                {/* Always in reach: the row's actions stay at the end when the table scrolls. */}
+                <Cell className="sticky end-0 bg-surface py-2 pe-2 text-end align-middle">
                   <MenuTrigger>
                     <IconButton
                       icon={Ellipsis}
                       label={intl.formatMessage(actionsLabel, { email: member.email })}
                       data-guide="member-actions"
+                      data-member={member.userId}
                     />
                     <Menu placement="bottom end" onAction={(key) => onAction(member, String(key))}>
                       {inLog ? (

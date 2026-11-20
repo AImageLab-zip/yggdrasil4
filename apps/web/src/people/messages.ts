@@ -29,6 +29,8 @@ export const messages = defineMessages({
   permissions: { id: "members.permissions", defaultMessage: "Permissions" },
   added: { id: "members.added", defaultMessage: "Added" },
   none: { id: "members.none", defaultMessage: "None" },
+  everything: { id: "members.permissions.everything", defaultMessage: "Everything" },
+  readOnly: { id: "members.permissions.readOnly", defaultMessage: "Read only" },
   invitePeople: { id: "members.invitePeople", defaultMessage: "Invite people" },
   views: { id: "members.views", defaultMessage: "People views" },
   viewPeople: { id: "members.view.people", defaultMessage: "People" },
@@ -41,7 +43,7 @@ export const messages = defineMessages({
   },
   autoAccess: {
     id: "members.autoAccess",
-    defaultMessage: "Access is granted while an admin is online.",
+    defaultMessage: "Access is granted when an admin opens the app or this page.",
   },
   needsYouTitle: { id: "members.needsYou.title", defaultMessage: "Needs you" },
   needsYouText: {
