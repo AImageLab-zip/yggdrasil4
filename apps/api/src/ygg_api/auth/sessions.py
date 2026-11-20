@@ -9,10 +9,17 @@ Secure, SameSite=Strict, host-only and on ``Path=/``, as the ``__Host-`` prefix 
 Refreshing with the token that was just rotated out still works for ``refresh_grace_seconds``
 (two tabs refreshing at once): it yields a new access token and leaves the refresh cookie alone,
 since the browser already holds the new one. Presenting it later means it was copied, so the
-session is revoked.
+session is revoked. A refresh token names its session and carries the server's MAC
+(``<session>.<secret>.<mac>``), so any older token of a live session, however many rotations
+back, is recognised as the server's own and revokes the session too, with nothing more stored.
+
+A session ends when not refreshed for ``session_idle_ttl_seconds``, and in any case
+``session_max_ttl_seconds`` after it was opened.
 """
 
+import base64
 import hashlib
+import hmac
 import ipaddress
 import secrets
 import uuid
@@ -63,6 +70,36 @@ def new_token() -> str:
 
 def token_hash(token: str) -> bytes:
     return hashlib.sha256(token.encode()).digest()
+
+
+def _refresh_mac(settings: Settings, body: str) -> str:
+    key = hmac.digest(
+        settings.auth_pepper.get_secret_value().encode(), b"refresh-token", hashlib.sha256
+    )
+    mac = hmac.digest(key, body.encode(), hashlib.sha256)
+    return base64.urlsafe_b64encode(mac).rstrip(b"=").decode()
+
+
+def new_refresh_token(session_id: uuid.UUID, settings: Settings) -> str:
+    """A refresh token of session ``session_id``: ``<session>.<secret>.<mac>``. Only its hash is
+    stored; the MAC lets the server recognise a rotated-out token of its own later."""
+    body = f"{session_id}.{new_token()}"
+    return f"{body}.{_refresh_mac(settings, body)}"
+
+
+def issued_for(token: str, settings: Settings) -> uuid.UUID | None:
+    """The session a refresh token was issued for, when the server issued it (its MAC
+    verifies); None for anything else, tokens issued before they named their session included."""
+    session_id, _, rest = token.partition(".")
+    secret, _, mac = rest.partition(".")
+    if not secret or not mac:
+        return None
+    if not hmac.compare_digest(_refresh_mac(settings, f"{session_id}.{secret}"), mac):
+        return None
+    try:
+        return uuid.UUID(session_id)
+    except ValueError:
+        return None
 
 
 def get_app_settings(request: Request) -> Settings:
@@ -131,8 +168,20 @@ def _issue_access_token(
     _set_cookie(response, ACCESS_COOKIE, token, max_age=ttl)
 
 
-def _set_refresh_cookie(response: Response, token: str, settings: Settings) -> None:
-    _set_cookie(response, REFRESH_COOKIE, token, max_age=settings.session_idle_ttl_seconds)
+def _session_end(opened_at: datetime, timestamp: datetime, settings: Settings) -> datetime:
+    """When a session used at ``timestamp`` ends: after the idle time, but never later than
+    ``session_max_ttl_seconds`` after it was opened."""
+    return min(
+        timestamp + timedelta(seconds=settings.session_idle_ttl_seconds),
+        opened_at + timedelta(seconds=settings.session_max_ttl_seconds),
+    )
+
+
+def _set_refresh_cookie(
+    response: Response, token: str, expires_at: datetime, timestamp: datetime
+) -> None:
+    max_age = max(int((expires_at - timestamp).total_seconds()), 0)
+    _set_cookie(response, REFRESH_COOKIE, token, max_age=max_age)
 
 
 def passkey_required(user: User, method: SignInMethod) -> bool:
@@ -152,15 +201,17 @@ async def start_session(
 ) -> Me:
     """Open a session for ``user`` (with ``passkey_id``, the passkey that signed in) and set
     its cookies. The caller commits."""
-    refresh = new_token()
+    session_id = uuid.uuid7()
+    refresh = new_refresh_token(session_id, settings)
     timestamp = now()
     row = SessionRow(
-        id=uuid.uuid7(),
+        id=session_id,
         user_id=user.id,
         method=method,
         passkey_id=passkey_id,
         refresh_hash=token_hash(refresh),
-        expires_at=timestamp + timedelta(seconds=settings.session_idle_ttl_seconds),
+        created_at=timestamp,
+        expires_at=_session_end(timestamp, timestamp, settings),
         user_agent=(request.headers.get("user-agent") or "")[:MAX_USER_AGENT] or None,
         ip_prefix=ip_prefix(request),
         last_seen_at=timestamp,
@@ -168,7 +219,7 @@ async def start_session(
     db.add(row)
     await db.flush()
     _issue_access_token(db, response, row.id, settings)
-    _set_refresh_cookie(response, refresh, settings)
+    _set_refresh_cookie(response, refresh, row.expires_at, timestamp)
     user.last_sign_in_at = timestamp
     await record_activity(db, user.id, timestamp)
     return Me.of(user, passkey_required=passkey_required(user, method))
@@ -263,6 +314,16 @@ def _session_ended(slug: str, detail: str) -> Response:
     return response
 
 
+async def _reused(db: AsyncSession, session: SessionRow, timestamp: datetime) -> Response:
+    """A rotated-out refresh token came back after the grace time: close the session."""
+    session.revoked_at = timestamp
+    await db.execute(delete(AccessToken).where(AccessToken.session_id == session.id))
+    await db.commit()
+    return _session_ended(
+        "refresh-token-reused", "A refresh token was used twice; the session is closed."
+    )
+
+
 @auth_router.post("/refresh", status_code=204, response_class=Response)
 async def refresh(request: Request, db: Session, settings: AppSettings) -> Response:
     """Rotate the refresh token and issue a new access token (cookies only)."""
@@ -275,28 +336,40 @@ async def refresh(request: Request, db: Session, settings: AppSettings) -> Respo
         .where(or_(SessionRow.refresh_hash == hashed, SessionRow.previous_refresh_hash == hashed))
         .with_for_update()
     )
-    if session is None or session.revoked_at is not None or session.expires_at <= timestamp:
+    if session is None:
+        # An older token of the session, rotated out more than once: it was copied (audit
+        # SEC2-02), and whoever holds the current one must not keep the session either.
+        issued = issued_for(token, settings) if token else None
+        stale = None
+        if issued is not None:
+            stale = await db.scalar(
+                select(SessionRow).where(SessionRow.id == issued).with_for_update()
+            )
+        if stale is not None and stale.revoked_at is None and stale.expires_at > timestamp:
+            return await _reused(db, stale, timestamp)
+        return _session_ended("session-expired", "Sign in again.")
+    if (
+        session.revoked_at is not None
+        or session.expires_at <= timestamp
+        or _session_end(session.created_at, timestamp, settings) <= timestamp
+    ):
         return _session_ended("session-expired", "Sign in again.")
 
     if session.refresh_hash != hashed:
         rotated_at = session.rotated_at or session.created_at
         if timestamp > rotated_at + timedelta(seconds=settings.refresh_grace_seconds):
-            session.revoked_at = timestamp
-            await db.execute(delete(AccessToken).where(AccessToken.session_id == session.id))
-            await db.commit()
-            return _session_ended(
-                "refresh-token-reused", "A refresh token was used twice; the session is closed."
-            )
+            return await _reused(db, session, timestamp)
     else:
-        fresh = new_token()
+        fresh = new_refresh_token(session.id, settings)
         session.previous_refresh_hash = hashed
         session.refresh_hash = token_hash(fresh)
         session.rotated_at = timestamp
-        _set_refresh_cookie(response, fresh, settings)
+        session.expires_at = _session_end(session.created_at, timestamp, settings)
+        _set_refresh_cookie(response, fresh, session.expires_at, timestamp)
 
     user = await db.get_one(User, session.user_id)
     ensure_active(user)
-    session.expires_at = timestamp + timedelta(seconds=settings.session_idle_ttl_seconds)
+    session.expires_at = _session_end(session.created_at, timestamp, settings)
     session.last_seen_at = timestamp
     session.ip_prefix = ip_prefix(request)
     await record_activity(db, user.id, timestamp)

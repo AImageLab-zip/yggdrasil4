@@ -475,6 +475,13 @@ class Settings(BaseSettings):
         ge=600,
         description="A session not refreshed for this long ends (14 days by default).",
     )
+    session_max_ttl_seconds: int = Field(
+        2592000,
+        ge=600,
+        description="A session ends this long after it was opened, however often it is "
+        "refreshed (30 days by default); then its device signs in again. Refreshes never push "
+        "a session's end past it (an absolute timeout besides the idle one, ASVS 3.3).",
+    )
     refresh_grace_seconds: int = Field(
         30,
         ge=0,
