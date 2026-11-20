@@ -243,7 +243,7 @@ test("golden path: request, approve, set up, invite, upload, annotate, process",
     const dialog = page.getByRole("dialog", { name: "Approve this request?" });
     await dialog.getByRole("button", { name: "Approve and invite" }).click();
     await expect(dialog).toBeHidden();
-    expect(await readMail(requesterEmail, /^Invitation to /, approvedAt)).toContain(title);
+    expect(await readMail(requesterEmail, /^Set up your project /, approvedAt)).toContain(title);
   });
 
   await test.step("the requester sets the project up in the wizard", async () => {

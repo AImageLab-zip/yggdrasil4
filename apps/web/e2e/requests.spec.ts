@@ -129,7 +129,7 @@ test("a request is approved and its requester sets the project up", async ({ bro
   ).toHaveText("New");
 
   // The requester is invited, signs in, sets up keys and opens the wizard.
-  const invitation = await readMail(email, /^Invitation to /, asked);
+  const invitation = await readMail(email, /^Set up your project /, asked);
   expect(invitation).toContain(title);
   await signInWithOtp(requester, email);
   await setUpKeys(requester);

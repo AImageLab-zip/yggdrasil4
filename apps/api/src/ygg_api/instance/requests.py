@@ -447,6 +447,8 @@ async def approve_request(
             quotas=body.quotas,
         ),
         actor_id=auth.user.id,
+        request_locale=row.locale,
+        from_request=True,
     )
     row.project_id = project.id
     return await _handled(

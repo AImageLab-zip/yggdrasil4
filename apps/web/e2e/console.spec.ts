@@ -209,7 +209,7 @@ test("a superadmin creates a project for a first admin they name", async ({ page
   await expect(dialog).toBeHidden();
   await page.getByRole("searchbox").fill(title);
   await expect(page.getByRole("link", { name: title })).toBeVisible();
-  expect(await readMail(admin, /^Invitation to /)).toContain(title);
+  expect(await readMail(admin, /^Set up your project /)).toContain(title);
 });
 
 test("quotas change from the console", async ({ page }) => {

@@ -391,9 +391,11 @@ async def test_approving_creates_the_shell_and_invites_the_requester(
     await mail_to(email)
     await run_mail_jobs(sessionmaker, "projects.send_invitation_email")
     [invitation] = await mail_to(email)
-    assert invitation["Subject"] == "Invitation to Glioma follow-up"
-    assert "as admin." in invitation["Text"]
+    assert invitation["Subject"] == "Set up your project Glioma follow-up"
+    assert "Your request for the Yggdrasil project" in invitation["Text"]
+    assert "was approved" in invitation["Text"]
     assert "http://localhost:5173" in invitation["Text"]
+    assert 'href="http://localhost:5173"' in invitation["HTML"]
 
 
 async def test_the_approved_title_and_an_existing_account(
