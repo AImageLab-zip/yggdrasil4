@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import {
   Badge,
   Button,
@@ -36,8 +37,19 @@ import {
 import { feedbackKindMessages } from "../feedback/FeedbackDialog.tsx";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
-import { ConsolePage } from "./ConsolePage.tsx";
+import { ConsolePage, Toolbar } from "./ConsolePage.tsx";
 import { Pager, usePageSize } from "./Pager.tsx";
+
+const route = getRouteApi("/app/admin/feedback");
+
+/** Whether `url` is on the host of `source` (the repository issues are opened in). */
+function sameHost(url: string, source: string): boolean {
+  try {
+    return new URL(url).host === new URL(source).host;
+  } catch {
+    return false;
+  }
+}
 
 const messages = defineMessages({
   heading: { id: "admin.feedback.heading", defaultMessage: "Feedback" },
@@ -78,7 +90,11 @@ const messages = defineMessages({
   openIssue: { id: "admin.feedback.openIssue", defaultMessage: "Open as GitHub issue" },
   withEmail: {
     id: "admin.feedback.withEmail",
-    defaultMessage: "Include sender's email (issues are public)",
+    defaultMessage: "Include their email",
+  },
+  withSender: {
+    id: "admin.feedback.withSender",
+    defaultMessage: "Include who sent it and the project (issues are public)",
   },
   issueField: { id: "admin.feedback.issueField", defaultMessage: "Issue address" },
   link: { id: "admin.feedback.link", defaultMessage: "Link issue" },
@@ -132,6 +148,7 @@ function FeedbackPanel({
 }) {
   const intl = useIntl();
   const queryClient = useQueryClient();
+  const [withSender, setWithSender] = useState(false);
   const [withEmail, setWithEmail] = useState(false);
   const [issue, setIssue] = useState(item.githubIssueUrl ?? "");
   useEffect(() => setIssue(item.githubIssueUrl ?? ""), [item.githubIssueUrl]);
@@ -157,11 +174,12 @@ function FeedbackPanel({
     sentAt: f(messages.sentAt),
   };
   const trimmed = issue.trim();
-  const validIssue = /^https:\/\/\S+$/.test(trimmed);
+  // An issue of the source repository only: a link nobody can mistake for another site.
+  const validIssue = /^https:\/\/\S+$/.test(trimmed) && sameHost(trimmed, build.sourceUrl);
 
   return (
     <aside
-      className="flex min-h-0 w-full flex-col gap-3 overflow-y-auto rounded-panel border border-line bg-surface p-4 lg:max-h-[calc(100dvh-17rem)] lg:w-[22rem] lg:shrink-0 xl:w-[26rem]"
+      className="flex min-h-0 w-full flex-col gap-3 overflow-y-auto rounded-panel border border-line bg-surface p-4 lg:w-[22rem] lg:shrink-0 xl:w-[26rem]"
       aria-labelledby="feedback-panel-title"
       data-guide="console-feedback-panel"
     >
@@ -260,7 +278,7 @@ function FeedbackPanel({
         ) : (
           <>
             <a
-              href={issueUrl(build.sourceUrl, item, labels, { withEmail })}
+              href={issueUrl(build.sourceUrl, item, labels, { withSender, withEmail })}
               target="_blank"
               rel="noreferrer"
               className={buttonClasses("secondary")}
@@ -269,9 +287,14 @@ function FeedbackPanel({
               <ExternalLink aria-hidden className="size-4" />
               <FormattedMessage {...messages.openIssue} />
             </a>
-            <Checkbox isSelected={withEmail} onChange={setWithEmail}>
-              <FormattedMessage {...messages.withEmail} />
+            <Checkbox isSelected={withSender} onChange={setWithSender}>
+              <FormattedMessage {...messages.withSender} />
             </Checkbox>
+            {withSender && (
+              <Checkbox isSelected={withEmail} onChange={setWithEmail} className="ms-6">
+                <FormattedMessage {...messages.withEmail} />
+              </Checkbox>
+            )}
             <form
               className="flex items-end gap-2"
               onSubmit={(event) => {
@@ -300,7 +323,8 @@ function FeedbackPanel({
           {errorMessage(intl, change.error)}
         </p>
       )}
-      <div className="mt-auto flex justify-end border-t border-line pt-3">
+      {/* The decision stays in view however long the text. */}
+      <div className="sticky -bottom-4 -mx-4 mt-auto flex justify-end border-t border-line bg-surface px-4 py-3">
         <Button
           variant={item.status === "open" ? "primary" : "secondary"}
           onPress={() => change.mutate({ status: item.status === "open" ? "closed" : "open" })}
@@ -318,10 +342,20 @@ function FeedbackPanel({
 export function AdminFeedbackPage() {
   usePageGuide(TOURS["console.feedback"]);
   const intl = useIntl();
-  const [filter, setFilter] = useState<FeedbackFilter>("open");
+  // The filter and the selected item live in the address: a reload or a link keeps them.
+  const search = route.useSearch();
+  const navigate = useNavigate({ from: "/admin/feedback" });
+  const filter: FeedbackFilter = search.show ?? "open";
+  const selected = search.item ?? null;
+  const setFilter = (show: FeedbackFilter) =>
+    void navigate({
+      search: (prev) => ({ ...prev, show: show === "open" ? undefined : show }),
+      replace: true,
+    });
+  const setSelected = (item: string | null) =>
+    void navigate({ search: (prev) => ({ ...prev, item: item ?? undefined }), replace: true });
   const [page, setPage] = useState(0);
   const [size, setSize] = usePageSize("feedback");
-  const [selected, setSelected] = useState<string | null>(null);
   const inbox = useQuery(feedbackInboxQuery(filter, page, size));
   const items = inbox.data?.items ?? [];
   // The panel keeps the item it shows after a status change moves it out of the filter.
@@ -338,30 +372,28 @@ export function AdminFeedbackPage() {
     <ConsolePage
       title={<FormattedMessage {...messages.heading} />}
       help={<FormattedMessage {...messages.intro} />}
-      actions={
-        <>
-          {inbox.data && (
-            <p className="text-xs text-fg-muted" aria-live="polite">
-              <FormattedMessage {...countShown} values={{ total }} />
-            </p>
-          )}
-          <Select
-            label={intl.formatMessage(messages.show)}
-            value={filter}
-            onChange={(key) => {
-              setFilter((key ?? "open") as FeedbackFilter);
-              setPage(0);
-            }}
-            className="w-36"
-            data-guide="console-feedback-filter"
-          >
-            <SelectItem id="open">{intl.formatMessage(messages.open)}</SelectItem>
-            <SelectItem id="closed">{intl.formatMessage(messages.closed)}</SelectItem>
-            <SelectItem id="all">{intl.formatMessage(messages.all)}</SelectItem>
-          </Select>
-        </>
-      }
     >
+      <Toolbar>
+        <Select
+          label={intl.formatMessage(messages.show)}
+          value={filter}
+          onChange={(key) => {
+            setFilter((key ?? "open") as FeedbackFilter);
+            setPage(0);
+          }}
+          className="w-36"
+          data-guide="console-feedback-filter"
+        >
+          <SelectItem id="open">{intl.formatMessage(messages.open)}</SelectItem>
+          <SelectItem id="closed">{intl.formatMessage(messages.closed)}</SelectItem>
+          <SelectItem id="all">{intl.formatMessage(messages.all)}</SelectItem>
+        </Select>
+        {inbox.data && (
+          <p className="ms-auto pb-2 text-xs text-fg-muted" aria-live="polite">
+            <FormattedMessage {...countShown} values={{ total }} />
+          </p>
+        )}
+      </Toolbar>
       {inbox.isPending && (
         <p role="status" className="text-sm text-fg-muted">
           <FormattedMessage {...messages.loading} />
@@ -373,7 +405,7 @@ export function AdminFeedbackPage() {
         </p>
       )}
       {inbox.data && (
-        <div className="flex min-h-0 flex-col gap-3 lg:flex-row">
+        <div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row">
           <div className="flex min-w-0 flex-1 flex-col gap-3">
             <div className="min-h-0 flex-1 overflow-auto rounded-panel border border-line">
               <Table
@@ -394,7 +426,7 @@ export function AdminFeedbackPage() {
                   <Column className="hidden min-[90rem]:table-cell">
                     {intl.formatMessage(messages.page)}
                   </Column>
-                  <Column>{intl.formatMessage(messages.text)}</Column>
+                  <Column className="w-full">{intl.formatMessage(messages.text)}</Column>
                   <Column>{intl.formatMessage(messages.status)}</Column>
                 </TableHeader>
                 <TableBody items={items} renderEmptyState={() => intl.formatMessage(messages.none)}>
@@ -402,7 +434,7 @@ export function AdminFeedbackPage() {
                     <Row id={item.id} data-guide="console-feedback-row">
                       <Cell className="whitespace-nowrap">
                         {intl.formatDate(item.createdAt, {
-                          dateStyle: "short",
+                          dateStyle: "medium",
                           timeStyle: "short",
                         })}
                       </Cell>
@@ -415,17 +447,16 @@ export function AdminFeedbackPage() {
                         {intl.formatMessage(feedbackKindMessages[item.kind])}
                       </Cell>
                       <Cell className="hidden min-[90rem]:table-cell">
-                        <span
-                          className="block max-w-48 truncate font-mono text-xs"
-                          title={item.context.path}
-                        >
-                          {item.context.route || item.context.path}
+                        <span className="block max-w-48 truncate" title={item.context.path}>
+                          {item.context.project?.title ?? (
+                            <span className="font-mono text-xs">
+                              {item.context.route || item.context.path}
+                            </span>
+                          )}
                         </span>
                       </Cell>
                       <Cell>
-                        <span className="line-clamp-1 min-w-32 max-w-80 break-all">
-                          {item.text}
-                        </span>
+                        <span className="line-clamp-2 min-w-48 break-words">{item.text}</span>
                       </Cell>
                       <Cell>
                         <StatusBadge status={item.status} />

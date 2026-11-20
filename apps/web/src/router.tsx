@@ -556,10 +556,27 @@ const adminRequestRoute = createRoute({
   component: lazyRouteComponent(() => import("./admin/RequestPage.tsx"), "AdminRequestPage"),
 });
 
+/** The feedback inbox's filter and selected item, so a reload or a link keeps them. */
+export interface FeedbackSearch {
+  show?: "open" | "closed" | "all";
+  item?: string;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function feedbackSearch(search: Record<string, unknown>): FeedbackSearch {
+  const show = search.show;
+  return {
+    ...((show === "closed" || show === "all") && { show }),
+    ...(typeof search.item === "string" && UUID.test(search.item) && { item: search.item }),
+  };
+}
+
 const adminFeedbackRoute = createRoute({
   staticData: { title: "feedback" },
   getParentRoute: () => adminRoute,
   path: "feedback",
+  validateSearch: feedbackSearch,
   component: lazyRouteComponent(() => import("./admin/FeedbackPage.tsx"), "AdminFeedbackPage"),
 });
 
