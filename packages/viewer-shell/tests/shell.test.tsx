@@ -290,6 +290,13 @@ describe("WorkspaceShell", () => {
     expect(zone("workspace")?.dataset.annotating).toBeUndefined();
   });
 
+  test("focus mode keeps where the work stands on screen", async () => {
+    renderShell(<Shell focusStatus={<span>All changes synced</span>} />);
+    expect(zone("focus-status")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Focus mode" }));
+    expect(zone("focus-status")?.textContent).toBe("All changes synced");
+  });
+
   test("annotation mode with nothing open keeps the worklist", () => {
     renderShell(<Shell annotate={{ active: true, onChange: () => {}, needsItem: true }} />);
     expect(zone("worklist-place")?.hidden).toBe(false);

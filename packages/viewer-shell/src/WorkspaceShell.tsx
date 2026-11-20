@@ -118,6 +118,11 @@ export interface WorkspaceShellProps {
   taskPanel: ReactNode;
   /** The side bar's items and the panel open (`rail.tsx`); none, no side bar. */
   rail?: RailProps;
+  /**
+   * Where the work stands (the sync state, the task progress), kept on screen in focus mode, in
+   * the floating toolbar, when the top bar and the panels are hidden.
+   */
+  focusStatus?: ReactNode;
   /** The viewer area, on the dark canvas. */
   children: ReactNode;
   /** Starts the page's guide. Without it, the Guide button opens the keyboard shortcuts. */
@@ -296,6 +301,7 @@ export function WorkspaceShell({
   embedded = false,
   annotate,
   rail,
+  focusStatus,
 }: WorkspaceShellProps) {
   const intl = useIntl();
   const compact = useMediaQuery(COMPACT_QUERY);
@@ -739,6 +745,11 @@ export function WorkspaceShell({
                 aria-label={intl.formatMessage(messages.focusMode)}
                 className={TOOLBAR_GROUP_CLASSES}
               >
+                {focusStatus && (
+                  <span className="flex items-center gap-1.5 px-1" data-guide="focus-status">
+                    {focusStatus}
+                  </span>
+                )}
                 <ToolAction
                   icon={Minimize2}
                   label={intl.formatMessage(messages.exitFocusMode)}

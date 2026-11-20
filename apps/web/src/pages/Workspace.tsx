@@ -1532,6 +1532,18 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                         />
                       }
                       notice={visitor && <DemoBanner project={project} />}
+                      // Focus mode keeps where the work stands on screen.
+                      focusStatus={
+                        canWrite &&
+                        !visitor && (
+                          <SyncIndicator
+                            session={session}
+                            masks={labelmaps.store}
+                            sync={sync}
+                            unsaved={unsaved}
+                          />
+                        )
+                      }
                       worklist={worklist}
                       rail={{ items: railItems, open: railShown, onOpenChange: setRailOpen }}
                       taskPanel={
