@@ -1,7 +1,9 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { Button } from "@yggdrasil/ui";
 import { useEffect, useRef, useState } from "react";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { meQuery } from "../auth/session.ts";
 import {
   keyWorker,
   persistStorage,
@@ -12,6 +14,7 @@ import {
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
+import { toasts } from "../toasts.ts";
 
 const messages = defineMessages({
   title: { id: "setup.title", defaultMessage: "Setting up your keys" },
@@ -22,17 +25,26 @@ const messages = defineMessages({
   working: { id: "setup.working", defaultMessage: "Creating your keys…" },
   saveFailed: { id: "setup.saveFailed", defaultMessage: "Keys not stored. Try again." },
   retry: { id: "setup.retry", defaultMessage: "Try again" },
+  oneWay: { id: "setup.oneWay", defaultMessage: "Only this browser opens your data" },
+  oneWayNext: {
+    id: "setup.oneWayNext",
+    defaultMessage: "Add a passkey or a second device, in case you lose it.",
+  },
+  addWay: { id: "setup.addWay", defaultMessage: "Add a passkey" },
 });
 
 /**
  * First-time setup, without a prompt: a new identity in the crypto worker, unlocked by a device
  * key for this browser (and by the passkey a sign-in just used, if it gave a PRF output), stored
- * with `PUT /v1/me/keys`. Adding a passkey is offered on the Security page.
+ * with `PUT /v1/me/keys`. When that leaves a single way to unlock, a toast that stays until it is
+ * closed says so and leads to the Security page, where a passkey or a second device is added.
  */
 export function KeySetup({ userId }: { userId: string }) {
   usePageGuide(TOURS["key-setup"]);
   const intl = useIntl();
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const { data: me } = useQuery(meQuery);
   const [created, setCreated] = useState<StoredBundle>();
 
   const setUp = useMutation({
@@ -44,6 +56,21 @@ export function KeySetup({ userId }: { userId: string }) {
       setKeyStatus(queryClient, await worker.status());
       await saveBundle(queryClient, null, bundle);
       await persistStorage();
+      return bundle;
+    },
+    // KeyGate shows the app as soon as the bundle is stored, so this page is gone by now: the
+    // mutation's own onSuccess still runs. Demo accounts hold nothing worth a second way in.
+    onSuccess: (bundle) => {
+      if (bundle.slots.length > 1 || me?.tier === "demo") return;
+      toasts.add({
+        title: intl.formatMessage(messages.oneWay),
+        description: intl.formatMessage(messages.oneWayNext),
+        tone: "warn",
+        action: {
+          label: intl.formatMessage(messages.addWay),
+          onAction: () => void navigate({ to: "/account/security" }),
+        },
+      });
     },
   });
   const started = useRef(false);

@@ -1,6 +1,8 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { Button, Dialog, DialogTrigger, Modal } from "@yggdrasil/ui";
-import { defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { ApiError } from "../api/client.ts";
 import {
   keyWorker,
   persistStorage,
@@ -9,23 +11,47 @@ import {
   setKeyStatus,
 } from "../crypto/keys.ts";
 import { errorMessage } from "../errors.ts";
+import { toasts } from "../toasts.ts";
+import { useSoleAdminOf } from "./soleAdmin.ts";
 
 const messages = defineMessages({
   title: { id: "startOver.title", defaultMessage: "Lost your keys?" },
   text: {
     id: "startOver.text",
-    defaultMessage: "No device or passkey left? Start over with new keys.",
+    defaultMessage: "Lost every device and passkey? Start over: admins must let you back in.",
   },
   button: { id: "startOver.button", defaultMessage: "I lost my keys: start over" },
   confirmTitle: { id: "startOver.confirmTitle", defaultMessage: "Start over with new keys?" },
   confirmText: {
     id: "startOver.confirmText",
     defaultMessage:
-      "Old keys stop working everywhere. Projects show “Awaiting key” until an admin re-shares it.",
+      "You lose access to every project until one of its admins lets you back in; they will compare a safety code with you first. Your passkeys stop opening data, other browsers where you are signed in lock, and we email you a notice. This cannot be undone.",
   },
+  done: { id: "startOver.done", defaultMessage: "New keys made" },
+  doneNext: {
+    id: "startOver.doneNext",
+    defaultMessage:
+      "Projects show “Awaiting key” until an admin lets you back in. Add a passkey so this does not happen again.",
+  },
+  addWay: { id: "startOver.addWay", defaultMessage: "Add a passkey" },
   confirm: { id: "startOver.confirm", defaultMessage: "Start over" },
   cancel: { id: "startOver.cancel", defaultMessage: "Cancel" },
+  lastAdmin: {
+    id: "startOver.lastAdmin",
+    defaultMessage:
+      "Not possible: you are a project's only admin, and it would be left without one for good. Unlock in another browser or with a passkey. If you have neither, only this server's operator can reset your keys, and the project then has no admin.",
+  },
 });
+
+const lastAdminOfMessage = defineMessage<{ projects: string }>({
+  id: "startOver.lastAdminOf",
+  defaultMessage:
+    "Not possible: you are the only admin of {projects}, which would be left without one for good. Unlock in another browser or with a passkey. If you have neither, only this server's operator can reset your keys, and the project then has no admin.",
+});
+
+/** The server refused: the account is a project's only admin (it never admits an admin). */
+export const isLastAdmin = (error: unknown): boolean =>
+  error instanceof ApiError && error.slug === "last-admin";
 
 /**
  * Starting over (specs/ygg1 §10): a new identity for a person who lost every way to unlock,
@@ -35,7 +61,11 @@ const messages = defineMessages({
 export function StartOver({ bundle }: { bundle: StoredBundle }) {
   const intl = useIntl();
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const { userId } = bundle;
+  // Known ahead from plaintext metadata, so the dialog says it before anything is replaced; the
+  // server's refusal stays the rule.
+  const soleAdmin = useSoleAdminOf(userId);
 
   const startOver = useMutation({
     mutationFn: async () => {
@@ -44,6 +74,18 @@ export function StartOver({ bundle }: { bundle: StoredBundle }) {
       await saveStartOver(queryClient, bundle, fresh);
       await persistStorage();
       setKeyStatus(queryClient, await worker.status());
+    },
+    // The unlock screen is gone once the new keys are in: say what happened and what follows.
+    onSuccess: () => {
+      toasts.add({
+        title: intl.formatMessage(messages.done),
+        description: intl.formatMessage(messages.doneNext),
+        tone: "warn",
+        action: {
+          label: intl.formatMessage(messages.addWay),
+          onAction: () => void navigate({ to: "/account/security" }),
+        },
+      });
     },
     onError: async () => {
       // The worker holds an identity the server refused: lock it away again.
@@ -74,7 +116,18 @@ export function StartOver({ bundle }: { bundle: StoredBundle }) {
                   <FormattedMessage {...messages.confirmText} />
                 </p>
                 <p role="alert" className="text-xs text-error-fg empty:hidden">
-                  {startOver.isError ? errorMessage(intl, startOver.error) : null}
+                  {soleAdmin.length > 0
+                    ? intl.formatMessage(lastAdminOfMessage, {
+                        projects: intl.formatList(
+                          soleAdmin.map((project) => project.title),
+                          { type: "conjunction" },
+                        ),
+                      })
+                    : startOver.isError
+                      ? isLastAdmin(startOver.error)
+                        ? intl.formatMessage(messages.lastAdmin)
+                        : errorMessage(intl, startOver.error)
+                      : null}
                 </p>
                 <div className="flex justify-end gap-2">
                   <Button onPress={close} autoFocus>
@@ -83,6 +136,7 @@ export function StartOver({ bundle }: { bundle: StoredBundle }) {
                   <Button
                     variant="danger"
                     onPress={() => startOver.mutate()}
+                    isDisabled={soleAdmin.length > 0 || isLastAdmin(startOver.error)}
                     isPending={startOver.isPending}
                     data-guide="start-over-confirm"
                   >

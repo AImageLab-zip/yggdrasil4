@@ -23,6 +23,7 @@ import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
 import { ApproveDevice } from "../keys/ApproveDevice.tsx";
+import { useSoleAdminOf } from "../keys/soleAdmin.ts";
 import { toasts } from "../toasts.ts";
 
 const messages = defineMessages({
@@ -37,6 +38,10 @@ const messages = defineMessages({
     defaultMessage: "Safety codes derive from this. Changes only on key reset.",
   },
   slotsTitle: { id: "security.slotsTitle", defaultMessage: "Ways to unlock" },
+  oneWay: {
+    id: "security.oneWay",
+    defaultMessage: "Only one way to unlock. Add a passkey or a second device.",
+  },
   passkey: { id: "security.passkey", defaultMessage: "Passkey" },
   device: { id: "security.device", defaultMessage: "Device key" },
   thisDevice: { id: "security.thisDevice", defaultMessage: "This device" },
@@ -60,6 +65,12 @@ const messages = defineMessages({
   trustDevice: { id: "security.trustDevice", defaultMessage: "Trust this device" },
   trusted: { id: "security.trusted", defaultMessage: "This device now unlocks your keys" },
   removeDevice: { id: "security.removeDevice", defaultMessage: "Remove this device" },
+});
+
+const soleAdminMessage = defineMessage<{ projects: string }>({
+  id: "security.soleAdmin",
+  defaultMessage:
+    "You are the only admin of {projects}. If you lose your ways to unlock, nobody can manage it: add a second admin.",
 });
 
 const addedMessage = defineMessage<{ date: string }>({
@@ -86,6 +97,7 @@ export function SecurityPage() {
     queryFn: () => (status?.unlocked ? fingerprint(status.x25519, status.ed25519) : null),
     enabled: !!status?.unlocked,
   });
+  const soleAdmin = useSoleAdminOf(userId, !!me);
   const { approve } = useSearch({ from: "/app/account/account-keys/security" });
 
   const done = (message: { id: string; defaultMessage: string }) => () => {
@@ -190,6 +202,24 @@ export function SecurityPage() {
         <p className="text-xs text-fg-muted">
           <FormattedMessage {...messages.intro} />
         </p>
+        {bundle.slots.length === 1 && (
+          <p role="note" className="text-xs text-warn-fg" data-guide="security-one-way">
+            <FormattedMessage {...messages.oneWay} />
+          </p>
+        )}
+        {soleAdmin.length > 0 && (
+          <p role="note" className="text-xs text-warn-fg" data-guide="security-sole-admin">
+            <FormattedMessage
+              {...soleAdminMessage}
+              values={{
+                projects: intl.formatList(
+                  soleAdmin.map((project) => project.title),
+                  { type: "conjunction" },
+                ),
+              }}
+            />
+          </p>
+        )}
         <ul
           aria-label={intl.formatMessage(messages.slotsTitle)}
           className="-mx-4 flex min-h-0 flex-col divide-y divide-line overflow-y-auto border-y border-line"
