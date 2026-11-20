@@ -32,7 +32,7 @@ from test_projects import problem_type
 
 from ygg_api import contracts
 from ygg_api.processors.expiry import expire_leases
-from ygg_api.processors.models import Job, Processor
+from ygg_api.processors.models import Job, Processor, ProcessorClaimTime
 from ygg_api.projects.models import Project
 from yggdrasil_processor.crypto import (
     ChainEntry,
@@ -1246,6 +1246,10 @@ async def test_claims_are_checked(bench: Bench) -> None:
     # The same claim, or an earlier one, is not accepted twice.
     await refused(accepted)
     await refused(signed_claim(keys, at=now - 1))
-    # Keys nobody registered get nothing.
-    stranger = await http.post(url, json=signed_claim(Identity()))
+    # Keys nobody registered get nothing, and leave nothing behind (audit SEC-09).
+    nobody = Identity()
+    stranger = await http.post(url, json=signed_claim(nobody))
     assert stranger.json() == {"registrations": [], "active": []}
+    async with bench.sessionmaker() as db:
+        stored = await db.get(ProcessorClaimTime, bytes(nobody.ed25519))
+        assert stored is None

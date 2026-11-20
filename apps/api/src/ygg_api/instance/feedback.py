@@ -23,10 +23,13 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api.auth import ratelimit
+from ygg_api.auth.models import User
 from ygg_api.auth.sessions import AppSettings, CurrentAuth, Superadmin
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
 from ygg_api.instance.models import Feedback, FeedbackKind, FeedbackStatus
+from ygg_api.projects.authz import visitor_access
+from ygg_api.projects.models import Membership, MembershipState, Project
 from ygg_api.schema import ApiModel
 
 router = APIRouter(prefix="/feedback", tags=["feedback"])
@@ -83,7 +86,8 @@ class FeedbackContext(ApiModel):
     """The browser's user agent."""
     viewport: Viewport | None = None
     project: FeedbackProject | None = None
-    """On a project's pages: its slug and title."""
+    """On a project's pages: its slug and title. The server keeps it only for a project the
+    sender belongs to or visits, with the project's own title."""
     user: FeedbackSender | None = None
     """Set by the server; whatever the app sends here is replaced."""
 
@@ -101,6 +105,28 @@ class FeedbackReceipt(ApiModel):
     created_at: datetime
 
 
+async def _sender_project(
+    db: AsyncSession, user: User, named: FeedbackProject | None
+) -> FeedbackProject | None:
+    """The project the app named, by its slug, with the server's title; None unless the sender
+    is a member of it (or visits it, a demo project), so the inbox never shows a project the
+    sender was told nothing about (audit SEC2-13)."""
+    if named is None:
+        return None
+    project = await db.scalar(select(Project).where(Project.slug == named.slug))
+    if project is None:
+        return None
+    membership = await db.scalar(
+        select(Membership.state).where(
+            Membership.project_id == project.id, Membership.user_id == user.id
+        )
+    )
+    belongs = membership is not None and membership is not MembershipState.REMOVED
+    if not belongs and await visitor_access(db, user, project.id) is None:
+        return None
+    return FeedbackProject(slug=project.slug, title=project.title)
+
+
 @router.post("", status_code=201)
 async def submit_feedback(
     body: FeedbackIn, auth: CurrentAuth, db: Session, settings: AppSettings
@@ -115,6 +141,7 @@ async def submit_feedback(
         update={
             "path": without_query(body.context.path),
             "user": FeedbackSender(name=name, email=user.email),
+            "project": await _sender_project(db, user, body.context.project),
         }
     )
     row = Feedback(

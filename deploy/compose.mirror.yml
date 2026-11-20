@@ -6,6 +6,20 @@ services:
   mailpit:
     image: axllent/mailpit:v1.31.4@sha256:b68349e3a014b90c5610bfb26b2ae36f3892d7b8cf25ee140c6c71c98d2fcf48
     restart: unless-stopped
+    # Hardened as the application's containers: it holds every code and invitation the mirror
+    # sends. Not root, read-only, no capabilities; its database lives in /tmp (memory), so a
+    # restart empties the mailbox. No version check calls out.
+    user: "10005:10005"
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    pids_limit: 128
+    environment:
+      MP_DISABLE_VERSION_CHECK: "true"
     networks: [egress]
     ports:
       - "127.0.0.1:${YGG_MIRROR_MAILPIT_PORT:-9025}:8025"

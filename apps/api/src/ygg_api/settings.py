@@ -462,6 +462,17 @@ class Settings(BaseSettings):
         description="Images (asset download URLs) a demo account may fetch per UTC day from the "
         "demo projects it visits without being a member; past it, 429 until the next day.",
     )
+    invitations_per_project_per_day: int = Field(
+        200,
+        ge=1,
+        description="Invitations (each one an email) a project may send per UTC day; past it, "
+        "429 until the next day. Raise it for a large onboarding.",
+    )
+    invitations_per_admin_per_day: int = Field(
+        100,
+        ge=1,
+        description="Invitations one admin may send per UTC day, across their projects.",
+    )
     sign_up_proof_difficulty: int = Field(
         100_000,
         ge=1,
@@ -474,6 +485,13 @@ class Settings(BaseSettings):
         1209600,
         ge=600,
         description="A session not refreshed for this long ends (14 days by default).",
+    )
+    session_max_ttl_seconds: int = Field(
+        2592000,
+        ge=600,
+        description="A session ends this long after it was opened, however often it is "
+        "refreshed (30 days by default); then its device signs in again. Refreshes never push "
+        "a session's end past it (an absolute timeout besides the idle one, ASVS 3.3).",
     )
     refresh_grace_seconds: int = Field(
         30,

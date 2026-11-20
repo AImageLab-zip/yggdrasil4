@@ -307,7 +307,8 @@ class Session(IdMixin, Base):
     previous_refresh_hash: Mapped[bytes | None] = mapped_column(LargeBinary, index=True)
     rotated_at: Mapped[datetime | None] = _ts(nullable=True)
     expires_at: Mapped[datetime] = _ts()
-    """Idle deadline, pushed back by every refresh."""
+    """Idle deadline, pushed back by every refresh, never past ``session_max_ttl_seconds``
+    after ``created_at``."""
     user_agent: Mapped[str | None] = mapped_column(String(512))
     ip_prefix: Mapped[str | None] = mapped_column(String(64))
     """The client network (IPv4 /24, IPv6 /48), never the full address."""

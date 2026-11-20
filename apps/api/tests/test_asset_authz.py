@@ -64,10 +64,12 @@ async def test_only_its_creator_or_an_admin_deletes_a_derived_asset(lab: Lab) ->
     first = await lab.asset(series, role="derived", http=lab.annotator.http)
     second = await lab.asset(series, role="derived", http=lab.annotator.http)
 
+    # A mask no annotation names yet is its creator's alone: other annotators do not see it
+    # (audit SEC-07).
     stranger = await lab.other.http.delete(f"{lab.url}/assets/{first}")
-    assert (stranger.status_code, problem_type(stranger)) == (403, "forbidden")
+    assert (stranger.status_code, problem_type(stranger)) == (404, "not-found")
     third = await lab.third.http.delete(f"{lab.url}/assets/{first}")
-    assert (third.status_code, problem_type(third)) == (403, "forbidden")
+    assert (third.status_code, problem_type(third)) == (404, "not-found")
     assert (await lab.annotator.http.delete(f"{lab.url}/assets/{first}")).status_code == 204
     assert (await lab.admin.delete(f"{lab.url}/assets/{second}")).status_code == 204
 

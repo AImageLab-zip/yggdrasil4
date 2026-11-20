@@ -6132,7 +6132,7 @@
                 "type": "null"
               }
             ],
-            "description": "On a project's pages: its slug and title."
+            "description": "On a project's pages: its slug and title. The server keeps it only for a project the\nsender belongs to or visits, with the project's own title."
           },
           "route": {
             "default": "",
@@ -13190,7 +13190,8 @@
             "type": "integer"
           },
           "salt": {
-            "pattern": "^[0-9a-f]{24}\\.[0-9]{1,12}$",
+            "description": "As issued: 24 hex digits, a dot and the expiry in epoch seconds (10 digits).",
+            "pattern": "^[0-9a-f]{24}\\.[0-9]{10}$",
             "title": "Salt",
             "type": "string"
           },
@@ -30964,7 +30965,7 @@
     },
     "/v1/projects/{project_id}/splits": {
       "get": {
-        "description": "How the current manifest's split tasks share their items among annotators.",
+        "description": "How the current manifest's split tasks share their items among annotators: for a member\nlimited to a site, that site's items only (audit SEC-08).",
         "operationId": "annotations_list_splits",
         "parameters": [
           {

@@ -67,7 +67,8 @@ Hex = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 class SignUpProof(ApiModel):
     """A solved ``SignUpChallenge``."""
 
-    salt: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{24}\.[0-9]{1,12}$")]
+    salt: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{24}\.[0-9]{10}$")]
+    """As issued: 24 hex digits, a dot and the expiry in epoch seconds (10 digits)."""
     number: Annotated[int, Field(ge=0, le=100_000_000)]
     signature: Hex
 
@@ -78,11 +79,14 @@ def require_open(settings: Settings) -> None:
         raise ProblemError(404, "sign-up-closed", "This instance takes no sign-ups.")
 
 
-def _sign(settings: Settings, challenge: str) -> str:
+def _sign(settings: Settings, salt: str, challenge: str) -> str:
+    """The server's HMAC of the salt and the challenge. Signing the salt too binds the expiry it
+    carries: SHA-256(salt ‖ number) alone is ambiguous, as digits can move from the number to the
+    salt (ALTCHA's salt splicing), which would give one solved challenge several salts."""
     key = hmac.digest(
         settings.auth_pepper.get_secret_value().encode(), b"sign-up-proof", hashlib.sha256
     )
-    return hmac.new(key, challenge.encode(), hashlib.sha256).hexdigest()
+    return hmac.new(key, f"{salt}\0{challenge}".encode(), hashlib.sha256).hexdigest()
 
 
 def _hash(salt: str, number: int) -> str:
@@ -97,7 +101,7 @@ def new_challenge(settings: Settings) -> SignUpChallenge:
         challenge=challenge,
         salt=salt,
         max_number=settings.sign_up_proof_difficulty,
-        signature=_sign(settings, challenge),
+        signature=_sign(settings, salt, challenge),
     )
 
 
@@ -112,8 +116,13 @@ async def spend_proof(db: AsyncSession, settings: Settings, proof: SignUpProof |
     if proof is None:
         raise _proof_invalid()
     expires = datetime.fromtimestamp(int(proof.salt.split(".", 1)[1]), UTC)
-    expected = _sign(settings, _hash(proof.salt, proof.number))
-    if not hmac.compare_digest(expected, proof.signature) or expires <= now():
+    expected = _sign(settings, proof.salt, _hash(proof.salt, proof.number))
+    current = now()
+    if (
+        not hmac.compare_digest(expected, proof.signature)
+        or expires <= current
+        or expires > current + PROOF_TTL
+    ):
         raise _proof_invalid()
     spent = await db.scalar(
         insert(SpentProof)

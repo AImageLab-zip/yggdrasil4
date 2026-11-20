@@ -94,6 +94,23 @@ async def claim_registrations(
         raise _refused("The claim names another server.")
     if abs(claim.time - time.time_ns() // 1_000_000) > WINDOW_MS:
         raise _refused("The claim's time is too far from the server's clock.")
+    rows = list(
+        await db.scalars(
+            select(Processor)
+            .where(
+                Processor.ed25519_public == claim.ed25519,
+                Processor.x25519_public == claim.x25519,
+                Processor.kind == ProcessorKind.PROCESSOR,
+                Processor.status == ProcessorStatus.ACTIVE,
+            )
+            .order_by(Processor.id)
+            .with_for_update()
+        )
+    )
+    if not rows:
+        # Nothing to hand out: store nothing either, so claims for keys without a registration
+        # (anyone can make a key pair) leave no row behind (audit SEC-09).
+        return ClaimResponse(registrations=[], active=[])
     # One row per key, locked: a claim must be later than the last one accepted.
     await db.execute(
         insert(ProcessorClaimTime)
@@ -111,19 +128,6 @@ async def claim_registrations(
         raise _refused("The claim is not later than the last one accepted for this key.")
     last.last_time = claim.time
 
-    rows = list(
-        await db.scalars(
-            select(Processor)
-            .where(
-                Processor.ed25519_public == claim.ed25519,
-                Processor.x25519_public == claim.x25519,
-                Processor.kind == ProcessorKind.PROCESSOR,
-                Processor.status == ProcessorStatus.ACTIVE,
-            )
-            .order_by(Processor.id)
-            .with_for_update()
-        )
-    )
     known = set(body.known)
     claimed = []
     now = datetime.now(UTC)

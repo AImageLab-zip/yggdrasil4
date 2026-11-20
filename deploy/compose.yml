@@ -55,6 +55,11 @@ x-api-env: &api-env
   YGG_SIGN_UP_PER_IP: ${YGG_SIGN_UP_PER_IP:-}
   YGG_SIGN_UP_PER_DAY: ${YGG_SIGN_UP_PER_DAY:-}
   YGG_DEMO_DOWNLOADS_PER_DAY: ${YGG_DEMO_DOWNLOADS_PER_DAY:-}
+  # A session's absolute lifetime in seconds (30 days unless set), however often it refreshes.
+  YGG_SESSION_MAX_TTL_SECONDS: ${YGG_SESSION_MAX_TTL_SECONDS:-}
+  # Invitations (each an email) per project and per admin per UTC day (200 and 100 unless set).
+  YGG_INVITATIONS_PER_PROJECT_PER_DAY: ${YGG_INVITATIONS_PER_PROJECT_PER_DAY:-}
+  YGG_INVITATIONS_PER_ADMIN_PER_DAY: ${YGG_INVITATIONS_PER_ADMIN_PER_DAY:-}
   # The institution the app and emails name.
   YGG_INSTITUTION_NAME: ${YGG_INSTITUTION_NAME:-}
   # The language of emails to people who chose none.
@@ -76,6 +81,9 @@ x-api-env: &api-env
   # `otel` profile's collector, or any OTLP/HTTP receiver the `telemetry` network reaches.
   YGG_OTEL_ENDPOINT: ${YGG_OTEL_ENDPOINT:-}
 
+# Every service also has a memory limit (YGG_<SERVICE>_MEM_LIMIT in deploy/.env, Docker's units:
+# 512m, 2g) and a process limit, so that one runaway (an export, a huge study's decode, a query)
+# cannot take the host's memory from the other services or stacks on it.
 x-hardening: &hardening
   restart: unless-stopped
   security_opt:
@@ -86,6 +94,8 @@ x-hardening: &hardening
 services:
   caddy:
     <<: *hardening
+    mem_limit: ${YGG_CADDY_MEM_LIMIT:-512m}
+    pids_limit: 256
     image: ${YGG_WEB_IMAGE:-yggdrasil-web:local}
     build:
       context: ..
@@ -181,6 +191,8 @@ services:
 
   api:
     <<: *hardening
+    mem_limit: ${YGG_API_MEM_LIMIT:-2g}
+    pids_limit: 512
     image: ${YGG_API_IMAGE:-yggdrasil-api:local}
     build:
       context: ..
@@ -234,6 +246,8 @@ services:
 
   worker:
     <<: *hardening
+    mem_limit: ${YGG_WORKER_MEM_LIMIT:-2g}
+    pids_limit: 512
     image: ${YGG_API_IMAGE:-yggdrasil-api:local}
     command: ["ygg-worker"]
     environment:
@@ -263,6 +277,8 @@ services:
   # public storage host; it sends them to rustfs:9000 with that Host.
   export-worker:
     <<: *hardening
+    mem_limit: ${YGG_EXPORT_WORKER_MEM_LIMIT:-2g}
+    pids_limit: 256
     image: ${YGG_EXPORT_WORKER_IMAGE:-yggdrasil-export-worker:local}
     build:
       context: ..
@@ -309,6 +325,8 @@ services:
   # names a configuration that exports elsewhere (egress: its way out to that backend).
   otel-collector:
     <<: *hardening
+    mem_limit: ${YGG_OTEL_MEM_LIMIT:-512m}
+    pids_limit: 128
     image: otel/opentelemetry-collector:0.161.0@sha256:b6d2b9a85b1029d05b5ad913150c1f014eed4ae99be81a1813ca5ade4a191913
     profiles: [otel]
     command: ["--config=/etc/otelcol/collector.yaml"]
@@ -324,6 +342,8 @@ services:
   # compose.garage.yml) stops the stack instead of starting it without its images.
   migrate:
     <<: *hardening
+    mem_limit: ${YGG_MIGRATE_MEM_LIMIT:-1g}
+    pids_limit: 256
     image: ${YGG_API_IMAGE:-yggdrasil-api:local}
     command: ["sh", "-c", "ygg-admin migrate && ygg-admin storage-bootstrap"]
     environment:
@@ -340,6 +360,8 @@ services:
 
   postgres:
     <<: *hardening
+    mem_limit: ${YGG_POSTGRES_MEM_LIMIT:-4g}
+    pids_limit: 512
     image: postgres:17-trixie@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f
     # The image's own postgres user from the start: the entrypoint then neither changes owners
     # nor switches user, so it needs no capability. The data volume is that user's already.
@@ -368,6 +390,8 @@ services:
   # is the update check.
   rustfs:
     <<: *hardening
+    mem_limit: ${YGG_RUSTFS_MEM_LIMIT:-2g}
+    pids_limit: 1024
     image: rustfs/rustfs:1.0.3@sha256:9ca9559533b537d10482fe923288b676ad08f92a7069d9a17327fbae3cab688b
     environment:
       RUSTFS_ACCESS_KEY: ${YGG_S3_ACCESS_KEY_ID:?set YGG_S3_ACCESS_KEY_ID in deploy/.env}

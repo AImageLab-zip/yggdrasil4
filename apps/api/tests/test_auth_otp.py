@@ -359,6 +359,32 @@ async def test_failed_verifications_across_codes_are_delayed_but_passkeys_still_
         assert (await verify(victim, email, code)).status_code == 200
 
 
+async def test_wrong_codes_from_elsewhere_do_not_keep_the_owner_out(
+    make_client: ClientFactory,
+    sessionmaker: async_sessionmaker[AsyncSession],
+    queued_code: CodeReader,
+) -> None:
+    """Audit SEC2-04: a stranger spends the address's budget without asking for a code; the
+    owner, who asks for one, still signs in with it. The stranger stays delayed."""
+    email = new_email()
+    await create_user(sessionmaker, email)
+    async with make_client(ip="198.51.100.30") as stranger:
+        for _ in range(FAILURES_PER_DAY + 1):
+            assert_invalid_code(await verify(stranger, email, "00000000"))
+        assert (await verify(stranger, email, "00000000")).status_code == 429
+        async with make_client(ip="192.0.2.30") as owner:
+            assert (await request_code(owner, email)).status_code == 202
+            code = await queued_code(email)
+            # The stranger cannot check the owner's code while delayed.
+            assert (await verify(stranger, email, code)).status_code == 429
+            # Nor can a network that asked for a code of its own check the owner's.
+            async with make_client(ip="203.0.113.30") as other:
+                assert (await request_code(other, email)).status_code == 202
+                await queued_code(email)
+                assert_invalid_code(await verify(other, email, code))
+            assert (await verify(owner, email, code)).status_code == 200
+
+
 async def forget_request_limits(sessionmaker: async_sessionmaker[AsyncSession]) -> None:
     async with sessionmaker() as db:
         await db.execute(text("DELETE FROM rate_limit_counters"))

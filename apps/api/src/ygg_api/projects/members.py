@@ -29,6 +29,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit, jobs
+from ygg_api.auth import ratelimit
 from ygg_api.auth.keys import PublicKeys, fingerprint
 from ygg_api.auth.models import User
 from ygg_api.auth.sessions import AppSettings, CurrentAuth
@@ -51,6 +52,9 @@ from ygg_api.projects.notify import KEY_WAITING_DELAY, send_invitation_email, se
 from ygg_api.projects.routes import MemberFlags
 from ygg_api.schema import ApiModel
 from yggdrasil_processor.crypto import Record
+
+DAY_SECONDS = 86400
+"""The window of the daily invitation limits: a UTC day."""
 
 PENDING = (MembershipState.INVITED, MembershipState.AWAITING_KEY)
 
@@ -290,6 +294,23 @@ async def invite(
     """Invite someone by email with a signed `invitation` record, and email them. In an open
     project the server admits an invitee who already has keys at once (specs/ygg1 1.11)."""
     project = access.project
+    # Each invitation emails an address of the admin's choosing (audit SEC2-19).
+    await ratelimit.hit(
+        db,
+        settings,
+        "invite-project",
+        str(project.id),
+        settings.invitations_per_project_per_day,
+        window_seconds=DAY_SECONDS,
+    )
+    await ratelimit.hit(
+        db,
+        settings,
+        "invite-admin",
+        str(auth.user.id),
+        settings.invitations_per_admin_per_day,
+        window_seconds=DAY_SECONDS,
+    )
     record = _record(body.record, project, auth.user, "invitation")
     email = record.str_field("email")
     try:
