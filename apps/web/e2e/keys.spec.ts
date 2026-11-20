@@ -138,6 +138,7 @@ test("a passkey unlocks an untrusted browser, from sign-in or from the unlock sc
   await expect(page.getByText("The passkey now unlocks your keys")).toBeVisible();
   // This browser stops being a trusted device: only the passkey unlocks here.
   await page.locator('[data-guide="security-remove-device"]').click();
+  await page.locator('[data-guide="key-slot-remove-confirm"]').click();
   await expect(page.locator('[data-guide="key-slot"][data-kind="device"]')).toHaveCount(0);
 
   // The sign-in ceremony also evaluates PRF: no second prompt.

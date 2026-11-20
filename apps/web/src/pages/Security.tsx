@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearch } from "@tanstack/react-router";
 import { Badge, Button, Dialog, DialogTrigger, Modal } from "@yggdrasil/ui";
 import { KeyRound, MonitorSmartphone, Plus } from "lucide-react";
+import type { ReactNode } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { Card } from "../account/Card.tsx";
 import { meQuery, passkeysQuery } from "../auth/session.ts";
@@ -175,14 +176,17 @@ export function SecurityPage() {
             </Button>
             {hasDevice ? (
               bundle.slots.length > 1 && (
-                <Button
-                  onPress={() => deviceSlot.data && removeSlot.mutate(deviceSlot.data)}
-                  isPending={removeSlot.isPending}
-                  className="h-7 px-2 text-xs"
-                  data-guide="security-remove-device"
+                <ConfirmRemove
+                  label={intl.formatMessage(messages.device)}
+                  pending={removeSlot.isPending}
+                  onRemove={(close) =>
+                    deviceSlot.data && removeSlot.mutate(deviceSlot.data, { onSettled: close })
+                  }
                 >
-                  <FormattedMessage {...messages.removeDevice} />
-                </Button>
+                  <Button className="h-7 px-2 text-xs" data-guide="security-remove-device">
+                    <FormattedMessage {...messages.removeDevice} />
+                  </Button>
+                </ConfirmRemove>
               )
             ) : (
               <Button
@@ -250,7 +254,11 @@ export function SecurityPage() {
                 </span>
               </div>
               {bundle.slots.length > 1 && (
-                <DialogTrigger>
+                <ConfirmRemove
+                  label={label(slot)}
+                  pending={removeSlot.isPending}
+                  onRemove={(close) => removeSlot.mutate(slot.id, { onSettled: close })}
+                >
                   <Button
                     variant="secondary"
                     className="h-7 px-2 text-xs"
@@ -258,30 +266,7 @@ export function SecurityPage() {
                   >
                     <FormattedMessage {...messages.remove} />
                   </Button>
-                  <Modal>
-                    <Dialog title={intl.formatMessage(messages.removeTitle)} role="alertdialog">
-                      {({ close }) => (
-                        <>
-                          <p className="text-sm">
-                            {label(slot)}. <FormattedMessage {...messages.removeText} />
-                          </p>
-                          <div className="flex justify-end gap-2">
-                            <Button onPress={close} autoFocus>
-                              <FormattedMessage {...messages.cancel} />
-                            </Button>
-                            <Button
-                              variant="danger"
-                              onPress={() => removeSlot.mutate(slot.id, { onSettled: close })}
-                              isPending={removeSlot.isPending}
-                            >
-                              <FormattedMessage {...messages.remove} />
-                            </Button>
-                          </div>
-                        </>
-                      )}
-                    </Dialog>
-                  </Modal>
-                </DialogTrigger>
+                </ConfirmRemove>
               )}
             </li>
           ))}
@@ -309,5 +294,49 @@ export function SecurityPage() {
       </Card>
       <ApproveDevice userId={userId} {...(approve ? { initialCode: approve } : {})} />
     </div>
+  );
+}
+
+/** Asks before a way to unlock is removed, from the row or from the card's header alike. */
+function ConfirmRemove({
+  label,
+  pending,
+  onRemove,
+  children,
+}: {
+  label: string;
+  pending: boolean;
+  onRemove: (close: () => void) => void;
+  children: ReactNode;
+}) {
+  const intl = useIntl();
+  return (
+    <DialogTrigger>
+      {children}
+      <Modal>
+        <Dialog title={intl.formatMessage(messages.removeTitle)} role="alertdialog">
+          {({ close }) => (
+            <>
+              <p className="text-sm">
+                {label}. <FormattedMessage {...messages.removeText} />
+              </p>
+              <div className="flex justify-end gap-2">
+                <Button onPress={close} autoFocus>
+                  <FormattedMessage {...messages.cancel} />
+                </Button>
+                <Button
+                  variant="danger"
+                  onPress={() => onRemove(close)}
+                  isPending={pending}
+                  data-guide="key-slot-remove-confirm"
+                >
+                  <FormattedMessage {...messages.remove} />
+                </Button>
+              </div>
+            </>
+          )}
+        </Dialog>
+      </Modal>
+    </DialogTrigger>
   );
 }

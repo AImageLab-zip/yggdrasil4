@@ -113,6 +113,7 @@ test("a passkey added on the Passkeys page unlocks the keys after a Lock", async
   await expect(passkeySlots(page)).toContainText("Passkey · Laptop");
   // This browser stops being a trusted device, so only the passkey unlocks here.
   await page.locator('[data-guide="security-remove-device"]').click();
+  await page.locator('[data-guide="key-slot-remove-confirm"]').click();
   await expect(page.locator('[data-guide="key-slot"][data-kind="device"]')).toHaveCount(0);
 
   await accountMenu(page, email, "Lock");
