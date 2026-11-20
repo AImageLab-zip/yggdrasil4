@@ -899,7 +899,10 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   const mode: PanelMode = annotating
     ? "annotate"
     : compact
-      ? panelMode
+      ? // A member who may not annotate has only the readers' answers to show.
+        canWrite
+        ? panelMode
+        : "opinions"
       : railOpen === "opinions"
         ? "opinions"
         : "annotate";
@@ -1317,13 +1320,17 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     ];
     if (!manifest) return items;
     if (!annotating) {
-      items.push({
-        id: "answers",
-        icon: ListChecks,
-        label: intl.formatMessage(railMessages.answers),
-        "data-guide": "rail-answers",
-      });
-      if (decides || seesOpinions(project, manifest)) {
+      // A member who may not annotate has no answers of their own: the readers' are under
+      // Opinions instead.
+      if (canWrite) {
+        items.push({
+          id: "answers",
+          icon: ListChecks,
+          label: intl.formatMessage(railMessages.answers),
+          "data-guide": "rail-answers",
+        });
+      }
+      if (decides || !canWrite || seesOpinions(project, manifest)) {
         items.push({
           id: "opinions",
           icon: MessagesSquare,
@@ -1349,7 +1356,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
       });
     }
     return items;
-  }, [intl, manifest, annotating, project, decides, visitor]);
+  }, [intl, manifest, annotating, project, decides, visitor, canWrite]);
   const railShown = railItems.some(({ id }) => id === railOpen) ? railOpen : null;
 
   let worklist: ReactNode;
