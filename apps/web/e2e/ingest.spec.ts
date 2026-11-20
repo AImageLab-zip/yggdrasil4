@@ -284,11 +284,11 @@ test("rejects with reasons, refuses DICOM-invalid pseudonyms, merges and splits,
 
   // Rejected files, grouped by reason.
   await expect(page.locator('[data-guide="upload-scan"]')).toContainText(
-    "12 files: 3 series of 1 patient.",
+    "8 files, 4 left out: 3 series of 1 patient.",
   );
   const reason = (name: string) =>
     page.locator(`[data-guide="upload-rejected-reason"][data-reason="${name}"]`);
-  await expect(reason("format")).toContainText("in an unaccepted format: notes.txt");
+  await expect(reason("format")).toContainText("not a format this project accepts: notes.txt");
   await expect(reason("not-part10")).toContainText("not valid DICOM");
   await expect(reason("not-part10")).toContainText("junk.dcm");
   await expect(reason("modality")).toContainText("an unaccepted Modality: xray.dcm");

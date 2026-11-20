@@ -74,6 +74,8 @@ export interface PatientCardProps {
   /** Applies a change to the patient as it is when the change lands (edits may arrive together). */
   readonly onChange: (update: (patient: PlanPatient) => PlanPatient) => void;
   readonly onRemove: () => void;
+  /** The pseudonym field lost focus: its problems show from then on. */
+  readonly onPseudonymBlur?: () => void;
 }
 
 export function PatientCard({
@@ -85,6 +87,7 @@ export function PatientCard({
   problems,
   onChange,
   onRemove,
+  onPseudonymBlur,
 }: PatientCardProps) {
   const intl = useIntl();
   const existing = existingPatient(index, patient.pseudonym);
@@ -97,9 +100,9 @@ export function PatientCard({
       data-guide="upload-patient"
       aria-label={patient.pseudonym || intl.formatMessage(messages.new)}
     >
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="flex flex-wrap items-start gap-3">
         {fromFiles && patient.sourceId ? (
-          <p className="min-w-0 flex-1 text-sm" data-guide="upload-real-id">
+          <p className="min-w-48 flex-1 break-words text-sm" data-guide="upload-real-id">
             <FormattedMessage {...fromFilesMessage} values={{ id: patient.sourceId }} />
             <span className="block text-xs text-fg-muted">
               <FormattedMessage {...messages.realIdHelp} />
@@ -129,13 +132,19 @@ export function PatientCard({
             onChange((current) => ({ ...current, pseudonym, pseudonymSource: "typed" }))
           }
           isRequired
+          maxLength={64}
+          onBlur={onPseudonymBlur}
           isInvalid={!!pseudonymError}
           errorMessage={pseudonymError && intl.formatMessage(messages[pseudonymError])}
           mono
           data-guide="upload-pseudonym"
         />
         {patient.pseudonym.trim() && (
-          <Badge tone={existing ? "info" : "neutral"} data-guide="upload-patient-match">
+          <Badge
+            tone={existing ? "info" : "neutral"}
+            className="self-center"
+            data-guide="upload-patient-match"
+          >
             <FormattedMessage {...(existing ? messages.existing : messages.new)} />
           </Badge>
         )}

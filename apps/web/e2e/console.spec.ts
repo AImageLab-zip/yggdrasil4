@@ -82,7 +82,7 @@ test("a superadmin sets a project read-only and its members can no longer upload
   await expect(member.locator('[data-guide="project-status"]')).toHaveText("Read-only");
   await expect(member.locator('[data-guide="project-upload"]')).toHaveCount(0);
   await member.goto(`/projects/${project.id}/upload`);
-  await expect(member.getByText("Upload not allowed.")).toBeVisible();
+  await expect(member.getByText("This project is read-only: uploads are closed.")).toBeVisible();
 
   // The change is in the project's audit chain, by the superadmin.
   await page.getByRole("tab", { name: "Audit log" }).click();

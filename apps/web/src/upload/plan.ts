@@ -171,6 +171,53 @@ export function planFromScan(
   return [...found, ...previous.filter(isAdded)];
 }
 
+/** How the files picked again for a stopped upload compare with its plan. */
+export interface ResumeMatch {
+  /** Series of the new scan the stopped upload does not have, or whose files differ. */
+  readonly foreign: number;
+  /** Series of the stopped upload (not left out) the new scan does not have. */
+  readonly missing: number;
+  /** Series of the stopped upload (not left out). */
+  readonly total: number;
+}
+
+/**
+ * Compares the plan a scan rebuilt (`planFromScan` over the kept plan) with the kept plan of a
+ * stopped upload. A resume takes only that upload's own files: a series must have the same key,
+ * number of assets and bytes, so other files never inherit its review, its pixel confirmations
+ * or its site.
+ */
+export function matchResume(
+  kept: readonly PlanPatient[],
+  rebuilt: readonly PlanPatient[],
+): ResumeMatch {
+  const seriesOf = (plan: readonly PlanPatient[]) =>
+    new Map(
+      plan.flatMap((patient) =>
+        patient.studies.flatMap((study) => study.series.map((item) => [item.key, item] as const)),
+      ),
+    );
+  const before = seriesOf(kept);
+  const after = seriesOf(rebuilt);
+  let foreign = 0;
+  for (const [key, item] of after) {
+    const old = before.get(key);
+    if (
+      !old ||
+      old.scanned.assets.length !== item.scanned.assets.length ||
+      old.scanned.bytes !== item.scanned.bytes
+    ) {
+      foreign++;
+    }
+  }
+  const wanted = [...before.values()].filter((item) => !item.excluded);
+  return {
+    foreign,
+    missing: wanted.filter((item) => !after.has(item.key)).length,
+    total: wanted.length,
+  };
+}
+
 /**
  * Each study's default timepoint, for the studies whose timepoint the uploader did not pick: the
  * manifest's timepoints in order, continuing after the latest one the patient's studies in the

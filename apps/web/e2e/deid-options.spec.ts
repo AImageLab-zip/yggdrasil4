@@ -129,6 +129,8 @@ test("keeps safe private values, cleaned structured content and cleaned graphics
   const cleaned = reviewed.locator('[data-guide="upload-review-cleaned"]');
   await expect(cleaned).toContainText("Nodule reported to X X");
   await expect(cleaned).toContainText("Nodule of X");
+  // A radiograph is flagged for burned-in text: the uploader confirms its pixels.
+  await reviewed.locator('[data-guide="upload-review-confirm"]').click();
   await page.locator('[data-guide="upload-start"]').click();
   await expect(status).toHaveText("Upload complete.", { timeout: 60_000 });
 
