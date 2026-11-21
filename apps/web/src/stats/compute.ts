@@ -234,6 +234,20 @@ export interface ResearchInput {
     readonly targets: readonly { readonly target: string; readonly offered: boolean }[];
   }[];
   readonly adoptions: readonly Adoption[];
+  /**
+   * Every live processor proposal, with how many members dismissed it (spec §6; the server's
+   * counts, which members who read usage get). Absent when they are not known.
+   */
+  readonly dismissals?: readonly Dismissal[];
+}
+
+/** A processor's proposal, and how many members dismissed it. */
+export interface Dismissal {
+  readonly task: string;
+  readonly target: string;
+  /** The processor's reader key (`processor:` and its manifest ID). */
+  readonly processor: string;
+  readonly readers: number;
 }
 
 export interface Filters {

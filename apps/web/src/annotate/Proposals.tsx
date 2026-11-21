@@ -15,15 +15,15 @@
  */
 import type { PluginRegistry } from "@yggdrasil/plugin-api";
 import type { Task } from "@yggdrasil/specs";
-import { Button } from "@yggdrasil/ui";
-import { Cpu, Crosshair, PencilLine, Sparkles, Undo2, X } from "lucide-react";
+import { IconButton } from "@yggdrasil/ui";
+import { Archive, CopyCheck, Cpu, Crosshair, PencilLine, Sparkles, Undo2, X } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { FieldRenderer } from "../fields/FieldRenderer.tsx";
 import { useProposerName } from "../processors/names.tsx";
 import { AuthorBadge, PublishedBadge } from "./Authorship.tsx";
 import { authorUnverified, type ItemStage, type OpenedAnnotation } from "./api.ts";
-import { setDismissed, useDismissedProposals } from "./dismissed.ts";
+import { useDismissedProposals } from "./dismissed.ts";
 import { PanelSection } from "./PanelSection.tsx";
 
 const messages = defineMessages({
@@ -64,6 +64,7 @@ const readerLabel = defineMessage<{ n: number }>({
 });
 
 export interface ProposalsProps {
+  projectId: string;
   task: Task;
   proposals: readonly OpenedAnnotation[];
   registry: PluginRegistry;
@@ -168,6 +169,7 @@ export function correctable(
 }
 
 export function Proposals({
+  projectId,
   task,
   proposals: all,
   registry,
@@ -183,45 +185,63 @@ export function Proposals({
 }: ProposalsProps) {
   const intl = useIntl();
   const proposer = useProposerName();
-  const dismissed = useDismissedProposals();
+  const dismissed = useDismissedProposals(projectId);
   const [showDismissed, setShowDismissed] = useState(false);
   // A reader's corrections are never dismissed: only processors' proposals.
-  const hidden = correcting ? [] : all.filter(({ row }) => dismissed.has(row.id));
+  const hidden = correcting ? [] : all.filter(({ row }) => dismissed.ids.has(row.id));
   const proposals = showDismissed ? all : all.filter((item) => !hidden.includes(item));
   if (all.length === 0) return null;
-  /** Dismiss (or bring back) a processor's proposal, on this device. */
+  // Icons, as every control of the workspace: their names are in their tooltips.
+  /** Dismiss (or bring back) a processor's proposal: kept on the server, for the statistics. */
   const dismiss = (item: OpenedAnnotation) =>
-    correcting ? null : dismissed.has(item.row.id) ? (
-      <Button
-        variant="ghost"
-        onPress={() => setDismissed(item.row.id, false)}
+    correcting ? null : dismissed.ids.has(item.row.id) ? (
+      <IconButton
+        icon={Undo2}
+        label={intl.formatMessage(messages.restore)}
+        onPress={() => dismissed.set(item.row.id, false)}
         data-guide="proposal-restore"
-      >
-        <Undo2 aria-hidden />
-        <FormattedMessage {...messages.restore} />
-      </Button>
+      />
     ) : (
-      <Button
-        variant="ghost"
-        onPress={() => setDismissed(item.row.id, true)}
+      <IconButton
+        icon={X}
+        label={intl.formatMessage(messages.dismiss)}
+        onPress={() => dismissed.set(item.row.id, true)}
         data-guide="proposal-dismiss"
-      >
-        <X aria-hidden />
-        <FormattedMessage {...messages.dismiss} />
-      </Button>
+      />
+    );
+  const show = (item: OpenedAnnotation) =>
+    onShow &&
+    item.body !== undefined && (
+      <IconButton
+        icon={Crosshair}
+        label={intl.formatMessage(messages.show)}
+        onPress={() => onShow(item)}
+        data-guide="proposal-show"
+      />
+    );
+  const adopt = (item: OpenedAnnotation, unusable: boolean) =>
+    withBodies &&
+    canWrite && (
+      <IconButton
+        variant="primary"
+        icon={CopyCheck}
+        label={intl.formatMessage(messages.adopt)}
+        isDisabled={unusable || taken?.has(item.row.id)}
+        onPress={() => onAdopt(item)}
+        data-guide="proposal-adopt"
+      />
     );
   const dismissedLine = hidden.length > 0 && (
-    <button
-      type="button"
-      onClick={() => setShowDismissed((shown) => !shown)}
-      aria-expanded={showDismissed}
-      className="self-start rounded-control text-xs text-fg-muted underline underline-offset-2 outline-none hover:text-fg focus-visible:focus-ring"
-      data-guide="proposals-dismissed"
-    >
-      {intl.formatMessage(showDismissed ? hideDismissedMessage : dismissedMessage, {
+    <IconButton
+      icon={Archive}
+      label={intl.formatMessage(showDismissed ? hideDismissedMessage : dismissedMessage, {
         count: hidden.length,
       })}
-    </button>
+      onPress={() => setShowDismissed((shown) => !shown)}
+      aria-expanded={showDismissed}
+      className="self-start"
+      data-guide="proposals-dismissed"
+    />
   );
   if (compact) {
     return (
@@ -285,25 +305,11 @@ export function Proposals({
                     <FormattedMessage {...messages.taken} />
                   </p>
                 )}
-                <div className="flex flex-wrap justify-end gap-1.5 empty:hidden [&_button]:h-7 [&_button]:px-2.5 [&_button]:text-xs">
-                  {onShow && item.body !== undefined && (
-                    <Button onPress={() => onShow(item)} data-guide="proposal-show">
-                      <Crosshair aria-hidden />
-                      <FormattedMessage {...messages.show} />
-                    </Button>
-                  )}
+                <div className="flex flex-wrap justify-end gap-1.5 empty:hidden">
+                  {show(item)}
                   {actions?.(item)}
                   {dismiss(item)}
-                  {withBodies && canWrite && (
-                    <Button
-                      variant="primary"
-                      isDisabled={unreadable || taken?.has(id)}
-                      onPress={() => onAdopt(item)}
-                      data-guide="proposal-adopt"
-                    >
-                      <FormattedMessage {...messages.adopt} />
-                    </Button>
-                  )}
+                  {adopt(item, unreadable)}
                 </div>
               </li>
             );
@@ -372,27 +378,10 @@ export function Proposals({
                 </p>
               )}
               <div className="flex flex-wrap gap-2 empty:hidden">
-                {onShow && item.body !== undefined && (
-                  <Button onPress={() => onShow(item)} data-guide="proposal-show">
-                    <Crosshair aria-hidden />
-                    <FormattedMessage {...messages.show} />
-                  </Button>
-                )}
+                {show(item)}
                 {actions?.(item)}
                 {dismiss(item)}
-                {withBodies && canWrite && (
-                  <Button
-                    isDisabled={
-                      item.body === undefined ||
-                      taken?.has(id) ||
-                      (correcting && authorUnverified(item))
-                    }
-                    onPress={() => onAdopt(item)}
-                    data-guide="proposal-adopt"
-                  >
-                    <FormattedMessage {...messages.adopt} />
-                  </Button>
-                )}
+                {adopt(item, item.body === undefined || (correcting && authorUnverified(item)))}
               </div>
             </li>
           );

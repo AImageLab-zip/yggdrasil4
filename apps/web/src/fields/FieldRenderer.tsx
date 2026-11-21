@@ -49,6 +49,11 @@ export interface FieldRendererProps {
    * `InputProps.onItemFocus`), for the number keys.
    */
   onItemFocus?: (id: string, item: string | undefined) => void;
+  /**
+   * Answers processors propose, by field ID (plugin API 1.13.0: `InputProps.proposed`): a
+   * control marks them on the question.
+   */
+  proposed?: Readonly<Record<string, readonly unknown[]>>;
   registry: PluginRegistry;
   /** Show-if over a wider set of items (a task panel); by default the fields themselves. */
   context?: FieldContext;
@@ -85,6 +90,7 @@ export function FieldRenderer({
   values,
   onChange,
   onItemFocus,
+  proposed,
   registry,
   context,
   decrypt,
@@ -147,6 +153,7 @@ export function FieldRenderer({
               value={values[field.id]}
               onChange={(value) => onChange(field.id, value)}
               {...(onItemFocus && { onItemFocus: (item) => onItemFocus(field.id, item) })}
+              {...(proposed?.[field.id]?.length && { proposed: proposed[field.id] })}
               label={label}
               required={required}
               disabled={disabled || asText}

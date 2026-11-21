@@ -1,5 +1,10 @@
 # Changelog of `@yggdrasil/plugin-api`
 
+## 1.13.0 (21 November 2026)
+
+- **Proposed answers on the question.** `InputProps.proposed`: the answers processors propose for the field, so a control marks them on the question itself (the option a proposal picks) instead of the host showing a second copy of the question. The built-in single and multiple choice, yes/no and ordinal scale types mark them. Optional on both sides: controls built against 1.12 ignore it, and hosts before 1.13 pass none.
+- **Testing:** `renderInput` takes `proposed`.
+
 ## 1.12.0 (21 November 2026)
 
 - **Zoom and pan in the view.** `ViewerView.zoom` (relative to the fitted image) and `pan` (the view's offset from its fitted centre, in world units along the screen's axes): the workspace keeps them in its address with the slice and window, for the single viewer and for each cell of a hanging protocol. Optional on both sides: viewers built against 1.11 ignore them, and hosts that give none open fitted.
