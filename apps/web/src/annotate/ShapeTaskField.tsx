@@ -278,7 +278,16 @@ export function ShapeTaskField({
                     : "flex h-control min-w-0 flex-1 items-center gap-2 rounded-control px-2 text-start text-sm outline-none hover:bg-subtle focus-visible:focus-ring"
                 }
                 aria-pressed={isSelected}
+                aria-keyshortcuts={canWrite && editable(state) ? "Delete" : undefined}
                 onClick={() => (isSelected ? shapes.select(null) : focus(key))}
+                // Delete on a row deletes its shape, whatever the viewer shows or holds: the
+                // viewer's Delete only reaches a shape it has on screen.
+                onKeyDown={(event) => {
+                  if (event.key !== "Delete" && event.key !== "Backspace") return;
+                  if (!canWrite || !editable(state)) return;
+                  event.preventDefault();
+                  shapes.remove(key);
+                }}
                 data-guide="shape-select"
               >
                 <span
