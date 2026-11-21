@@ -13820,6 +13820,20 @@
                 "type": "null"
               }
             ]
+          },
+          "expectedAssets": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Lowers the source assets the upload expects, never raises it: the uploader's client\nfound byte-identical files in the series, which it stores once.",
+            "title": "Expectedassets"
           }
         },
         "title": "SeriesUpdate",

@@ -2220,6 +2220,7 @@ export interface DatasetCard {
   riskFlags: {
     [k: string]: number | undefined;
   };
+  pixelCheck?: DatasetCardPixelCheck;
   annotationProtocol: DatasetCardProtocol;
   licence: ExportLicence | null;
   notes?: string;
@@ -2272,6 +2273,13 @@ export interface DatasetCardDeid {
   tool: DeidTool;
   standard?: DeidStandard;
   series: number;
+}
+/**
+ * Since 1.58.0: of the exported series whose receipts list risk flags (`flagged`), how many a person confirmed before upload (`checked`, receipt 1.1's `pixelCheck`), whether on the upload page or with the `ygg` command line, as the web app counts a confirmed series. Absent when no exported series has risk flags. Receipts written before 1.1 record no confirmation.
+ */
+export interface DatasetCardPixelCheck {
+  flagged: number;
+  checked: number;
 }
 export interface DatasetCardProtocol {
   tasks: DatasetCardTask[];

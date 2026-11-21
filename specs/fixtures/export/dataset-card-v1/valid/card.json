@@ -50,6 +50,7 @@
   "riskFlags": {
     "burned-in-annotation": 1
   },
+  "pixelCheck": { "flagged": 1, "checked": 1 },
   "annotationProtocol": {
     "tasks": [
       {

@@ -322,6 +322,19 @@ async def test_command_line_schedules_begins_and_finishes(
     assert stored.created_by is None
 
 
+async def test_command_line_takes_the_public_note(settings: Settings) -> None:
+    window = await admin.maintenance_command(
+        settings, args("schedule", "--note", "  Back   by noon. ", "--replace")
+    )
+    assert window.note == "Back by noon."
+    with pytest.raises(ProblemError) as refused:
+        await admin.maintenance_command(
+            settings, args("schedule", "--note", "x" * 281, "--replace")
+        )
+    assert refused.value.slug == "invalid-note"
+    await admin.maintenance_command(settings, args("cancel", str(window.id)))
+
+
 def test_command_line_prints_one_json_object(
     settings: Settings, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

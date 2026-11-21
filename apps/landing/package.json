@@ -24,6 +24,7 @@
   "devDependencies": {
     "@astrojs/check": "catalog:",
     "@axe-core/playwright": "catalog:",
+    "@emnapi/runtime": "catalog:",
     "@playwright/test": "catalog:",
     "@types/jsdom": "catalog:",
     "@types/node": "catalog:",

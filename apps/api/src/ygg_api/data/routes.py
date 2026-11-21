@@ -139,6 +139,9 @@ class SeriesIn(ApiModel):
 class SeriesUpdate(ApiModel):
     enc_meta: EncMeta | None = None
     deid_receipt: Receipt | None = None
+    expected_assets: Annotated[int, Field(ge=1, le=MAX_EXPECTED_ASSETS)] | None = None
+    """Lowers the source assets the upload expects, never raises it: the uploader's client
+    found byte-identical files in the series, which it stores once."""
 
 
 class SeriesOut(RowOut):
@@ -539,6 +542,14 @@ async def update_series(
         body.enc_meta.store(row, access.project)
     if "deid_receipt" in body.model_fields_set:
         row.deid_receipt = body.deid_receipt
+    if body.expected_assets is not None and body.expected_assets != row.expected_assets:
+        if row.expected_assets is None or body.expected_assets > row.expected_assets:
+            raise ProblemError(
+                422,
+                "expected-assets",
+                "The expected asset count can only be lowered, on a series that states one.",
+            )
+        row.expected_assets = body.expected_assets
     await _record(db, audit.AuditAction.SERIES_UPDATE, auth, row)
     await db.commit()
     await db.refresh(row)
