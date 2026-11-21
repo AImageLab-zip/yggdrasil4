@@ -3950,6 +3950,7 @@
   "viewerShell.mode": "Mode",
   "viewerShell.mode.annotate": "Annotate",
   "viewerShell.mode.view": "View",
+  "viewerShell.more": "More",
   "viewerShell.noSeriesInCell": "No series for this cell.",
   "viewerShell.popIn": "Dock panel",
   "viewerShell.popInViewer": "Put the viewer back",

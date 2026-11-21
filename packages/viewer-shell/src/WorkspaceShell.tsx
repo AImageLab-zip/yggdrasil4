@@ -12,6 +12,7 @@
 import { Button, cn, Dialog, IconButton, Menu, MenuItem, MenuTrigger, Sheet } from "@yggdrasil/ui";
 import {
   CircleHelp,
+  Ellipsis,
   Keyboard,
   ListTree,
   Maximize2,
@@ -69,6 +70,7 @@ const messages = defineMessages({
   popOutMenu: { id: "viewerShell.popOutMenu", defaultMessage: "Pop out" },
   resizeTasks: { id: "viewerShell.resizeTasks", defaultMessage: "Task panel width" },
   focusMode: { id: "viewerShell.focusMode", defaultMessage: "Focus mode" },
+  more: { id: "viewerShell.more", defaultMessage: "More" },
   exitFocusMode: { id: "viewerShell.exitFocusMode", defaultMessage: "Exit focus mode" },
   shortcuts: { id: "viewerShell.shortcuts", defaultMessage: "Keyboard shortcuts" },
   guide: { id: "viewerShell.guide", defaultMessage: "Guide" },
@@ -621,22 +623,55 @@ export function WorkspaceShell({
                 data-guide="open-shortcuts"
               />
             )}
-            <ToolAction
-              icon={Maximize2}
-              label={intl.formatMessage(messages.focusMode)}
-              shortcut="shell.focus-mode"
-              onPress={() => setFocusMode(true)}
-              data-guide="focus-mode"
-            />
-            {offersPopOut && (popIn || popOutMenu)}
-            {!embedded && (
-              <ToolAction
-                icon={CircleHelp}
-                label={intl.formatMessage(messages.guide)}
-                onPress={onGuide ?? (() => setCheatSheet(true))}
-                dot={guideUntaken}
-                data-guide="guide-button"
-              />
+            {compact ? (
+              // A phone (or 200 % zoom): the bar's own actions in one menu, so the page's controls
+              // keep their room and nothing lies over another.
+              <MenuTrigger>
+                <ToolAction
+                  icon={Ellipsis}
+                  label={intl.formatMessage(messages.more)}
+                  dot={!embedded && guideUntaken}
+                  data-guide="workspace-more"
+                />
+                <Menu
+                  placement="bottom end"
+                  onAction={(key) => {
+                    if (key === "focus") setFocusMode(true);
+                    else (onGuide ?? (() => setCheatSheet(true)))();
+                  }}
+                >
+                  <MenuItem id="focus" data-guide="focus-mode">
+                    <Maximize2 aria-hidden />
+                    {intl.formatMessage(messages.focusMode)}
+                  </MenuItem>
+                  {!embedded && (
+                    <MenuItem id="guide" data-guide="guide-button">
+                      <CircleHelp aria-hidden />
+                      {intl.formatMessage(messages.guide)}
+                    </MenuItem>
+                  )}
+                </Menu>
+              </MenuTrigger>
+            ) : (
+              <>
+                <ToolAction
+                  icon={Maximize2}
+                  label={intl.formatMessage(messages.focusMode)}
+                  shortcut="shell.focus-mode"
+                  onPress={() => setFocusMode(true)}
+                  data-guide="focus-mode"
+                />
+                {offersPopOut && (popIn || popOutMenu)}
+                {!embedded && (
+                  <ToolAction
+                    icon={CircleHelp}
+                    label={intl.formatMessage(messages.guide)}
+                    onPress={onGuide ?? (() => setCheatSheet(true))}
+                    dot={guideUntaken}
+                    data-guide="guide-button"
+                  />
+                )}
+              </>
             )}
             {compact && (
               <IconButton
