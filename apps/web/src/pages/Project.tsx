@@ -53,6 +53,11 @@ const messages = defineMessages({
   protocol: { id: "project.protocol", defaultMessage: "Protocol" },
   notes: { id: "project.notes", defaultMessage: "Notes" },
   showAll: { id: "project.showAll", defaultMessage: "Show all" },
+  visitorNote: {
+    id: "project.visitorNote",
+    defaultMessage:
+      "A demo: view its images and try its tasks. Nothing you annotate is kept; ask to join to work in it.",
+  },
   showLess: { id: "project.showLess", defaultMessage: "Show less" },
   secrets: { id: "project.secrets", defaultMessage: "Project secrets" },
   secretsText: {
@@ -305,6 +310,9 @@ function VisitorProject({ project }: { project: Project }) {
         <JoinRequestButton project={project} />
         {hasData(project) && <WorkspaceLink projectId={project.id} />}
       </Header>
+      <p className="text-sm text-fg-muted" data-guide="visitor-note">
+        <FormattedMessage {...messages.visitorNote} />
+      </p>
       <ProjectTexts project={project} notes={false} />
     </div>
   );

@@ -5,7 +5,8 @@ import { ArrowLeft, Lock } from "lucide-react";
 import type { ReactNode } from "react";
 import { defineMessages, FormattedMessage } from "react-intl";
 import { ApiError } from "../api/client.ts";
-import { projectsQuery } from "./data.ts";
+import { isVisitor, type Project, projectsQuery } from "./data.ts";
+import { JoinRequestButton } from "./demo.tsx";
 import { ProjectForgotten } from "./ProjectForgotten.tsx";
 import { StatusText } from "./StatusNotice.tsx";
 
@@ -19,6 +20,10 @@ const messages = defineMessages({
   restricted: {
     id: "projectState.restricted",
     defaultMessage: "Ask a project admin if you need it.",
+  },
+  visitorRestricted: {
+    id: "projectState.visitorRestricted",
+    defaultMessage: "Members only. Ask to join to see more of this demo.",
   },
   suspendedTitle: { id: "projectState.suspendedTitle", defaultMessage: "Project suspended" },
   projects: { id: "projectState.projects", defaultMessage: "Back to projects" },
@@ -95,19 +100,34 @@ export function ProjectUnavailable({ projectId, error }: { projectId: string; er
 
 /**
  * A project page the member's role may not open: what it is for (`title`, the page's heading),
- * who can help, and the way back to the project's overview.
+ * who can help, and the way back to the project's overview. A demo project's visitor (`project`)
+ * is told the page is for members, with the request to join.
  */
-export function ProjectRestricted({ projectId, title }: { projectId: string; title: ReactNode }) {
+export function ProjectRestricted({
+  projectId,
+  title,
+  project,
+}: {
+  projectId: string;
+  title: ReactNode;
+  project?: Project | undefined;
+}) {
+  const visitor = !!project && isVisitor(project);
   return (
     <PageState
       icon={Lock}
       title={title}
-      description={<FormattedMessage {...messages.restricted} />}
+      description={
+        <FormattedMessage {...(visitor ? messages.visitorRestricted : messages.restricted)} />
+      }
       action={
-        <Link to="/projects/$projectId" params={{ projectId }} className={back}>
-          <ArrowLeft aria-hidden />
-          <FormattedMessage {...messages.overview} />
-        </Link>
+        <div className="flex flex-wrap justify-center gap-2">
+          {visitor && <JoinRequestButton project={project} />}
+          <Link to="/projects/$projectId" params={{ projectId }} className={back}>
+            <ArrowLeft aria-hidden />
+            <FormattedMessage {...messages.overview} />
+          </Link>
+        </div>
       }
       data-guide="project-restricted"
     />

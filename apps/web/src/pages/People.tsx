@@ -292,7 +292,11 @@ export function PeoplePage() {
         <Board project={project.data} />
       ) : // A demo project's visitor sees nothing of its members, admins included (spec §9).
       isVisitor(project.data) ? (
-        <ProjectRestricted projectId={projectId} title={<FormattedMessage {...messages.title} />} />
+        <ProjectRestricted
+          projectId={projectId}
+          title={<FormattedMessage {...messages.title} />}
+          project={project.data}
+        />
       ) : (
         <AdminsOnly project={project.data} />
       )}

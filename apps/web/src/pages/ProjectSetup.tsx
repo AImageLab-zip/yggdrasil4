@@ -749,6 +749,7 @@ export function ProjectSetupPage() {
       <ProjectRestricted
         projectId={projectId}
         title={<FormattedMessage {...messages.notAdmin} />}
+        project={project.data}
       />
     );
   }
