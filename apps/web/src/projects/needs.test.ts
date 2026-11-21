@@ -3,13 +3,8 @@ import type { Project } from "./data.ts";
 import {
   canSetUp,
   consensusTasks,
-  draftsOf,
-  draftTasks,
-  firstDraft,
   type Need,
-  needsProjects,
   pendingConsensus,
-  readyReleases,
   sortNeeds,
   waitingForKey,
   weekAgo,
@@ -137,25 +132,7 @@ describe("the other items", () => {
     expect(waitingForKey(Array.from({ length: 30 }, () => waiting))).toHaveLength(20);
   });
 
-  it("counts ready releases nobody downloaded, with the soonest expiry", () => {
-    const now = Date.parse("2026-11-19T00:00:00Z");
-    expect(
-      readyReleases(
-        [
-          { status: "ready", downloads: 0, expires: "2026-11-25T00:00:00Z" },
-          { status: "ready", downloads: 0, expires: "2026-11-22T00:00:00Z" },
-          { status: "ready", downloads: 2, expires: "2026-11-21T00:00:00Z" },
-          { status: "ready", downloads: 0, expires: "2026-11-18T00:00:00Z" },
-          { status: "failed", downloads: 0, expires: null },
-        ],
-        now,
-      ),
-    ).toEqual({ count: 2, expires: "2026-11-22T00:00:00Z" });
-  });
-
-  it("sums the user's drafts and picks multi-reader tasks with completed targets", () => {
-    const mine = (draft: number) => ({ draft, submitted: 0, proposal: 0 });
-    expect(draftsOf([{ mine: mine(2) }, { mine: mine(3) }])).toBe(5);
+  it("picks multi-reader tasks with completed targets", () => {
     expect(
       consensusTasks([
         { task: "a", readers: 2, completed: 4 },
@@ -163,19 +140,6 @@ describe("the other items", () => {
         { task: "c", readers: 3, completed: 0 },
       ]),
     ).toEqual([{ task: "a", readers: 2 }]);
-  });
-
-  it("asks the most recently changed member projects, not suspended ones", () => {
-    const scanned = needsProjects(
-      [
-        project("old", "active", ["data.read"], "2026-01-01T00:00:00Z"),
-        project("new", "active", ["data.read"], "2026-11-01T00:00:00Z"),
-        project("off", "suspended", ["data.read"]),
-        project("visit", "active", null),
-      ],
-      1,
-    );
-    expect(scanned.map((p) => p.id)).toEqual(["new"]);
   });
 
   it("offers setup to admins of shell and keyed projects", () => {
@@ -191,30 +155,6 @@ describe("the other items", () => {
     const { day, instant } = weekAgo(new Date(2026, 10, 19, 15, 30));
     expect(day).toBe("2026-11-12");
     expect(new Date(instant).getHours()).toBe(0);
-  });
-});
-
-describe("drafts", () => {
-  it("asks the tasks holding the user's drafts, most drafts first", () => {
-    const mine = (draft: number) => ({ draft }) as Parameters<typeof draftTasks>[0][number]["mine"];
-    expect(
-      draftTasks([
-        { task: "a", mine: mine(0) },
-        { task: "b", mine: mine(1) },
-        { task: "c", mine: mine(3) },
-      ]),
-    ).toEqual(["c", "b"]);
-  });
-
-  it("finds the user's own first live draft", () => {
-    const rows = [
-      row("me", "t1"),
-      row("other", "t2", { status: "draft" }),
-      row("me", "t3", { status: "draft", deletedAt: "2026-11-02T00:00:00Z" }),
-      row("me", "t4", { status: "draft" }),
-    ];
-    expect(firstDraft(rows, "me")).toEqual({ id: "t4", kind: "series" });
-    expect(firstDraft(rows, "nobody")).toBeUndefined();
   });
 });
 

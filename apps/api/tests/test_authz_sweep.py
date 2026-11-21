@@ -183,6 +183,8 @@ GATES: dict[str, GateSpec] = {
     "requests_submit_request": Gate.PUBLIC,
     # The account itself.
     "me_get_me": Gate.SIGNED_IN,
+    # Home's "Needs you" across the caller's own memberships, each figure by role.
+    "me_list_needs": Gate.USER,
     "me_list_passkeys": Gate.SIGNED_IN,
     "me_start_passkey_registration": Gate.SIGNED_IN,
     "me_register_passkey": Gate.SIGNED_IN,

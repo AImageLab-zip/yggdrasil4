@@ -11,7 +11,7 @@
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Badge, type BadgeTone, Button, buttonClasses } from "@yggdrasil/ui";
+import { Badge, type BadgeTone, Button, buttonClasses, TextArea } from "@yggdrasil/ui";
 import { PanelsTopLeft, Send, Upload, UserPlus } from "lucide-react";
 import { useState } from "react";
 import {
@@ -37,6 +37,7 @@ import { publish } from "./setup.ts";
 import { STEPS } from "./steps.ts";
 
 const messages = defineMessages({
+  note: { id: "wizard.review.note", defaultMessage: "Note to members (emailed)" },
   summaryTitle: { id: "wizard.review.summaryTitle", defaultMessage: "Summary" },
   title: { id: "wizard.review.title", defaultMessage: "Title" },
   sites: { id: "wizard.review.sites", defaultMessage: "Sites" },
@@ -512,6 +513,8 @@ function Publish({ wizard }: { wizard: WizardState }) {
   const [survey, setSurvey] = useState<Survey | null>(null);
   // Entries whose processor this installation runs but publishing could not register.
   const [unregistered, setUnregistered] = useState<string[]>([]);
+  // Version 2 or later is emailed to the members, with this note.
+  const [note, setNote] = useState("");
   const send = useMutation({
     mutationFn: async (): Promise<Survey | null> => {
       if (wizard.base !== undefined) {
@@ -527,12 +530,21 @@ function Publish({ wizard }: { wizard: WizardState }) {
           version,
           wizard.encryptText,
           found.surveyed ? { surveyed: found.surveyed } : undefined,
+          note,
         );
         setUnregistered(left);
         return null;
       }
       setUnregistered(
-        await publish(queryClient, project.id, wizard.text, version, wizard.encryptText),
+        await publish(
+          queryClient,
+          project.id,
+          wizard.text,
+          version,
+          wizard.encryptText,
+          undefined,
+          note,
+        ),
       );
       return null;
     },
@@ -590,6 +602,16 @@ function Publish({ wizard }: { wizard: WizardState }) {
               <FormattedMessage {...messages.checking} />
             </p>
           )}
+          {wizard.base !== undefined && (
+            <TextArea
+              label={intl.formatMessage(messages.note)}
+              value={note}
+              onChange={setNote}
+              maxLength={1000}
+              className="w-full max-w-xl"
+              data-guide="manifest-note"
+            />
+          )}
           <Button
             variant="primary"
             isDisabled={!ready || blocking.length > 0 || unchanged || siteNeeded}
@@ -606,6 +628,7 @@ function Publish({ wizard }: { wizard: WizardState }) {
         <MigrationDialog
           wizard={wizard}
           survey={survey}
+          note={note}
           close={() => setSurvey(null)}
           refused={(error) => {
             const problems = serverProblems(error);

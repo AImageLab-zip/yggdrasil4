@@ -194,10 +194,10 @@ export function actorQuery(actorId: string) {
 }
 
 /** The status changes a superadmin may make from `project`'s status (`ygg_api.instance.actions`). */
-export type StatusAction = "read-only" | "active" | "archived" | "suspended" | "resume";
+export type StatusAction = "read-only" | "active" | "archived" | "suspended" | "resume" | "restore";
 
 export function statusActions(
-  project: Pick<AdminProject, "status" | "resumeStatus" | "wasActive">,
+  project: Pick<AdminProject, "status" | "resumeStatus" | "wasActive" | "restoreStatus">,
 ): StatusAction[] {
   switch (project.status) {
     case "shell":
@@ -208,8 +208,9 @@ export function statusActions(
     case "read-only":
       return ["active", "archived", "suspended"];
     case "archived":
-      // A project that was never active goes back only through its admins' setup.
-      return project.wasActive ? ["active", "read-only", "suspended"] : ["suspended"];
+      // A project that was never active goes back to the status it had before.
+      if (project.wasActive) return ["active", "read-only", "suspended"];
+      return project.restoreStatus ? ["restore", "suspended"] : ["suspended"];
     case "suspended":
       return project.resumeStatus ? ["resume"] : [];
   }
@@ -222,16 +223,23 @@ function refresh(queryClient: QueryClient): Promise<void> {
 
 export async function setStatus(
   queryClient: QueryClient,
-  project: Pick<AdminProject, "id" | "resumeStatus" | "status">,
+  project: Pick<AdminProject, "id" | "resumeStatus" | "restoreStatus" | "status">,
   action: StatusAction,
+  reason = "",
 ): Promise<void> {
-  const status = action === "resume" ? project.resumeStatus : action;
-  if (!status) throw new Error("This project has no status to resume.");
+  const status =
+    action === "resume"
+      ? project.resumeStatus
+      : action === "restore"
+        ? project.restoreStatus
+        : action;
+  if (!status) throw new Error("This project has no status to go back to.");
+  const why = reason.trim();
   const post = async (to: Schemas["ProjectStatus"]) =>
     unwrap(
       await api.POST("/v1/admin/projects/{project_id}/status", {
         params: { path: { project_id: project.id } },
-        body: { status: to },
+        body: { status: to, ...(why && { reason: why }) },
       }),
     );
   try {

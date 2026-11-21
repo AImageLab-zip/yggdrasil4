@@ -391,11 +391,6 @@
             "title": "Id",
             "type": "string"
           },
-          "note": {
-            "description": "Shown to users in the banner; empty for none.",
-            "title": "Note",
-            "type": "string"
-          },
           "reason": {
             "description": "For operators only; never shown to users.",
             "title": "Reason",
@@ -416,7 +411,6 @@
           "durationMinutes",
           "state",
           "reason",
-          "note",
           "beganAt",
           "endedAt",
           "createdAt",
@@ -883,6 +877,17 @@
           "recovery": {
             "$ref": "#/components/schemas/RecoveryState"
           },
+          "restoreStatus": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectStatus"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For an archive of a project that was never active, the status restoring it gives back\n(`shell` or `keyed`)."
+          },
           "resumeStatus": {
             "anyOf": [
               {
@@ -931,6 +936,7 @@
           "status",
           "resumeStatus",
           "wasActive",
+          "restoreStatus",
           "quotas",
           "manifestVersion",
           "epoch",
@@ -1033,6 +1039,17 @@
           "recovery": {
             "$ref": "#/components/schemas/RecoveryState"
           },
+          "restoreStatus": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectStatus"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For an archive of a project that was never active, the status restoring it gives back\n(`shell` or `keyed`)."
+          },
           "resumeStatus": {
             "anyOf": [
               {
@@ -1108,6 +1125,7 @@
           "status",
           "resumeStatus",
           "wasActive",
+          "restoreStatus",
           "quotas",
           "manifestVersion",
           "epoch",
@@ -2947,9 +2965,7 @@
           "instance.terms-notice",
           "maintenance.schedule",
           "maintenance.reschedule",
-          "maintenance.cancel",
-          "maintenance.end",
-          "maintenance.missed"
+          "maintenance.cancel"
         ],
         "title": "AuditAction",
         "type": "string"
@@ -2983,6 +2999,18 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Plaintext a superadmin wrote, such as the reason for a status change.",
+            "title": "Note"
           },
           "objectId": {
             "anyOf": [
@@ -3393,6 +3421,18 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Plaintext a superadmin wrote, such as the reason for a status change (hashed).",
+            "title": "Note"
           },
           "objectId": {
             "anyOf": [
@@ -6891,18 +6931,6 @@
             "description": "The institution that runs this installation (`YGG_INSTITUTION_NAME`), or null when it\nnames none.",
             "title": "Institutionname"
           },
-          "operatorEmail": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Where to write to the operator (`YGG_OPERATOR_EMAIL`), or null when unset.",
-            "title": "Operatoremail"
-          },
           "privacyUrl": {
             "anyOf": [
               {
@@ -8451,22 +8479,6 @@
         "title": "LogEntry",
         "type": "object"
       },
-      "MaintenanceDismissal": {
-        "additionalProperties": false,
-        "properties": {
-          "windowId": {
-            "description": "The window whose banner the account dismisses.",
-            "format": "uuid",
-            "title": "Windowid",
-            "type": "string"
-          }
-        },
-        "required": [
-          "windowId"
-        ],
-        "title": "MaintenanceDismissal",
-        "type": "object"
-      },
       "MaintenanceNotice": {
         "additionalProperties": false,
         "description": "The open window, as every user sees it.",
@@ -8479,11 +8491,6 @@
           "id": {
             "format": "uuid",
             "title": "Id",
-            "type": "string"
-          },
-          "note": {
-            "description": "The operator's public note; empty for none.",
-            "title": "Note",
             "type": "string"
           },
           "startsAt": {
@@ -8504,8 +8511,7 @@
           "id",
           "startsAt",
           "durationMinutes",
-          "state",
-          "note"
+          "state"
         ],
         "title": "MaintenanceNotice",
         "type": "object"
@@ -8516,8 +8522,7 @@
           "in-progress",
           "done",
           "failed",
-          "cancelled",
-          "missed"
+          "cancelled"
         ],
         "title": "MaintenanceState",
         "type": "string"
@@ -8743,19 +8748,6 @@
             ],
             "description": "The interface and email language the account chose; null: the browser's.",
             "title": "Locale"
-          },
-          "maintenanceDismissed": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The maintenance window whose banner the account dismissed (on any device).",
-            "title": "Maintenancedismissed"
           },
           "passkeyRequired": {
             "description": "The session may only register a passkey: a superadmin signed in without one.",
@@ -10650,6 +10642,121 @@
         "title": "ProjectJob",
         "type": "object"
       },
+      "ProjectNeeds": {
+        "additionalProperties": false,
+        "description": "What waits in one project. A figure the caller's role does not allow is null.",
+        "properties": {
+          "awaitingKey": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "People whose keys are set and who wait for an admin's app to share the project key.",
+            "title": "Awaitingkey"
+          },
+          "consensus": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Items (per video frame) whose readers have all submitted and that have no consensus yet.",
+            "title": "Consensus"
+          },
+          "consensusItem": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The first of them, when it is a worklist item (a patient, study or series).",
+            "title": "Consensusitem"
+          },
+          "draftItem": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the first of them is, when it is a worklist item.",
+            "title": "Draftitem"
+          },
+          "drafts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The caller's own drafts of the current manifest's tasks.",
+            "title": "Drafts"
+          },
+          "failedJobs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Jobs that failed, created at or after `since`.",
+            "title": "Failedjobs"
+          },
+          "projectId": {
+            "format": "uuid",
+            "title": "Projectid",
+            "type": "string"
+          },
+          "readyReleases": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ready releases nobody downloaded yet that have not expired.",
+            "title": "Readyreleases"
+          },
+          "releaseExpires": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The soonest expiry among them.",
+            "title": "Releaseexpires"
+          }
+        },
+        "required": [
+          "projectId"
+        ],
+        "title": "ProjectNeeds",
+        "type": "object"
+      },
       "ProjectOut": {
         "additionalProperties": false,
         "properties": {
@@ -10899,156 +11006,6 @@
           "lastSeenAt"
         ],
         "title": "ProjectProcessor",
-        "type": "object"
-      },
-      "ProjectRequestDetail": {
-        "additionalProperties": false,
-        "properties": {
-          "annotators": {
-            "title": "Annotators",
-            "type": "integer"
-          },
-          "createdAt": {
-            "format": "date-time",
-            "title": "Createdat",
-            "type": "string"
-          },
-          "dataVolume": {
-            "title": "Datavolume",
-            "type": "string"
-          },
-          "duration": {
-            "title": "Duration",
-            "type": "string"
-          },
-          "email": {
-            "title": "Email",
-            "type": "string"
-          },
-          "ethics": {
-            "$ref": "#/components/schemas/EthicsStatus"
-          },
-          "handledAt": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Handledat"
-          },
-          "handledBy": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The superadmin who last approved, declined or asked for details.",
-            "title": "Handledby"
-          },
-          "history": {
-            "description": "Each question, approval and decline, oldest first (the request's `created_at` is when\nit arrived).",
-            "items": {
-              "$ref": "#/components/schemas/RequestStep"
-            },
-            "title": "History",
-            "type": "array"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "institution": {
-            "title": "Institution",
-            "type": "string"
-          },
-          "modalities": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Modalities",
-            "type": "array"
-          },
-          "projectId": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The shell that approval created (null once that project is deleted).",
-            "title": "Projectid"
-          },
-          "projectTitle": {
-            "title": "Projecttitle",
-            "type": "string"
-          },
-          "reply": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The latest message emailed to the requester.",
-            "title": "Reply"
-          },
-          "requesterName": {
-            "title": "Requestername",
-            "type": "string"
-          },
-          "status": {
-            "$ref": "#/components/schemas/RequestStatus"
-          },
-          "summary": {
-            "title": "Summary",
-            "type": "string"
-          },
-          "support": {
-            "$ref": "#/components/schemas/Support"
-          },
-          "updatedAt": {
-            "format": "date-time",
-            "title": "Updatedat",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "email",
-          "requesterName",
-          "institution",
-          "projectTitle",
-          "summary",
-          "modalities",
-          "dataVolume",
-          "annotators",
-          "ethics",
-          "duration",
-          "support",
-          "status",
-          "handledBy",
-          "handledAt",
-          "reply",
-          "projectId",
-          "createdAt",
-          "updatedAt",
-          "history"
-        ],
-        "title": "ProjectRequestDetail",
         "type": "object"
       },
       "ProjectRequestIn": {
@@ -11673,6 +11630,19 @@
             ],
             "description": "Annotations and patients' answers this version archives or migrates, applied in\nthe same transaction: what it removes or redefines may then be in use before."
           },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For version 2 or later: the admin's note to the members, quoted in the email that\ntells them of the new version (plaintext, in the email job only; not kept with the manifest).",
+            "title": "Note"
+          },
           "record": {
             "$ref": "#/components/schemas/SignedRecord",
             "description": "The admin's `manifest` record for this version."
@@ -12130,63 +12100,6 @@
         "title": "Removal",
         "type": "object"
       },
-      "RemovedPlugin": {
-        "additionalProperties": false,
-        "description": "A removed catalog entry, as its removal record keeps it.",
-        "properties": {
-          "addedAt": {
-            "format": "date-time",
-            "title": "Addedat",
-            "type": "string"
-          },
-          "entryId": {
-            "description": "The removed entry's ID: the object of its `plugin.*` audit events.",
-            "format": "uuid",
-            "title": "Entryid",
-            "type": "string"
-          },
-          "integrity": {
-            "title": "Integrity",
-            "type": "string"
-          },
-          "pluginId": {
-            "title": "Pluginid",
-            "type": "string"
-          },
-          "removedAt": {
-            "format": "date-time",
-            "title": "Removedat",
-            "type": "string"
-          },
-          "removedBy": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Removedby"
-          },
-          "version": {
-            "title": "Version",
-            "type": "string"
-          }
-        },
-        "required": [
-          "entryId",
-          "pluginId",
-          "version",
-          "integrity",
-          "addedAt",
-          "removedAt",
-          "removedBy"
-        ],
-        "title": "RemovedPlugin",
-        "type": "object"
-      },
       "Reply": {
         "additionalProperties": false,
         "properties": {
@@ -12204,15 +12117,6 @@
         "title": "Reply",
         "type": "object"
       },
-      "RequestMessageKind": {
-        "enum": [
-          "ask",
-          "approve",
-          "decline"
-        ],
-        "title": "RequestMessageKind",
-        "type": "string"
-      },
       "RequestStatus": {
         "enum": [
           "pending",
@@ -12222,71 +12126,6 @@
         ],
         "title": "RequestStatus",
         "type": "string"
-      },
-      "RequestStep": {
-        "additionalProperties": false,
-        "description": "One step of a request's history after it arrived.",
-        "properties": {
-          "authorEmail": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The superadmin who acted; null once that account is deleted.",
-            "title": "Authoremail"
-          },
-          "authorId": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Authorid"
-          },
-          "createdAt": {
-            "format": "date-time",
-            "title": "Createdat",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/RequestMessageKind"
-          },
-          "message": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "What the requester was emailed; null for an approval or a decline without a message.",
-            "title": "Message"
-          }
-        },
-        "required": [
-          "id",
-          "kind",
-          "message",
-          "authorId",
-          "authorEmail",
-          "createdAt"
-        ],
-        "title": "RequestStep",
-        "type": "object"
       },
       "RequestSummary": {
         "additionalProperties": false,
@@ -12333,19 +12172,6 @@
               }
             ],
             "title": "Durationminutes"
-          },
-          "note": {
-            "anyOf": [
-              {
-                "maxLength": 280,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The public note; an empty string removes it.",
-            "title": "Note"
           },
           "startsAt": {
             "anyOf": [
@@ -12768,13 +12594,6 @@
             "minimum": 1.0,
             "title": "Durationminutes",
             "type": "integer"
-          },
-          "note": {
-            "default": "",
-            "description": "Shown to users in the banner.",
-            "maxLength": 280,
-            "title": "Note",
-            "type": "string"
           },
           "reason": {
             "default": "",
@@ -14426,9 +14245,22 @@
       "StatusChange": {
         "additionalProperties": false,
         "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why, optional: kept in both audit chains (plaintext) and quoted in the admins' email\non a suspension or an archive.",
+            "title": "Reason"
+          },
           "status": {
             "$ref": "#/components/schemas/ProjectStatus",
-            "description": "`read-only`, `archived` or `suspended`; `active` for a read-only project; or, for a\nsuspended one, the status it had before (`resumeStatus`)."
+            "description": "`read-only`, `archived` or `suspended`; `active` for a read-only project; for a\nsuspended one, the status it had before (`resumeStatus`); for an archive of a project that\nwas never active, the status it had (`restoreStatus`: `shell` or `keyed`)."
           }
         },
         "required": [
@@ -16657,60 +16489,6 @@
         ]
       }
     },
-    "/v1/admin/maintenance/{window_id}/end": {
-      "post": {
-        "description": "End now: a window in progress, or a scheduled one whose start has passed, is done (409\n`status-transition` otherwise). Audited `maintenance.end`.",
-        "operationId": "admin_end_maintenance",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "window_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Window Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AdminMaintenanceWindow"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "4XX": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Client error"
-          },
-          "5XX": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Server error"
-          }
-        },
-        "summary": "End Maintenance",
-        "tags": [
-          "admin"
-        ]
-      }
-    },
     "/v1/admin/me": {
       "get": {
         "description": "Whether the caller gets request notices, how many requests they have not seen and how\nmany wait, and where requesters' answers go.",
@@ -16899,55 +16677,9 @@
         ]
       }
     },
-    "/v1/admin/plugins/removed": {
-      "get": {
-        "description": "Removed entries, newest removal first: what the audit chain's `plugin.*` events named.",
-        "operationId": "admin_list_removed_plugins",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/RemovedPlugin"
-                  },
-                  "title": "Response Admin List Removed Plugins",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "4XX": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Client error"
-          },
-          "5XX": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Server error"
-          }
-        },
-        "summary": "List Removed Plugins",
-        "tags": [
-          "admin"
-        ]
-      }
-    },
     "/v1/admin/plugins/{entry_id}": {
       "delete": {
-        "description": "Remove a disabled entry, its module and its files (409 `plugin-enabled` while it is\nenabled). What it was (package, version, integrity) stays as a removal record, which the\n`plugin.remove` audit event names (`GET \u2026/removed`).",
+        "description": "Remove a disabled entry, its module and its files (409 `plugin-enabled` while it is\nenabled).",
         "operationId": "admin_remove_plugin",
         "parameters": [
           {
@@ -17493,7 +17225,7 @@
     },
     "/v1/admin/project-requests/{request_id}": {
       "get": {
-        "description": "One project request, with its history.",
+        "description": "One project request.",
         "operationId": "admin_get_request",
         "parameters": [
           {
@@ -17512,7 +17244,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProjectRequestDetail"
+                  "$ref": "#/components/schemas/ProjectRequestOut"
                 }
               }
             },
@@ -17576,7 +17308,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProjectRequestDetail"
+                  "$ref": "#/components/schemas/ProjectRequestOut"
                 }
               }
             },
@@ -17640,7 +17372,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProjectRequestDetail"
+                  "$ref": "#/components/schemas/ProjectRequestOut"
                 }
               }
             },
@@ -17704,7 +17436,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProjectRequestDetail"
+                  "$ref": "#/components/schemas/ProjectRequestOut"
                 }
               }
             },
@@ -20729,22 +20461,44 @@
         ]
       }
     },
-    "/v1/me/maintenance-dismissal": {
-      "put": {
-        "description": "The account dismissed the banner of a maintenance window: it stays hidden on every device\nuntil shortly before the start (the web app's rule). An account setting: not audited.",
-        "operationId": "me_dismiss_maintenance",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/MaintenanceDismissal"
-              }
+    "/v1/me/needs": {
+      "get": {
+        "description": "What waits for the caller in each project they are an active member of (but suspended\nones), each figure where their role allows it.",
+        "operationId": "me_list_needs",
+        "parameters": [
+          {
+            "description": "Failed jobs created at or after this time; default 7 days ago.",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Failed jobs created at or after this time; default 7 days ago.",
+              "title": "Since"
             }
-          },
-          "required": true
-        },
+          }
+        ],
         "responses": {
-          "204": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProjectNeeds"
+                  },
+                  "title": "Response Me List Needs",
+                  "type": "array"
+                }
+              }
+            },
             "description": "Successful Response"
           },
           "4XX": {
@@ -20768,7 +20522,7 @@
             "description": "Server error"
           }
         },
-        "summary": "Dismiss Maintenance",
+        "summary": "List Needs",
         "tags": [
           "me"
         ]
@@ -29962,6 +29716,9 @@
               }
             },
             "description": "Successful Response"
+          },
+          "403": {
+            "description": "Only admins and uploaders read secrets"
           },
           "4XX": {
             "content": {

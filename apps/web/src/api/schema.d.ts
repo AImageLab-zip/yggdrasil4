@@ -195,27 +195,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/admin/maintenance/{window_id}/end": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * End Maintenance
-         * @description End now: a window in progress, or a scheduled one whose start has passed, is done (409
-         *     `status-transition` otherwise). Audited `maintenance.end`.
-         */
-        post: operations["admin_end_maintenance"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/admin/me": {
         parameters: {
             query?: never;
@@ -268,26 +247,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/admin/plugins/removed": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Removed Plugins
-         * @description Removed entries, newest removal first: what the audit chain's `plugin.*` events named.
-         */
-        get: operations["admin_list_removed_plugins"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/admin/plugins/{entry_id}": {
         parameters: {
             query?: never;
@@ -301,8 +260,7 @@ export interface paths {
         /**
          * Remove Plugin
          * @description Remove a disabled entry, its module and its files (409 `plugin-enabled` while it is
-         *     enabled). What it was (package, version, integrity) stays as a removal record, which the
-         *     `plugin.remove` audit event names (`GET …/removed`).
+         *     enabled).
          */
         delete: operations["admin_remove_plugin"];
         options?: never;
@@ -477,7 +435,7 @@ export interface paths {
         };
         /**
          * Get Request
-         * @description One project request, with its history.
+         * @description One project request.
          */
         get: operations["admin_get_request"];
         put?: never;
@@ -1520,20 +1478,20 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/me/maintenance-dismissal": {
+    "/v1/me/needs": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
         /**
-         * Dismiss Maintenance
-         * @description The account dismissed the banner of a maintenance window: it stays hidden on every device
-         *     until shortly before the start (the web app's rule). An account setting: not audited.
+         * List Needs
+         * @description What waits for the caller in each project they are an active member of (but suspended
+         *     ones), each figure where their role allows it.
          */
-        put: operations["me_dismiss_maintenance"];
+        get: operations["me_list_needs"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -4651,11 +4609,6 @@ export interface components {
              */
             id: string;
             /**
-             * Note
-             * @description Shown to users in the banner; empty for none.
-             */
-            note: string;
-            /**
              * Reason
              * @description For operators only; never shown to users.
              */
@@ -4871,6 +4824,11 @@ export interface components {
             open: boolean;
             quotas: components["schemas"]["Quotas"];
             recovery: components["schemas"]["RecoveryState"];
+            /**
+             * @description For an archive of a project that was never active, the status restoring it gives back
+             *     (`shell` or `keyed`).
+             */
+            restoreStatus: components["schemas"]["ProjectStatus"] | null;
             /** @description While suspended, the status that resuming restores. */
             resumeStatus: components["schemas"]["ProjectStatus"] | null;
             /** Slug */
@@ -4948,6 +4906,11 @@ export interface components {
              */
             recentJobs: components["schemas"]["AdminJob"][];
             recovery: components["schemas"]["RecoveryState"];
+            /**
+             * @description For an archive of a project that was never active, the status restoring it gives back
+             *     (`shell` or `keyed`).
+             */
+            restoreStatus: components["schemas"]["ProjectStatus"] | null;
             /** @description While suspended, the status that resuming restores. */
             resumeStatus: components["schemas"]["ProjectStatus"] | null;
             /**
@@ -5795,7 +5758,7 @@ export interface components {
          * AuditAction
          * @enum {string}
          */
-        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.open" | "project.escrow-signer" | "project.demo" | "project.public-tasks" | "join.request" | "join.dismiss" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "project.end-notice" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "patient.migrate" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "series.chain" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "banner.upload" | "banner.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "annotation.undelete" | "annotation.publish" | "annotation.archive" | "annotation.migrate" | "annotation-session.start" | "annotation-session.end" | "annotation-session.discard" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "processor.claim" | "processor.offer" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "snapshot.create" | "snapshot.delete" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.superadmin-grant" | "user.superadmin-revoke" | "user.sessions-revoke" | "user.passkey-remove" | "user.purge" | "user.delete" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw" | "processor-catalog.delete" | "plugin.add" | "plugin.enable" | "plugin.disable" | "plugin.remove" | "instance.terms-notice" | "maintenance.schedule" | "maintenance.reschedule" | "maintenance.cancel" | "maintenance.end" | "maintenance.missed";
+        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.open" | "project.escrow-signer" | "project.demo" | "project.public-tasks" | "join.request" | "join.dismiss" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "project.end-notice" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "patient.migrate" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "series.chain" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "banner.upload" | "banner.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "annotation.undelete" | "annotation.publish" | "annotation.archive" | "annotation.migrate" | "annotation-session.start" | "annotation-session.end" | "annotation-session.discard" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "processor.claim" | "processor.offer" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "snapshot.create" | "snapshot.delete" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.superadmin-grant" | "user.superadmin-revoke" | "user.sessions-revoke" | "user.passkey-remove" | "user.purge" | "user.delete" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw" | "processor-catalog.delete" | "plugin.add" | "plugin.enable" | "plugin.disable" | "plugin.remove" | "instance.terms-notice" | "maintenance.schedule" | "maintenance.reschedule" | "maintenance.cancel";
         /**
          * AuditEventOut
          * @description One audit event, with the hashes that chain it.
@@ -5814,6 +5777,11 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Note
+             * @description Plaintext a superadmin wrote, such as the reason for a status change.
+             */
+            note?: string | null;
             /** Objectid */
             objectId: string | null;
             /**
@@ -6013,6 +5981,11 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Note
+             * @description Plaintext a superadmin wrote, such as the reason for a status change (hashed).
+             */
+            note?: string | null;
             /** Objectid */
             objectId: string | null;
             /**
@@ -7734,11 +7707,6 @@ export interface components {
              */
             institutionName: string | null;
             /**
-             * Operatoremail
-             * @description Where to write to the operator (`YGG_OPERATOR_EMAIL`), or null when unset.
-             */
-            operatorEmail?: string | null;
-            /**
              * Privacyurl
              * @description The privacy notice (`YGG_PRIVACY_URL`, else on the instance's landing site), or null when
              *     it has none.
@@ -8569,15 +8537,6 @@ export interface components {
             /** Type */
             type: string;
         };
-        /** MaintenanceDismissal */
-        MaintenanceDismissal: {
-            /**
-             * Windowid
-             * Format: uuid
-             * @description The window whose banner the account dismisses.
-             */
-            windowId: string;
-        };
         /**
          * MaintenanceNotice
          * @description The open window, as every user sees it.
@@ -8594,11 +8553,6 @@ export interface components {
              */
             id: string;
             /**
-             * Note
-             * @description The operator's public note; empty for none.
-             */
-            note: string;
-            /**
              * Startsat
              * Format: date-time
              */
@@ -8613,7 +8567,7 @@ export interface components {
          * MaintenanceState
          * @enum {string}
          */
-        MaintenanceState: "scheduled" | "in-progress" | "done" | "failed" | "cancelled" | "missed";
+        MaintenanceState: "scheduled" | "in-progress" | "done" | "failed" | "cancelled";
         /** MaintenanceStatus */
         MaintenanceStatus: {
             /**
@@ -8743,11 +8697,6 @@ export interface components {
              * @description The interface and email language the account chose; null: the browser's.
              */
             locale?: ("en" | "it") | null;
-            /**
-             * Maintenancedismissed
-             * @description The maintenance window whose banner the account dismissed (on any device).
-             */
-            maintenanceDismissed?: string | null;
             /**
              * Passkeyrequired
              * @description The session may only register a passkey: a superadmin signed in without one.
@@ -9677,6 +9626,57 @@ export interface components {
              */
             updated: string;
         };
+        /**
+         * ProjectNeeds
+         * @description What waits in one project. A figure the caller's role does not allow is null.
+         */
+        ProjectNeeds: {
+            /**
+             * Awaitingkey
+             * @description People whose keys are set and who wait for an admin's app to share the project key.
+             */
+            awaitingKey?: number | null;
+            /**
+             * Consensus
+             * @description Items (per video frame) whose readers have all submitted and that have no consensus yet.
+             */
+            consensus?: number | null;
+            /**
+             * Consensusitem
+             * @description The first of them, when it is a worklist item (a patient, study or series).
+             */
+            consensusItem?: string | null;
+            /**
+             * Draftitem
+             * @description Where the first of them is, when it is a worklist item.
+             */
+            draftItem?: string | null;
+            /**
+             * Drafts
+             * @description The caller's own drafts of the current manifest's tasks.
+             */
+            drafts?: number | null;
+            /**
+             * Failedjobs
+             * @description Jobs that failed, created at or after `since`.
+             */
+            failedJobs?: number | null;
+            /**
+             * Projectid
+             * Format: uuid
+             */
+            projectId: string;
+            /**
+             * Readyreleases
+             * @description Ready releases nobody downloaded yet that have not expired.
+             */
+            readyReleases?: number | null;
+            /**
+             * Releaseexpires
+             * @description The soonest expiry among them.
+             */
+            releaseExpires?: string | null;
+        };
         /** ProjectOut */
         ProjectOut: {
             /**
@@ -9800,68 +9800,6 @@ export interface components {
             /** Revokedat */
             revokedAt: string | null;
             status: components["schemas"]["ProcessorStatus"];
-        };
-        /** ProjectRequestDetail */
-        ProjectRequestDetail: {
-            /** Annotators */
-            annotators: number;
-            /**
-             * Createdat
-             * Format: date-time
-             */
-            createdAt: string;
-            /** Datavolume */
-            dataVolume: string;
-            /** Duration */
-            duration: string;
-            /** Email */
-            email: string;
-            ethics: components["schemas"]["EthicsStatus"];
-            /** Handledat */
-            handledAt: string | null;
-            /**
-             * Handledby
-             * @description The superadmin who last approved, declined or asked for details.
-             */
-            handledBy: string | null;
-            /**
-             * History
-             * @description Each question, approval and decline, oldest first (the request's `created_at` is when
-             *     it arrived).
-             */
-            history: components["schemas"]["RequestStep"][];
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Institution */
-            institution: string;
-            /** Modalities */
-            modalities: string[];
-            /**
-             * Projectid
-             * @description The shell that approval created (null once that project is deleted).
-             */
-            projectId: string | null;
-            /** Projecttitle */
-            projectTitle: string;
-            /**
-             * Reply
-             * @description The latest message emailed to the requester.
-             */
-            reply: string | null;
-            /** Requestername */
-            requesterName: string;
-            status: components["schemas"]["RequestStatus"];
-            /** Summary */
-            summary: string;
-            support: components["schemas"]["Support"];
-            /**
-             * Updatedat
-             * Format: date-time
-             */
-            updatedAt: string;
         };
         /**
          * ProjectRequestIn
@@ -10150,6 +10088,12 @@ export interface components {
              *     the same transaction: what it removes or redefines may then be in use before.
              */
             migration?: components["schemas"]["Migration"] | null;
+            /**
+             * Note
+             * @description For version 2 or later: the admin's note to the members, quoted in the email that
+             *     tells them of the new version (plaintext, in the email job only; not kept with the manifest).
+             */
+            note?: string | null;
             /** @description The admin's `manifest` record for this version. */
             record: components["schemas"]["SignedRecord"];
         };
@@ -10398,36 +10342,6 @@ export interface components {
             /** @description The next epoch, signed after the removal; required when a member who held keys leaves. */
             rotation?: components["schemas"]["Rotation"] | null;
         };
-        /**
-         * RemovedPlugin
-         * @description A removed catalog entry, as its removal record keeps it.
-         */
-        RemovedPlugin: {
-            /**
-             * Addedat
-             * Format: date-time
-             */
-            addedAt: string;
-            /**
-             * Entryid
-             * Format: uuid
-             * @description The removed entry's ID: the object of its `plugin.*` audit events.
-             */
-            entryId: string;
-            /** Integrity */
-            integrity: string;
-            /** Pluginid */
-            pluginId: string;
-            /**
-             * Removedat
-             * Format: date-time
-             */
-            removedAt: string;
-            /** Removedby */
-            removedBy: string | null;
-            /** Version */
-            version: string;
-        };
         /** Reply */
         Reply: {
             /**
@@ -10437,44 +10351,10 @@ export interface components {
             message: string;
         };
         /**
-         * RequestMessageKind
-         * @enum {string}
-         */
-        RequestMessageKind: "ask" | "approve" | "decline";
-        /**
          * RequestStatus
          * @enum {string}
          */
         RequestStatus: "pending" | "details-requested" | "approved" | "declined";
-        /**
-         * RequestStep
-         * @description One step of a request's history after it arrived.
-         */
-        RequestStep: {
-            /**
-             * Authoremail
-             * @description The superadmin who acted; null once that account is deleted.
-             */
-            authorEmail: string | null;
-            /** Authorid */
-            authorId: string | null;
-            /**
-             * Createdat
-             * Format: date-time
-             */
-            createdAt: string;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            kind: components["schemas"]["RequestMessageKind"];
-            /**
-             * Message
-             * @description What the requester was emailed; null for an approval or a decline without a message.
-             */
-            message: string | null;
-        };
         /** RequestSummary */
         RequestSummary: {
             /**
@@ -10496,11 +10376,6 @@ export interface components {
         RescheduleMaintenance: {
             /** Durationminutes */
             durationMinutes?: number | null;
-            /**
-             * Note
-             * @description The public note; an empty string removes it.
-             */
-            note?: string | null;
             /**
              * Startsat
              * @description A time in the past starts the window now.
@@ -10699,12 +10574,6 @@ export interface components {
         ScheduleMaintenance: {
             /** Durationminutes */
             durationMinutes: number;
-            /**
-             * Note
-             * @description Shown to users in the banner.
-             * @default
-             */
-            note: string;
             /**
              * Reason
              * @description For operators (what the maintenance is for); never shown to users.
@@ -11526,8 +11395,15 @@ export interface components {
         /** StatusChange */
         StatusChange: {
             /**
-             * @description `read-only`, `archived` or `suspended`; `active` for a read-only project; or, for a
-             *     suspended one, the status it had before (`resumeStatus`).
+             * Reason
+             * @description Why, optional: kept in both audit chains (plaintext) and quoted in the admins' email
+             *     on a suspension or an archive.
+             */
+            reason?: string | null;
+            /**
+             * @description `read-only`, `archived` or `suspended`; `active` for a read-only project; for a
+             *     suspended one, the status it had before (`resumeStatus`); for an archive of a project that
+             *     was never active, the status it had (`restoreStatus`: `shell` or `keyed`).
              */
             status: components["schemas"]["ProjectStatus"];
         };
@@ -12729,46 +12605,6 @@ export interface operations {
             };
         };
     };
-    admin_end_maintenance: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                window_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AdminMaintenanceWindow"];
-                };
-            };
-            /** @description Client error */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Server error */
-            "5XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
     admin_get_console_settings: {
         parameters: {
             query?: never;
@@ -12907,44 +12743,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminPluginEntry"];
-                };
-            };
-            /** @description Client error */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Server error */
-            "5XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    admin_list_removed_plugins: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RemovedPlugin"][];
                 };
             };
             /** @description Client error */
@@ -13384,7 +13182,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProjectRequestDetail"];
+                    "application/json": components["schemas"]["ProjectRequestOut"];
                 };
             };
             /** @description Client error */
@@ -13428,7 +13226,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProjectRequestDetail"];
+                    "application/json": components["schemas"]["ProjectRequestOut"];
                 };
             };
             /** @description Client error */
@@ -13472,7 +13270,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProjectRequestDetail"];
+                    "application/json": components["schemas"]["ProjectRequestOut"];
                 };
             };
             /** @description Client error */
@@ -13516,7 +13314,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProjectRequestDetail"];
+                    "application/json": components["schemas"]["ProjectRequestOut"];
                 };
             };
             /** @description Client error */
@@ -15660,25 +15458,26 @@ export interface operations {
             };
         };
     };
-    me_dismiss_maintenance: {
+    me_list_needs: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Failed jobs created at or after this time; default 7 days ago. */
+                since?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MaintenanceDismissal"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
-            204: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ProjectNeeds"][];
+                };
             };
             /** @description Client error */
             "4XX": {
@@ -21345,6 +21144,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["SecretOut"][];
                 };
+            };
+            /** @description Only admins and uploaders read secrets */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Client error */
             "4XX": {

@@ -66,6 +66,7 @@ const messages = defineMessages({
   deleteConfirm: { id: "admin.actions.deleteConfirm", defaultMessage: "Delete project" },
   deleted: { id: "admin.actions.deleted", defaultMessage: "Project deleted." },
   statusChanged: { id: "admin.actions.statusChanged", defaultMessage: "Status changed." },
+  reason: { id: "admin.actions.reason", defaultMessage: "Reason (optional)" },
 });
 
 const confirmLabel = defineMessage<{ slug: string }>({
@@ -115,7 +116,7 @@ const statusCopy = {
       text: {
         id: "admin.actions.archiveDetail",
         defaultMessage:
-          "Stricter than read-only: members can only view and export; settings and members can no longer change either. Members see a notice on the project; nobody is emailed. Make active restores it if it was active before.",
+          "Stricter than read-only: members can only view and export; settings and members can no longer change either. Its admins are emailed, with the reason.",
       },
       confirm: { id: "admin.actions.archiveConfirm", defaultMessage: "Archive" },
     }),
@@ -127,7 +128,8 @@ const statusCopy = {
       title: { id: "admin.actions.suspendTitle", defaultMessage: "Suspend this project?" },
       text: {
         id: "admin.actions.suspendText",
-        defaultMessage: "Nobody can open the project until it is resumed.",
+        defaultMessage:
+          "Nobody can open the project until it is resumed. Its admins are emailed, with the reason.",
       },
       confirm: { id: "admin.actions.suspendConfirm", defaultMessage: "Suspend" },
     }),
@@ -142,6 +144,18 @@ const statusCopy = {
         defaultMessage: "The project returns to:",
       },
       confirm: { id: "admin.actions.resumeConfirm", defaultMessage: "Resume" },
+    }),
+  },
+  restore: {
+    icon: Play,
+    ...defineMessages({
+      button: { id: "admin.actions.restore", defaultMessage: "Restore" },
+      title: { id: "admin.actions.restoreTitle", defaultMessage: "Restore this project?" },
+      text: {
+        id: "admin.actions.restoreText",
+        defaultMessage: "It was never active. It returns to:",
+      },
+      confirm: { id: "admin.actions.restoreConfirm", defaultMessage: "Restore" },
     }),
   },
 } satisfies Record<StatusAction, ActionCopy>;
@@ -211,8 +225,9 @@ function StatusDialog({
   const intl = useIntl();
   const queryClient = useQueryClient();
   const copy = statusCopy[action];
+  const [reason, setReason] = useState("");
   const change = useMutation({
-    mutationFn: () => setStatus(queryClient, project, action),
+    mutationFn: () => setStatus(queryClient, project, action, reason),
     onSuccess: () => {
       toasts.add(
         { title: intl.formatMessage(messages.statusChanged), tone: "ok" },
@@ -235,7 +250,17 @@ function StatusDialog({
         {action === "resume" && project.resumeStatus && (
           <> {intl.formatMessage(statusMessages[project.resumeStatus])}.</>
         )}
+        {action === "restore" && project.restoreStatus && (
+          <> {intl.formatMessage(statusMessages[project.restoreStatus])}.</>
+        )}
       </p>
+      <TextField
+        label={intl.formatMessage(messages.reason)}
+        value={reason}
+        onChange={setReason}
+        maxLength={500}
+        data-guide="console-status-reason"
+      />
       <Failure error={change.error} />
       <Footer close={close}>
         <Button

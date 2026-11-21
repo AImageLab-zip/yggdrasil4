@@ -89,11 +89,14 @@ function holderOf(text: string, holder: Group["holder"], id: string) {
 export function MigrationDialog({
   wizard,
   survey,
+  note,
   close,
   refused,
 }: {
   wizard: WizardState;
   survey: Survey;
+  /** The note to members the new version's email carries. */
+  note?: string;
   close: () => void;
   /**
    * Hands the server's refusal of the manifest to the step, which shows it on its fields; true
@@ -117,7 +120,15 @@ export function MigrationDialog({
         version,
         registry,
       );
-      await publish(queryClient, project.id, wizard.text, version, wizard.encryptText, migration);
+      await publish(
+        queryClient,
+        project.id,
+        wizard.text,
+        version,
+        wizard.encryptText,
+        migration,
+        note,
+      );
     },
     onSuccess: close,
     onError: (error) => {
