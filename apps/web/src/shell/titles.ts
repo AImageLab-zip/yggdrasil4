@@ -8,7 +8,7 @@ export const titles = defineMessages({
   signIn: { id: "title.signIn", defaultMessage: "Sign in" },
   signUp: { id: "title.signUp", defaultMessage: "Try the demo" },
   request: { id: "title.request", defaultMessage: "Request a project" },
-  download: { id: "title.download", defaultMessage: "Export download" },
+  download: { id: "title.download", defaultMessage: "Release download" },
   projects: { id: "title.projects", defaultMessage: "Projects" },
   overview: { id: "title.overview", defaultMessage: "Overview" },
   people: { id: "title.people", defaultMessage: "People" },

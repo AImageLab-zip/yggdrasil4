@@ -38,7 +38,7 @@ const messages = defineMessages({
   keep: { id: "snapshots.list.keep", defaultMessage: "Keep it" },
   confirmDelete: {
     id: "snapshots.list.confirmDelete",
-    defaultMessage: "Delete this snapshot? Existing exports stay.",
+    defaultMessage: "Delete this snapshot? Existing releases stay.",
   },
   unnamed: { id: "snapshots.list.unnamed", defaultMessage: "Unreadable name" },
 });

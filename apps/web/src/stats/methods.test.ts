@@ -94,10 +94,10 @@ describe("the methods paragraph", () => {
       "40 patients, 41 studies and 80 series (9,000 images) from 2 sites; modalities: CT.",
     );
     expect(text).toContain(
-      "Grade was annotated per patient: each item was assigned to 2 annotators, with loads balanced.",
+      "Grade was annotated per patient: each item was assigned to 2 readers, with loads balanced.",
     );
     expect(text).toContain("seeded (seed 7)");
-    expect(text).toContain("2 annotators took part.");
+    expect(text).toContain("2 readers took part.");
     expect(text).toContain("Readings were independent");
     expect(text).toContain("A correction stage followed");
     expect(text).toContain("The consensus of several readings is the majority vote.");
@@ -105,7 +105,7 @@ describe("the methods paragraph", () => {
     expect(text).toContain("AI help was offered on a random 50% of the items (seed 3)");
     expect(text).toContain("(Grade confidence)");
     expect(text).toContain(
-      "Agreement between annotators: Fleiss' kappa 0.50 (95% CI 0.21 to 0.76; 40 items).",
+      "Agreement between readers: Fleiss' kappa 0.50 (95% CI 0.21 to 0.76; 40 items).",
     );
     expect(text).toContain("95% percentile bootstrap intervals");
     expect(text).toContain("Yggdrasil by AImageLab");
@@ -129,9 +129,9 @@ describe("the methods paragraph", () => {
     });
     expect(text).toContain("computed on October 26, 2026 from the annotations as they stood");
     expect(text).toContain("filters");
-    expect(text).toContain("the first 2 annotators to open an item read it");
+    expect(text).toContain("the first 2 readers to open an item read it");
     // Three items: no figure printed as a result.
-    expect(text).toContain("Agreement between annotators was not estimated (3 items).");
+    expect(text).toContain("Agreement between readers was not estimated (3 items).");
     expect(text).not.toContain("Fleiss' kappa 0.50");
     expect(text).not.toContain("seed");
     expect(text).not.toContain("bootstrap");
@@ -202,9 +202,9 @@ describe("the dataset card", () => {
       Date.UTC(2026, 9, 26),
     );
     expect(card).toContain(
-      "## Annotation effort\n\n| Task | Item visits | Annotators | Median active time per visit | Edits | Mask strokes |\n| --- | ---: | ---: | ---: | ---: | ---: |\n| Grade | 12 | 2 | 1.5 min | 30 | 0 |\n| Liver \\| mask | 3 | 1 |  | 0 | 41 |",
+      "## Annotation effort\n\n| Task | Item visits | Readers | Median active time per visit | Edits | Mask strokes |\n| --- | ---: | ---: | ---: | ---: | ---: |\n| Grade | 12 | 2 | 1.5 min | 30 | 0 |\n| Liver \\| mask | 3 | 1 |  | 0 | 41 |",
     );
     // The paragraph still says it in one sentence.
-    expect(card).toContain("12 item visits by 2 annotators");
+    expect(card).toContain("12 item visits by 2 readers");
   });
 });

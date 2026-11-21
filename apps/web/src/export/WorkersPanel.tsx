@@ -89,11 +89,11 @@ const messages = defineMessages({
   },
   revokeText: {
     id: "export.workers.revokeText",
-    defaultMessage: "Stops now and cancels unfinished exports. Final.",
+    defaultMessage: "Stops now and cancels unfinished releases. Final.",
   },
   removeText: {
     id: "export.workers.removeText",
-    defaultMessage: "Removes and revokes it. Finished exports stay.",
+    defaultMessage: "Removes and revokes it. Finished releases stay.",
   },
   loading: { id: "export.workers.loading", defaultMessage: "Loading…" },
   bundledTitle: {
@@ -135,7 +135,7 @@ const messages = defineMessages({
   },
   recordEntry: { id: "export.register.recordEntry", defaultMessage: "Entry" },
   recordAccess: { id: "export.register.recordAccess", defaultMessage: "Access" },
-  perJob: { id: "export.register.perJob", defaultMessage: "Per export" },
+  perJob: { id: "export.register.perJob", defaultMessage: "Per release" },
   recordDescriptor: {
     id: "export.register.recordDescriptor",
     defaultMessage: "Descriptor SHA-256",

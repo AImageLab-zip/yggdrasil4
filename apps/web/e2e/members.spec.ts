@@ -32,11 +32,14 @@ async function openMembers(page: Page, project: FreshProject): Promise<void> {
   await page.getByRole("link", { name: project.title }).click();
   await page.locator('[data-guide="project-members"]').click();
   await expect(page.getByRole("heading", { name: "People", level: 1 })).toBeVisible();
-  await expect(page.getByRole("grid", { name: "Project members" })).toBeVisible();
+  await expect(page.getByRole("grid", { name: "People in the project" })).toBeVisible();
 }
 
 const memberRow = (page: Page, email: string) =>
-  page.getByRole("grid", { name: "Project members" }).getByRole("row").filter({ hasText: email });
+  page
+    .getByRole("grid", { name: "People in the project" })
+    .getByRole("row")
+    .filter({ hasText: email });
 
 /**
  * Proof that a member holds the key: the app decrypts the project's protocol on the overview
@@ -308,7 +311,7 @@ test("a removal rotates the key; the others still decrypt", async ({ browser }) 
     .getByRole("button", { name: /^Actions for/ })
     .click();
   await admin.getByRole("menuitem", { name: "Remove" }).click();
-  const dialog = admin.getByRole("alertdialog", { name: "Remove member" });
+  const dialog = admin.getByRole("alertdialog", { name: "Remove from project" });
   await expectNoViolations(admin);
   await dialog.getByRole("button", { name: "Remove" }).click();
   await expect(dialog).toBeHidden();

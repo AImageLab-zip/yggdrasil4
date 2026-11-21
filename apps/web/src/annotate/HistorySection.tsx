@@ -48,7 +48,7 @@ const messages = defineMessages({
   loading: { id: "history.loading", defaultMessage: "Loading the history…" },
   empty: { id: "history.empty", defaultMessage: "No sessions yet" },
   you: { id: "history.you", defaultMessage: "You" },
-  someone: { id: "history.someone", defaultMessage: "Another member" },
+  someone: { id: "history.someone", defaultMessage: "Someone else" },
   open: { id: "history.open", defaultMessage: "In progress" },
   idle: { id: "history.idle", defaultMessage: "Idle" },
   idleHint: {

@@ -66,7 +66,7 @@ const messages = defineMessages({
 
 const knownAnswersMessage = defineMessage<{ tasks: string }>({
   id: "annotate.knownAnswers",
-  defaultMessage: "Known answers for {tasks}: hidden from annotators, used as reference.",
+  defaultMessage: "Known answers for {tasks}: hidden from readers, used as reference.",
 });
 
 /** Manifest text as shown here: opened names, or a placeholder for one that could not be opened. */

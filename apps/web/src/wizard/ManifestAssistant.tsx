@@ -88,7 +88,7 @@ const messages = defineMessages({
   guidelinesIntro: {
     id: "wizard.assistant.guidelinesIntro",
     defaultMessage:
-      "The assistant drafts a guideline for each task, option, level and label that has none, from the draft. Guidelines you wrote stay as they are. Check every text before using them: annotators follow them.",
+      "The assistant drafts a guideline for each task, option, level and label that has none, from the draft. Guidelines you wrote stay as they are. Check every text before using them: readers follow them.",
   },
   translateIntro: {
     id: "wizard.assistant.translateIntro",

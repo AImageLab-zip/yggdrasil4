@@ -18,9 +18,12 @@ function problem(status: number, slug: string, detail: string): ApiError {
 describe("errorMessage", () => {
   it("names expected refusals in the app's words, not as failures", () => {
     for (const [slug, text] of [
-      ["already-member", "Already a member or invited."],
+      ["already-member", "Already in the project or invited."],
       ["site-name-taken", "Another site has this name."],
-      ["member-quota", "The project has no seat left. Ask the operator to raise its member limit."],
+      [
+        "member-quota",
+        "The project has no seat left. Ask the operator to raise its limit of people.",
+      ],
     ] as const) {
       const message = errorMessage(intl, problem(409, slug, "Server text in English."));
       expect(message).toBe(text);

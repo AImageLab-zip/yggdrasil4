@@ -74,7 +74,7 @@ const messages = defineMessages({
   },
   heroRelease: {
     id: "request.hero.release",
-    defaultMessage: "Exports and frozen dataset snapshots",
+    defaultMessage: "Releases and frozen dataset snapshots",
   },
   nextTitle: { id: "request.next.title", defaultMessage: "What happens next" },
   nextVerify: { id: "request.next.verify", defaultMessage: "Confirm your email" },
@@ -95,7 +95,7 @@ const messages = defineMessages({
   nextSetUp: { id: "request.next.setUp", defaultMessage: "You set it up" },
   nextSetUpText: {
     id: "request.next.setUpText",
-    defaultMessage: "Tasks, sites, structure and members.",
+    defaultMessage: "Tasks, sites, structure and people.",
   },
   member: { id: "request.member", defaultMessage: "Joining an existing project?" },
   memberText: {
@@ -133,7 +133,7 @@ const messages = defineMessages({
     id: "request.dataVolumeHelp",
     defaultMessage: "e.g. 300 patients, ~200 GB",
   },
-  annotators: { id: "request.annotators", defaultMessage: "Number of annotators" },
+  annotators: { id: "request.annotators", defaultMessage: "Number of readers" },
   annotatorsHelp: { id: "request.annotatorsHelp", defaultMessage: "A whole number, at least 1." },
   ethics: { id: "request.ethics", defaultMessage: "Ethics approval" },
   ethicsApproved: { id: "request.ethics.approved", defaultMessage: "Approved" },

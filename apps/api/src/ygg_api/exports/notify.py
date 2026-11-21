@@ -25,18 +25,18 @@ TEXTS = catalog(
     "export-ready",
     {
         "en": {
-            "subject": "Export ready in {title}",
-            "ready": "The export you started in the Yggdrasil project “{title}” is ready.",
-            "copy": "Copy its download link on the project's Export page:",
+            "subject": "Release ready in {title}",
+            "ready": "The release you started in the Yggdrasil project “{title}” is ready.",
+            "copy": "Copy its download link on the project's Releases page:",
             "deleted": "The archive is deleted on {expires}.",
-            "button": "Open the Export page",
+            "button": "Open Releases",
         },
         "it": {
-            "subject": "Esportazione pronta in {title}",
-            "ready": "L'esportazione che hai avviato nel progetto Yggdrasil “{title}” è pronta.",
-            "copy": "Copia il suo link di download nella pagina Esportazione del progetto:",
+            "subject": "Rilascio pronto in {title}",
+            "ready": "Il rilascio che hai avviato nel progetto Yggdrasil “{title}” è pronto.",
+            "copy": "Copia il suo collegamento di scaricamento nella pagina Rilasci del progetto:",
             "deleted": "L'archivio viene eliminato il {expires}.",
-            "button": "Apri la pagina Esportazione",
+            "button": "Apri Rilasci",
         },
     },
 )
@@ -62,7 +62,7 @@ async def send_ready_email(export_id: str) -> None:
     settings = get_settings()
     locale = pick(chosen, settings.default_locale)
     texts = TEXTS[locale]
-    page = f"{settings.web_origins[0].rstrip('/')}/projects/{export.project_id}/export"
+    page = f"{settings.web_origins[0].rstrip('/')}/projects/{export.project_id}/releases"
     expires = format_datetime(export.expires_at, locale) if export.expires_at else ""
     title = " ".join(title.split())  # No line breaks in headers.
     ready = texts["ready"].format(title=title)

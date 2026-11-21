@@ -127,7 +127,7 @@ test("the statistics page shows the agreement of two annotators", async ({ page 
 
   // Agreement between annotators: Fleiss' kappa 0.33 over 3 items, at a glance.
   await openTab(page, "agreement");
-  const summary = page.getByRole("grid", { name: "Agreement between annotators" });
+  const summary = page.getByRole("grid", { name: "Agreement between readers" });
   await expect(summary.getByRole("row", { name: /Grade/ })).toContainText("Fleiss' kappa");
   await expect(summary.getByRole("row", { name: /Grade/ })).toContainText("0.33");
 
@@ -208,7 +208,7 @@ test("the methods paragraph, on the annotations or on a sealed snapshot", async 
   await signInWithOtp(page, project.admin.email);
   await unlockWithDeviceKey(page, project.admin.device);
   const statistics = `/projects/${project.id}/statistics`;
-  const summary = page.getByRole("grid", { name: "Agreement between annotators" });
+  const summary = page.getByRole("grid", { name: "Agreement between readers" });
   const methods = page.locator('[data-guide="stats-methods-text"]');
 
   await test.step("the paragraph states the design and the agreement", async () => {
@@ -224,9 +224,7 @@ test("the methods paragraph, on the annotations or on a sealed snapshot", async 
     await expect(methods).toContainText("2 annotators took part.");
     await expect(methods).toContainText("Readings were independent");
     // Three items: too few to report the kappa as a result.
-    await expect(methods).toContainText(
-      "Agreement between annotators was not estimated (3 items).",
-    );
+    await expect(methods).toContainText("Agreement between readers was not estimated (3 items).");
     await expect(page.locator('[data-guide="stats-card"]')).toBeVisible();
     await expectNoViolations(page);
   });

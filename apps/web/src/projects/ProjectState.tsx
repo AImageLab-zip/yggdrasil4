@@ -11,7 +11,7 @@ const messages = defineMessages({
   missing: {
     id: "projectState.missing",
     defaultMessage:
-      "It does not exist, or you are not a member. Ask a project admin for an invitation.",
+      "It does not exist, or you are not in it. Ask a project admin for an invitation.",
   },
   restricted: {
     id: "projectState.restricted",

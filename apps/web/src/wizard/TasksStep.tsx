@@ -108,12 +108,12 @@ const messages = defineMessages({
   assignment: { id: "wizard.tasks.assignment", defaultMessage: "Who annotates" },
   assignmentText: {
     id: "wizard.tasks.assignmentText",
-    defaultMessage: "Chosen on the Members page after publishing.",
+    defaultMessage: "Chosen on the People page after publishing.",
   },
   split: { id: "wizard.tasks.split", defaultMessage: "Split items" },
   splitText: {
     id: "wizard.tasks.splitText",
-    defaultMessage: "Fixed by the seed; previewed in Members.",
+    defaultMessage: "Fixed by the seed; previewed in People.",
   },
   overlap: { id: "wizard.tasks.overlap", defaultMessage: "Items read twice (%)" },
   seed: { id: "wizard.tasks.seed", defaultMessage: "Seed" },
@@ -133,7 +133,7 @@ const messages = defineMessages({
   },
   autoAccept: {
     id: "wizard.tasks.autoAccept",
-    defaultMessage: "Take processor outputs as answers, without a member correcting them",
+    defaultMessage: "Take processor outputs as answers, without a reader correcting them",
   },
   correction: {
     id: "wizard.tasks.correction",
@@ -150,7 +150,7 @@ const messages = defineMessages({
   },
   knownAnswers: {
     id: "wizard.tasks.knownAnswers",
-    defaultMessage: "Known answers (admins' reference, hidden from annotators)",
+    defaultMessage: "Known answers (admins' reference, hidden from readers)",
   },
   randomAssist: {
     id: "wizard.tasks.randomAssist",
@@ -232,7 +232,7 @@ const levelMessages: Readonly<Record<TaskLevel, MessageDescriptor>> = defineMess
 
 const assignmentMessages = defineMessages({
   open: { id: "wizard.tasks.assignment.open", defaultMessage: "Any annotator" },
-  assigned: { id: "wizard.tasks.assignment.assigned", defaultMessage: "Assigned members" },
+  assigned: { id: "wizard.tasks.assignment.assigned", defaultMessage: "Assigned people" },
 });
 
 const splitMessages = defineMessages({

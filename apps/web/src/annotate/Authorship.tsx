@@ -24,7 +24,7 @@ const messages = defineMessages({
   },
   excluded: {
     id: "authorship.excluded",
-    defaultMessage: "Excluded from consensus and exports.",
+    defaultMessage: "Excluded from consensus and releases.",
   },
   published: { id: "authorship.published", defaultMessage: "Published by the project" },
   publishedText: {

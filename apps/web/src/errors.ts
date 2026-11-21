@@ -167,16 +167,16 @@ const messages = defineMessages({
   },
   alreadyMember: {
     id: "errors.alreadyMember",
-    defaultMessage: "Already a member or invited.",
+    defaultMessage: "Already in the project or invited.",
   },
   memberQuota: {
     id: "errors.memberQuota",
-    defaultMessage: "The project has no seat left. Ask the operator to raise its member limit.",
+    defaultMessage: "The project has no seat left. Ask the operator to raise its limit of people.",
   },
   siteNameTaken: { id: "errors.siteNameTaken", defaultMessage: "Another site has this name." },
   siteInUse: {
     id: "errors.siteInUse",
-    defaultMessage: "Members or data still refer to this site.",
+    defaultMessage: "People or data still refer to this site.",
   },
 });
 

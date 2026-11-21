@@ -13,10 +13,10 @@ import { needsSetup } from "./home.ts";
 import { ProjectUnavailable, projectUnavailable } from "./ProjectState.tsx";
 
 const messages = defineMessages({
-  title: { id: "setupFirst.title", defaultMessage: "Finish setup first" },
+  title: { id: "setupFirst.title", defaultMessage: "Set the project up first" },
   admin: {
     id: "setupFirst.adminText",
-    defaultMessage: "This page opens once the setup is finished. What is left:",
+    defaultMessage: "This page opens once the project is set up. What is left:",
   },
   member: {
     id: "setupFirst.member",
@@ -31,20 +31,23 @@ const messages = defineMessages({
 const pageTitles = defineMessages({
   workspace: {
     id: "setupFirst.page.workspace",
-    defaultMessage: "The workspace opens once setup is finished",
+    defaultMessage: "The workspace opens once the project is set up",
   },
-  upload: { id: "setupFirst.page.upload", defaultMessage: "Upload opens once setup is finished" },
+  upload: {
+    id: "setupFirst.page.upload",
+    defaultMessage: "Upload opens once the project is set up",
+  },
   statistics: {
     id: "setupFirst.page.statistics",
-    defaultMessage: "Statistics open once setup is finished",
+    defaultMessage: "Statistics open once the project is set up",
   },
   processors: {
     id: "setupFirst.page.processors",
-    defaultMessage: "Processors open once setup is finished",
+    defaultMessage: "Processors open once the project is set up",
   },
   releases: {
     id: "setupFirst.page.releases",
-    defaultMessage: "Releases open once setup is finished",
+    defaultMessage: "Releases open once the project is set up",
   },
 });
 

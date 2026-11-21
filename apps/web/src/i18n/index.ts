@@ -50,6 +50,13 @@ export function loadCatalog(locale: Locale): Promise<void> {
 export const locale: Locale = "en";
 export const messages: Record<string, string> = en;
 
+/**
+ * The locale each interface language formats dates, times and numbers in (owner, 21 Nov 2026):
+ * British English ("19 Nov 2026, 12:41"), as the catalog's spelling is, and Italian of Italy.
+ * React Intl and React Aria take it, so every date follows the interface language.
+ */
+export const FORMAT_LOCALES: Record<Locale, string> = { en: "en-GB", it: "it-IT" };
+
 /** Each language's name in itself, for the switch. */
 export const LOCALE_NAMES: Record<Locale, string> = { en: "English", it: "Italiano" };
 

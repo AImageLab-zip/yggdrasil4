@@ -59,7 +59,7 @@ const messages = defineMessages({
   title: { id: "assignments.title", defaultMessage: "Task assignments" },
   intro: {
     id: "assignments.intro",
-    defaultMessage: "Only assigned members annotate these tasks.",
+    defaultMessage: "Only the people assigned annotate these tasks.",
   },
   noAnnotators: {
     id: "assignments.noAnnotators",
@@ -70,7 +70,7 @@ const messages = defineMessages({
 
 const splitTitle = defineMessage({
   id: "assignments.splitTitle",
-  defaultMessage: "Items per annotator",
+  defaultMessage: "Items per reader",
 });
 
 const loadMessage = defineMessage<{ name: string; items: number; done: number }>({

@@ -136,7 +136,7 @@ const messages = defineMessages({
   },
   notSetUp: {
     id: "upload.notSetUp",
-    defaultMessage: "Setup is not finished: no version is published yet.",
+    defaultMessage: "Not set up yet: no version is published.",
   },
   notSetUpAdmin: {
     id: "upload.notSetUpAdmin",
@@ -146,7 +146,7 @@ const messages = defineMessages({
     id: "upload.notSetUpMember",
     defaultMessage: "A project admin publishes it; then you can upload.",
   },
-  finishSetup: { id: "upload.finishSetup", defaultMessage: "Finish setup" },
+  finishSetup: { id: "upload.finishSetup", defaultMessage: "Finish setting up" },
   openProject: { id: "upload.openProject", defaultMessage: "Open the project" },
   intro: {
     id: "upload.intro",

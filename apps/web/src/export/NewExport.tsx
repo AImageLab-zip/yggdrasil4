@@ -215,7 +215,7 @@ const messages = defineMessages({
   licence: { id: "export.new.licence", defaultMessage: "Licence" },
   licenceSpdx: { id: "export.new.licenceSpdx", defaultMessage: "SPDX identifier" },
   licenceUrl: { id: "export.new.licenceUrl", defaultMessage: "Licence URL" },
-  summary: { id: "export.new.summary", defaultMessage: "What the export takes" },
+  summary: { id: "export.new.summary", defaultMessage: "What the release takes" },
   quota: {
     id: "export.new.quota",
     defaultMessage: "Counts against storage quota until deleted.",
@@ -224,7 +224,7 @@ const messages = defineMessages({
     id: "export.new.countingAnnotations",
     defaultMessage: "Counting annotations…",
   },
-  disclosure: { id: "export.new.disclosure", defaultMessage: "Who can read this export" },
+  disclosure: { id: "export.new.disclosure", defaultMessage: "Who can read this release" },
   decryptsBundled: {
     id: "export.disclosure.bundled",
     defaultMessage:
@@ -242,7 +242,7 @@ const messages = defineMessages({
     id: "export.new.unverified",
     defaultMessage: "Worker descriptor not verified.",
   },
-  working: { id: "export.new.working", defaultMessage: "Creating the export…" },
+  working: { id: "export.new.working", defaultMessage: "Creating the release…" },
   startedTitle: { id: "export.new.startedTitle", defaultMessage: "Release started" },
   startedText: {
     id: "export.new.startedText",
@@ -251,7 +251,7 @@ const messages = defineMessages({
   another: { id: "export.new.another", defaultMessage: "Start another release" },
   interrupted: {
     id: "export.new.interrupted",
-    defaultMessage: "An export was interrupted. Resume or delete it.",
+    defaultMessage: "A release was interrupted. Resume or delete it.",
   },
   resume: { id: "export.new.resume", defaultMessage: "Resume" },
   draftMismatch: {
@@ -314,7 +314,7 @@ const phaseMessages = defineMessages({
   draft: { id: "export.phase.draft", defaultMessage: "Sealing the parameters" },
   inputs: { id: "export.phase.inputs", defaultMessage: "Granting keys" },
   link: { id: "export.phase.link", defaultMessage: "Making the link" },
-  start: { id: "export.phase.start", defaultMessage: "Starting the export" },
+  start: { id: "export.phase.start", defaultMessage: "Starting the release" },
 });
 const studyName = defineMessage<{ ordinal: number }>({
   id: "export.new.studyOrdinal",

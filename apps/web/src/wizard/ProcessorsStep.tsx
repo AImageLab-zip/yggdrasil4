@@ -70,7 +70,7 @@ const messages = defineMessages({
   trigger: { id: "wizard.processors.trigger", defaultMessage: "Trigger" },
   manual: {
     id: "wizard.processors.manual",
-    defaultMessage: "Manual: members run it on a selection",
+    defaultMessage: "Manual: someone runs it on a selection",
   },
   onUpload: {
     id: "wizard.processors.onUpload",

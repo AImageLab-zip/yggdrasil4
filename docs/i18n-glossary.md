@@ -1,6 +1,25 @@
-# Italian glossary
+# Glossary
 
 The Italian UI (`apps/web/src/i18n/it.json`), the emails (`ygg_api.i18n.catalog`) and the landing site (`apps/landing/src/i18n.ts`, `src/content/docs/it/`) follow this list, so they all use the same words. Voice: short, literal, technical, as in English. The reader is addressed with the informal *tu* (imperative for buttons: *Accedi*, *Carica*, *Annulla*), as in current Italian software; sentences stay impersonal where English is impersonal. Product and format names stay as they are (Yggdrasil, DICOM, NIfTI, YGG1, PRF, WebAuthn, OpenTelemetry).
+
+## One word per thing (owner, 21 Nov 2026)
+
+Both languages use these words, and no synonym, in UI text:
+
+| Thing | English | Italiano | Not |
+| --- | --- | --- | --- |
+| Everyone with access to a project, and its page | People | Persone | members, users (the Console's *Users* are accounts) |
+| A project's configuration, first time and later | Settings; the first time is "Set up the project" | Impostazioni; "Imposta il progetto" | setup (noun), configurazione |
+| What an export produces (an archive behind a link) | Release | Rilascio | export (noun); *export* is the action and the *export worker* |
+| A person who reads an item for a task | Reader | Lettore | annotator, which is the role only |
+
+## Loanwords and dates
+
+Italian translates English loanwords (owner, 21 Nov 2026), except DICOM and imaging terms (slice, frame, volume, MIP, window/level, Trigger, Hanging protocol, worklist) and these established IT words: file, server, browser, email, account, plugin, manifest, console, web, video, audio, password. Key names follow the Italian keyboard (*Invio*, *Maiusc*, *Canc*, *Fine*, *Pag su*, *Pag giù*; Home, Backspace, Tab, Esc, Ctrl and Alt as printed).
+
+Dates and times follow the interface language: en-GB for English ("19 Nov 2026, 12:41"), it-IT for Italian ("19 nov 2026, 12:41"). The app formats every date through the locale (`FORMAT_LOCALES` in `apps/web/src/i18n/index.ts`, `formatDateTime` and `<DateTime>`), never with a hard-coded pattern; emails do the same (`ygg_api.i18n.format_date`).
+
+## Italian terms
 
 | English | Italiano | Note |
 | --- | --- | --- |
@@ -8,7 +27,7 @@ The Italian UI (`apps/web/src/i18n/it.json`), the emails (`ygg_api.i18n.catalog`
 | admin, project admin | amministratore, amministratore del progetto | role name |
 | AI help (randomised) | aiuto dell’IA (casuale) | smart segment and processors' answers together |
 | annotation | annotazione | |
-| annotator, reader | annotatore, lettore | *reader* as in multi-reader studies |
+| annotator (role), reader | annotatore, lettore | the role is *annotatore*; a person reading items for a task is a *lettore* |
 | archive (verb / noun) | archiviare / archivio | |
 | assignment | assegnazione | |
 | audit log | registro di audit | |
@@ -21,19 +40,19 @@ The Italian UI (`apps/web/src/i18n/it.json`), the emails (`ygg_api.i18n.catalog`
 | de-identify, de-identification | de-identificare, de-identificazione | not *anonimizzare* |
 | device, your devices; remember / forget this browser | dispositivo, i tuoi dispositivi; ricorda / dimentica questo browser | a trusted device in the code; *dispositivo attendibile* is no longer shown |
 | draft, device draft | bozza, bozza sul dispositivo | |
-| export (noun / verb), export worker | esportazione / esportare, worker di esportazione | |
-| guide, tour, walkthrough | guida, tour, percorso guidato | |
+| export (verb), export worker, release | esportare, esecutore di esportazione, rilascio | what an export produces is a *rilascio* |
+| guide, tour, walkthrough | guida, visita guidata, percorso guidato | |
 | hidden repeat item | elemento ripetuto nascosto | an item shown again to the same reader for a second reading (spec §6) |
 | invitation | invito | |
-| job | job | m., invariable |
-| keyboard keys | printed English names (Shift, Ctrl, Alt, Esc, Tab, Enter, Delete, Page Up) | the space bar is *Spazio* |
+| job | elaborazione | f. |
+| keyboard keys | Invio, Maiusc, Canc, Fine, Pag su, Pag giù; Home, Backspace, Tab, Esc, Ctrl, Alt | the space bar is *Spazio* |
 | known answer (gold item) | risposta nota | an admin's reference answer (spec §6) |
 | operator (of the installation) | gestore | a processor's operator: *operatore* |
 | region grow | Accresci | *Accresci regione* for the task mode; its *tolerance* is *tolleranza*, its 3D reach *portata in 3D* |
 | value range (brush, region grow), pick a value | intervallo di valori, prendere un valore dall’immagine | the pick button is a *contagocce* |
 | region tasks | attività per regione | |
 | site (multi-centre) | centro | |
-| slide (pathology) | vetrino | *tile* stays *tile* |
+| slide (pathology), tile | vetrino, riquadro | |
 | timepoint, baseline | punto temporale, basale | |
 | viewer (project role) | osservatore | the image viewer is *visualizzatore* |
 | CT, MR(I) | TC, RM | Italian clinical abbreviations |
@@ -42,7 +61,7 @@ The Italian UI (`apps/web/src/i18n/it.json`), the emails (`ygg_api.i18n.catalog`
 | Lock / Unlock (keys) | Blocca / Sblocca | |
 | manifest | manifest | m., invariable: *il manifest* |
 | measurement | misura | |
-| member | membro | |
+| member, people | persona, persone | the People page is *Persone* |
 | modality | modalità | |
 | passkey | passkey | f., invariable: *la passkey* |
 | patient, pseudonym | paziente, pseudonimo | |
@@ -57,12 +76,12 @@ The Italian UI (`apps/web/src/i18n/it.json`), the emails (`ygg_api.i18n.catalog`
 | safety code | numeri da confrontare | shown as "numbers to compare"; see the plain terms below |
 | series, study | serie, studio | |
 | session | sessione | |
-| setup (wizard) | configurazione | *procedura guidata* for wizard |
+| settings, set up (a project) | impostazioni, impostare | *procedura guidata* for wizard |
 | sign in / sign out | accedi / esci; accesso | |
 | signature, sign (a change) | firma, firmare | Console and processor operators only; members see *autore verificato / non verificato* |
 | slice | slice | f., as in Italian radiology software |
 | smart segment | segmentazione intelligente | the interactive segmentation tool (SAM, nnInteractive, …); not "AI assist" |
-| snapshot | snapshot | m., invariable |
+| snapshot | istantanea | f. |
 | statistics | statistiche | |
 | submit, submitted | invia, inviata/o | the spec §6 status change |
 | superadmin | superamministratore | |
@@ -74,6 +93,18 @@ The Italian UI (`apps/web/src/i18n/it.json`), the emails (`ygg_api.i18n.catalog`
 | worklist | worklist | f., term of art in Italian PACS |
 | workspace | area di lavoro | |
 | zero-knowledge | zero-knowledge | |
+| dataset | insieme di dati, dati | |
+| link, download | collegamento, scaricamento / scaricare | |
+| layout | disposizione | |
+| output, input | risultato, dato in ingresso | |
+| pipeline | flusso | |
+| zoom | ingrandimento | |
+| banner (project image) | copertina | |
+| badge | contrassegno | |
+| log (process log aside) | registro | |
+| online / offline | in linea, connesso / non in linea | |
+| slug | identificativo | |
+| mesh | maglia | |
 
 ## Plain terms for keys
 
@@ -99,4 +130,4 @@ Members and project admins never need to learn what a key, slot, safety code, id
 | Log alert | This browser stopped trusting this project; Confirm with an admin | Questo browser non si fida più di questo progetto; Conferma con un admin |
 | An answer's signature | Author not verified | Autore non verificato |
 
-Keyboard keys keep their printed English names; the space bar is *Spazio*. The English version of a legal text prevails over its Italian translation.
+The English version of a legal text prevails over its Italian translation.
