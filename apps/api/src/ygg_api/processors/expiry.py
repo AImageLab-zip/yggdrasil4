@@ -2,7 +2,8 @@
 
 Export leases expire in the same task (``exports.expiry.expire_leases``), and so do interactive
 sessions: a session's expired lease cancels it, since it cannot resume, and a queued
-session whose member has been away for the idle time is cancelled.
+session whose member has been away for the idle time is cancelled. Expired pairing codes
+(``processors.pairings``) are deleted there too.
 
 A processor that stops sending heartbeats loses its lease once ``lease_expires_at`` passes (its
 calls answer `lease-lost` from then on); this task then requeues the job for the next claim. The
@@ -17,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit, jobs
 from ygg_api.exports import expiry as exports_expiry
+from ygg_api.processors import pairings
 from ygg_api.processors.models import LEASED, Job, JobStatus
 from ygg_api.settings import get_settings
 
@@ -104,6 +106,7 @@ async def expire_leases_task(timestamp: int) -> None:
         requeued, expired = await expire_leases(db)
         idle = await cancel_idle_sessions(db, get_settings().session_idle_seconds)
         exports_requeued, exports_failed = await exports_expiry.expire_leases(db)
+        await pairings.purge_expired(db)
         await db.commit()
     if requeued or expired:
         logger.info("Leases expired", extra={"requeued": requeued, "expired": expired})

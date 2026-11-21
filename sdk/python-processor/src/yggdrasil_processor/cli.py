@@ -4,6 +4,7 @@ Settings come from flags or ``YGG_PROCESSOR_*`` environment variables; the token
 environment (``YGG_PROCESSOR_TOKEN``) or a file (``--token-file``), so it stays out of process
 listings.
 
+    ygg-processor pair ABCD-2345 --url https://ygg.example.org --descriptor descriptor.json
     ygg-processor keygen --keys processor-keys.json
     ygg-processor public-keys --keys processor-keys.json
     ygg-processor check --url https://ygg.example.org --processor <id> --root <root> …
@@ -15,6 +16,11 @@ instead of running jobs with a function.
 
 ``--root`` is the project's root (``YGG_PROCESSOR_ROOT``), the trust anchor the registration
 dialog shows; ``--tofu`` instead trusts the log on first use, which a server could exploit.
+
+``pair`` registers a processor that another institution runs with the code a project admin
+reads out (``yggdrasil_processor.pairing``): it makes the keys if the keys file does not exist,
+sends them with the descriptor, waits for the admin, checks the project's log against the root it
+receives, keeps the token in ``<keys>.token`` and prints the ``run`` settings.
 
 ``--claim`` (``YGG_PROCESSOR_CLAIM=1``) runs a processor an installation offers in its catalog:
 no registration ID, token or root, but every registration that names its keys, collected with
@@ -33,9 +39,11 @@ import json
 import logging
 import os
 import signal
+import stat
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any, cast
 
@@ -45,6 +53,7 @@ from . import __version__
 from .claiming import Claimer, Registration
 from .client import ApiError
 from .keys import KeyFileError, ProcessorKeys
+from .pairing import Paired, Pairing, pair, problem_hint
 from .runner import MAX_JOBS, MAX_TRANSFERS, ProcessorFunction, Runner
 from .session import SessionHandler
 from .trust import TrustError, parse_root
@@ -367,6 +376,146 @@ async def _run(
     return 0
 
 
+def write_token(path: Path, token: str) -> None:
+    """Writes a token, readable and writable by the owner only, replacing the file."""
+    partial = path.with_name(path.name + ".partial")
+    fd = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, stat.S_IRUSR | stat.S_IWUSR)
+    with os.fdopen(fd, "w", encoding="utf-8") as out:
+        out.write(token + "\n")
+    partial.replace(path)
+
+
+Verify = Callable[[Config, httpx2.AsyncClient], Awaitable[None]]
+
+
+def run_pairing(
+    args: argparse.Namespace,
+    env: dict[str, str],
+    *,
+    prefix: str,
+    kind: str,
+    program: str,
+    descriptor: Path,
+    verify: Verify,
+    run_hint: str,
+) -> int:
+    """``pair``: enter the admin's code, wait for the registration, check the project's log
+    against the root it hands over, keep the token and print the settings ``run`` needs."""
+
+    def setting(name: str, variable: str | None = None) -> str | None:
+        value = getattr(args, name, None)
+        if value is not None:
+            return str(value)
+        return env.get(prefix + (variable or name.upper()))
+
+    url = (setting("url") or "").rstrip("/")
+    if not url:
+        raise ConfigError(f"the API URL is missing (--url or {prefix}URL)")
+    keys_path = Path(setting("keys") or "processor-keys.json")
+    if keys_path.exists():
+        keys = ProcessorKeys.load(keys_path)
+    else:
+        keys = ProcessorKeys.generate()
+        keys.save(keys_path)
+        print(f"Made new keys in {keys_path}; keep that file private.", file=sys.stderr)
+    descriptor_path = Path(setting("descriptor") or descriptor)
+    try:
+        descriptor_bytes = descriptor_path.read_bytes()
+    except OSError as error:
+        raise ConfigError(f"cannot read {descriptor_path}: {error.strerror}") from None
+    try:
+        json.loads(descriptor_bytes)
+    except ValueError:
+        raise ConfigError(f"{descriptor_path} is not JSON") from None
+    root = None
+    if root_text := setting("root"):
+        try:
+            root = parse_root(root_text)
+        except ValueError as error:
+            raise ConfigError(str(error)) from None
+    token_path = Path(setting("token_file") or keys_path.with_name(keys_path.stem + ".token"))
+    state = setting("state")
+
+    def redeemed(pairing: Pairing) -> None:
+        try:
+            until = datetime.fromisoformat(pairing.expires_at.replace("Z", "+00:00"))
+            when = f" (until {until.astimezone():%H:%M})"
+        except ValueError:
+            when = ""
+        print(f"Code accepted. Waiting for the project admin to confirm{when}…", file=sys.stderr)
+
+    agent = f"{program}/{__version__}"
+
+    async def paired_and_checked() -> Paired | None:
+        async with httpx2.AsyncClient(
+            base_url=url, timeout=httpx2.Timeout(60.0), headers={"User-Agent": agent}
+        ) as http:
+            try:
+                paired = await pair(
+                    http,
+                    url,
+                    args.code,
+                    kind,
+                    keys,
+                    descriptor_bytes,
+                    root=root,
+                    on_redeemed=redeemed,
+                )
+            except ApiError as error:
+                hint = problem_hint(error)
+                if hint is None:
+                    raise
+                print(f"{program}: {hint}", file=sys.stderr)
+                return None
+            config = Config(
+                url=url,
+                processor_id=paired.processor,
+                token=paired.token,
+                keys=keys_path,
+                descriptor=descriptor_path,
+                state=Path(state) if state else keys_path.with_name(keys_path.stem + ".trust.json"),
+                work_dir=None,
+                wait=0,
+                root=paired.root,
+            )
+            # The registration must be in the project's log under that root, naming these keys and
+            # this descriptor, before the token is kept.
+            await verify(config, http)
+        return paired
+
+    paired = asyncio.run(paired_and_checked())
+    if paired is None:
+        return 4
+    write_token(token_path, paired.token)
+    print(f"Paired with project {paired.project}. The token is in {token_path}.", file=sys.stderr)
+    print(
+        f"{run_hint} --url {url} --processor {paired.processor} --root {paired.root.hex()} "
+        f"--keys {keys_path} --descriptor {descriptor_path} --token-file {token_path}"
+    )
+    return 0
+
+
+async def _verify_processor(config: Config, http: httpx2.AsyncClient) -> None:
+    await _runner(config, _never, http).refresh()
+
+
+def add_pairing_arguments(parser: argparse.ArgumentParser, env: str, descriptor: str) -> None:
+    parser.add_argument("code", help="the code the project admin gives you (ABCD-2345)")
+    parser.add_argument("--url", help=f"API base URL ({env}URL)")
+    parser.add_argument(
+        "--keys", help=f"keys file, made if missing ({env}KEYS; processor-keys.json)"
+    )
+    parser.add_argument(
+        "--descriptor", help=f"the descriptor to register ({env}DESCRIPTOR; {descriptor})"
+    )
+    parser.add_argument(
+        "--root",
+        help=f"the project's root, if the admin gave it to you ({env}ROOT): another is refused",
+    )
+    parser.add_argument("--token-file", help="where to keep the token (<keys>.token)")
+    parser.add_argument("--state", help=f"trust state file ({env}STATE; <keys>.trust.json)")
+
+
 def _keygen(args: argparse.Namespace) -> int:
     path = Path(args.keys)
     keys = ProcessorKeys.generate()
@@ -421,6 +570,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=__version__)
     parser.add_argument("-v", "--verbose", action="store_true", help="debug logging")
     commands = parser.add_subparsers(dest="command", required=True)
+
+    paired = commands.add_parser(
+        "pair", help="register with the code a project admin gives you, then print the settings"
+    )
+    add_pairing_arguments(paired, _ENV, "descriptor.json")
 
     keygen = commands.add_parser("keygen", help="generate the processor's keys")
     keygen.add_argument("--keys", default="processor-keys.json", help="where to write them")
@@ -493,6 +647,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _keygen(args)
         if args.command == "public-keys":
             return _public_keys(args)
+        if args.command == "pair":
+            return run_pairing(
+                args,
+                dict(os.environ),
+                prefix=_ENV,
+                kind="processor",
+                program="ygg-processor",
+                descriptor=Path("descriptor.json"),
+                verify=_verify_processor,
+                run_hint="ygg-processor run <module:function>",
+            )
         config = Config.from_args(args, dict(os.environ))
         if args.command == "check":
             return asyncio.run(_check(config))

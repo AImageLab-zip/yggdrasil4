@@ -115,6 +115,28 @@ A processor that holds no token can collect the tokens of its registrations itse
 - **Tokens.** The response lists, for each active registration whose `processor` record names both keys and that `known` does not list, its ID, its project and a new token; the token before it stops working at once, as on rotation. `active` lists every active registration of the keys, so the processor drops a known one that is missing (revoked). A processor keeps its tokens and lists them in `known`, so that a claim rotates only the tokens it does not hold.
 - **Trust.** A claim proves the processor's keys to the server, not the server to the processor. A registration collected this way comes with no root (§2, Pinning): the processor trusts that project's log on first use, pins it, and refuses any later log that does not extend it. Grants made for the real project open only under its real root (specs/ygg1 §6.1).
 
+### 4.2 Pairing codes (since 1.56.0)
+
+A processor or export worker that another institution runs joins a project with a short code that one of its admins makes and reads to its operator, instead of the descriptor, keys, token and root travelling by hand.
+
+| Method and path | Request | Response |
+| --- | --- | --- |
+| `POST /v1/processors/pairings/redeem` | `pairing-redeem-request` | 200 `pairing-redeem-response`; 404 `invalid-code`, 409 `wrong-kind`, 422 `descriptor-invalid`, 429 `rate-limited` |
+| `POST /v1/processors/pairings/{pairingId}/collect` | `pairing-collect-request` | 200 `pairing-collect-response`; 401 `invalid-claim`, 404, 409 `processor-revoked` |
+
+- **The code.** Eight characters of `ABCDEFGHJKMNPQRSTUVWXYZ23456789`, shown as `ABCD-2345`; case, spaces and dashes do not matter. It works once and expires 15 minutes after the admin made it. The server keeps a keyed hash only. Wrong codes count against the client network and the whole instance; past either limit every code is refused with 429 until the window ends.
+- **Redeem.** No `Authorization` header: the code is the credential, once. The request names the program's kind (`processor` or `export-worker`, which must be the code's: `wrong-kind` leaves the code usable), the exact bytes of its descriptor file, valid against that kind's descriptor schema, and both public keys. The pairing then lasts one hour.
+- **Registration.** The admin's client registers the program from what it sent (§5, or the export API's registration), signed as always, then hands the server the registration and the project's root (member endpoints below). Nothing a pairing carries replaces a check of the registration.
+- **Collect.** The request is a processor claim (specs/ygg1 §6.6), checked as in §4.1 (the same last-claim time, so a claim is accepted once on either route), whose keys must be the ones sent with the code. While the admin has not registered it, `status` is `entered`; a processor asks again every few seconds. Then `status` is `connected`, with the registration ID, a new token (any earlier one stops working) and the root. The processor MUST check the project's log against that root (§2, Pinning) before it keeps the token; an operator who has the root from the admin compares it, and refuses another.
+- **Trust.** The root comes through the server: it is the root of the log the admin's client verified, as trustworthy as the server during the pairing, and the processor pins it.
+
+| Member endpoint | Who | Request | Response |
+| --- | --- | --- | --- |
+| `POST /v1/projects/{projectId}/pairings` | admin | `{kind}` | 201 `{pairing, code}` (the code only here); 409 `too-many-pairings` (5 open) |
+| `GET /v1/projects/{projectId}/pairings[/{pairingId}]` | admin | — | 200: status `waiting`, `entered`, `registered` or `connected`, with the descriptor bytes and public keys once entered |
+| `POST /v1/projects/{projectId}/pairings/{pairingId}/complete` | admin | `{processor, root}` | 200; 409 `pairing-not-entered`, `pairing-mismatch` (other keys or descriptor bytes), `root-mismatch` |
+| `DELETE /v1/projects/{projectId}/pairings/{pairingId}` | admin | — | 204 |
+
 ## 5. Member endpoints
 
 These endpoints are called from a member's browser session, not with a processor token.

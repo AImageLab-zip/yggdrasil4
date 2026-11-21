@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:processor:api:pairing-redeem-request:1",
+  "title": "PairingRedeemRequest",
+  "description": "`POST /v1/processors/pairings/redeem` (since 1.56.0): a processor or export worker run by another institution enters the pairing code a project admin made, with its descriptor file and public keys (`processor/api-v1.md` §4.2). Answered with a `pairing-redeem-response`, 404 `invalid-code`, 409 `wrong-kind`, 422 `descriptor-invalid` or 429 `rate-limited`.",
+  "type": "object",
+  "required": [
+    "code",
+    "kind",
+    "descriptorBytes",
+    "publicKeys"
+  ],
+  "properties": {
+    "code": {
+      "description": "The code as the admin read it (`ABCD-2345`); case, spaces and dashes do not matter.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32
+    },
+    "kind": {
+      "description": "What enters it: a `processor` or an `export-worker`.",
+      "enum": [
+        "processor",
+        "export-worker"
+      ]
+    },
+    "descriptorBytes": {
+      "description": "The exact bytes of the descriptor file the program runs with (at most 64 KiB): a processor descriptor, or an export worker's `ygg-export-worker descriptor`.",
+      "$ref": "urn:ygg:schema:common:1#/$defs/base64",
+      "maxLength": 87384
+    },
+    "publicKeys": {
+      "$ref": "urn:ygg:schema:processor:api:registration-request:1#/properties/publicKeys"
+    }
+  },
+  "additionalProperties": false
+}

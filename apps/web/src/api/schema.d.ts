@@ -195,27 +195,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/admin/maintenance/{window_id}/end": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * End Maintenance
-         * @description End now: a window in progress, or a scheduled one whose start has passed, is done (409
-         *     `status-transition` otherwise). Audited `maintenance.end`.
-         */
-        post: operations["admin_end_maintenance"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/admin/me": {
         parameters: {
             query?: never;
@@ -268,26 +247,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/admin/plugins/removed": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Removed Plugins
-         * @description Removed entries, newest removal first: what the audit chain's `plugin.*` events named.
-         */
-        get: operations["admin_list_removed_plugins"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/admin/plugins/{entry_id}": {
         parameters: {
             query?: never;
@@ -301,8 +260,7 @@ export interface paths {
         /**
          * Remove Plugin
          * @description Remove a disabled entry, its module and its files (409 `plugin-enabled` while it is
-         *     enabled). What it was (package, version, integrity) stays as a removal record, which the
-         *     `plugin.remove` audit event names (`GET …/removed`).
+         *     enabled).
          */
         delete: operations["admin_remove_plugin"];
         options?: never;
@@ -477,7 +435,7 @@ export interface paths {
         };
         /**
          * Get Request
-         * @description One project request, with its history.
+         * @description One project request.
          */
         get: operations["admin_get_request"];
         put?: never;
@@ -1520,48 +1478,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/me/maintenance-dismissal": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Dismiss Maintenance
-         * @description The account dismissed the banner of a maintenance window: it stays hidden on every device
-         *     until shortly before the start (the web app's rule). An account setting: not audited.
-         */
-        put: operations["me_dismiss_maintenance"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/me/needs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Needs
-         * @description What waits for the caller in each project they are an active member of (but suspended
-         *     ones), each figure where their role allows it.
-         */
-        get: operations["me_list_needs"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/me/passkeys": {
         parameters: {
             query?: never;
@@ -1856,6 +1772,55 @@ export interface paths {
          *     is too far from the server's clock or not later than the key's last accepted claim.
          */
         post: operations["processor_claim_registrations"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/processors/pairings/redeem": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Redeem Pairing
+         * @description Enter a pairing code with the processor's descriptor and public keys (no token: the code
+         *     is the credential, once).
+         *
+         *     404 `invalid-code` for a wrong, used or expired code; wrong codes count against the client
+         *     network's and the instance's limits (429 `rate-limited`).
+         */
+        post: operations["processor_redeem_pairing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/processors/pairings/{pairing_id}/collect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Collect Pairing
+         * @description Collect a pairing's registration ID, a fresh token and the project's root, against a
+         *     claim signed with the key the processor sent with the code (specs/ygg1 §6.6).
+         *
+         *     401 `invalid-claim` for a claim that does not verify, names other keys or another server,
+         *     or is stale; 404 for a pairing that ended. While the admin has not registered it, the
+         *     status is `entered` and nothing else is given.
+         */
+        post: operations["processor_collect_pairing"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3746,6 +3711,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects/{project_id}/pairings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Pairings
+         * @description The project's open pairings, oldest first.
+         */
+        get: operations["processors_list_pairings"];
+        put?: never;
+        /**
+         * Create Pairing
+         * @description Make a pairing code for a processor or export worker another institution runs; the code
+         *     is shown once and works once, for 15 minutes.
+         */
+        post: operations["processors_create_pairing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/pairings/{pairing_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Pairing */
+        get: operations["processors_get_pairing"];
+        put?: never;
+        post?: never;
+        /**
+         * Cancel Pairing
+         * @description End a pairing: its code stops working, and its processor collects nothing. A registration
+         *     already made from it stays (revoke it like any other).
+         */
+        delete: operations["processors_cancel_pairing"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/pairings/{pairing_id}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Complete Pairing
+         * @description Hand the processor of a pairing its registration and the project's root.
+         *
+         *     The registration (``POST …/processors`` or ``POST …/export-workers``, signed as always)
+         *     must name the keys and descriptor bytes the processor sent with the code: 409
+         *     `pairing-mismatch` otherwise. The root must be the project's (409 `root-mismatch`).
+         */
+        post: operations["processors_complete_pairing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects/{project_id}/patients": {
         parameters: {
             query?: never;
@@ -4103,34 +4139,6 @@ export interface paths {
          */
         post: operations["data_chain_series"];
         delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/projects/{project_id}/setup-draft": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Setup Draft
-         * @description The stored setup draft, or null when there is none.
-         */
-        get: operations["projects_get_setup_draft"];
-        /**
-         * Put Setup Draft
-         * @description Replace the draft, if it is still at revision ``base`` (409 ``draft-changed`` if not).
-         */
-        put: operations["projects_put_setup_draft"];
-        post?: never;
-        /**
-         * Delete Setup Draft
-         * @description Forget the draft: once it is published, or when an admin discards it.
-         */
-        delete: operations["projects_delete_setup_draft"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4700,11 +4708,6 @@ export interface components {
              */
             id: string;
             /**
-             * Note
-             * @description Shown to users in the banner; empty for none.
-             */
-            note: string;
-            /**
              * Reason
              * @description For operators only; never shown to users.
              */
@@ -4920,11 +4923,6 @@ export interface components {
             open: boolean;
             quotas: components["schemas"]["Quotas"];
             recovery: components["schemas"]["RecoveryState"];
-            /**
-             * @description For an archive of a project that was never active, the status restoring it gives back
-             *     (`shell` or `keyed`).
-             */
-            restoreStatus: components["schemas"]["ProjectStatus"] | null;
             /** @description While suspended, the status that resuming restores. */
             resumeStatus: components["schemas"]["ProjectStatus"] | null;
             /** Slug */
@@ -5002,11 +5000,6 @@ export interface components {
              */
             recentJobs: components["schemas"]["AdminJob"][];
             recovery: components["schemas"]["RecoveryState"];
-            /**
-             * @description For an archive of a project that was never active, the status restoring it gives back
-             *     (`shell` or `keyed`).
-             */
-            restoreStatus: components["schemas"]["ProjectStatus"] | null;
             /** @description While suspended, the status that resuming restores. */
             resumeStatus: components["schemas"]["ProjectStatus"] | null;
             /**
@@ -5854,7 +5847,7 @@ export interface components {
          * AuditAction
          * @enum {string}
          */
-        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.open" | "project.escrow-signer" | "project.demo" | "project.public-tasks" | "join.request" | "join.dismiss" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "project.end-notice" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "patient.migrate" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "series.chain" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "banner.upload" | "banner.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "annotation.undelete" | "annotation.publish" | "annotation.archive" | "annotation.migrate" | "annotation-session.start" | "annotation-session.end" | "annotation-session.discard" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "processor.claim" | "processor.offer" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "snapshot.create" | "snapshot.delete" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.superadmin-grant" | "user.superadmin-revoke" | "user.sessions-revoke" | "user.passkey-remove" | "user.purge" | "user.delete" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw" | "processor-catalog.delete" | "plugin.add" | "plugin.enable" | "plugin.disable" | "plugin.remove" | "instance.terms-notice" | "maintenance.schedule" | "maintenance.reschedule" | "maintenance.cancel" | "maintenance.end" | "maintenance.missed";
+        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.open" | "project.escrow-signer" | "project.demo" | "project.public-tasks" | "join.request" | "join.dismiss" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "project.end-notice" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "patient.migrate" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "series.chain" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "banner.upload" | "banner.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "annotation.undelete" | "annotation.publish" | "annotation.archive" | "annotation.migrate" | "annotation-session.start" | "annotation-session.end" | "annotation-session.discard" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "processor.claim" | "processor.offer" | "processor.pairing-create" | "processor.pairing-redeem" | "processor.pairing-complete" | "processor.pairing-cancel" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "snapshot.create" | "snapshot.delete" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.superadmin-grant" | "user.superadmin-revoke" | "user.sessions-revoke" | "user.passkey-remove" | "user.purge" | "user.delete" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw" | "processor-catalog.delete" | "plugin.add" | "plugin.enable" | "plugin.disable" | "plugin.remove" | "instance.terms-notice" | "maintenance.schedule" | "maintenance.reschedule" | "maintenance.cancel";
         /**
          * AuditEventOut
          * @description One audit event, with the hashes that chain it.
@@ -5873,11 +5866,6 @@ export interface components {
              * Format: uuid
              */
             id: string;
-            /**
-             * Note
-             * @description Plaintext a superadmin wrote, such as the reason for a status change.
-             */
-            note?: string | null;
             /** Objectid */
             objectId: string | null;
             /**
@@ -6077,11 +6065,6 @@ export interface components {
              * Format: uuid
              */
             id: string;
-            /**
-             * Note
-             * @description Plaintext a superadmin wrote, such as the reason for a status change (hashed).
-             */
-            note?: string | null;
             /** Objectid */
             objectId: string | null;
             /**
@@ -6128,6 +6111,52 @@ export interface components {
              * @description The registration's new token; the one before it stopped working.
              */
             token: string;
+        };
+        /**
+         * CollectRequest
+         * @description `urn:ygg:schema:processor:api:pairing-collect-request:1`.
+         */
+        CollectRequest: {
+            /**
+             * Claim
+             * @description A processor claim (specs/ygg1 §6.6) naming the pairing's keys.
+             */
+            claim: string;
+            /** Signature */
+            signature: string;
+        };
+        /**
+         * CollectResponse
+         * @description `urn:ygg:schema:processor:api:pairing-collect-response:1`.
+         */
+        CollectResponse: {
+            /**
+             * Expiresat
+             * Format: date-time
+             */
+            expiresAt: string;
+            /**
+             * Processor
+             * @description The registration ID (`YGG_PROCESSOR_ID`).
+             */
+            processor?: string | null;
+            /**
+             * Project
+             * Format: uuid
+             */
+            project: string;
+            /**
+             * Root
+             * @description The project's root, the trust anchor to check the log against.
+             */
+            root?: string | null;
+            /** @description `entered` while the admin has not registered it; else `connected`, with the rest. */
+            status: components["schemas"]["PairingStatus"];
+            /**
+             * Token
+             * @description A new token; any earlier one stopped working.
+             */
+            token?: string | null;
         };
         /** CompleteRequest */
         CompleteRequest: {
@@ -6554,43 +6583,6 @@ export interface components {
              */
             expiresAt: string;
         };
-        /** DraftIn */
-        DraftIn: {
-            /**
-             * Base
-             * @description The revision this write replaces, as the client last read it; 0 when there was none.
-             */
-            base: number;
-            /**
-             * Enc
-             * @description The `project-text` small object, its object ID the project's.
-             */
-            enc: string;
-            /**
-             * Epoch
-             * @description The project key epoch the draft is sealed under: the current one.
-             */
-            epoch: number;
-        };
-        /** DraftOut */
-        DraftOut: {
-            /** Enc */
-            enc: string;
-            /** Epoch */
-            epoch: number;
-            /**
-             * Revision
-             * @description 1 for the first write, one more for each later one.
-             */
-            revision: number;
-            /**
-             * Updatedat
-             * Format: date-time
-             */
-            updatedAt: string;
-            /** Updatedby */
-            updatedBy: string | null;
-        };
         /** EmailHealth */
         EmailHealth: {
             /**
@@ -6914,11 +6906,6 @@ export interface components {
              */
             statement: components["schemas"]["SignedStatement"];
             /**
-             * @description The release's title, sealed for the project's admins (a `project-text` small object), so
-             *     the Releases list can name it; the server cannot open it.
-             */
-            title?: components["schemas"]["EncryptedText"] | null;
-            /**
              * Worker
              * Format: uuid
              * @description The export worker's registration ID.
@@ -7016,11 +7003,6 @@ export interface components {
              */
             statement: components["schemas"]["SignedStatement"] | null;
             status: components["schemas"]["ExportStatus"];
-            /**
-             * @description The title sealed for the project's admins (a `project-text` small object), when the
-             *     release has one.
-             */
-            title: components["schemas"]["EncryptedText"] | null;
             /** @description The inputs and their ciphertext bytes (fixed once started). */
             totals: components["schemas"]["ygg_api__exports__routes__Counters"];
             /**
@@ -7260,11 +7242,6 @@ export interface components {
             /** Started */
             started: string | null;
             status: components["schemas"]["ExportStatus"];
-            /**
-             * @description The title sealed for the project's admins (a `project-text` small object), when the
-             *     release has one.
-             */
-            title: components["schemas"]["EncryptedText"] | null;
             /** @description The inputs and their ciphertext bytes (fixed once started). */
             totals: components["schemas"]["ygg_api__exports__routes__Counters"];
             /**
@@ -7854,11 +7831,6 @@ export interface components {
              *     names none.
              */
             institutionName: string | null;
-            /**
-             * Operatoremail
-             * @description Where to write to the operator (`YGG_OPERATOR_EMAIL`), or null when unset.
-             */
-            operatorEmail?: string | null;
             /**
              * Privacyurl
              * @description The privacy notice (`YGG_PRIVACY_URL`, else on the instance's landing site), or null when
@@ -8690,15 +8662,6 @@ export interface components {
             /** Type */
             type: string;
         };
-        /** MaintenanceDismissal */
-        MaintenanceDismissal: {
-            /**
-             * Windowid
-             * Format: uuid
-             * @description The window whose banner the account dismisses.
-             */
-            windowId: string;
-        };
         /**
          * MaintenanceNotice
          * @description The open window, as every user sees it.
@@ -8715,11 +8678,6 @@ export interface components {
              */
             id: string;
             /**
-             * Note
-             * @description The operator's public note; empty for none.
-             */
-            note: string;
-            /**
              * Startsat
              * Format: date-time
              */
@@ -8734,7 +8692,7 @@ export interface components {
          * MaintenanceState
          * @enum {string}
          */
-        MaintenanceState: "scheduled" | "in-progress" | "done" | "failed" | "cancelled" | "missed";
+        MaintenanceState: "scheduled" | "in-progress" | "done" | "failed" | "cancelled";
         /** MaintenanceStatus */
         MaintenanceStatus: {
             /**
@@ -8864,11 +8822,6 @@ export interface components {
              * @description The interface and email language the account chose; null: the browser's.
              */
             locale?: ("en" | "it") | null;
-            /**
-             * Maintenancedismissed
-             * @description The maintenance window whose banner the account dismissed (on any device).
-             */
-            maintenanceDismissed?: string | null;
             /**
              * Passkeyrequired
              * @description The session may only register a passkey: a superadmin signed in without one.
@@ -9243,6 +9196,70 @@ export interface components {
              */
             task?: string | null;
         };
+        /** PairingCompletion */
+        PairingCompletion: {
+            /**
+             * Processor
+             * Format: uuid
+             * @description The registration the admin's browser just made from the pairing's descriptor and keys.
+             */
+            processor: string;
+            /**
+             * Root
+             * @description The project's root as the admin's verified log has it.
+             */
+            root: string;
+        };
+        /** PairingCreated */
+        PairingCreated: {
+            /**
+             * Code
+             * @description Shown only here (``XXXX-XXXX``); the server keeps its keyed hash.
+             */
+            code: string;
+            pairing: components["schemas"]["PairingOut"];
+        };
+        /** PairingOut */
+        PairingOut: {
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /**
+             * Descriptorbytes
+             * @description The descriptor file's exact bytes the processor sent with the code.
+             */
+            descriptorBytes: string | null;
+            /**
+             * Expiresat
+             * Format: date-time
+             */
+            expiresAt: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["ProcessorKind"];
+            /**
+             * Processor
+             * @description The registration made from it.
+             */
+            processor: string | null;
+            publicKeys: components["schemas"]["ProcessorPublicKeys"] | null;
+            status: components["schemas"]["PairingStatus"];
+        };
+        /** PairingRequest */
+        PairingRequest: {
+            /** @description What the code pairs: a `processor` or an `export-worker`. */
+            kind: components["schemas"]["ProcessorKind"];
+        };
+        /**
+         * PairingStatus
+         * @enum {string}
+         */
+        PairingStatus: "waiting" | "entered" | "registered" | "connected";
         /** PartChunk */
         PartChunk: {
             /** Chunk */
@@ -9798,57 +9815,6 @@ export interface components {
              */
             updated: string;
         };
-        /**
-         * ProjectNeeds
-         * @description What waits in one project. A figure the caller's role does not allow is null.
-         */
-        ProjectNeeds: {
-            /**
-             * Awaitingkey
-             * @description People whose keys are set and who wait for an admin's app to share the project key.
-             */
-            awaitingKey?: number | null;
-            /**
-             * Consensus
-             * @description Items (per video frame) whose readers have all submitted and that have no consensus yet.
-             */
-            consensus?: number | null;
-            /**
-             * Consensusitem
-             * @description The first of them, when it is a worklist item (a patient, study or series).
-             */
-            consensusItem?: string | null;
-            /**
-             * Draftitem
-             * @description Where the first of them is, when it is a worklist item.
-             */
-            draftItem?: string | null;
-            /**
-             * Drafts
-             * @description The caller's own drafts of the current manifest's tasks.
-             */
-            drafts?: number | null;
-            /**
-             * Failedjobs
-             * @description Jobs that failed, created at or after `since`.
-             */
-            failedJobs?: number | null;
-            /**
-             * Projectid
-             * Format: uuid
-             */
-            projectId: string;
-            /**
-             * Readyreleases
-             * @description Ready releases nobody downloaded yet that have not expired.
-             */
-            readyReleases?: number | null;
-            /**
-             * Releaseexpires
-             * @description The soonest expiry among them.
-             */
-            releaseExpires?: string | null;
-        };
         /** ProjectOut */
         ProjectOut: {
             /**
@@ -9972,68 +9938,6 @@ export interface components {
             /** Revokedat */
             revokedAt: string | null;
             status: components["schemas"]["ProcessorStatus"];
-        };
-        /** ProjectRequestDetail */
-        ProjectRequestDetail: {
-            /** Annotators */
-            annotators: number;
-            /**
-             * Createdat
-             * Format: date-time
-             */
-            createdAt: string;
-            /** Datavolume */
-            dataVolume: string;
-            /** Duration */
-            duration: string;
-            /** Email */
-            email: string;
-            ethics: components["schemas"]["EthicsStatus"];
-            /** Handledat */
-            handledAt: string | null;
-            /**
-             * Handledby
-             * @description The superadmin who last approved, declined or asked for details.
-             */
-            handledBy: string | null;
-            /**
-             * History
-             * @description Each question, approval and decline, oldest first (the request's `created_at` is when
-             *     it arrived).
-             */
-            history: components["schemas"]["RequestStep"][];
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Institution */
-            institution: string;
-            /** Modalities */
-            modalities: string[];
-            /**
-             * Projectid
-             * @description The shell that approval created (null once that project is deleted).
-             */
-            projectId: string | null;
-            /** Projecttitle */
-            projectTitle: string;
-            /**
-             * Reply
-             * @description The latest message emailed to the requester.
-             */
-            reply: string | null;
-            /** Requestername */
-            requesterName: string;
-            status: components["schemas"]["RequestStatus"];
-            /** Summary */
-            summary: string;
-            support: components["schemas"]["Support"];
-            /**
-             * Updatedat
-             * Format: date-time
-             */
-            updatedAt: string;
         };
         /**
          * ProjectRequestIn
@@ -10322,12 +10226,6 @@ export interface components {
              *     the same transaction: what it removes or redefines may then be in use before.
              */
             migration?: components["schemas"]["Migration"] | null;
-            /**
-             * Note
-             * @description For version 2 or later: the admin's note to the members, quoted in the email that
-             *     tells them of the new version (plaintext, in the email job only; not kept with the manifest).
-             */
-            note?: string | null;
             /** @description The admin's `manifest` record for this version. */
             record: components["schemas"]["SignedRecord"];
         };
@@ -10515,6 +10413,43 @@ export interface components {
             mode: "re-share";
         };
         /**
+         * RedeemRequest
+         * @description `urn:ygg:schema:processor:api:pairing-redeem-request:1`.
+         */
+        RedeemRequest: {
+            /** Code */
+            code: string;
+            /**
+             * Descriptorbytes
+             * @description The descriptor file the processor runs with, byte for byte.
+             */
+            descriptorBytes: string;
+            kind: components["schemas"]["ProcessorKind"];
+            publicKeys: components["schemas"]["ProcessorPublicKeys"];
+        };
+        /**
+         * RedeemResponse
+         * @description `urn:ygg:schema:processor:api:pairing-redeem-response:1`.
+         */
+        RedeemResponse: {
+            /**
+             * Expiresat
+             * Format: date-time
+             * @description When the pairing ends if the admin has not registered it and it has not collected.
+             */
+            expiresAt: string;
+            /**
+             * Pairing
+             * Format: uuid
+             */
+            pairing: string;
+            /**
+             * Project
+             * Format: uuid
+             */
+            project: string;
+        };
+        /**
          * RegistrationRequest
          * @description `urn:ygg:schema:processor:api:registration-request:1`.
          */
@@ -10576,36 +10511,6 @@ export interface components {
             /** @description The next epoch, signed after the removal; required when a member who held keys leaves. */
             rotation?: components["schemas"]["Rotation"] | null;
         };
-        /**
-         * RemovedPlugin
-         * @description A removed catalog entry, as its removal record keeps it.
-         */
-        RemovedPlugin: {
-            /**
-             * Addedat
-             * Format: date-time
-             */
-            addedAt: string;
-            /**
-             * Entryid
-             * Format: uuid
-             * @description The removed entry's ID: the object of its `plugin.*` audit events.
-             */
-            entryId: string;
-            /** Integrity */
-            integrity: string;
-            /** Pluginid */
-            pluginId: string;
-            /**
-             * Removedat
-             * Format: date-time
-             */
-            removedAt: string;
-            /** Removedby */
-            removedBy: string | null;
-            /** Version */
-            version: string;
-        };
         /** Reply */
         Reply: {
             /**
@@ -10615,44 +10520,10 @@ export interface components {
             message: string;
         };
         /**
-         * RequestMessageKind
-         * @enum {string}
-         */
-        RequestMessageKind: "ask" | "approve" | "decline";
-        /**
          * RequestStatus
          * @enum {string}
          */
         RequestStatus: "pending" | "details-requested" | "approved" | "declined";
-        /**
-         * RequestStep
-         * @description One step of a request's history after it arrived.
-         */
-        RequestStep: {
-            /**
-             * Authoremail
-             * @description The superadmin who acted; null once that account is deleted.
-             */
-            authorEmail: string | null;
-            /** Authorid */
-            authorId: string | null;
-            /**
-             * Createdat
-             * Format: date-time
-             */
-            createdAt: string;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            kind: components["schemas"]["RequestMessageKind"];
-            /**
-             * Message
-             * @description What the requester was emailed; null for an approval or a decline without a message.
-             */
-            message: string | null;
-        };
         /** RequestSummary */
         RequestSummary: {
             /**
@@ -10674,11 +10545,6 @@ export interface components {
         RescheduleMaintenance: {
             /** Durationminutes */
             durationMinutes?: number | null;
-            /**
-             * Note
-             * @description The public note; an empty string removes it.
-             */
-            note?: string | null;
             /**
              * Startsat
              * @description A time in the past starts the window now.
@@ -10878,12 +10744,6 @@ export interface components {
             /** Durationminutes */
             durationMinutes: number;
             /**
-             * Note
-             * @description Shown to users in the banner.
-             * @default
-             */
-            note: string;
-            /**
              * Reason
              * @description For operators (what the maintenance is for); never shown to users.
              * @default
@@ -10947,12 +10807,6 @@ export interface components {
             /** @description Description, acquisition parameters, the de-identified header. */
             encMeta: components["schemas"]["EncMeta"];
             /**
-             * Expectedassets
-             * @description The source assets the upload will write: until that many are complete, the series is
-             *     an incomplete upload, marked as such and left out of the reader's queue.
-             */
-            expectedAssets?: number | null;
-            /**
              * Id
              * Format: uuid
              */
@@ -11006,11 +10860,6 @@ export interface components {
              */
             derivedFrom?: string | null;
             encMeta: components["schemas"]["EncMeta"];
-            /**
-             * Expectedassets
-             * @description The source assets its upload stated; more than `assetCount`: an incomplete upload.
-             */
-            expectedAssets?: number | null;
             /**
              * Id
              * Format: uuid
@@ -11715,15 +11564,8 @@ export interface components {
         /** StatusChange */
         StatusChange: {
             /**
-             * Reason
-             * @description Why, optional: kept in both audit chains (plaintext) and quoted in the admins' email
-             *     on a suspension or an archive.
-             */
-            reason?: string | null;
-            /**
-             * @description `read-only`, `archived` or `suspended`; `active` for a read-only project; for a
-             *     suspended one, the status it had before (`resumeStatus`); for an archive of a project that
-             *     was never active, the status it had (`restoreStatus`: `shell` or `keyed`).
+             * @description `read-only`, `archived` or `suspended`; `active` for a read-only project; or, for a
+             *     suspended one, the status it had before (`resumeStatus`).
              */
             status: components["schemas"]["ProjectStatus"];
         };
@@ -12925,46 +12767,6 @@ export interface operations {
             };
         };
     };
-    admin_end_maintenance: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                window_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AdminMaintenanceWindow"];
-                };
-            };
-            /** @description Client error */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Server error */
-            "5XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
     admin_get_console_settings: {
         parameters: {
             query?: never;
@@ -13103,44 +12905,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminPluginEntry"];
-                };
-            };
-            /** @description Client error */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Server error */
-            "5XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    admin_list_removed_plugins: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RemovedPlugin"][];
                 };
             };
             /** @description Client error */
@@ -13580,7 +13344,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProjectRequestDetail"];
+                    "application/json": components["schemas"]["ProjectRequestOut"];
                 };
             };
             /** @description Client error */
@@ -13624,7 +13388,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProjectRequestDetail"];
+                    "application/json": components["schemas"]["ProjectRequestOut"];
                 };
             };
             /** @description Client error */
@@ -13668,7 +13432,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProjectRequestDetail"];
+                    "application/json": components["schemas"]["ProjectRequestOut"];
                 };
             };
             /** @description Client error */
@@ -13712,7 +13476,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProjectRequestDetail"];
+                    "application/json": components["schemas"]["ProjectRequestOut"];
                 };
             };
             /** @description Client error */
@@ -15856,87 +15620,6 @@ export interface operations {
             };
         };
     };
-    me_dismiss_maintenance: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MaintenanceDismissal"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Client error */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Server error */
-            "5XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    me_list_needs: {
-        parameters: {
-            query?: {
-                /** @description Failed jobs created at or after this time; default 7 days ago. */
-                since?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProjectNeeds"][];
-                };
-            };
-            /** @description Client error */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Server error */
-            "5XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
     me_list_passkeys: {
         parameters: {
             query?: never;
@@ -16508,6 +16191,92 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ClaimResponse"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    processor_redeem_pairing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RedeemRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RedeemResponse"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    processor_collect_pairing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pairing_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CollectRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CollectResponse"];
                 };
             };
             /** @description Client error */
@@ -20873,6 +20642,215 @@ export interface operations {
             };
         };
     };
+    processors_list_pairings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairingOut"][];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    processors_create_pairing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PairingRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairingCreated"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    processors_get_pairing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pairing_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairingOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    processors_cancel_pairing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pairing_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    processors_complete_pairing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pairing_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PairingCompletion"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairingOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     data_list_patients: {
         parameters: {
             query?: {
@@ -21583,13 +21561,6 @@ export interface operations {
                     "application/json": components["schemas"]["SecretOut"][];
                 };
             };
-            /** @description Only admins and uploaders read secrets */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
             /** @description Client error */
             "4XX": {
                 headers: {
@@ -21959,135 +21930,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["SeriesOut"];
                 };
-            };
-            /** @description Client error */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Server error */
-            "5XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    projects_get_setup_draft: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DraftOut"] | null;
-                };
-            };
-            /** @description Client error */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Server error */
-            "5XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    projects_put_setup_draft: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["DraftIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DraftOut"];
-                };
-            };
-            /** @description Another write came first (`draft-changed`): read it instead */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Client error */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Server error */
-            "5XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    projects_delete_setup_draft: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             /** @description Client error */
             "4XX": {

@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:processor:api:pairing-redeem-response:1",
+  "title": "PairingRedeemResponse",
+  "description": "Response to `POST /v1/processors/pairings/redeem` (since 1.56.0).",
+  "type": "object",
+  "required": [
+    "pairing",
+    "project",
+    "expiresAt"
+  ],
+  "properties": {
+    "pairing": {
+      "description": "The pairing, to collect from.",
+      "$ref": "urn:ygg:schema:common:1#/$defs/uuid"
+    },
+    "project": {
+      "$ref": "urn:ygg:schema:common:1#/$defs/uuid"
+    },
+    "expiresAt": {
+      "description": "When the pairing ends unless registered and collected before.",
+      "$ref": "urn:ygg:schema:common:1#/$defs/timestamp"
+    }
+  },
+  "additionalProperties": false
+}
