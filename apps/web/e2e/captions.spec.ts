@@ -16,7 +16,13 @@ import { ok } from "../../../scripts/seed/client.ts";
 import { expectNoViolations } from "./axe.ts";
 import { API_PORT, apiEnv, WEB_URL } from "./env.ts";
 import { type E2eDescriptor, FreshProject } from "./fresh.ts";
-import { expectSynced, signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
+import {
+  chooseExportSelection,
+  expectSynced,
+  signInWithOtp,
+  unlockHere,
+  unlockWithDeviceKey,
+} from "./helpers.ts";
 import { openSeries, uploadPhantom } from "./phantom.ts";
 import { enableViewerHooks, LOCAL_SERVICES_ARGS } from "./viewer.ts";
 
@@ -298,6 +304,7 @@ test("dictation: live text, kept text autosaved, voices kept only where the task
       await dialog.locator('[data-guide="export-register-submit"]').click();
       await expect(dialog.getByRole("status")).toContainText("Registered.");
       await dialog.locator('[data-guide="export-register-done"]').click();
+      await chooseExportSelection(page);
       await expect(page.locator('[data-guide="export-tree-patient"]')).toHaveCount(1, {
         timeout: 30_000,
       });

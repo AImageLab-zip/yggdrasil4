@@ -523,3 +523,14 @@ export async function submitByLeaving(page: Page, { stay = false } = {}): Promis
   await expectSynced(page);
   if (!stay) await annotate(page);
 }
+
+/**
+ * New release defaults to "Everything": picks "A selection" in its What, so the rows to export
+ * show (a choice the form keeps on this device).
+ */
+export async function chooseExportSelection(page: Page): Promise<void> {
+  const scope = page.locator('[data-guide="export-scope"]');
+  await scope.getByRole("button").click();
+  await page.getByRole("option", { name: "A selection", exact: true }).click();
+  await expect(scope.getByRole("button")).toContainText("A selection");
+}

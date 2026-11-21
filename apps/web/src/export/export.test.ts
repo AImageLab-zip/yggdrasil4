@@ -297,6 +297,10 @@ describe("the form", () => {
       days: 3,
       filters: { ...NO_FILTERS, text: "x" },
     });
+    // A new release takes everything; a form kept with rows chosen, before the choice, its rows.
+    expect(EMPTY_FORM.scope).toBe("everything");
+    expect(decodeForm(JSON.stringify({ v: 1, chosen: ["p1"] }))?.scope).toBe("selection");
+    expect(decodeForm(JSON.stringify({ v: 1, scope: "selection" }))?.scope).toBe("selection");
     // An interrupted export keeps what the admin confirmed; a bare ID (an older draft) is dropped.
     const pending = {
       id: "01928c4e-1234-7000-8000-0000000000cd",
