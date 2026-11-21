@@ -34,7 +34,19 @@ import {
   useVideoLayer,
   useViewerCell,
 } from "@yggdrasil/viewer-shell";
-import { ChevronDown, ChevronUp, Contrast, Hand, RotateCcw, Search, ZoomIn } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronUp,
+  Contrast,
+  FlipHorizontal2,
+  Hand,
+  Ratio,
+  RotateCcw,
+  RotateCw,
+  Search,
+  Shrink,
+  ZoomIn,
+} from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ToggleButtonGroup } from "react-aria-components";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
@@ -101,6 +113,14 @@ const messages = defineMessages({
   zoomNote: { id: "stackViewer.zoomNote", defaultMessage: "Ctrl+wheel to zoom" },
   magnify: { id: "stackViewer.magnify", defaultMessage: "Magnifier" },
   reset: { id: "stackViewer.reset", defaultMessage: "Reset the view" },
+  rotate: { id: "stackViewer.rotate", defaultMessage: "Rotate the view" },
+  flip: { id: "stackViewer.flip", defaultMessage: "Mirror the view" },
+  fit: { id: "stackViewer.fit", defaultMessage: "Fit to the view" },
+  actualSize: { id: "stackViewer.actualSize", defaultMessage: "Actual size (1:1)" },
+  viewOnlyNote: {
+    id: "stackViewer.viewOnlyNote",
+    defaultMessage: "On this screen only: the picture is unchanged.",
+  },
   previous: { id: "stackViewer.previous", defaultMessage: "Previous image" },
   next: { id: "stackViewer.next", defaultMessage: "Next image" },
   loading: { id: "stackViewer.loading", defaultMessage: "Loading the images…" },
@@ -936,6 +956,52 @@ function StackView({
     );
   };
 
+  // The reader's own view of a picture (spec §12): turned, mirrored, fitted or at one screen pixel
+  // per image pixel. Camera changes only, undoable, never stored: the picture's display transform
+  // (`PictureTransform`) is the uploaders' and every reader's.
+  const rotateView = () =>
+    change(
+      intl.formatMessage(messages.rotate),
+      (viewport) => {
+        const { rotation = 0 } = viewport.getViewPresentation();
+        viewport.setViewPresentation({ rotation: (rotation + 90) % 360 });
+      },
+      { camera: true },
+    );
+  const flipView = () =>
+    change(
+      intl.formatMessage(messages.flip),
+      (viewport) => {
+        const { flipHorizontal = false } = viewport.getViewPresentation();
+        viewport.setViewPresentation({ flipHorizontal: !flipHorizontal });
+      },
+      { camera: true },
+    );
+  const fitView = () =>
+    change(
+      intl.formatMessage(messages.fit),
+      (viewport) => {
+        const presentation = viewport.getViewPresentation();
+        viewport.resetCamera();
+        viewport.setViewPresentation({
+          rotation: presentation.rotation ?? 0,
+          flipHorizontal: presentation.flipHorizontal ?? false,
+        });
+      },
+      { camera: true },
+    );
+  const actualSize = () =>
+    change(
+      intl.formatMessage(messages.actualSize),
+      (viewport) => {
+        // The view's height in world units over two, for one image pixel per CSS pixel.
+        const spacing = viewport.getImageData()?.spacing?.[1] ?? 1;
+        const height = viewport.element.clientHeight;
+        if (height > 0) viewport.setCamera({ parallelScale: (height * spacing) / 2 });
+      },
+      { camera: true },
+    );
+
   const step = (delta: number) => {
     const viewport = viewportRef.current;
     if (!viewport) return;
@@ -1109,6 +1175,32 @@ function StackView({
             guide="stack"
           />
           {!colour && <InvertButton inverted={inverted} onChange={invert} guide="stack" />}
+          <ToolAction
+            icon={RotateCw}
+            label={intl.formatMessage(messages.rotate)}
+            note={intl.formatMessage(messages.viewOnlyNote)}
+            onPress={rotateView}
+            data-guide="stack-rotate"
+          />
+          <ToolAction
+            icon={FlipHorizontal2}
+            label={intl.formatMessage(messages.flip)}
+            note={intl.formatMessage(messages.viewOnlyNote)}
+            onPress={flipView}
+            data-guide="stack-flip"
+          />
+          <ToolAction
+            icon={Shrink}
+            label={intl.formatMessage(messages.fit)}
+            onPress={fitView}
+            data-guide="stack-fit"
+          />
+          <ToolAction
+            icon={Ratio}
+            label={intl.formatMessage(messages.actualSize)}
+            onPress={actualSize}
+            data-guide="stack-actual-size"
+          />
           <ToolAction
             icon={RotateCcw}
             label={intl.formatMessage(messages.reset)}
