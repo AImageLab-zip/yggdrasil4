@@ -1,11 +1,12 @@
 /**
- * The frame of a console page: a title with its badges, one line of help, the page's actions,
+ * The frame of a console page: the shared page header (a title with its badges, one line of
+ * help, the page's actions),
  * and the content filling the rest of the window. On a desktop window the page itself never
  * scrolls, its panels do; on a narrow or short one (a phone, 200 % zoom) the page scrolls and
  * each panel takes its natural height, so no panel shrinks to its title bar.
  */
 import { Link, type LinkProps } from "@tanstack/react-router";
-import { cn } from "@yggdrasil/ui";
+import { cn, PageHeader } from "@yggdrasil/ui";
 import { ChevronLeft } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
@@ -38,9 +39,13 @@ export function ConsolePage({
       className="flex flex-col gap-3 lg:[@media(min-height:36rem)]:h-full lg:[@media(min-height:36rem)]:min-h-0"
       data-guide={guide}
     >
-      <header className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          {back && (
+      <PageHeader
+        title={title}
+        status={badges}
+        subtitle={help && <p className="truncate">{help}</p>}
+        actions={actions}
+        back={
+          back && (
             <Link
               to={back.to}
               className="inline-flex min-h-6 items-center gap-0.5 self-start rounded-control py-1 text-xs text-fg-muted outline-none hover:text-fg focus-visible:focus-ring"
@@ -48,16 +53,9 @@ export function ConsolePage({
               <ChevronLeft aria-hidden className="size-3.5 rtl:-scale-x-100" />
               {back.label}
             </Link>
-          )}
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            {/* The title wraps: on a detail page it names what the actions act on. */}
-            <h1 className="min-w-0 text-2xl font-semibold break-words">{title}</h1>
-            {badges}
-          </div>
-          {help && <p className="truncate text-sm text-fg-muted">{help}</p>}
-        </div>
-        {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
-      </header>
+          )
+        }
+      />
       <div className={cn("flex min-h-0 flex-1 flex-col gap-3", className)}>{children}</div>
     </div>
   );

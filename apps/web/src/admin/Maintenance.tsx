@@ -604,7 +604,7 @@ function OpenWindow({ window }: { window: AdminMaintenanceWindow }) {
             <CalendarClock aria-hidden />
             <FormattedMessage {...messages.change} />
           </Button>
-          <Button variant="danger" onPress={() => setOpen("cancel")}>
+          <Button onPress={() => setOpen("cancel")}>
             <CalendarX aria-hidden />
             <FormattedMessage {...messages.cancelWindow} />
           </Button>

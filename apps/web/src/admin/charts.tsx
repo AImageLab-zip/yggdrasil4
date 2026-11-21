@@ -3,7 +3,7 @@
  * against the light and dark surfaces), thin marks with 4 px rounded data ends and 2 px gaps,
  * hairline grid, a hover and keyboard readout, and a table view for every value.
  */
-import { Button, Cell, Column, Row, Table, TableBody, TableHeader } from "@yggdrasil/ui";
+import { Button, Cell, Column, Row, Stat, Table, TableBody, TableHeader } from "@yggdrasil/ui";
 import { Table2 } from "lucide-react";
 import {
   type KeyboardEvent,
@@ -318,7 +318,7 @@ export function BarList({
   );
 }
 
-/** A labelled headline number. */
+/** A labelled headline number: the design system's `Stat`. */
 export function StatTile({
   label,
   value,
@@ -328,13 +328,5 @@ export function StatTile({
   value: string;
   guide?: string;
 }) {
-  return (
-    <div
-      className="flex flex-col gap-0.5 rounded-panel border border-line bg-surface p-3"
-      data-guide={guide}
-    >
-      <span className="text-xs text-fg-muted">{label}</span>
-      <span className="text-xl font-semibold">{value}</span>
-    </div>
-  );
+  return <Stat label={label} value={value} data-guide={guide} />;
 }

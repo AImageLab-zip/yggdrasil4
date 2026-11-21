@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
 import type { Tour } from "@yggdrasil/specs";
-import { buttonClasses } from "@yggdrasil/ui";
+import { buttonClasses, PageHeader } from "@yggdrasil/ui";
 import { ArrowLeft, Settings2 } from "lucide-react";
 import type { ComponentType } from "react";
 import { defineMessages, FormattedMessage, type MessageDescriptor } from "react-intl";
@@ -71,12 +71,10 @@ export function SetupFirst({ project, page }: { project: Project; page?: GatedPa
   const title: MessageDescriptor = page ? pageTitles[page] : messages.title;
   return (
     <div className="flex w-full max-w-4xl flex-col gap-3" data-guide="setup-first">
-      <h1 className="text-2xl font-semibold">
-        <FormattedMessage {...title} />
-      </h1>
-      <p className="text-sm text-fg-muted">
-        <FormattedMessage {...(canSetUp ? messages.admin : messages.member)} />
-      </p>
+      <PageHeader
+        title={<FormattedMessage {...title} />}
+        subtitle={<FormattedMessage {...(canSetUp ? messages.admin : messages.member)} />}
+      />
       {needsSetup(project) && <ActivationChecklist project={project} />}
       <div className="flex flex-wrap gap-2" data-guide="setup-first-links">
         {canSetUp && (

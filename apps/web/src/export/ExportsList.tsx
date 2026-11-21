@@ -606,7 +606,6 @@ export function ExportsList({
                   )}
                   {unfinished && (
                     <Button
-                      variant="danger"
                       onPress={() => setAction({ kind: "cancel", row })}
                       data-guide="export-cancel"
                     >

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import type { Tour } from "@yggdrasil/specs";
-import { Button, cn } from "@yggdrasil/ui";
+import { Button, cn, PageHeader } from "@yggdrasil/ui";
 import { ChevronRight } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
@@ -278,20 +278,18 @@ export function ProjectNeeds({ project }: { project: Project }) {
 /** The banner beside the title, summary and badges, with the main action at the end. */
 function Header({ project, children }: { project: Project; children?: ReactNode }) {
   return (
-    <header className="flex flex-col gap-3 lg:flex-row lg:items-center lg:gap-4">
-      <ProjectBanner project={project} className="w-40 shrink-0 max-lg:hidden" />
-      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-          <h1 className="text-2xl font-semibold">{project.title}</h1>
-          <span className="font-mono text-xs text-fg-muted">{project.slug}</span>
+    <PageHeader
+      media={<ProjectBanner project={project} className="w-40" />}
+      title={project.title}
+      status={<span className="font-mono text-xs text-fg-muted">{project.slug}</span>}
+      subtitle={
+        <div className="flex flex-col gap-1.5 pt-1">
+          {project.summary && <p className="line-clamp-2 text-fg">{project.summary}</p>}
+          <ProjectBadges project={project} />
         </div>
-        {project.summary && <p className="line-clamp-2 text-sm">{project.summary}</p>}
-        <ProjectBadges project={project} />
-      </div>
-      {children && (
-        <div className="flex shrink-0 flex-wrap items-center gap-2 lg:justify-end">{children}</div>
-      )}
-    </header>
+      }
+      actions={children}
+    />
   );
 }
 

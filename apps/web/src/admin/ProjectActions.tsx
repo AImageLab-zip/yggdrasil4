@@ -517,11 +517,7 @@ export function ProjectActions({ project }: { project: AdminProject }) {
       </Button>
       {/* Delete, the rarest and only irreversible action, stands apart from the routine ones. */}
       <span aria-hidden className="mx-1 w-px self-stretch bg-line" />
-      <Button
-        variant="danger"
-        onPress={() => setOpen({ kind: "delete" })}
-        data-guide="console-delete"
-      >
+      <Button onPress={() => setOpen({ kind: "delete" })} data-guide="console-delete">
         <Trash2 aria-hidden />
         <FormattedMessage {...messages.delete} />
       </Button>

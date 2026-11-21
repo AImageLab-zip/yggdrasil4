@@ -4,7 +4,16 @@
  */
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { buttonClasses, Cell, Column, Row, Table, TableBody, TableHeader } from "@yggdrasil/ui";
+import {
+  buttonClasses,
+  Cell,
+  Column,
+  Row,
+  Stat,
+  Table,
+  TableBody,
+  TableHeader,
+} from "@yggdrasil/ui";
 import { ArrowRight, CalendarClock, CircleCheck } from "lucide-react";
 import type { ReactNode } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
@@ -109,31 +118,23 @@ function Kpi({
   /** The page the figure comes from: the tile opens it. */
   to?: "/admin/projects" | "/admin/status";
 }) {
-  const body = (
-    <>
-      <span className="text-xs text-fg-muted">{label}</span>
-      <span
-        className={`text-2xl font-semibold tabular-nums ${tone === "warn" ? "text-warn-fg" : ""}`}
-      >
-        {value}
-      </span>
-      {line && <span className="truncate text-xs text-fg-muted">{line}</span>}
-    </>
-  );
-  const frame =
-    "flex min-w-0 flex-col gap-0.5 rounded-panel border border-line bg-surface px-4 py-3";
-  return to ? (
-    <Link
-      to={to}
-      className={`${frame} outline-none hover:border-line-strong focus-visible:focus-ring`}
+  return (
+    <Stat
+      label={label}
+      value={value}
+      detail={line}
+      tone={tone}
       data-guide={guide}
-    >
-      {body}
-    </Link>
-  ) : (
-    <section className={frame} data-guide={guide}>
-      {body}
-    </section>
+      link={
+        to
+          ? ({ className, children }) => (
+              <Link to={to} className={className} data-guide={guide}>
+                {children}
+              </Link>
+            )
+          : undefined
+      }
+    />
   );
 }
 

@@ -5,7 +5,7 @@
  */
 import { useQuery } from "@tanstack/react-query";
 import { Link, type LinkProps } from "@tanstack/react-router";
-import { buttonClasses, cn, ProgressBar } from "@yggdrasil/ui";
+import { buttonClasses, cn, ProgressBar, Stat } from "@yggdrasil/ui";
 import { PanelsTopLeft, Settings2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
@@ -284,16 +284,22 @@ function Figure({
 }) {
   return (
     <li className="min-w-0">
-      <Link
-        to={to}
-        params={{ projectId }}
-        search={search}
-        className="flex h-full flex-col gap-1 rounded-panel border border-line bg-surface px-3 py-2.5 outline-none transition-colors hover:border-line-strong hover:bg-subtle focus-visible:focus-ring"
-        data-guide={guide}
-      >
-        <span className="text-xs text-fg-muted">{title}</span>
-        <span className="truncate text-base font-semibold tabular-nums">{value ?? "…"}</span>
-      </Link>
+      <Stat
+        label={title}
+        value={value ?? "…"}
+        className="h-full"
+        link={({ className, children }) => (
+          <Link
+            to={to}
+            params={{ projectId }}
+            search={search}
+            className={className}
+            data-guide={guide}
+          >
+            {children}
+          </Link>
+        )}
+      />
     </li>
   );
 }

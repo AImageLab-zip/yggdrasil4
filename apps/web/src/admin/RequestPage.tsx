@@ -501,7 +501,7 @@ export function RequestActions({
             <MessageSquare aria-hidden />
             <FormattedMessage {...messages.ask} />
           </Button>
-          <Button variant="danger" onPress={() => setOpen("decline")} data-guide="console-decline">
+          <Button onPress={() => setOpen("decline")} data-guide="console-decline">
             <X aria-hidden />
             <FormattedMessage {...messages.decline} />
           </Button>

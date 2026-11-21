@@ -6,6 +6,7 @@
  */
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
+import { PageHeader } from "@yggdrasil/ui";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../api/client.ts";
 import { meQuery } from "../auth/session.ts";
@@ -63,14 +64,11 @@ function Page({ projectId }: { projectId: string }) {
   }
   return (
     <>
-      <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1" data-guide="stats-page">
-        <h1 className="text-2xl font-semibold">
-          <FormattedMessage {...messages.title} />
-        </h1>
-        <p className="text-sm text-fg-muted">
-          <FormattedMessage {...messages.intro} />
-        </p>
-      </header>
+      <PageHeader
+        title={<FormattedMessage {...messages.title} />}
+        subtitle={<FormattedMessage {...messages.intro} />}
+        data-guide="stats-page"
+      />
       <StatisticsView
         project={project.data}
         manifest={manifest}

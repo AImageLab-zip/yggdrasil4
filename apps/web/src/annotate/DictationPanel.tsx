@@ -141,7 +141,7 @@ function TalkButton({
   };
   return (
     <Button
-      variant={talking ? "danger" : "secondary"}
+      variant={talking ? "primary" : "secondary"}
       isDisabled={disabled}
       onPressStart={start}
       data-guide="dictation-talk"

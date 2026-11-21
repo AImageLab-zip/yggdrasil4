@@ -5,7 +5,7 @@
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, type LinkProps, Outlet } from "@tanstack/react-router";
-import { Button } from "@yggdrasil/ui";
+import { Button, PageHeader } from "@yggdrasil/ui";
 import {
   IdCard,
   KeyRound,
@@ -79,20 +79,35 @@ export function AccountLayout() {
   const name = displayName(me);
   const tabs = me.passkeyRequired ? TABS.filter((tab) => tab.restricted) : TABS;
   return (
-    // The actions follow the section tabs in the DOM (keyboard order: navigation before Sign
-    // out) and sit at the header's end on screen.
-    <div className="mx-auto grid h-full w-full max-w-[110rem] grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_auto_minmax(0,1fr)] gap-x-4 gap-y-4">
-      <header className="col-start-1 row-start-1 flex min-w-0 flex-col gap-1">
-        <h1 className="text-2xl font-semibold">
-          <FormattedMessage {...messages.title} />
-        </h1>
-        <p className="truncate text-sm text-fg-muted" data-guide="account-who">
-          {name ? `${name} · ${me.email}` : me.email}
-        </p>
-      </header>
+    <div className="mx-auto grid h-full w-full max-w-[110rem] grid-rows-[auto_auto_minmax(0,1fr)] gap-4">
+      <PageHeader
+        title={<FormattedMessage {...messages.title} />}
+        subtitle={
+          <p className="truncate" data-guide="account-who">
+            {name ? `${name} · ${me.email}` : me.email}
+          </p>
+        }
+        actions={
+          <>
+            {keyStatus?.unlocked && (
+              <Button
+                onPress={() => void lockKeys(queryClient, "manual")}
+                data-guide="account-lock"
+              >
+                <Lock aria-hidden />
+                <FormattedMessage {...messages.lock} />
+              </Button>
+            )}
+            <Button onPress={() => void signOut()} data-guide="account-sign-out">
+              <LogOut aria-hidden />
+              <FormattedMessage {...messages.signOut} />
+            </Button>
+          </>
+        }
+      />
       <nav
         aria-label={intl.formatMessage(messages.sections)}
-        className="col-span-2 row-start-2 flex shrink-0 flex-wrap gap-x-1 border-b border-line"
+        className="flex shrink-0 flex-wrap gap-x-1 border-b border-line"
         data-guide="account-tabs"
       >
         {tabs.map(({ to, icon: Icon, label, guide }) => (
@@ -102,19 +117,7 @@ export function AccountLayout() {
           </Link>
         ))}
       </nav>
-      <div className="col-start-2 row-start-1 flex flex-wrap items-center justify-end gap-2 self-center">
-        {keyStatus?.unlocked && (
-          <Button onPress={() => void lockKeys(queryClient, "manual")} data-guide="account-lock">
-            <Lock aria-hidden />
-            <FormattedMessage {...messages.lock} />
-          </Button>
-        )}
-        <Button onPress={() => void signOut()} data-guide="account-sign-out">
-          <LogOut aria-hidden />
-          <FormattedMessage {...messages.signOut} />
-        </Button>
-      </div>
-      <div className="col-span-2 row-start-3 min-h-0">
+      <div className="min-h-0">
         <Outlet />
       </div>
       {signOutDialog}

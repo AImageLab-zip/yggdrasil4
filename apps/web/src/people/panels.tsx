@@ -395,9 +395,7 @@ export function PeopleBoard({
           data-guide="members-table"
         >
           <TableHeader className="sticky top-0 z-10 bg-surface">
-            <Column isRowHeader className="ps-4">
-              {intl.formatMessage(messages.person)}
-            </Column>
+            <Column isRowHeader>{intl.formatMessage(messages.person)}</Column>
             <Column>{intl.formatMessage(messages.role)}</Column>
             <Column className="max-xl:hidden">{intl.formatMessage(messages.sites)}</Column>
             <Column className="max-xl:hidden">{intl.formatMessage(messages.permissions)}</Column>
@@ -410,10 +408,10 @@ export function PeopleBoard({
           <TableBody items={rows} renderEmptyState={() => intl.formatMessage(messages.noMembers)}>
             {({ member, inLog, isMe, menuOpen }) => (
               <Row data-guide="member-row">
-                <Cell className="max-w-64 py-2 ps-4 align-middle">
+                <Cell className="max-w-64">
                   <Person member={member} isMe={isMe} />
                 </Cell>
-                <Cell className="py-2 align-middle">
+                <Cell>
                   <span className="whitespace-nowrap">
                     <RoleName role={member.role} />
                   </span>
@@ -424,24 +422,24 @@ export function PeopleBoard({
                     <Permissions member={member} />
                   </span>
                 </Cell>
-                <Cell className="py-2 align-middle whitespace-nowrap max-xl:hidden">
+                <Cell className="whitespace-nowrap max-xl:hidden">
                   <SiteName projectId={project.id} member={member} />
                 </Cell>
-                <Cell className="py-2 align-middle max-xl:hidden">
+                <Cell className="max-xl:hidden">
                   <Permissions member={member} />
                 </Cell>
-                <Cell className="py-2 align-middle">
+                <Cell>
                   <MemberState
                     projectId={project.id}
                     member={member}
                     onConfirm={(review) => setDialog({ kind: "confirm", member, review })}
                   />
                 </Cell>
-                <Cell className="py-2 align-middle whitespace-nowrap text-fg-muted max-2xl:hidden">
+                <Cell className="whitespace-nowrap text-fg-muted max-2xl:hidden">
                   <DateTime value={member.createdAt} mode="date" />
                 </Cell>
                 {/* Always in reach: the row's actions stay at the end when the table scrolls. */}
-                <Cell className="sticky end-0 bg-surface py-2 pe-2 text-end align-middle">
+                <Cell className="sticky end-0 bg-surface pe-2 text-end">
                   <MenuTrigger
                     isOpen={menuOpen}
                     onOpenChange={(open) => setMenuFor(open ? member.userId : null)}
@@ -618,9 +616,7 @@ export function JoinRequests({ projectId }: { projectId: string }) {
       <div className="rounded-panel border border-line bg-surface">
         <Table aria-label={intl.formatMessage(messages.joinTitle)}>
           <TableHeader>
-            <Column isRowHeader className="ps-4">
-              {intl.formatMessage(messages.joinPerson)}
-            </Column>
+            <Column isRowHeader>{intl.formatMessage(messages.joinPerson)}</Column>
             <Column>{intl.formatMessage(messages.email)}</Column>
             <Column>{intl.formatMessage(messages.joinAsked)}</Column>
             <Column>
@@ -635,7 +631,7 @@ export function JoinRequests({ projectId }: { projectId: string }) {
           >
             {(row) => (
               <Row data-guide="join-request-row">
-                <Cell className="ps-4 align-middle">
+                <Cell>
                   {row.givenName && row.familyName
                     ? `${row.givenName} ${row.familyName}`
                     : intl.formatMessage(messages.joinNoProfile)}
@@ -643,11 +639,11 @@ export function JoinRequests({ projectId }: { projectId: string }) {
                     <span className="block text-xs text-fg-muted">{row.institution}</span>
                   )}
                 </Cell>
-                <Cell className="align-middle">{row.email}</Cell>
-                <Cell className="align-middle whitespace-nowrap">
+                <Cell>{row.email}</Cell>
+                <Cell className="whitespace-nowrap">
                   <DateTime value={row.requestedAt} mode="date" />
                 </Cell>
-                <Cell className="align-middle">
+                <Cell>
                   <div className="flex flex-wrap justify-end gap-1">
                     <InviteDialog
                       projectId={projectId}

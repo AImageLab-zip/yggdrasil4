@@ -127,9 +127,7 @@ export function DevicesPage() {
         <div className="min-h-0 overflow-auto border-t border-line" data-guide="devices-list">
           <Table aria-label={intl.formatMessage(messages.listLabel)}>
             <TableHeader className="sticky top-0 z-10 bg-surface">
-              <Column isRowHeader className="ps-4">
-                {intl.formatMessage(messages.device)}
-              </Column>
+              <Column isRowHeader>{intl.formatMessage(messages.device)}</Column>
               <Column className="max-sm:hidden">{intl.formatMessage(messages.method)}</Column>
               <Column className="max-lg:hidden">{intl.formatMessage(messages.signedIn)}</Column>
               <Column className="max-sm:hidden">{intl.formatMessage(messages.lastActive)}</Column>
@@ -141,7 +139,7 @@ export function DevicesPage() {
             <TableBody items={sessions.data}>
               {(session) => (
                 <Row data-guide="device" data-current={session.current || undefined}>
-                  <Cell className="py-2 ps-4 align-middle">
+                  <Cell>
                     <span className="flex min-w-0 flex-wrap items-center gap-2">
                       <span className="font-medium" title={session.userAgent ?? undefined}>
                         {name(session)}
@@ -164,27 +162,24 @@ export function DevicesPage() {
                       {when(session.lastSeenAt)}
                     </span>
                   </Cell>
-                  <Cell className="py-2 align-middle whitespace-nowrap max-sm:hidden">
+                  <Cell className="whitespace-nowrap max-sm:hidden">
                     <FormattedMessage
                       {...(session.method === "passkey"
                         ? messages.methodPasskey
                         : messages.methodOtp)}
                     />
                   </Cell>
-                  <Cell className="py-2 align-middle whitespace-nowrap max-lg:hidden">
-                    {when(session.createdAt)}
-                  </Cell>
-                  <Cell className="py-2 align-middle whitespace-nowrap max-sm:hidden">
+                  <Cell className="whitespace-nowrap max-lg:hidden">{when(session.createdAt)}</Cell>
+                  <Cell className="whitespace-nowrap max-sm:hidden">
                     {when(session.lastSeenAt)}
                   </Cell>
-                  <Cell className="py-2 align-middle font-mono text-xs max-xl:hidden">
+                  <Cell className="font-mono text-xs max-xl:hidden">
                     {session.ipPrefix ?? intl.formatMessage(messages.unknownNetwork)}
                   </Cell>
-                  <Cell className="py-2 pe-3 text-end align-middle">
+                  <Cell className="pe-3 text-end">
                     {/* This browser signs out from the account's header. */}
                     {session.current ? null : (
                       <Button
-                        variant="danger"
                         onPress={() => revoke.mutate(session.id)}
                         isPending={revoke.isPending && revoke.variables === session.id}
                         className="h-7 px-2 text-xs"

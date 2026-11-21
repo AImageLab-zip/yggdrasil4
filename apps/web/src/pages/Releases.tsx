@@ -9,7 +9,7 @@
  */
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { buttonClasses, PageState, Tab, TabList, TabPanel, Tabs } from "@yggdrasil/ui";
+import { buttonClasses, PageHeader, PageState, Tab, TabList, TabPanel, Tabs } from "@yggdrasil/ui";
 import { Archive, ArrowLeft, Camera, Lock, PackageOpen } from "lucide-react";
 import { useState } from "react";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
@@ -144,14 +144,10 @@ function Page({
   const archiveOnly = views.length === 1 && views[0] === "archive";
   return (
     <>
-      <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h1 className="text-2xl font-semibold">
-          <FormattedMessage {...(archiveOnly ? messages.archiveTitle : messages.title)} />
-        </h1>
-        <p className="text-sm text-fg-muted">
-          <FormattedMessage {...(archiveOnly ? messages.archiveHelp : messages.help)} />
-        </p>
-      </header>
+      <PageHeader
+        title={<FormattedMessage {...(archiveOnly ? messages.archiveTitle : messages.title)} />}
+        subtitle={<FormattedMessage {...(archiveOnly ? messages.archiveHelp : messages.help)} />}
+      />
       <Tabs
         selectedKey={view}
         onSelectionChange={(key) => {

@@ -499,7 +499,7 @@ function EntryCard({
       <LoadBadge entry={entry} />
       <div className="flex flex-wrap gap-2">
         {enabled ? (
-          <Button variant="danger" onPress={() => onChange("disable")} data-guide="plugin-disable">
+          <Button onPress={() => onChange("disable")} data-guide="plugin-disable">
             <Ban aria-hidden />
             <FormattedMessage {...messages.disable} />
           </Button>
@@ -509,7 +509,7 @@ function EntryCard({
               <Check aria-hidden />
               <FormattedMessage {...messages.enable} />
             </Button>
-            <Button variant="danger" onPress={() => onChange("remove")} data-guide="plugin-remove">
+            <Button onPress={() => onChange("remove")} data-guide="plugin-remove">
               <Trash2 aria-hidden />
               <FormattedMessage {...messages.remove} />
             </Button>

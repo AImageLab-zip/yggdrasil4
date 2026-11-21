@@ -177,7 +177,6 @@ function Entry({ entry }: { entry: UnsavedEntry }) {
         )}
         {entry.discard && (
           <Button
-            variant="danger"
             onPress={entry.discard}
             isDisabled={entry.busy}
             data-guide="unsaved-draft-discard"

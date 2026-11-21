@@ -12,7 +12,7 @@
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { Badge, Button, buttonClasses, cn, ToggleButton, Tooltip } from "@yggdrasil/ui";
+import { Badge, Button, buttonClasses, cn, PageHeader, ToggleButton, Tooltip } from "@yggdrasil/ui";
 import { ArrowLeft, ArrowRight, Check, FileCode2, Pencil, Send, Undo2, X } from "lucide-react";
 import { useEffect, useMemo, useReducer, useState } from "react";
 import {
@@ -584,58 +584,64 @@ function Wizard({ project, step }: { project: Project; step: StepId }) {
   const panel = published && showPanel && loaded && step !== "review";
   return (
     <div className="-mx-4 -my-5 flex flex-col bg-canvas md:h-[calc(100%+2.5rem)] lg:-mx-6">
-      <header className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-2 md:flex-nowrap border-b border-line bg-surface px-4 py-2.5 lg:px-6">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <h1 className="truncate text-lg font-semibold">
-            {published ? (
-              <FormattedMessage {...messages.settings} />
-            ) : (
-              <FormattedMessage {...titleMessage} values={{ title: project.title }} />
+      <PageHeader
+        className="border-b border-line bg-surface px-4 py-2.5 lg:px-6"
+        title={
+          published ? (
+            <FormattedMessage {...messages.settings} />
+          ) : (
+            <FormattedMessage {...titleMessage} values={{ title: project.title }} />
+          )
+        }
+        status={
+          <>
+            {!published && <StatusBadge status={project.status} />}
+            <EncryptionBadge project={project} />
+            {(!published || editing) && (
+              <span className="flex shrink-0 items-center" data-guide="wizard-draft-here">
+                <Badge tone="neutral">
+                  <FormattedMessage {...messages.draftChip} />
+                </Badge>
+              </span>
             )}
-          </h1>
-          {!published && <StatusBadge status={project.status} />}
-          <EncryptionBadge project={project} />
-          {(!published || editing) && (
-            <span className="flex shrink-0 items-center" data-guide="wizard-draft-here">
-              <Badge tone="neutral">
-                <FormattedMessage {...messages.draftChip} />
-              </Badge>
-            </span>
-          )}
-        </div>
-        {!published && <div className="flex-1" />}
-        {loaded && published && <VersionActions wizard={wizard} frozen={frozen} />}
-        {loaded && <TemplateActions wizard={wizard} />}
-        {published && (
-          <Tooltip content={intl.formatMessage(messages.showManifest)}>
-            <ToggleButton
-              isSelected={showPanel}
-              onChange={(shown) => {
-                setShowPanel(shown);
-                writePanel(shown);
-              }}
-              aria-label={intl.formatMessage(messages.showManifest)}
-              className="w-control px-0"
-              data-guide="manifest-panel-toggle"
-            >
-              <FileCode2 aria-hidden />
-            </ToggleButton>
-          </Tooltip>
-        )}
-        {!published && (
-          <Link
-            to="/projects/$projectId"
-            params={{ projectId: project.id }}
-            className={buttonClasses("ghost")}
-            data-guide="wizard-close"
-          >
-            <X aria-hidden />
-            <span className="max-xl:sr-only">
-              <FormattedMessage {...messages.close} />
-            </span>
-          </Link>
-        )}
-      </header>
+          </>
+        }
+        actions={
+          <>
+            {loaded && published && <VersionActions wizard={wizard} frozen={frozen} />}
+            {loaded && <TemplateActions wizard={wizard} />}
+            {published && (
+              <Tooltip content={intl.formatMessage(messages.showManifest)}>
+                <ToggleButton
+                  isSelected={showPanel}
+                  onChange={(shown) => {
+                    setShowPanel(shown);
+                    writePanel(shown);
+                  }}
+                  aria-label={intl.formatMessage(messages.showManifest)}
+                  className="w-control px-0"
+                  data-guide="manifest-panel-toggle"
+                >
+                  <FileCode2 aria-hidden />
+                </ToggleButton>
+              </Tooltip>
+            )}
+            {!published && (
+              <Link
+                to="/projects/$projectId"
+                params={{ projectId: project.id }}
+                className={buttonClasses("ghost")}
+                data-guide="wizard-close"
+              >
+                <X aria-hidden />
+                <span className="max-xl:sr-only">
+                  <FormattedMessage {...messages.close} />
+                </span>
+              </Link>
+            )}
+          </>
+        }
+      />
       <StatusNotice project={project} className="rounded-none border-x-0 border-t-0" />
       <Failure error={draft.error ?? publishedText.error ?? opened.error ?? declared.error} />
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
