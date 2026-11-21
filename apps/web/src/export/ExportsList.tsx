@@ -47,6 +47,7 @@ import {
   revokeExport,
   type SharedLink,
   setLink,
+  titleQuery,
   UNFINISHED,
   workerDescriptorOf,
 } from "./api.ts";
@@ -375,6 +376,13 @@ function SourceName({ project, snapshot }: { project: Project; snapshot: string 
   return <FrozenName project={project} row={row} />;
 }
 
+/** A release by its title, else by what it was made from. */
+function ReleaseName({ project, row }: { project: Project; row: ExportRow }) {
+  const title = useQuery({ ...titleQuery(project.id, row), enabled: row.title !== null });
+  if (row.title === null) return <SourceName project={project} snapshot={row.snapshot} />;
+  return <>{title.data ?? "…"}</>;
+}
+
 export function ExportsList({
   project,
   className,
@@ -452,9 +460,14 @@ export function ExportsList({
                 data-status={row.status}
               >
                 <div className="flex min-w-48 flex-1 flex-col gap-0.5">
-                  <span className="font-medium">
-                    <SourceName project={project} snapshot={row.snapshot} />
+                  <span className="font-medium" data-guide="export-row-title">
+                    <ReleaseName project={project} row={row} />
                   </span>
+                  {row.title !== null && (
+                    <span className="text-xs text-fg-muted">
+                      <SourceName project={project} snapshot={row.snapshot} />
+                    </span>
+                  )}
                   <span className="text-xs text-fg-muted">
                     {intl.formatMessage(startedBy, {
                       when: when(row.created),

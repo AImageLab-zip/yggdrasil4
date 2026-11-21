@@ -5024,6 +5024,17 @@
             "$ref": "#/components/schemas/SignedStatement",
             "description": "The export statement the admin signed (YGG1 1.3 \u00a76.3; review finding R1-H1): this ID,\nworker, destination, days and parameters. The export worker verifies it against the signed\nlog and refuses the export otherwise; the server checks that it is the caller's, an admin's\nof the log, and names this export."
           },
+          "title": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EncryptedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The release's title, sealed for the project's admins (a `project-text` small object), so\nthe Releases list can name it; the server cannot open it."
+          },
           "worker": {
             "description": "The export worker's registration ID.",
             "format": "uuid",
@@ -5246,6 +5257,17 @@
           "status": {
             "$ref": "#/components/schemas/ExportStatus"
           },
+          "title": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EncryptedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The title sealed for the project's admins (a `project-text` small object), when the\nrelease has one."
+          },
           "totals": {
             "$ref": "#/components/schemas/ygg_api__exports__routes__Counters",
             "description": "The inputs and their ciphertext bytes (fixed once started)."
@@ -5284,6 +5306,7 @@
           "parts",
           "link",
           "linkProtected",
+          "title",
           "snapshot",
           "parameters",
           "error",
@@ -5799,6 +5822,17 @@
           "status": {
             "$ref": "#/components/schemas/ExportStatus"
           },
+          "title": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EncryptedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The title sealed for the project's admins (a `project-text` small object), when the\nrelease has one."
+          },
           "totals": {
             "$ref": "#/components/schemas/ygg_api__exports__routes__Counters",
             "description": "The inputs and their ciphertext bytes (fixed once started)."
@@ -5837,6 +5871,7 @@
           "parts",
           "link",
           "linkProtected",
+          "title",
           "snapshot"
         ],
         "title": "ExportOut",

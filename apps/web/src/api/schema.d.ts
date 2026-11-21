@@ -6849,6 +6849,11 @@ export interface components {
              */
             statement: components["schemas"]["SignedStatement"];
             /**
+             * @description The release's title, sealed for the project's admins (a `project-text` small object), so
+             *     the Releases list can name it; the server cannot open it.
+             */
+            title?: components["schemas"]["EncryptedText"] | null;
+            /**
              * Worker
              * Format: uuid
              * @description The export worker's registration ID.
@@ -6946,6 +6951,11 @@ export interface components {
              */
             statement: components["schemas"]["SignedStatement"] | null;
             status: components["schemas"]["ExportStatus"];
+            /**
+             * @description The title sealed for the project's admins (a `project-text` small object), when the
+             *     release has one.
+             */
+            title: components["schemas"]["EncryptedText"] | null;
             /** @description The inputs and their ciphertext bytes (fixed once started). */
             totals: components["schemas"]["ygg_api__exports__routes__Counters"];
             /**
@@ -7185,6 +7195,11 @@ export interface components {
             /** Started */
             started: string | null;
             status: components["schemas"]["ExportStatus"];
+            /**
+             * @description The title sealed for the project's admins (a `project-text` small object), when the
+             *     release has one.
+             */
+            title: components["schemas"]["EncryptedText"] | null;
             /** @description The inputs and their ciphertext bytes (fixed once started). */
             totals: components["schemas"]["ygg_api__exports__routes__Counters"];
             /**

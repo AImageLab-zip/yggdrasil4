@@ -522,6 +522,25 @@ export const linkQuery = (projectId: string, row: ExportRow) =>
     staleTime: Number.POSITIVE_INFINITY,
   });
 
+/** The release's title, from the copy sealed for the admins; null when it has none. */
+export const titleQuery = (projectId: string, row: ExportRow) =>
+  queryOptions({
+    queryKey: [...KEYED, projectId, "exports", row.id, "title", row.title?.enc ?? null],
+    queryFn: async ({ client }): Promise<string | null> => {
+      const { title } = row;
+      if (!title) return null;
+      await client.ensureQueryData(projectKeysQuery(projectId));
+      const bytes = await keyWorker().openSmall(
+        projectId,
+        title.epoch,
+        { context: { type: "project-text" }, objectId: title.id },
+        fromBase64(title.enc),
+      );
+      return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    },
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+
 /** Revokes a ready export: the link stops at once and its files are deleted. */
 export async function revokeExport(
   queryClient: QueryClient,
