@@ -70,8 +70,8 @@ export function initials(me: Named & Pick<Me, "email">): string {
 /**
  * The signed-in account's menu: profile, devices, passkeys, security, lock, the language, sign-out
  * and the theme. `compact` (the workspace's top bar) shows an icon in place of the email address;
- * so does a phone-width screen. `rail` is the navigation rail's: the initials, name and email
- * address, or the initials alone when the rail is `collapsed`.
+ * so does a phone-width screen. `rail` is the navigation rail's: the name and email address with
+ * a chevron, or a person icon alone when the rail is `collapsed`.
  */
 export function AccountMenu({
   compact = false,
@@ -110,19 +110,16 @@ export function AccountMenu({
       variant="ghost"
       data-guide="account-menu"
       className={cn(
-        "h-auto w-full justify-start gap-2.5 px-1.5 py-1.5 text-start",
+        "h-auto min-h-9 w-full justify-start gap-2.5 px-2.5 py-1.5 text-start whitespace-normal",
         collapsed && "justify-center px-0",
       )}
     >
-      <span
-        aria-hidden
-        className="grid size-8 shrink-0 place-items-center rounded-full bg-ash-100 text-xs font-semibold text-ash-800"
-      >
-        {initials(me)}
-      </span>
+      {collapsed && <CircleUser aria-hidden className="text-fg-muted" />}
       <span className={cn("flex min-w-0 flex-1 flex-col", collapsed && "sr-only")}>
-        {name && <span className="truncate text-sm font-medium">{name}</span>}
-        <span className={cn("truncate", name ? "text-xs font-normal text-fg-muted" : "text-sm")}>
+        {name && <span className="text-sm font-medium break-words">{name}</span>}
+        <span
+          className={cn("wrap-anywhere", name ? "text-xs font-normal text-fg-muted" : "text-sm")}
+        >
           {me.email}
         </span>
       </span>
@@ -137,14 +134,14 @@ export function AccountMenu({
       className={compact ? "shrink-0" : undefined}
     >
       <CircleUser aria-hidden className={compact ? undefined : "sm:hidden"} />
-      {!compact && <span className="max-sm:sr-only sm:max-w-60 sm:truncate">{me.email}</span>}
+      {!compact && <span className="max-sm:sr-only sm:max-w-60 sm:wrap-anywhere">{me.email}</span>}
       <ChevronDown aria-hidden />
     </Button>
   );
   return (
     <>
       <MenuTrigger>
-        {/* Folded, the avatar alone stands for the account, and compact, an icon: the tooltip
+        {/* Folded, the icon alone stands for the account, and compact, an icon: the tooltip
             names it. */}
         <Tooltip
           content={name ? `${name} · ${me.email}` : me.email}
