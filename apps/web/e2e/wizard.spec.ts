@@ -3,7 +3,13 @@ import { type Browser, expect, type Page, test } from "@playwright/test";
 import { parse, stringify } from "yaml";
 import { expectNoViolations } from "./axe.ts";
 import { FreshProject } from "./fresh.ts";
-import { setUpKeys, signInWithOtp, uniqueEmail, unlockWithDeviceKey } from "./helpers.ts";
+import {
+  downloadSettings,
+  setUpKeys,
+  signInWithOtp,
+  uniqueEmail,
+  unlockWithDeviceKey,
+} from "./helpers.ts";
 
 // The setup wizard (spec §11) on fresh project shells (`FreshProject.createShell`): every person
 // has a browser context of their own.
@@ -31,20 +37,9 @@ async function goToStep(page: Page, step: string, heading: string): Promise<void
   await expect(page.getByRole("heading", { level: 2, name: heading })).toBeVisible();
 }
 
-/** Switches the manifest view to its exact JSON. */
-async function showJson(page: Page): Promise<void> {
-  await page
-    .locator('[data-guide="manifest-format"]')
-    .getByRole("radio", { name: "JSON", exact: true })
-    .click();
-}
-
-/** Downloads the draft from the header's export menu. */
+/** Downloads the draft from the header's "Download settings file". */
 async function exportAs(page: Page, format: "YAML" | "JSON (exact)"): Promise<Buffer> {
-  const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Export template" }).click();
-  await page.getByRole("menuitem", { name: format }).click();
-  return readFileSync(await (await download).path());
+  return Buffer.from(await downloadSettings(page, format));
 }
 
 const memberRow = (page: Page, email: string) =>
@@ -152,8 +147,9 @@ test("a shell becomes an active project with a signed first manifest", async ({ 
     null,
     2,
   )}\n`;
-  await showJson(page);
-  await expect(page.locator('[data-guide="manifest-json"]')).toHaveText(expected);
+  // No settings text on screen: the downloaded file is the draft.
+  await expect(page.locator('[data-guide="manifest-json"]')).toHaveCount(0);
+  expect(await downloadSettings(page)).toBe(expected);
   await expectNoViolations(page);
   await page.getByRole("button", { name: "Publish version 1" }).click();
   await expect(page.locator('[data-guide="manifest-published"]')).toHaveText(
@@ -493,8 +489,6 @@ test("an imported manifest validates and exports byte for byte", async ({ browse
   await page.reload();
   await expect(page.getByRole("heading", { name: `Set up ${project.title}` })).toBeVisible();
   await goToStep(page, "review", "Review and publish");
-  await showJson(page);
-  await expect(page.locator('[data-guide="manifest-json"]')).toHaveText(text);
   expect((await exported()).equals(Buffer.from(text))).toBe(true);
 
   // YAML imports as well, and exports as YAML holding the same manifest.
@@ -507,21 +501,17 @@ test("an imported manifest validates and exports byte for byte", async ({ browse
   // It would replace a draft with content: asked first, and Undo is offered after.
   const replace = page.getByRole("alertdialog", { name: "Replace the draft?" });
   await replace.getByRole("button", { name: "Cancel" }).click();
-  await expect(page.locator('[data-guide="manifest-json"]')).toHaveText(text);
+  expect(await downloadSettings(page)).toBe(text);
   await fileInput.setInputFiles({
     name: "forms.yaml",
     mimeType: "application/yaml",
     buffer: Buffer.from(stringify(forms)),
   });
   await replace.getByRole("button", { name: "Replace" }).click();
-  await expect
-    .poll(async () =>
-      JSON.parse((await page.locator('[data-guide="manifest-json"]').textContent()) ?? "null"),
-    )
-    .toEqual(forms);
+  await expect.poll(async () => JSON.parse(await downloadSettings(page))).toEqual(forms);
   expect(parse((await exportAs(page, "YAML")).toString("utf8"))).toEqual(forms);
   await page.getByRole("button", { name: "Undo" }).click();
-  await expect(page.locator('[data-guide="manifest-json"]')).toHaveText(text);
+  await expect.poll(() => downloadSettings(page)).toBe(text);
 });
 
 test("once the project has a key, the draft continues in another browser", async ({ browser }) => {

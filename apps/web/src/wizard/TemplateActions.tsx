@@ -39,7 +39,7 @@ const messages = defineMessages({
   importShort: { id: "wizard.templates.importShort", defaultMessage: "Import" },
   template: { id: "wizard.templates.template", defaultMessage: "Template" },
   startFrom: { id: "wizard.templates.startFrom", defaultMessage: "Start from" },
-  export: { id: "wizard.templates.export", defaultMessage: "Export template" },
+  export: { id: "wizard.templates.export", defaultMessage: "Download settings file" },
   exportYaml: { id: "wizard.templates.exportYaml", defaultMessage: "YAML" },
   exportJson: { id: "wizard.templates.exportJson", defaultMessage: "JSON (exact)" },
   imported: { id: "wizard.templates.imported", defaultMessage: "Manifest imported into the draft" },

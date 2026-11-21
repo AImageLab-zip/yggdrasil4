@@ -1,5 +1,6 @@
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { type CDPSession, expect, type Locator, type Page } from "@playwright/test";
 import { ok, Session } from "../../../scripts/seed/client.ts";
 import { ADMIN_COMMAND, API_PORT, apiEnv, MAILPIT_API, SITE_URL, WEB_URL } from "./env.ts";
@@ -627,4 +628,26 @@ export async function verticalScrollers(page: Page): Promise<string[]> {
     }
     return tall;
   });
+}
+
+/**
+ * The setup draft's exact JSON, downloaded with the header's "Download settings file" (the app
+ * shows no settings text); a project that encrypts its texts asks first, and is answered yes.
+ */
+export async function downloadSettings(
+  page: Page,
+  format: "YAML" | "JSON (exact)" = "JSON (exact)",
+): Promise<string> {
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download settings file" }).click();
+  await page.getByRole("menuitem", { name: format }).click();
+  const plaintext = page.getByRole("alertdialog", {
+    name: "Export the encrypted text in plaintext?",
+  });
+  const asked = await Promise.race([
+    download.then(() => false),
+    plaintext.waitFor().then(() => true),
+  ]);
+  if (asked) await plaintext.getByRole("button", { name: "Export in plaintext" }).click();
+  return readFileSync(await (await download).path(), "utf8");
 }

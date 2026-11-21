@@ -35,7 +35,6 @@ import { sitesQuery } from "../projects/data.ts";
 import { membersQuery } from "../projects/members.ts";
 import { type Change, hasChanges, type ItemChange, manifestDiff, settingChanges } from "./diff.ts";
 import { useText } from "./items.tsx";
-import { ManifestPanel } from "./ManifestPanel.tsx";
 import { MigrationDialog } from "./MigrationDialog.tsx";
 import { blocksPublishing, type DraftProblem, parseManifest, stepOf } from "./manifest.ts";
 import { nothingToMigrate, type Survey, surveyUses } from "./migration.ts";
@@ -74,15 +73,6 @@ const messages = defineMessages({
   upload: { id: "wizard.review.upload", defaultMessage: "Upload data" },
   invite: { id: "wizard.review.invite", defaultMessage: "Invite people" },
   workspace: { id: "wizard.review.workspace", defaultMessage: "Open the workspace" },
-  jsonText: {
-    id: "wizard.review.jsonText",
-    defaultMessage: "Published as plaintext JSON: the server and processors read it to route work.",
-  },
-  jsonEncrypted: {
-    id: "wizard.review.jsonEncrypted",
-    defaultMessage:
-      "Published as JSON with names and guidelines encrypted (Basics); the server and processors read the rest.",
-  },
   publishTitle: { id: "wizard.review.publishTitle", defaultMessage: "Publish" },
   keyFirst: {
     id: "wizard.review.keyFirst",
@@ -757,24 +747,15 @@ function NextActions({ project }: { project: WizardState["project"] }) {
 
 export function ReviewStep({ wizard }: { wizard: WizardState }) {
   return (
-    <div className="grid min-h-0 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+    <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
       <div className="flex min-w-0 flex-col gap-4">
         <Publish wizard={wizard} />
         {!wizard.readOnly && <Problems wizard={wizard} />}
         {wizard.editing && wizard.base !== undefined && <Changes wizard={wizard} />}
+      </div>
+      <div className="flex min-w-0 flex-col gap-4">
         <Summary wizard={wizard} />
       </div>
-      <ManifestPanel
-        wizard={wizard}
-        panel={false}
-        help={
-          <FormattedMessage
-            {...(wizard.encryptText && !wizard.readOnly
-              ? messages.jsonEncrypted
-              : messages.jsonText)}
-          />
-        }
-      />
     </div>
   );
 }

@@ -23,6 +23,7 @@ import { expectNoViolations } from "./axe.ts";
 import { API_PORT, WEB_URL } from "./env.ts";
 import {
   annotate,
+  downloadSettings,
   expectSynced,
   openPanel,
   readMail,
@@ -164,14 +165,6 @@ async function openSeries(page: Page, projectId: string, annotating = false): Pr
   return new URL(page.url()).searchParams.get("item") ?? "";
 }
 
-/** Switches the manifest view to its exact JSON. */
-async function showJson(page: Page): Promise<void> {
-  await page
-    .locator('[data-guide="manifest-format"]')
-    .getByRole("radio", { name: "JSON", exact: true })
-    .click();
-}
-
 test("golden path: request, approve, set up, invite, upload, annotate, process", async ({
   browser,
   page,
@@ -304,8 +297,7 @@ test("golden path: request, approve, set up, invite, upload, annotate, process",
 
   await test.step("publishes version 1 of the manifest", async () => {
     await goToStep(requester, "review", "Review and publish");
-    await showJson(requester);
-    await expect(requester.locator('[data-guide="manifest-json"]')).toHaveText(MANIFEST);
+    expect(await downloadSettings(requester)).toBe(MANIFEST);
     await requester.getByRole("button", { name: "Publish version 1" }).click();
     await expect(requester.locator('[data-guide="manifest-published"]')).toHaveText(
       "Version 1 is live and published.",

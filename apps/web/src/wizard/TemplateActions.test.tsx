@@ -40,7 +40,7 @@ function show(state: WizardState) {
 
 /** Opens the export menu and picks a format. */
 async function exportAs(format: "YAML" | "JSON (exact)") {
-  await userEvent.click(screen.getByRole("button", { name: "Export template" }));
+  await userEvent.click(screen.getByRole("button", { name: "Download settings file" }));
   await userEvent.click(await screen.findByRole("menuitem", { name: format }));
 }
 

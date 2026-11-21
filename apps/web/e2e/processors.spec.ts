@@ -36,6 +36,7 @@ import { expectNoViolations } from "./axe.ts";
 import { API_PORT, INSTITUTION, WEB_URL } from "./env.ts";
 import { FreshProject } from "./fresh.ts";
 import {
+  downloadSettings,
   showAnswers,
   signInAsSuperadmin,
   signInWithOtp,
@@ -208,14 +209,6 @@ async function registerThreshold(page: Page, project: FreshProject, publicKeys: 
   await expect(row.locator('[data-guide="processor-trigger"]')).toHaveText("Runs on upload");
   await expect(row.locator('[data-guide="processor-access"]')).toHaveText("Per-job access");
   return { processorId, token, root };
-}
-
-/** Switches the manifest view to its exact JSON. */
-async function showJson(page: Page): Promise<void> {
-  await page
-    .locator('[data-guide="manifest-format"]')
-    .getByRole("radio", { name: "JSON", exact: true })
-    .click();
 }
 
 test("processors: register, run on upload and by hand, see the proposal", async ({
@@ -532,10 +525,7 @@ test("wizard: an entry and a task from the descriptor, registered without choosi
 
   // The draft, as the review step exports it.
   await page.locator('[data-guide="wizard-step-review"]').click();
-  await showJson(page);
-  const json = page.locator('[data-guide="manifest-json"]');
-  await expect(json).toBeVisible();
-  const draft = JSON.parse((await json.textContent()) ?? "{}");
+  const draft = JSON.parse(await downloadSettings(page));
   expect(draft.processors).toEqual([
     {
       id: "threshold",
