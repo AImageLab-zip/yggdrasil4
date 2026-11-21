@@ -1,6 +1,7 @@
 /**
- * Step 4, modalities (spec §11 step 4): the plugin catalog grouped by category, with search, and
- * per enabled entry its name, sequences, accepted formats, de-identification profile and options,
+ * Step 4, modalities (spec §11 step 4): the project's entries as a list beside the selected one's
+ * editor, and the plugin catalog grouped by category, with search (inline while there is no entry,
+ * then behind "Add modality"). Per entry: its name, sequences, accepted formats, de-identification profile and options,
  * default layout and hanging protocol. Plugin and catalog text is plugin-supplied English.
  */
 import { OptionsEditor } from "@yggdrasil/annotation-classification";
@@ -10,14 +11,17 @@ import {
   Button,
   Checkbox,
   CheckboxGroup,
+  Dialog,
+  DialogTrigger,
   EmptyState,
+  Modal,
   Select,
   SelectItem,
   TextField,
 } from "@yggdrasil/ui";
 import { layoutLabel } from "@yggdrasil/viewer-shell";
 import { Plus } from "lucide-react";
-import { useId, useState } from "react";
+import { useState } from "react";
 import {
   defineMessage,
   defineMessages,
@@ -33,6 +37,7 @@ import {
   modalityDescription,
   modalityName,
 } from "../pluginText.ts";
+import { ItemList, useSelectedItem } from "./ItemList.tsx";
 import { IdField, ItemCard, moveItem, NameField, useText } from "./items.tsx";
 import { problemsAt } from "./manifest.ts";
 import {
@@ -86,7 +91,7 @@ const messages = defineMessages({
     id: "wizard.modalities.unknownPlugin",
     defaultMessage: "This app has no plugin for this entry; its settings are kept as they are.",
   },
-  catalogTitle: { id: "wizard.modalities.catalogTitle", defaultMessage: "Catalog" },
+  addModality: { id: "wizard.modalities.addModality", defaultMessage: "Add modality" },
   search: { id: "wizard.modalities.search", defaultMessage: "Search the catalog" },
   noMatch: { id: "wizard.modalities.noMatch", defaultMessage: "No plugin matches." },
 });
@@ -164,7 +169,6 @@ function EntryFields({
 }) {
   const intl = useIntl();
   const text = useText();
-  const guide = useId();
   if (!plugin) {
     return (
       <p className="text-sm text-fg-muted">
@@ -245,19 +249,13 @@ function EntryFields({
                 })
               }
             >
-              {deid.options.map((option) => {
-                const described = `${guide}-${option.id}`;
-                return (
-                  <div key={option.id} className="flex flex-col">
-                    <Checkbox value={option.id} aria-describedby={described}>
-                      {deidName(intl, option)}
-                    </Checkbox>
-                    <span id={described} className="ps-6 text-xs text-fg-muted">
-                      {deidDescription(intl, option)}
-                    </span>
-                  </div>
-                );
-              })}
+              {deid.options.map((option) => (
+                // One line each; the standard's wording is behind the "?".
+                <div key={option.id} className="flex items-center gap-1">
+                  <Checkbox value={option.id}>{deidName(intl, option)}</Checkbox>
+                  <HelpTip topic={deidName(intl, option)}>{deidDescription(intl, option)}</HelpTip>
+                </div>
+              ))}
             </CheckboxGroup>
           )}
         </div>
@@ -339,6 +337,12 @@ function Entries({ wizard }: { wizard: WizardState }) {
   const text = useText();
   const { draft, edit } = useDraft(wizard);
   const entries = draft.modalities;
+  const selection = useSelectedItem("modalities", entries.length);
+  const selectAdded = () => selection[1](entries.length);
+  const entryTitle = (entry: DraftModality, plugin: ModalityPlugin | undefined) =>
+    (entry.name === undefined ? "" : text(entry.name)) ||
+    (plugin && modalityName(intl, plugin)) ||
+    entry.id;
   const update = (index: number, change: (entry: DraftModality) => void) =>
     edit((d) => {
       const entry = d.modalities[index];
@@ -353,20 +357,36 @@ function Entries({ wizard }: { wizard: WizardState }) {
       help={<FormattedMessage {...messages.enabledText} />}
     >
       {entries.length === 0 ? (
-        <EmptyState
-          size="compact"
-          title={<FormattedMessage {...messages.none} />}
-          description={<FormattedMessage {...messages.noneNext} />}
-          data-guide="modalities-empty"
-        />
+        <>
+          <EmptyState
+            size="compact"
+            title={<FormattedMessage {...messages.none} />}
+            description={<FormattedMessage {...messages.noneNext} />}
+            data-guide="modalities-empty"
+          />
+          {/* The first choice is made here; later ones behind "Add modality". */}
+          <div data-guide="wizard-modality-catalog">
+            <CatalogBody wizard={wizard} onAdd={selectAdded} />
+          </div>
+        </>
       ) : (
-        <ol className="flex flex-col gap-3">
-          {entries.map((entry, index) => {
+        <ItemList
+          selection={selection}
+          label={intl.formatMessage(messages.enabledTitle)}
+          guide={(index) => `modality-row-${index}`}
+          rows={entries.map((entry, index) => {
             const plugin = registry.modality(entry.plugin);
-            const title =
-              (entry.name === undefined ? "" : text(entry.name)) ||
-              (plugin && modalityName(intl, plugin)) ||
-              entry.id;
+            return {
+              title: entryTitle(entry, plugin),
+              summary: plugin ? modalityName(intl, plugin) : entry.plugin,
+              problems: problemsAt(wizard.shown, `/modalities/${index}`).length,
+            };
+          })}
+          detail={(index) => {
+            const entry = entries[index];
+            if (!entry) return null;
+            const plugin = registry.modality(entry.plugin);
+            const title = entryTitle(entry, plugin);
             return (
               <ItemCard
                 // Keyed by position: keying by the ID would remount a card while its ID is typed.
@@ -441,9 +461,10 @@ function Entries({ wizard }: { wizard: WizardState }) {
                 />
               </ItemCard>
             );
-          })}
-        </ol>
+          }}
+        />
       )}
+      {entries.length > 0 && <AddModality wizard={wizard} onAdd={selectAdded} />}
       <ProblemList
         problems={problemsAt(wizard.shown, "/modalities").filter(
           (p) => !/^\/modalities\/[0-9]/.test(p.pointer),
@@ -453,7 +474,8 @@ function Entries({ wizard }: { wizard: WizardState }) {
   );
 }
 
-function Catalog({ wizard }: { wizard: WizardState }) {
+/** The plugin catalog with its search; `onAdd` runs after an entry was added. */
+function CatalogBody({ wizard, onAdd }: { wizard: WizardState; onAdd?: () => void }) {
   const intl = useIntl();
   const { edit } = useDraft(wizard);
   const [query, setQuery] = useState("");
@@ -474,7 +496,7 @@ function Catalog({ wizard }: { wizard: WizardState }) {
   });
   const categories = [...new Set(plugins.map((p) => p.descriptor.category))];
   return (
-    <Section title={intl.formatMessage(messages.catalogTitle)} guide="wizard-modality-catalog">
+    <div className="flex flex-col gap-3">
       <TextField
         type="search"
         label={intl.formatMessage(messages.search)}
@@ -519,7 +541,7 @@ function Catalog({ wizard }: { wizard: WizardState }) {
                     <Button
                       className="mt-1 self-start"
                       isDisabled={wizard.readOnly}
-                      onPress={() =>
+                      onPress={() => {
                         edit((d) => {
                           d.modalities.push(
                             newEntry(
@@ -527,8 +549,9 @@ function Catalog({ wizard }: { wizard: WizardState }) {
                               d.modalities.map((m) => m.id),
                             ),
                           );
-                        })
-                      }
+                        });
+                        onAdd?.();
+                      }}
                     >
                       <Plus aria-hidden />
                       {intl.formatMessage(addMessage, { name })}
@@ -539,7 +562,42 @@ function Catalog({ wizard }: { wizard: WizardState }) {
           </ul>
         </section>
       ))}
-    </Section>
+    </div>
+  );
+}
+
+/** The catalog behind a button, once the project has a modality. */
+function AddModality({ wizard, onAdd }: { wizard: WizardState; onAdd: () => void }) {
+  const intl = useIntl();
+  return (
+    <DialogTrigger>
+      <Button
+        className="self-start"
+        isDisabled={wizard.readOnly}
+        data-guide="wizard-modality-catalog"
+      >
+        <Plus aria-hidden />
+        <FormattedMessage {...messages.addModality} />
+      </Button>
+      <Modal className="max-w-2xl">
+        <Dialog
+          title={intl.formatMessage(messages.addModality)}
+          className="max-h-[85dvh] overflow-y-auto"
+        >
+          {({ close }) => (
+            <div>
+              <CatalogBody
+                wizard={wizard}
+                onAdd={() => {
+                  onAdd();
+                  close();
+                }}
+              />
+            </div>
+          )}
+        </Dialog>
+      </Modal>
+    </DialogTrigger>
   );
 }
 
@@ -547,14 +605,7 @@ export function ModalitiesStep({ wizard }: { wizard: WizardState }) {
   return (
     <div className="flex flex-col gap-4">
       <ReadOnly wizard={wizard}>
-        {/* Wide screens: the catalog on the start side, the project's modalities beside it and
-            sticky, so neither sinks as modalities are added. Narrow ones stack them. */}
-        <div className="flex flex-col gap-4 xl:grid xl:grid-cols-2 xl:items-start">
-          <Catalog wizard={wizard} />
-          <div className="xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto">
-            <Entries wizard={wizard} />
-          </div>
-        </div>
+        <Entries wizard={wizard} />
       </ReadOnly>
       <WorkspacePreview draft={readDraft(wizard.text)} />
     </div>

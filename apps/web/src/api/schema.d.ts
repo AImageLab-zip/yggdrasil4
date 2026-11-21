@@ -4108,6 +4108,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects/{project_id}/setup-draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Setup Draft
+         * @description The stored setup draft, or null when there is none.
+         */
+        get: operations["projects_get_setup_draft"];
+        /**
+         * Put Setup Draft
+         * @description Replace the draft, if it is still at revision ``base`` (409 ``draft-changed`` if not).
+         */
+        put: operations["projects_put_setup_draft"];
+        post?: never;
+        /**
+         * Delete Setup Draft
+         * @description Forget the draft: once it is published, or when an admin discards it.
+         */
+        delete: operations["projects_delete_setup_draft"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects/{project_id}/sites": {
         parameters: {
             query?: never;
@@ -6525,6 +6553,43 @@ export interface components {
              * Format: date-time
              */
             expiresAt: string;
+        };
+        /** DraftIn */
+        DraftIn: {
+            /**
+             * Base
+             * @description The revision this write replaces, as the client last read it; 0 when there was none.
+             */
+            base: number;
+            /**
+             * Enc
+             * @description The `project-text` small object, its object ID the project's.
+             */
+            enc: string;
+            /**
+             * Epoch
+             * @description The project key epoch the draft is sealed under: the current one.
+             */
+            epoch: number;
+        };
+        /** DraftOut */
+        DraftOut: {
+            /** Enc */
+            enc: string;
+            /** Epoch */
+            epoch: number;
+            /**
+             * Revision
+             * @description 1 for the first write, one more for each later one.
+             */
+            revision: number;
+            /**
+             * Updatedat
+             * Format: date-time
+             */
+            updatedAt: string;
+            /** Updatedby */
+            updatedBy: string | null;
         };
         /** EmailHealth */
         EmailHealth: {
@@ -21894,6 +21959,135 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["SeriesOut"];
                 };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    projects_get_setup_draft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftOut"] | null;
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    projects_put_setup_draft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftOut"];
+                };
+            };
+            /** @description Another write came first (`draft-changed`): read it instead */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    projects_delete_setup_draft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Client error */
             "4XX": {

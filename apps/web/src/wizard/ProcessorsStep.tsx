@@ -47,6 +47,7 @@ import { keepDescriptor, keptDescriptorsQuery } from "../processors/keptDescript
 import { AccessBadge } from "../processors/ProcessorBadges.tsx";
 import { ProcessorsPanel } from "../processors/ProcessorsPanel.tsx";
 import { inputProblemText } from "../processors/RegisterDialog.tsx";
+import { ItemList, useSelectedItem } from "./ItemList.tsx";
 import { IdField, ItemCard, initialConfig, moveItem, useText } from "./items.tsx";
 import { problemsAt } from "./manifest.ts";
 import { type Draft, type DraftProcessor, type DraftTask, freshId, useDraft } from "./model.ts";
@@ -541,6 +542,7 @@ export function ProcessorsStep({ wizard }: { wizard: WizardState }) {
   const [notice, setNotice] = useState<string | null>(null);
   const queryClient = useQueryClient();
   const entries = draft.processors ?? [];
+  const selection = useSelectedItem("processors", entries.length);
   const published = useMemo(
     () => (wizard.base === undefined ? undefined : (JSON.parse(wizard.base) as Manifest)),
     [wizard.base],
@@ -578,6 +580,7 @@ export function ProcessorsStep({ wizard }: { wizard: WizardState }) {
     const { descriptor } = parsed;
     let added = 0;
     let entryId: string | undefined;
+    selection[1](entries.length);
     edit((d) => {
       const id = entryIdOf(
         descriptor,
@@ -670,20 +673,32 @@ export function ProcessorsStep({ wizard }: { wizard: WizardState }) {
               data-guide="processor-entries-empty"
             />
           ) : (
-            <ul className="flex flex-col gap-3">
-              {entries.map((entry, index) => (
-                <EntryCard
-                  key={`${index}-${entry.id}`}
-                  wizard={wizard}
-                  entry={entry}
-                  index={index}
-                  count={entries.length}
-                  edit={edit}
-                  draft={draft}
-                  descriptor={descriptors.get(entry.id)}
-                />
-              ))}
-            </ul>
+            <ItemList
+              selection={selection}
+              label={intl.formatMessage(messages.entriesTitle)}
+              guide={(index) => `processor-row-${index}`}
+              rows={entries.map((entry, index) => ({
+                title: entry.id,
+                summary: descriptors.get(entry.id)?.name,
+                problems: problemsAt(wizard.shown, `/processors/${index}`).length,
+              }))}
+              detail={(index) => {
+                const entry = entries[index];
+                if (!entry) return null;
+                return (
+                  <EntryCard
+                    key={`${index}-${entry.id}`}
+                    wizard={wizard}
+                    entry={entry}
+                    index={index}
+                    count={entries.length}
+                    edit={edit}
+                    draft={draft}
+                    descriptor={descriptors.get(entry.id)}
+                  />
+                );
+              }}
+            />
           )}
           {notice && <Notice guide="wizard-processor-notice">{notice}</Notice>}
           <FileTrigger

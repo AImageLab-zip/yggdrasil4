@@ -20,6 +20,7 @@ import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { type ReactNode, useCallback } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { registry } from "../plugins.ts";
+import { useSelectItem } from "./ItemList.tsx";
 import type { DraftProblem } from "./manifest.ts";
 import type { DraftField } from "./model.ts";
 import { ProblemList } from "./ProblemList.tsx";
@@ -227,7 +228,10 @@ export function RequiredField({
   );
 }
 
-/** A card per item: heading, problems, reordering and removal around the item's fields. */
+/**
+ * The selected item's editor (`ItemList`): heading, problems, reordering and removal around the
+ * item's fields.
+ */
 export function ItemCard({
   title,
   guide,
@@ -253,8 +257,13 @@ export function ItemCard({
 }) {
   const intl = useIntl();
   const removal = useUndoableRemoval();
+  const select = useSelectItem();
+  const move = (to: number) => {
+    onMove(to);
+    select?.(to);
+  };
   return (
-    <li
+    <section
       className="flex flex-col gap-3 rounded-panel border border-line p-4"
       data-guide={guide}
       data-pointer={pointer}
@@ -266,13 +275,13 @@ export function ItemCard({
           icon={ArrowUp}
           label={intl.formatMessage(cardMessages.moveUp, { name: title })}
           isDisabled={index === 0}
-          onPress={() => onMove(index - 1)}
+          onPress={() => move(index - 1)}
         />
         <IconButton
           icon={ArrowDown}
           label={intl.formatMessage(cardMessages.moveDown, { name: title })}
           isDisabled={index === count - 1}
-          onPress={() => onMove(index + 1)}
+          onPress={() => move(index + 1)}
         />
         <IconButton
           icon={Trash2}
@@ -282,7 +291,7 @@ export function ItemCard({
       </div>
       {children}
       <ProblemList problems={problems} located={false} />
-    </li>
+    </section>
   );
 }
 
