@@ -386,10 +386,11 @@ test("a rewritten history stays blocked whatever the code; the whole history cle
   await dialog.getByRole("button", { name: "Numbers match" }).click();
   await expect(dialog).toBeHidden();
 
-  // Trusted again: the alert is gone, the reset is recorded, and the secret decrypts.
+  // Trusted again: the alert is gone and the secret decrypts. The reset is kept in this browser,
+  // not shown: no history view for members (owner, 21 Nov 2026).
   await expect(alert).toHaveCount(0);
   await expectKey(page, project);
-  await expect(page.locator('[data-guide="trust-resets"]')).toContainText(project.admin.email);
+  await expect(page.locator('[data-guide="trust-resets"]')).toHaveCount(0);
   await page.reload();
   await expectKey(page, project);
 });
