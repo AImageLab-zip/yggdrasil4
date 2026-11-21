@@ -352,7 +352,7 @@ export function ProjectPage() {
   const progress = hasData(data) && !!data.membership?.permissions.includes("data.read");
   const readers = progress && !!data.membership?.permissions.includes("usage.read");
   return (
-    <div className="mx-auto flex h-full w-full max-w-[120rem] flex-col gap-4">
+    <div className="mx-auto flex w-full frame:h-full max-w-[120rem] flex-col gap-4">
       <Header project={data}>
         <ProjectAction project={data} />
       </Header>

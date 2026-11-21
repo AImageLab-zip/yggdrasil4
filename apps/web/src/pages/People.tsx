@@ -287,7 +287,7 @@ export function PeoplePage() {
     );
   }
   return (
-    <div className="mx-auto flex h-full w-full max-w-[110rem] flex-col gap-4">
+    <div className="mx-auto flex w-full frame:h-full max-w-[110rem] flex-col gap-4">
       {manages ? (
         <Board project={project.data} />
       ) : // A demo project's visitor sees nothing of its members, admins included (spec §9).

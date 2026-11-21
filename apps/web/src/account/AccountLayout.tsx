@@ -77,7 +77,7 @@ export function AccountLayout() {
   const name = displayName(me);
   const tabs = me.passkeyRequired ? TABS.filter((tab) => tab.restricted) : TABS;
   return (
-    <div className="mx-auto grid h-full w-full max-w-[110rem] grid-rows-[auto_minmax(0,1fr)] gap-4">
+    <div className="mx-auto grid w-full frame:h-full max-w-[110rem] grid-rows-[auto_minmax(0,1fr)] gap-4">
       <PageHeader
         title={<FormattedMessage {...messages.title} />}
         subtitle={

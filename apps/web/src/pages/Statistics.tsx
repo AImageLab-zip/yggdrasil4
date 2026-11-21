@@ -89,7 +89,7 @@ export function StatisticsPage() {
   usePageGuide(TOURS.statistics);
   const { projectId } = route.useParams();
   return (
-    <div className="mx-auto flex h-full w-full max-w-[120rem] flex-col gap-3">
+    <div className="mx-auto flex w-full frame:h-full max-w-[120rem] flex-col gap-3">
       <Page projectId={projectId} />
     </div>
   );
