@@ -1386,6 +1386,13 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
     phase === "stopped" && (files.length === 0 || !!missingKept) && patients.some(hasSeries);
   const rejectedCount = rejected.reduce((sum, { files }) => sum + files.length, 0);
   const newMapping = mergeMapping(mapping, patients);
+  // Done: the workspace opens on the first series this upload sent, in its site.
+  const uploadedItem =
+    phase === "done"
+      ? patients
+          .flatMap((patient) => patient.studies.flatMap(included))
+          .map(({ key }) => run.current.id(`series:${key}`))[0]
+      : undefined;
   const uploadedSeries = patients.flatMap((patient) => patient.studies.flatMap(included));
 
   return (
@@ -1697,6 +1704,7 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
               series={series}
               patientStates={patientStates}
               completed={(key) => completedOf(run.current, key)}
+              running={phase === "running"}
             />
           )}
         </section>
@@ -1767,6 +1775,10 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
               <Link
                 to="/projects/$projectId/workspace"
                 params={{ projectId: project.id }}
+                search={{
+                  ...(uploadedItem && { item: uploadedItem }),
+                  ...(siteId && { site: siteId }),
+                }}
                 className={`${buttonClasses(newMapping.size > 0 ? "secondary" : "primary")} ${
                   newMapping.size > 0 ? "" : "hover:bg-ash-700"
                 } focus-visible:focus-ring`}
