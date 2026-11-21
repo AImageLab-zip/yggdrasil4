@@ -3,7 +3,7 @@
  * the page chrome; a plugin renders these components from inside its viewer and they appear in
  * the shell's zones (through portals, so they keep the plugin's React context).
  */
-import type { ModalityPlugin, ViewerAsset, ViewerData } from "@yggdrasil/plugin-api";
+import type { ModalityPlugin, ViewerAsset, ViewerData, ViewerView } from "@yggdrasil/plugin-api";
 import type { Target } from "@yggdrasil/specs";
 import { ToggleButton } from "@yggdrasil/ui";
 import { Box, Grid2x2, Layers, LayoutPanelLeft, type LucideIcon, Square } from "lucide-react";
@@ -138,6 +138,15 @@ export interface ViewerSlotProps {
   /** The volume shown of a series that holds several, and its change (`ViewerProps`). */
   volume?: number;
   onVolume?: (volume: number) => void;
+  /** The view to open on, and its changes (`ViewerProps`): the host keeps them (its address). */
+  view?: ViewerView;
+  onView?: (view: ViewerView) => void;
+  /**
+   * The layout the reader chose, when the host keeps it (its address), and its change; without
+   * them the slot keeps the choice itself.
+   */
+  chosenLayout?: string;
+  onLayout?: (layout: string) => void;
 }
 
 /**
@@ -153,11 +162,17 @@ export function ViewerSlot({
   fallback,
   volume,
   onVolume,
+  view,
+  onView,
+  chosenLayout,
+  onLayout,
 }: ViewerSlotProps) {
   const intl = useIntl();
   const { shared } = useViewerCell();
   const layouts = viewerLayouts(plugin, data.assets);
-  const [chosen, setChosen] = useState<string>();
+  const [ownChoice, setOwnChoice] = useState<string>();
+  const chosen = onLayout ? chosenLayout : ownChoice;
+  const setChosen = onLayout ?? setOwnChoice;
   const layout = [chosen, preferred, layouts[0]].find(
     (candidate) => candidate !== undefined && layouts.includes(candidate),
   );
@@ -208,6 +223,8 @@ export function ViewerSlot({
         read={data.read}
         {...(volume === undefined ? {} : { volume })}
         {...(onVolume ? { onVolume } : {})}
+        {...(view ? { view } : {})}
+        {...(onView ? { onView } : {})}
       />
     </>
   );

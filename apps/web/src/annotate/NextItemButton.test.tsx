@@ -31,6 +31,7 @@ function Host({ missing }: { missing: number }) {
         missing={missing}
         current={current}
         onReturn={setCurrent}
+        shown={[current]}
       />
     </WorkspaceShell>
   );
@@ -52,6 +53,13 @@ describe("NextItemButton", () => {
     expect(screen.getByText("A required task was left undone on the previous item.")).toBeDefined();
     await userEvent.click(screen.getByRole("button", { name: "Go back" }));
     expect(screen.getByText("On a")).toBeDefined();
+  });
+
+  it("moves past the item on screen when the queue names it (its optional work)", async () => {
+    queue.items = [item("a"), item("c")];
+    renderHost(0);
+    await userEvent.click(screen.getByRole("button", { name: /Next item/ }));
+    expect(await screen.findByText("On c")).toBeDefined();
   });
 
   it("says plainly when the queue is empty", async () => {

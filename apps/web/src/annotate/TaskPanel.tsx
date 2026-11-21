@@ -43,7 +43,13 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import {
+  defineMessage,
+  defineMessages,
+  FormattedMessage,
+  type MessageDescriptor,
+  useIntl,
+} from "react-intl";
 import { KEYED, keyWorker } from "../crypto/keys.ts";
 import { seriesAssetsQuery } from "../data/assets.ts";
 import { errorMessage } from "../errors.ts";
@@ -66,6 +72,8 @@ import {
   HOLE_KEY,
   INTERPOLATE_KEY,
   MODE_KEYS,
+  NEXT_TASK_KEY,
+  PREVIOUS_TASK_KEY,
   SMART_SEGMENT_KEY,
   TOOL_KEYS,
   TOOL_KINDS,
@@ -97,7 +105,13 @@ import { SHAPE_KIND_ICONS, toolMessages } from "./shapeKinds.ts";
 import type { WorkspaceShapes } from "./shapes.ts";
 import type { DraftSync } from "./sync.ts";
 import { TaskGuidelines } from "./TaskGuidelines.tsx";
-import { TaskFooter, TaskSwitcher, taskPages, useQuestionsName } from "./TaskSwitcher.tsx";
+import {
+  TaskFooter,
+  TaskSwitcher,
+  taskPageMessages,
+  taskPages,
+  useQuestionsName,
+} from "./TaskSwitcher.tsx";
 import {
   type FrameRef,
   frameSlotsOf,
@@ -233,6 +247,13 @@ export interface TaskPanelProps {
   nextItem?: (hidden: boolean, submits: boolean, missing: number) => ReactNode;
   /** One line at the foot of the panel in annotation mode: where the reader's work stands. */
   footerStatus?: ReactNode;
+  /**
+   * The task page to open on (annotation mode), as the host keeps it (the address' `task`): a
+   * page's `kind`. Another item opens on its own first task not done unless the host names one.
+   */
+  taskPage?: string | undefined;
+  /** The task page shown changed (annotation mode, once the item's answers are in). */
+  onTaskPage?: (kind: string) => void;
 }
 
 /**
@@ -322,6 +343,8 @@ export function TaskPanel({
   onPreview,
   nextItem,
   footerStatus,
+  taskPage,
+  onTaskPage,
 }: TaskPanelProps) {
   const intl = useIntl();
   const queryClient = useQueryClient();
@@ -501,7 +524,8 @@ export function TaskPanel({
         : [],
     [drawing, sections, reports, placeholder, questionsName, intl],
   );
-  const [pageKind, setPageKind] = useState<string | null>(null);
+  // The host's page (the address'), else none yet: settled below once the answers are in.
+  const [pageKind, setPageKind] = useState<string | null>(taskPage ?? null);
   // The page picked, else the first required one not done, else the first not done, else the
   // first: what the item still needs comes first.
   const page =
@@ -512,7 +536,13 @@ export function TaskPanel({
   // The page shown stays when its task becomes done (the reader moves on with Next task), and on
   // another image of the series. Another item starts again at its first task not done.
   const itemKey = [item.patient?.id, item.study?.id, item.series?.id].join("/");
-  useEffect(() => setPageKind(null), [itemKey]);
+  const hostPage = useRef(taskPage);
+  hostPage.current = taskPage;
+  useEffect(() => setPageKind(hostPage.current ?? null), [itemKey]);
+  // The address changed the page (back, forward, a link on the same item): show it.
+  useEffect(() => {
+    if (taskPage !== undefined) setPageKind(taskPage);
+  }, [taskPage]);
   const onPage = (key: string) => page === undefined || page.keys.includes(key);
   const shows = drawing && page ? onPage : undefined;
   /**
@@ -533,6 +563,26 @@ export function TaskPanel({
     assistDisarm();
     setPageKind(next.kind);
   };
+  // Alt+↑ and Alt+↓: the previous and next task page.
+  const pageIndex = page ? pages.indexOf(page) : -1;
+  const pageShortcut = (id: string, keys: string, label: MessageDescriptor, step: number) =>
+    drawing && pages.length > 1
+      ? {
+          id,
+          keys,
+          label: intl.formatMessage(label),
+          group: intl.formatMessage(messages.shortcutGroup),
+          run: () => {
+            const next = pages[pageIndex + step];
+            if (!next) return false;
+            turnTo(next.id);
+          },
+        }
+      : null;
+  useShortcut(
+    pageShortcut("tasks.previous-page", PREVIOUS_TASK_KEY, taskPageMessages.previousTask, -1),
+  );
+  useShortcut(pageShortcut("tasks.next-page", NEXT_TASK_KEY, taskPageMessages.nextTask, 1));
 
   // A second reading shows none of the first readings (`inReading`).
   const repeat = opened.repeat;
@@ -656,6 +706,13 @@ export function TaskPanel({
   useEffect(() => {
     if (pageKind === null && page && ready) setPageKind(page.kind);
   }, [pageKind, page?.kind, ready]);
+  // The page shown goes to the host (the address), once the item's answers are in.
+  const reportPage = useRef(onTaskPage);
+  reportPage.current = onTaskPage;
+  const shownPage = drawing && ready ? page?.kind : undefined;
+  useEffect(() => {
+    if (shownPage !== undefined) reportPage.current?.(shownPage);
+  }, [shownPage]);
   useEffect(() => {
     if (!ready) return;
     session.load(slotInfos, mine.bySlot, drafts.data?.answers ?? []);

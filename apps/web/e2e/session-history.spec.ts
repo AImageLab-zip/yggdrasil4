@@ -245,8 +245,8 @@ test("history: a mask over two sessions previewed, a deleted shape brought back"
   await expect(sessions(page)).toHaveCount(2, { timeout: 30_000 });
   await expect(lines(page)).toHaveCount(0);
 
-  // The panels moved the viewer's edges while the image kept its zoom and centre: fitted again
-  // (Reset), so the strokes are on screen.
+  // The panels moved the viewer's edges; Reset puts the view back where it started, so the
+  // strokes are on screen.
   await page.locator('[data-guide="workspace-viewer"]').hover();
   await page.keyboard.press("r");
   await expect.poll(() => painted(second)).toBe(true);

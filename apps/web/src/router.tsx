@@ -284,9 +284,10 @@ const archiveRoute = createRoute({
  * number ranges), annotation mode (`mode=annotate`, spec §12), a second reading the queue
  * brought back (`repeat`: its target and tasks, manifest `repeat`), and the video frame to show
  * on opening (`frame`, from 1 as the player counts: the statistics' hard examples link a video's
- * frame), and the
+ * frame), the
  * worklist's status filter and site (`status`, `site`; never its search text, which names
- * pseudonyms).
+ * pseudonyms), the view (`slice`, from 1, of the main view; the window `w` and level `l`; the
+ * viewer `layout`) and, in annotation mode, the task page open (`task`).
  */
 const workspaceRoute = createRoute({
   getParentRoute: () => keysRoute,
@@ -304,9 +305,22 @@ const workspaceRoute = createRoute({
     frame?: number;
     status?: StatusFilter;
     site?: string;
+    slice?: number;
+    w?: number;
+    l?: number;
+    layout?: string;
+    task?: string;
   } => {
     const volume = Number(search.volume);
     const frame = Number(search.frame);
+    const slice = Number(search.slice);
+    const [w, l] = [Number(search.w), Number(search.l)];
+    const windowed =
+      search.w !== undefined &&
+      search.l !== undefined &&
+      Number.isFinite(w) &&
+      Number.isFinite(l) &&
+      w > 0;
     const form = parseUrlFormFilters(search.form);
     const repeat = parseRepeat(search.repeat);
     return {
@@ -321,6 +335,13 @@ const workspaceRoute = createRoute({
         status: search.status as StatusFilter,
       }),
       ...(typeof search.site === "string" && search.site !== "" && { site: search.site }),
+      ...(search.slice !== undefined && Number.isSafeInteger(slice) && slice >= 1 && { slice }),
+      ...(windowed && { w, l }),
+      ...(typeof search.layout === "string" &&
+        /^[a-z0-9-]{1,32}$/.test(search.layout) && { layout: search.layout }),
+      ...(typeof search.task === "string" &&
+        search.task !== "" &&
+        search.task.length <= 200 && { task: search.task }),
     };
   },
   component: gatedPage(() => import("./pages/Workspace.tsx"), "WorkspacePage", "workspace"),

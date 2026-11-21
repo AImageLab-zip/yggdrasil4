@@ -30,7 +30,7 @@ import {
 } from "@cornerstonejs/tools";
 import type { ViewerProps } from "@yggdrasil/plugin-api";
 import type { VolumeGeometry, VolumeKey } from "@yggdrasil/specs";
-import { Button, Spinner, ToggleButton } from "@yggdrasil/ui";
+import { Button, cn, Spinner, ToggleButton } from "@yggdrasil/ui";
 import {
   ToolAction,
   ToolButton,
@@ -548,6 +548,8 @@ function VolumeViews({
   selector,
   onVolumes,
   onRetry,
+  view,
+  onView,
 }: VolumeViewsProps) {
   const intl = useIntl();
   const { active, link } = useViewerCell();
@@ -564,6 +566,8 @@ function VolumeViews({
   const elements = useRef(new Map<string, HTMLDivElement>());
   const renderingElement = useRef<HTMLDivElement>(null);
   const session = useRef<Session | null>(null);
+  /** The view to open on (the address'), read once when the views first show the series. */
+  const openingView = useRef(view);
   const [status, setStatus] = useState<Status>({ kind: "loading" });
   const [overlays, setOverlays] = useState<Readonly<Record<string, Overlay>>>({});
   const [tool, setTool] = useState<Tool>(mpr ? "crosshairs" : "window-level");
@@ -703,8 +707,14 @@ function VolumeViews({
         if (camera) viewport.setCamera(camera);
       }
       if (keep && rendering && carry.renderingCamera) rendering.setCamera(carry.renderingCamera);
+      // The address' view, once: the window of every plane and the first plane's slice.
+      const opening = keep ? undefined : openingView.current;
+      openingView.current = undefined;
+      const openingWindow =
+        opening?.window &&
+        utilities.windowLevel.toLowHighRange(opening.window.width, opening.window.center);
       for (const viewport of viewports.values()) {
-        if (range) viewport.setProperties({ voiRange: range });
+        if (openingWindow ?? range) viewport.setProperties({ voiRange: openingWindow ?? range });
         // Each view is a thin slab through the volume. Composited, the slab's one sample is not
         // fully opaque (the slice shows dimmer, by how the clipping planes fall); its maximum is
         // the slice's value itself.
@@ -904,6 +914,11 @@ function VolumeViews({
         if (assets.some(({ id }) => imageId.startsWith(`ygg:${id}`))) setLoadFailed(true);
       }) as EventListener);
 
+      const main = keys[0] === undefined ? undefined : viewports.get(keys[0]);
+      if (main && opening?.slice !== undefined && opening.slice <= main.getNumberOfSlices()) {
+        await utilities.jumpToSlice(main.element, { imageIndex: opening.slice - 1 });
+        if (closed) return;
+      }
       for (const viewport of viewports.values()) viewport.render();
       rendering?.render();
       for (const key of viewports.keys()) update(key);
@@ -1013,6 +1028,21 @@ function VolumeViews({
   }, [target.id, assets, read, layout, link, order, volumeIndex, canonical]);
 
   const ready = status.kind === "ready";
+  // The view as the reader moves (the address keeps it): the first plane's slice and the window.
+  const reportView = useRef(onView);
+  reportView.current = onView;
+  const mainOverlay = keys[0] === undefined ? undefined : overlays[keys[0]];
+  const mainSlice = mainOverlay?.index;
+  const mainWidth = mainOverlay?.voi?.width;
+  const mainCenter = mainOverlay?.voi?.center;
+  useEffect(() => {
+    if (!ready || mainSlice === undefined) return;
+    reportView.current?.({
+      slice: mainSlice + 1,
+      ...(mainWidth !== undefined &&
+        mainCenter !== undefined && { window: { width: mainWidth, center: mainCenter } }),
+    });
+  }, [ready, mainSlice, mainWidth, mainCenter]);
   // The slab (a projection through a thickness) of the slice views, kept across layouts.
   // Views no slab ever touched keep Cornerstone's own rendering (a reset slab thickness is not
   // the default one: it samples a thicker slice).
@@ -1426,11 +1456,17 @@ function VolumeViews({
           aria-label={intl.formatMessage(
             planeNames[overlays[key]?.plane ?? (key === "plane" ? plane : (key as Plane))],
           )}
-          className={
-            mpr && !threeD && key === "axial"
-              ? "relative row-span-2 min-h-0 min-w-0 bg-black"
-              : "relative min-h-0 min-w-0 bg-black"
-          }
+          className={cn(
+            "relative min-h-0 min-w-0 bg-black outline-none focus-visible:focus-ring focus-visible:outline-offset-[-2px]",
+            mpr && !threeD && key === "axial" && "row-span-2",
+          )}
+          // Focusable: the focused view is the current one, which the arrow keys and the other
+          // viewer keys (the shell's shortcuts) act on (spec §12).
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: the viewport takes the keyboard focus
+          tabIndex={0}
+          onFocus={() => {
+            if (session.current) session.current.current = key;
+          }}
           data-guide={`volume-${key}`}
         >
           {/* Cornerstone draws into this element and sets its inline cursor; over the image the

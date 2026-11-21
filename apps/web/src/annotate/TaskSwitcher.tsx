@@ -21,12 +21,16 @@ import type { TaskStatus } from "./AnnotateSection.tsx";
 import { giveKeysBack } from "./focus.ts";
 import type { SectionLevel } from "./tasks.ts";
 
+/** The names of the moves between task pages (their keys' too, in the task panel). */
+export const taskPageMessages = defineMessages({
+  previousTask: { id: "tasks.page.previous", defaultMessage: "Previous task" },
+  nextTask: { id: "tasks.page.next", defaultMessage: "Next task" },
+});
+
 const messages = defineMessages({
   questions: { id: "tasks.page.questions", defaultMessage: "Questions" },
-  nextTask: { id: "tasks.page.next", defaultMessage: "Next task" },
   done: { id: "tasks.page.done", defaultMessage: "Tasks done" },
   required: { id: "tasks.page.required", defaultMessage: "required" },
-  previousTask: { id: "tasks.page.previous", defaultMessage: "Previous task" },
   doneOne: { id: "tasks.page.doneOne", defaultMessage: "done" },
 });
 const doneCount = defineMessage<{ done: number; total: number }>({
@@ -230,16 +234,18 @@ export function TaskSwitcher({
         </RACSelect>
         <ToolAction
           icon={ChevronLeft}
-          label={intl.formatMessage(messages.previousTask)}
+          label={intl.formatMessage(taskPageMessages.previousTask)}
           className="size-6.5 rtl:[&_svg]:rotate-180"
+          shortcut="tasks.previous-page"
           isDisabled={!before}
           onPress={() => before && turn(before.id)}
           data-guide="task-previous"
         />
         <ToolAction
           icon={ChevronRight}
-          label={intl.formatMessage(messages.nextTask)}
+          label={intl.formatMessage(taskPageMessages.nextTask)}
           className="size-6.5 rtl:[&_svg]:rotate-180"
+          shortcut="tasks.next-page"
           isDisabled={!after}
           onPress={() => after && turn(after.id)}
           data-guide="task-next"
@@ -307,7 +313,7 @@ export function TaskFooter({
       <div className="flex min-w-0 flex-col gap-1.5 [&>button]:h-9 [&>button]:w-full">
         {after && (
           <Button variant="primary" onPress={() => onNext(after.id)} data-guide="next-task">
-            <FormattedMessage {...messages.nextTask} />
+            <FormattedMessage {...taskPageMessages.nextTask} />
             <ArrowRight aria-hidden className="rtl:rotate-180" />
           </Button>
         )}

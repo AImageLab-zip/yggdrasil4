@@ -368,7 +368,9 @@ test("flags and site apply as they change and survive a reload; roles follow the
   await expect(row()).not.toContainText("Can run processors");
 
   // A role change among non-admin roles applies at once (a signed record, no confirmation).
-  await actions().click();
+  // Enter on a row opens its actions menu.
+  await row().focus();
+  await admin.keyboard.press("Enter");
   await admin.getByRole("menuitem", { name: "Change role" }).click();
   const role = admin.getByRole("dialog", { name: "Change role" });
   await expect(role.getByRole("button", { name: "Save" })).toHaveCount(0);

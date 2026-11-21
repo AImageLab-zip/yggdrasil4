@@ -6,7 +6,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";
 import type { Tour } from "@yggdrasil/specs";
-import { Button, GuideHighlight, type GuideStep, IconButton } from "@yggdrasil/ui";
+import { Button, cn, GuideHighlight, type GuideStep, IconButton } from "@yggdrasil/ui";
 import { CROWDED_QUERY, useMediaQuery } from "@yggdrasil/viewer-shell";
 import { CircleHelp, Sparkles, X } from "lucide-react";
 import {
@@ -30,9 +30,11 @@ import {
   mergeGuideStates,
   readGuideState,
   serverGuides,
+  tourTaken,
   unseenNews,
   withNewsSeen,
   withSeen,
+  withTaken,
   writeGuideState,
 } from "./store.ts";
 import { TOURS } from "./tours.ts";
@@ -56,6 +58,8 @@ interface GuideApi {
   readonly offer: GuideOfferKind | null;
   takeOffer: () => void;
   dismissOffer: () => void;
+  /** The page has a first-run tour the account has not taken: the Guide button shows a dot. */
+  readonly untaken: boolean;
   /** A walkthrough is on screen (pages may show examples for it, `useGuideRunning`). */
   readonly running: boolean;
 }
@@ -152,7 +156,7 @@ export function GuideProvider({
       const shown = tour ?? current.tour;
       setRunning(resolveTour(intl, shown));
       const firstRun = current.firstRun;
-      if (!tour && firstRun) update((s) => withSeen(s, firstRun));
+      if (!tour && firstRun) update((s) => withTaken(s, firstRun));
     },
     [intl, current, update],
   );
@@ -200,6 +204,7 @@ export function GuideProvider({
       if (offer === "whats-new") update((s) => withNewsSeen(s, news));
       else if (offer === "first-run" && firstRun) update((s) => withSeen(s, firstRun));
     },
+    untaken: state !== null && firstRun !== undefined && !tourTaken(state, firstRun),
     running: running !== null,
   };
 
@@ -220,6 +225,7 @@ const NO_GUIDES: GuideApi = {
   offer: null,
   takeOffer: () => {},
   dismissOffer: () => {},
+  untaken: false,
   running: false,
 };
 
@@ -256,6 +262,25 @@ export function useStartWhatsNew(): () => void {
   return useGuideApi().startNews;
 }
 
+/**
+ * Whether the page's first-run tour is still to be taken: the Guide button shows a dot until then
+ * (a declined offer leaves the tour in Help only).
+ */
+export function useGuideUntaken(): boolean {
+  return useGuideApi().untaken;
+}
+
+/** The dot on a Guide button while the page's tour is still to be taken. */
+export function GuideDot({ className }: { className?: string }) {
+  return (
+    <span
+      aria-hidden
+      className={cn("pointer-events-none size-2 rounded-full bg-guide-amber", className)}
+      data-guide="guide-dot"
+    />
+  );
+}
+
 /** Whether a walkthrough is on screen: pages show examples of what their tour points at. */
 export function useGuideRunning(): boolean {
   return useGuideApi().running;
@@ -263,9 +288,10 @@ export function useGuideRunning(): boolean {
 
 /** The header's Guide button. */
 export function GuideButton() {
-  const { start } = useGuideApi();
+  const { start, untaken } = useGuideApi();
   return (
-    <Button variant="ghost" onPress={() => start()} data-guide="guide-button">
+    <Button variant="ghost" onPress={() => start()} className="relative" data-guide="guide-button">
+      {untaken && <GuideDot className="absolute top-1 start-1" />}
       <CircleHelp aria-hidden />
       <span className="max-sm:sr-only">
         <FormattedMessage {...guideMessages.guide} />

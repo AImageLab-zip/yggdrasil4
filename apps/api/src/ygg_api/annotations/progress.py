@@ -28,6 +28,13 @@ before the rest of the queue. When nothing else is left, the reader's remaining 
 whatever the gap. The item says only `reading`; the cursor keeps the regular queue's place and
 the repeats' apart. Second readings count in no progress figure.
 
+**Optional work** (``optional``, the owner's answer of 21 November 2026): once nothing required is
+left, the queue offers the targets of optional tasks (without show-if, at a queued level) that
+lack the caller's annotation and still need readers, in the same order, past the regular place
+(from the start when there is none); the item says `optional`, and the cursor keeps that place
+apart too. Region-level optional tasks are not
+offered.
+
 **Region-level tasks** annotate what a reader draws: a required one is open work on each
 of the caller's own live annotations of its `regionOf` task that lacks the caller's answer, and
 the queue offers the target that annotation is on (its series or image). Their progress counts
@@ -123,9 +130,12 @@ class NextItem(ApiModel):
     tasks: list[str]
     """The required tasks that lack the caller's annotation of this target, in manifest order;
     a region-level task when a shape or mask of the caller's on it lacks its answer; with
-    `reading` 2, the tasks that read it a second time."""
+    `reading` 2, the tasks that read it a second time; with `optional`, the optional tasks open on
+    it."""
     reading: Annotated[Literal[1, 2], Field(exclude_if=lambda value: value == 1)] = 1
     """2 when the item comes back for a second reading of `tasks` (manifest `repeat`)."""
+    optional: Annotated[bool, Field(exclude_if=lambda value: not value)] = False
+    """Present (true) when nothing required is left and `tasks` are optional work."""
     after: str
     """Pass as `after` to get the item following this one."""
 
@@ -432,11 +442,13 @@ Key = tuple[Any, ...]
 
 
 class Cursor(NamedTuple):
-    """Where the caller is in the queue: past ``regular`` among the regular items, and past
-    ``repeat`` among the repeats (second readings); None where they have not moved yet."""
+    """Where the caller is in the queue: past ``regular`` among the regular items, past
+    ``repeat`` among the repeats (second readings), and past ``optional`` among the optional work;
+    None where they have not moved yet."""
 
     regular: Key | None = None
     repeat: Key | None = None
+    optional: Key | None = None
 
 
 def _key_text(key: Key) -> str:
@@ -446,9 +458,13 @@ def _key_text(key: Key) -> str:
 
 def _encode_after(cursor: Cursor) -> str:
     """The regular place alone as before repeats existed; with a repeat place,
-    `{regular or -}#{repeat}`."""
+    `{regular or -}#{repeat}`; with an optional place, `{regular or -}#{repeat or -}#{optional}`."""
     regular = _key_text(cursor.regular) if cursor.regular is not None else "-"
-    raw = regular if cursor.repeat is None else f"{regular}#{_key_text(cursor.repeat)}"
+    repeat = _key_text(cursor.repeat) if cursor.repeat is not None else "-"
+    if cursor.optional is not None:
+        raw = f"{regular}#{repeat}#{_key_text(cursor.optional)}"
+    else:
+        raw = regular if cursor.repeat is None else f"{regular}#{repeat}"
     return base64.urlsafe_b64encode(raw.encode()).decode("ascii")
 
 
@@ -466,9 +482,12 @@ def _key_of(text: str) -> Key:
 def _decode_after(after: str) -> Cursor:
     try:
         raw = base64.urlsafe_b64decode(after.encode("ascii")).decode()
-        regular, _, repeat = raw.partition("#")
+        regular, _, rest = raw.partition("#")
+        repeat, _, optional = rest.partition("#")
         return Cursor(
-            None if regular == "-" else _key_of(regular), _key_of(repeat) if repeat else None
+            None if regular == "-" else _key_of(regular),
+            _key_of(repeat) if repeat and repeat != "-" else None,
+            _key_of(optional) if optional else None,
         )
     except ValueError, UnicodeError, binascii.Error:
         raise ProblemError(422, "invalid-cursor", "Pass `after` from a previous item.") from None
@@ -488,6 +507,8 @@ async def next_item(
     site: uuid.UUID | None,
     user_id: uuid.UUID,
     cursor: Cursor | None = None,
+    *,
+    optional: bool = False,
 ) -> NextItem | None:
     scope = Scope(project, site)
     cursor = cursor or Cursor()
@@ -505,7 +526,10 @@ async def next_item(
     regular = await _next_regular(db, project, scope, allowed_tasks, user_id, cursor)
     if regular is not None:
         return regular
-    return await _next_repeat(db, project, scope, allowed_tasks, user_id, cursor, gap=False)
+    remaining = await _next_repeat(db, project, scope, allowed_tasks, user_id, cursor, gap=False)
+    if remaining is not None or not optional:
+        return remaining
+    return await _next_regular(db, project, scope, allowed_tasks, user_id, cursor, optional=True)
 
 
 def _item(
@@ -515,6 +539,8 @@ def _item(
     task_ids: list[str],
     after: Cursor,
     reading: Literal[1, 2] = 1,
+    *,
+    optional: bool = False,
 ) -> NextItem:
     patient, _, study, series, asset = key
     return NextItem(
@@ -525,6 +551,7 @@ def _item(
         asset_id=None if asset == NIL else asset,
         tasks=task_ids,
         reading=reading,
+        optional=optional,
         after=_encode_after(after),
     )
 
@@ -610,17 +637,25 @@ async def _next_repeat(
         kind,
         target_id,
         [task_id for found_key, task_id in found_tasks if found_key == first],
-        Cursor(cursor.regular, first),
+        Cursor(cursor.regular, first, cursor.optional),
         reading=2,
     )
 
 
 def _open_query(
-    project: Project, scope: Scope, task: tasks.Json, user_id: uuid.UUID
+    project: Project,
+    scope: Scope,
+    task: tasks.Json,
+    user_id: uuid.UUID,
+    *,
+    optional: bool = False,
 ) -> tuple[Select[Any], list[Any]] | None:
-    """The targets of a required, queued ``task`` that still need the caller (the queue's rule):
-    `target` and the queue-order columns, and those columns; None for a task the queue skips."""
-    if not task.get("required") or "showIf" in task or task["level"] not in QUEUE_LEVELS:
+    """The targets of a required (with ``optional``, an optional), queued ``task`` that still need
+    the caller (the queue's rule): `target` and the queue-order columns, and those columns; None
+    for a task the queue skips."""
+    if bool(task.get("required")) == optional:
+        return None
+    if "showIf" in task or task["level"] not in QUEUE_LEVELS:
         return None
     targets = queued_targets(task["level"], task.get("modality"), scope)
     if targets is None:
@@ -703,9 +738,13 @@ async def _next_regular(
     allowed_tasks: list[tasks.Json],
     user_id: uuid.UUID,
     cursor: Cursor,
+    *,
+    optional: bool = False,
 ) -> NextItem | None:
-    """The first item past the cursor's regular place that still needs the caller."""
-    after = cursor.regular
+    """The first item past the cursor's regular place that still needs the caller; with
+    ``optional``, the first with optional work open past its optional place (at first, past its
+    regular place: the queue moves on from the item on screen)."""
+    after = (cursor.optional or cursor.regular) if optional else cursor.regular
     best: tuple[tuple[Any, ...], TargetKind, uuid.UUID] | None = None
     pending: list[tuple[tuple[Any, ...], str]] = []
 
@@ -717,11 +756,13 @@ async def _next_regular(
 
     for task in allowed_tasks:
         if queued_region(task):
+            if optional:
+                continue
             found_region = await _next_region(db, task, scope, user_id, after)
             if found_region is not None:
                 found_at(*found_region)
             continue
-        built = _open_query(project, scope, task, user_id)
+        built = _open_query(project, scope, task, user_id, optional=optional)
         if built is None:
             continue
         query, key = built
@@ -740,7 +781,10 @@ async def _next_regular(
         kind,
         target_id,
         [task_id for found_key, task_id in pending if found_key == first],
-        Cursor(first, cursor.repeat),
+        Cursor(cursor.regular, cursor.repeat, first)
+        if optional
+        else Cursor(first, cursor.repeat, cursor.optional),
+        optional=optional,
     )
 
 
@@ -1017,10 +1061,16 @@ async def get_next(
         str | None,
         Query(description="`after` of the current item, to skip it.", max_length=512),
     ] = None,
+    optional: Annotated[
+        bool,
+        Query(description="Once nothing required is left, offer optional work too."),
+    ] = False,
 ) -> Next:
     """The next target the caller should annotate, in queue order."""
     cursor = _decode_after(after) if after is not None else None
-    item = await next_item(db, access.project, access.site_scope, auth.user.id, cursor)
+    item = await next_item(
+        db, access.project, access.site_scope, auth.user.id, cursor, optional=optional
+    )
     # `next_item` brings split tasks up to date first (`split.ensure`).
     await db.commit()
     return Next(item=item)

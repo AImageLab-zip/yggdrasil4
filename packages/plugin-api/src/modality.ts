@@ -384,6 +384,21 @@ export interface ViewerProps extends ViewerData {
   readonly volume?: number;
   /** The reader picked another volume; without it, the viewer keeps the choice itself. */
   readonly onVolume?: (volume: number) => void;
+  /**
+   * The view to open on (1.11.0), as the host keeps it (the workspace's address): the viewer
+   * applies it once, when the target is shown, where it fits the data.
+   */
+  readonly view?: ViewerView;
+  /** The view changed (1.11.0): the viewer reports it as the reader moves; hosts may debounce. */
+  readonly onView?: (view: ViewerView) => void;
+}
+
+/** What a viewer shows of its target (1.11.0), for links to "this slice, this window". */
+export interface ViewerView {
+  /** The slice or image of the main view, from 1 (in a multiplanar layout, the first plane's). */
+  readonly slice?: number;
+  /** The window of a grey-scale image, in modality values (a CT's Hounsfield units). */
+  readonly window?: { readonly width: number; readonly center: number };
 }
 
 /**

@@ -44,5 +44,9 @@ export const INTERPOLATE_KEY = "i";
 /** "Next item" from the reader's queue. */
 export const NEXT_KEY = "n";
 
+/** The previous and next task page of the task panel (annotation mode). */
+export const PREVIOUS_TASK_KEY = "alt+arrowup";
+export const NEXT_TASK_KEY = "alt+arrowdown";
+
 /** Arming smart segment (an interactive processor) on the task on screen bound to one. */
 export const SMART_SEGMENT_KEY = "s";

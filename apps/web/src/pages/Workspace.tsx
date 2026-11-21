@@ -8,7 +8,7 @@
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import type { ModalityPlugin, ViewerData } from "@yggdrasil/plugin-api";
+import type { ModalityPlugin, ViewerData, ViewerView } from "@yggdrasil/plugin-api";
 import type { Manifest, ManifestModality } from "@yggdrasil/specs";
 import { buttonClasses, cn, EmptyState, LoadProgressContext, Spinner } from "@yggdrasil/ui";
 import {
@@ -101,7 +101,7 @@ import { assetGeometry, assetLoader, seriesAssetsQuery } from "../data/assets.ts
 import type { ProjectIndex, StudyEntry } from "../data/projectIndex.ts";
 import { projectIndexQuery } from "../data/sync.ts";
 import { errorMessage } from "../errors.ts";
-import { usePageGuide, useStartGuide } from "../guides/GuideContext.tsx";
+import { useGuideUntaken, usePageGuide, useStartGuide } from "../guides/GuideContext.tsx";
 import { workspaceTour } from "../guides/generate.ts";
 import { useTourOptions } from "../guides/hooks.ts";
 import { registry } from "../plugins.ts";
@@ -279,11 +279,21 @@ function ViewerArea({
   entries,
   volume,
   onVolume,
+  view,
+  onView,
+  layout,
+  onLayout,
   canUpload,
 }: {
   projectId: string;
   /** The member may upload now: the empty project offers Upload. */
   canUpload: boolean;
+  /** The open series' view as the address keeps it (`slice`, `w`, `l`), and its changes. */
+  view: ViewerView | undefined;
+  onView: (view: ViewerView) => void;
+  /** The viewer layout the reader chose (`?layout=`), and its change. */
+  layout: string | undefined;
+  onLayout: (layout: string) => void;
   index: ProjectIndex | undefined;
   /** The address' item, found or not. */
   item: string | undefined;
@@ -371,6 +381,10 @@ function ViewerArea({
       layout={entries.get(series.modality)?.layout}
       volume={volume}
       onVolume={onVolume}
+      view={view}
+      onView={onView}
+      chosenLayout={layout}
+      onLayout={onLayout}
     />
   );
 }
@@ -535,6 +549,10 @@ function SeriesViewer({
   layout,
   volume,
   onVolume,
+  view,
+  onView,
+  chosenLayout,
+  onLayout,
 }: {
   projectId: string;
   seriesId: string;
@@ -544,6 +562,12 @@ function SeriesViewer({
   volume?: number | undefined;
   /** Keeps the reader's choice (in the URL); a hanging protocol cell keeps its own. */
   onVolume?: (volume: number) => void;
+  /** The view to open on and its changes, kept in the URL; none in a hanging protocol's cells. */
+  view?: ViewerView | undefined;
+  onView?: (view: ViewerView) => void;
+  /** The layout the reader chose, kept in the URL. */
+  chosenLayout?: string | undefined;
+  onLayout?: (layout: string) => void;
 }) {
   const intl = useIntl();
   const intlRef = useRef(intl);
@@ -606,6 +630,10 @@ function SeriesViewer({
         layout={layout}
         {...(volume === undefined ? {} : { volume })}
         {...(onVolume ? { onVolume } : {})}
+        {...(view ? { view } : {})}
+        {...(onView ? { onView } : {})}
+        {...(chosenLayout === undefined ? {} : { chosenLayout })}
+        {...(onLayout ? { onLayout } : {})}
         fallback={
           <CanvasNote>
             <FormattedMessage {...messages.noViewer} />
@@ -855,7 +883,23 @@ type WorkspaceSearch = {
   frame?: number;
   status?: StatusFilter;
   site?: string;
+  slice?: number;
+  w?: number;
+  l?: number;
+  layout?: string;
+  task?: string;
 };
+
+/** What the address keeps of the open item's view and task page: kept by moves on the same item. */
+function heldOnItem(search: WorkspaceSearch): WorkspaceSearch {
+  const { slice, w, l, layout, task } = search;
+  return {
+    ...(slice !== undefined && { slice }),
+    ...(w !== undefined && l !== undefined && { w, l }),
+    ...(layout !== undefined && { layout }),
+    ...(task !== undefined && { task }),
+  };
+}
 
 function Workspace({ project, userId }: { project: Project; userId: string }) {
   const intl = useIntl();
@@ -869,6 +913,11 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     frame,
     status: statusFilter,
     site,
+    slice,
+    w: windowWidth,
+    l: windowLevel,
+    layout: chosenLayout,
+    task: taskPage,
   } = route.useSearch();
   const routeNavigate = route.useNavigate();
   // The pop-out window shows decrypted work: a Lock or sign-out closes it with the keys (after
@@ -876,10 +925,11 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   useEffect(() => onLock(() => closePopOut()), []);
   // Every move keeps the worklist's filters (clinical form `?form=`, `status`, `site`) and
   // annotation mode, as the address has it when the move happens (a move may be one scheduled
-  // before the mode changed).
+  // before the mode changed); a move on the same item keeps its view and task page.
   const navigate = ({ search, replace }: { search: WorkspaceSearch; replace?: boolean }) =>
     routeNavigate({
       search: (previous) => ({
+        ...(search.item !== undefined && search.item === previous.item && heldOnItem(previous)),
         ...search,
         ...(form && { form }),
         ...(previous.status && { status: previous.status }),
@@ -927,6 +977,10 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   // The queue item on screen, so "Next item" moves past it even when it is left unanswered.
   const [queued, setQueued] = useState<{ after: string; target: string } | null>(null);
   const onScreen = asset ?? item;
+  const shownTargets = useMemo(
+    () => [item, asset].filter((id): id is string => id !== undefined),
+    [item, asset],
+  );
 
   // Shapes: the reader's drawings on the open series, shared by the viewers and the task panel.
   const [undo] = useState(() => new UndoStack());
@@ -956,7 +1010,8 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     if (unknownItem) setLostItem(item ?? null);
     void routeNavigate({
       search: (previous) => {
-        const { item: _item, asset: _asset, volume: _volume, frame: _frame, ...rest } = previous;
+        const { item: _item, asset: _asset, volume: _volume, frame: _frame, ...others } = previous;
+        const { slice: _slice, w: _w, l: _l, layout: _layout, task: _task, ...rest } = others;
         const kept = unknownItem ? rest : previous;
         if (canWrite) return kept;
         const { mode: _mode, ...viewing } = kept;
@@ -1010,6 +1065,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   );
   usePageGuide(tour, `workspace.${project.membership?.role ?? "member"}`);
   const startGuide = useStartGuide();
+  const guideUntaken = useGuideUntaken();
   const patientId = located.patient?.id;
   // A second reading shows none of the first readings (`inReading`).
   const inView = useCallback(
@@ -1039,6 +1095,63 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
       250,
     );
   };
+  // The view in the address (`slice`, `w`, `l`): a reload or a shared link opens the series on
+  // the same slice and window. The viewer reports it as the reader moves; the address follows a
+  // moment after they stop, replacing its entry.
+  const viewerView = useMemo(
+    (): ViewerView | undefined =>
+      slice === undefined && windowWidth === undefined
+        ? undefined
+        : {
+            ...(slice !== undefined && { slice }),
+            ...(windowWidth !== undefined &&
+              windowLevel !== undefined && {
+                window: { width: windowWidth, center: windowLevel },
+              }),
+          },
+    [slice, windowWidth, windowLevel],
+  );
+  const viewTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(viewTimer.current), []);
+  const onView = useCallback(
+    (next: ViewerView) => {
+      clearTimeout(viewTimer.current);
+      const shown = item;
+      viewTimer.current = setTimeout(
+        () =>
+          void routeNavigate({
+            search: (previous) => {
+              if (previous.item !== shown) return previous;
+              const { slice: _slice, w: _w, l: _l, ...rest } = previous;
+              return {
+                ...rest,
+                ...(next.slice !== undefined && { slice: next.slice }),
+                ...(next.window && { w: next.window.width, l: next.window.center }),
+              };
+            },
+            replace: true,
+          }),
+        300,
+      );
+    },
+    [item, routeNavigate],
+  );
+  // The task page open (annotation mode) in the address: a reload or a link opens on it.
+  const onTaskPage = useCallback(
+    (kind: string) => {
+      const shown = item;
+      void routeNavigate({
+        search: (previous) =>
+          previous.item !== shown || previous.task === kind
+            ? previous
+            : { ...previous, task: kind },
+        replace: true,
+      });
+    },
+    [item, routeNavigate],
+  );
+  const onLayout = (next: string) =>
+    void routeNavigate({ search: (previous) => ({ ...previous, layout: next }), replace: true });
   // An `asset` that is not an image of the open series (a link kept from another series, or
   // typed) leaves the address rather than naming an image nobody shows.
   const seriesAssets = useQuery({
@@ -1571,6 +1684,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                                     queued && queued.target === onScreen ? queued.after : undefined
                                   }
                                   onOpen={openQueued}
+                                  shown={shownTargets}
                                 />
                               )
                             )
@@ -1608,6 +1722,8 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                           manifest={manifest}
                           registry={registry}
                           item={open}
+                          taskPage={taskPage}
+                          onTaskPage={onTaskPage}
                           summary={<ItemSummary located={located} entries={entries} />}
                           session={session}
                           sync={sync}
@@ -1638,6 +1754,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                                     }
                                     leave={leaveItem}
                                     onOpen={openQueued}
+                                    shown={shownTargets}
                                     primary
                                     hidden={hidden}
                                     submits={submits}
@@ -1662,6 +1779,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                       undoScope={annotating ? "annotating" : (item ?? "")}
                       undo={undo}
                       onGuide={() => startGuide()}
+                      guideUntaken={guideUntaken}
                       {...(canWrite && {
                         annotate: {
                           active: annotating,
@@ -1704,6 +1822,10 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                             replace: true,
                           })
                         }
+                        view={viewerView}
+                        onView={onView}
+                        layout={chosenLayout}
+                        onLayout={onLayout}
                       />
                     </WorkspaceShell>
                   </DictationContext.Provider>

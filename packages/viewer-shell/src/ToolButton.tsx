@@ -140,6 +140,8 @@ export interface ToolActionProps extends Omit<RACButtonProps, "children" | "aria
   note?: string;
   /** Where the tooltip opens. */
   placement?: "bottom" | "start";
+  /** A dot in its corner: something waits there (the page's tour, not taken yet). */
+  dot?: boolean;
   "data-guide"?: string;
 }
 
@@ -154,6 +156,7 @@ export function ToolAction({
   className,
   isDisabled = false,
   onPress,
+  dot = false,
   ...props
 }: ToolActionProps) {
   const registered = useShortcutKeys(shortcut);
@@ -174,10 +177,18 @@ export function ToolAction({
         className={cn(
           TOOL_CLASSES,
           "inline-flex shrink-0 items-center justify-center border outline-none data-focus-visible:focus-ring data-pressed:bg-bark-300 aria-disabled:opacity-35 aria-disabled:data-hovered:bg-transparent aria-disabled:data-pressed:bg-transparent",
+          dot && "relative",
           typeof className === "string" ? className : undefined,
         )}
       >
         <Icon aria-hidden />
+        {dot && (
+          <span
+            aria-hidden
+            className="pointer-events-none absolute top-0.5 end-0.5 size-1.5 rounded-full bg-guide-amber"
+            data-guide="guide-dot"
+          />
+        )}
       </RACButton>
     </Tooltip>
   );

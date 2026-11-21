@@ -348,6 +348,8 @@ export function PeopleBoard({
   const intl = useIntl();
   const { data: me } = useQuery(meQuery);
   const [dialog, setDialog] = useState<DialogState>(null);
+  // The row whose actions menu is open: Enter on a row (or a click on it) opens its menu.
+  const [menuFor, setMenuFor] = useState<string | null>(null);
   // The menu item that opened a dialog is gone with its menu: focus goes back to the row's actions
   // button once the dialog has closed, not to the first row.
   const close = () => {
@@ -371,6 +373,7 @@ export function PeopleBoard({
     member,
     inLog: inLog(member),
     isMe: member.userId === me?.id,
+    menuOpen: menuFor === member.userId,
   }));
   const names = useNames(project.id, keys);
   const needsYou = useReviews(project.id, members);
@@ -397,7 +400,11 @@ export function PeopleBoard({
           scroll && "min-h-0 flex-1 overflow-auto",
         )}
       >
-        <Table aria-label={intl.formatMessage(messages.tableLabel)} data-guide="members-table">
+        <Table
+          aria-label={intl.formatMessage(messages.tableLabel)}
+          onRowAction={(key) => setMenuFor(String(key))}
+          data-guide="members-table"
+        >
           <TableHeader className="sticky top-0 z-10 bg-surface">
             <Column isRowHeader className="ps-4">
               {intl.formatMessage(messages.person)}
@@ -412,7 +419,7 @@ export function PeopleBoard({
             </Column>
           </TableHeader>
           <TableBody items={rows} renderEmptyState={() => intl.formatMessage(messages.noMembers)}>
-            {({ member, inLog, isMe }) => (
+            {({ member, inLog, isMe, menuOpen }) => (
               <Row data-guide="member-row">
                 <Cell className="max-w-64 py-2 ps-4 align-middle">
                   <Person member={member} isMe={isMe} />
@@ -446,7 +453,10 @@ export function PeopleBoard({
                 </Cell>
                 {/* Always in reach: the row's actions stay at the end when the table scrolls. */}
                 <Cell className="sticky end-0 bg-surface py-2 pe-2 text-end align-middle">
-                  <MenuTrigger>
+                  <MenuTrigger
+                    isOpen={menuOpen}
+                    onOpenChange={(open) => setMenuFor(open ? member.userId : null)}
+                  >
                     <IconButton
                       icon={Ellipsis}
                       label={intl.formatMessage(actionsLabel, { email: member.email })}

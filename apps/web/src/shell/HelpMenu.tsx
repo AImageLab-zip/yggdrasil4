@@ -14,7 +14,12 @@ import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { HelpDialog, useHelpAssistant } from "../assistant/HelpDialog.tsx";
 import { meQuery } from "../auth/session.ts";
 import { FeedbackDialog, type FeedbackDraft } from "../feedback/FeedbackDialog.tsx";
-import { useStartGuide, useStartWhatsNew } from "../guides/GuideContext.tsx";
+import {
+  GuideDot,
+  useGuideUntaken,
+  useStartGuide,
+  useStartWhatsNew,
+} from "../guides/GuideContext.tsx";
 import { AboutModal } from "./AboutDialog.tsx";
 
 const messages = defineMessages({
@@ -37,6 +42,8 @@ export function HelpMenu({ collapsed = false }: { collapsed?: boolean }) {
   const assistant = useHelpAssistant(me);
   const startGuide = useStartGuide();
   const startNews = useStartWhatsNew();
+  // The page's tour not taken yet (a declined offer lives on here only): a dot until it is.
+  const untaken = useGuideUntaken();
   const [asking, setAsking] = useState(false);
   const [about, setAbout] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
@@ -62,11 +69,12 @@ export function HelpMenu({ collapsed = false }: { collapsed?: boolean }) {
           <Button
             variant="ghost"
             className={cn(
-              "w-full justify-start gap-2.5 px-2.5",
+              "relative w-full justify-start gap-2.5 px-2.5",
               collapsed && "justify-center px-0",
             )}
             data-guide="guide-button"
           >
+            {untaken && <GuideDot className="absolute top-1 start-1.5" />}
             <CircleHelp aria-hidden />
             <span className={collapsed ? "sr-only" : undefined}>
               <FormattedMessage {...messages.help} />
@@ -81,6 +89,7 @@ export function HelpMenu({ collapsed = false }: { collapsed?: boolean }) {
           <MenuItem id="guide" data-guide="menu-guide">
             <Route aria-hidden />
             <FormattedMessage {...messages.guide} />
+            {untaken && <GuideDot className="ms-auto" />}
           </MenuItem>
           {assistant && (
             <MenuItem id="ask" data-guide="nav-help">

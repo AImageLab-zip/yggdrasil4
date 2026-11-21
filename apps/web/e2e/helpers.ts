@@ -214,6 +214,7 @@ export async function addVirtualAuthenticator(
 
 /** Signs in through the email-code form and waits until the app has left the sign-in page. */
 export async function signInWithOtp(page: Page, email: string): Promise<void> {
+  await keepLooseFilesTogether(page);
   await page.goto("/sign-in");
   const requested = new Date(Date.now() - 1000);
   await page.getByLabel("Email").fill(email);
@@ -222,6 +223,22 @@ export async function signInWithOtp(page: Page, email: string): Promise<void> {
   await page.getByLabel("Code").fill(await readOtp(email, requested));
   await expect(page).not.toHaveURL(/\/sign-in/);
   await completeWelcome(page);
+}
+
+/**
+ * Answers the upload's "Same patient?" question (several picked items with no patient) with
+ * "Same patient", what the upload did before it asked, whenever it blocks a step. A spec that
+ * tests the question itself calls `page.removeLocatorHandler` on the same locator first.
+ */
+const answering = new WeakSet<Page>();
+
+export async function keepLooseFilesTogether(page: Page): Promise<void> {
+  if (answering.has(page)) return;
+  answering.add(page);
+  const question = page.getByRole("dialog", { name: "Same patient?" });
+  await page.addLocatorHandler(question, async () => {
+    await question.getByRole("button", { name: "Same patient", exact: true }).click();
+  });
 }
 
 /** What `completeWelcome` fills in. */

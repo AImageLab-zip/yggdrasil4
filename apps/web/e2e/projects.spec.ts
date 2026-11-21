@@ -20,6 +20,7 @@ import {
 } from "./helpers.ts";
 import {
   ADA,
+  adaNextItem,
   adaStatuses,
   BRUNO,
   CHIARA,
@@ -708,6 +709,20 @@ test("Ada annotates from her queue: autosave, reload, a closed tab's draft, subm
   await expect(panel.locator('[data-guide="task-progress"]')).toContainText("0 / 4 done");
   await expectNoViolations(page);
 
+  // Alt+↓ and Alt+↑ turn the task pages; the page open is in the address, so a reload keeps it.
+  // (The questions are the last page here.)
+  const switcher = panel.locator('[data-guide="task-switcher"]').getByRole("button");
+  await page.keyboard.press("Alt+ArrowUp");
+  await expect(switcher).not.toContainText("Questions");
+  await expect(page).toHaveURL(/task=(?!questions)/);
+  const turned = await switcher.textContent();
+  await page.reload();
+  await unlockAgain(page, ADA);
+  await expect(switcher).toHaveText(turned ?? "", { timeout: 20_000 });
+  await page.keyboard.press("Alt+ArrowDown");
+  await expect(switcher).toContainText("Questions");
+  await expect(page).toHaveURL(/task=questions/);
+
   // Number keys pick the options of the active task from anywhere but a text field.
   // Out of any field: the panel's progress bar takes no focus.
   await page.locator('[data-guide="task-progress"]').click();
@@ -761,11 +776,14 @@ test("Ada annotates from her queue: autosave, reload, a closed tab's draft, subm
     .poll(() => adaStatuses(["finding", "description"]), { timeout: 30_000 })
     .toEqual(["submitted", "submitted"]);
   await expectNoViolations(page);
-  // Nothing else in her scope needs the finding.
+  // Nothing else in her scope needs the finding: the queue goes on with optional work.
+  expect(await adaNextItem(false)).toBeNull();
+  const optional = await adaNextItem(true);
+  expect(optional?.optional).toBe(true);
+  const before = new URL(page.url()).searchParams.get("item");
   await page.locator('[data-guide="next-item"]').click();
-  await expect(page.locator('[data-guide="queue-empty"]')).toContainText(
-    "Nothing left in your queue.",
-  );
+  await expect.poll(() => new URL(page.url()).searchParams.get("item")).not.toBe(before);
+  await expect(page.locator('[data-guide="queue-empty"]')).toHaveCount(0);
   await context.close();
 
   // Bruno, an admin, sees her answers in opinions mode, read-only: nobody accepts or rejects.
@@ -1163,6 +1181,14 @@ test("guides: a tour offered in one browser is not offered again in another of t
   await offer(laptop).getByRole("button", { name: "No thanks" }).click();
   expect((await recorded).status()).toBe(200);
   await expect(offer(laptop)).toHaveCount(0);
+  // Declined, the tour lives on in Help, whose button keeps a dot until the tour is taken.
+  const dot = laptop.locator('[data-guide="guide-button"] [data-guide="guide-dot"]');
+  await expect(dot).toBeVisible();
+  await laptop.locator('[data-guide="guide-button"]').click();
+  await laptop.locator('[data-guide="menu-guide"]').click();
+  await expect(guidePopover(laptop)).toBeVisible();
+  await laptop.keyboard.press("Escape");
+  await expect(dot).toHaveCount(0);
   await first.close();
 
   // Another browser, with nothing on its device: the project page's tour is still offered (the
