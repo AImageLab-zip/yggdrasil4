@@ -315,8 +315,9 @@ test("touch on a tablet: taps draw a polygon, a finger paints and grows a mask, 
     await expectMask(page, series, [38, 9], SCAR);
     await expectMask(page, series, [4, 3], null);
     await expectMask(page, series, [width - 5, 3], null);
-    // As the brush does, growing paints over another label (the stroke, on grey too).
-    await expectMask(page, series, [43, 28], SCAR);
+    // With "Paint over other classes" off (the default), growing keeps another class's voxels:
+    // the lesion stroke on grey stays a lesion.
+    await expectMask(page, series, [43, 28], LESION);
     expect(await viewOf(page, series)).toEqual(zoomed);
     await page.screenshot({ path: test.info().outputPath("tablet-painted.png") });
   });
@@ -336,12 +337,13 @@ test("touch on a tablet: taps draw a polygon, a finger paints and grows a mask, 
       pixelGeometry(width, height),
     );
     const value = ([x, y]: [number, number]) => voxels[x + width * y] ?? 0;
-    expect(value([43, 28])).toBe(2);
+    // The lesion stroke kept its class (paint over off); the scar grew over the rest.
+    expect(value([43, 28])).toBe(1);
     expect(value([32, 12])).toBe(2);
     expect(value([4, 3])).toBe(0);
     // Exactly the grey background: every pixel but the two 12 × 8 markers.
-    expect([...voxels].filter((v) => v === 2).length).toBe(width * height - 2 * 12 * 8);
-    expect([...voxels].filter((v) => v !== 2 && v !== 0)).toEqual([]);
+    expect([...voxels].filter((v) => v === 1 || v === 2).length).toBe(width * height - 2 * 12 * 8);
+    expect([...voxels].filter((v) => v > 2)).toEqual([]);
   });
 
   await test.step("the workspace passes axe at tablet size, with no error", async () => {

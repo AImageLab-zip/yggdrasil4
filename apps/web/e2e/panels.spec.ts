@@ -42,6 +42,7 @@ test.use({ launchOptions: { args: LOCAL_SERVICES_ARGS }, viewport: { width: 1440
 
 let project: FreshProject;
 let photo = "";
+let pair = "";
 let volume = "";
 
 test.beforeAll(async () => {
@@ -57,6 +58,15 @@ test.beforeAll(async () => {
     mediaType: "image/png",
     image: { width, height },
   });
+  ({ series: pair } = await project.createSeries(site, "PAN-003", "photo", "ygg.image2d@1"));
+  for (const _ of [1, 2]) {
+    await project.uploadAsset(pair, orientationPng(), {
+      kind: "asset",
+      format: "png",
+      mediaType: "image/png",
+      image: { width, height },
+    });
+  }
   ({ series: volume } = await project.createSeries(site, "PAN-002", "mr", "ygg.volume@1"));
   await project.uploadAsset(volume, gzipSync(orientationPhantom("sform-las")), {
     kind: "asset",
@@ -240,5 +250,77 @@ test("panels resize, close giving the viewer their space, and never stretch the 
     await notStretched(page);
     await page.keyboard.press("f");
     await notStretched(page);
+  });
+});
+
+test("narrow screens: pictures side by side, three planes stacked, a top bar without overlaps", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await signInWithOtp(page, project.admin.email);
+  await unlockWithDeviceKey(page, project.admin.device);
+
+  await test.step("two pictures of a series side by side", async () => {
+    await open(page, pair, "stack-viewer");
+    await page.locator('[data-guide="viewer-layout-side-by-side"]').click();
+    const cells = page.locator('[data-guide="side-by-side-cell"]');
+    await expect(cells).toHaveCount(2);
+    for (const [index, cell] of (await cells.all()).entries()) {
+      await expect(cell.locator('[data-guide="stack-viewer"]')).toHaveAttribute(
+        "data-state",
+        "ready",
+        { timeout: 30_000 },
+      );
+      // Each cell opens on its own picture.
+      await expect(cell.locator('[data-guide="stack-position"]')).toHaveText(
+        `Image ${index + 1} of 2`,
+      );
+    }
+    // The cell pressed last has the toolbar.
+    await cells.nth(1).click();
+    await expect(cells.nth(1)).toHaveAttribute("data-active", "true");
+    await expect(cells.nth(0)).toHaveAttribute("data-active", "false");
+    // A single picture offers no such layout.
+    await open(page, photo, "stack-viewer");
+    await expect(page.locator('[data-guide="viewer-layout-side-by-side"]')).toHaveCount(0);
+  });
+
+  await test.step("a tall, narrow viewer puts the axial plane across the top", async () => {
+    await open(page, volume, "volume-viewer");
+    await expect(page.locator('[data-guide="volume-viewer"]')).not.toHaveAttribute(
+      "data-tall",
+      "true",
+    );
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await openPanel(page, "info");
+    const viewer = page.locator('[data-guide="volume-viewer"]');
+    await expect(viewer).toHaveAttribute("data-tall", "true");
+    const axial = await page.locator('[data-guide="volume-axial"]').boundingBox();
+    const sagittal = await page.locator('[data-guide="volume-sagittal"]').boundingBox();
+    expect(axial && sagittal && axial.width > sagittal.width * 1.8).toBe(true);
+    expect(axial && sagittal && axial.y + axial.height <= sagittal.y + 1).toBe(true);
+    await notStretched(page);
+  });
+
+  await test.step("at 200 % zoom (720 px) no top bar control lies under another", async () => {
+    await page.setViewportSize({ width: 720, height: 450 });
+    const bar = page.locator('[data-guide="workspace-top-bar"]');
+    await expect(bar.locator('[data-guide="workspace-more"]')).toBeVisible();
+    const covered = await bar.evaluate((header) =>
+      [...header.querySelectorAll<HTMLElement>("button, a[href]")]
+        .filter((control) => {
+          const box = control.getBoundingClientRect();
+          // Out of sight in the bar's scrolling content: a swipe or the focus brings it in.
+          return box.width > 0 && box.right <= window.innerWidth && box.left >= 0;
+        })
+        .filter((control) => {
+          const box = control.getBoundingClientRect();
+          const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+          return !(hit && control.contains(hit));
+        })
+        .map((control) => control.getAttribute("aria-label") ?? control.textContent),
+    );
+    expect(covered).toEqual([]);
+    await page.setViewportSize({ width: 1440, height: 900 });
   });
 });
