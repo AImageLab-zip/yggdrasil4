@@ -241,6 +241,9 @@ class AuditAction(StrEnum):
     """A superadmin ended a window that had begun, or whose start had passed ("End now")."""
     MAINTENANCE_MISSED = "maintenance.missed"
     """A scheduled window expired without a deploy beginning it (no actor)."""
+    FEEDBACK_CLOSE = "feedback.close"
+    """A superadmin closed a piece of feedback (instance chain)."""
+    FEEDBACK_REOPEN = "feedback.reopen"
 
 
 SITE_SCOPED = ("patient", "study", "series", "asset", "annotation", "job")
