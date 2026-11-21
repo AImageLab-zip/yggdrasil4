@@ -977,6 +977,10 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   // The queue item on screen, so "Next item" moves past it even when it is left unanswered.
   const [queued, setQueued] = useState<{ after: string; target: string } | null>(null);
   const onScreen = asset ?? item;
+  const shownTargets = useMemo(
+    () => [item, asset].filter((id): id is string => id !== undefined),
+    [item, asset],
+  );
 
   // Shapes: the reader's drawings on the open series, shared by the viewers and the task panel.
   const [undo] = useState(() => new UndoStack());
@@ -1680,6 +1684,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                                     queued && queued.target === onScreen ? queued.after : undefined
                                   }
                                   onOpen={openQueued}
+                                  shown={shownTargets}
                                 />
                               )
                             )
@@ -1749,6 +1754,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                                     }
                                     leave={leaveItem}
                                     onOpen={openQueued}
+                                    shown={shownTargets}
                                     primary
                                     hidden={hidden}
                                     submits={submits}

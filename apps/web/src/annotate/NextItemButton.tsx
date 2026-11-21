@@ -52,6 +52,11 @@ export interface NextItemButtonProps {
   missing?: number;
   current?: string;
   onReturn?: (id: string) => void;
+  /**
+   * The targets on screen (the item, its image): a queue answer naming one of them (optional work
+   * left on the item on screen, met from the start of the queue) moves past it once.
+   */
+  shown?: readonly string[];
 }
 
 export function NextItemButton({
@@ -66,6 +71,7 @@ export function NextItemButton({
   missing = 0,
   current,
   onReturn,
+  shown = [],
 }: NextItemButtonProps) {
   const intl = useIntl();
   const [queue, setQueue] = useState<{ busy: boolean; empty: boolean; error?: string }>({
@@ -85,7 +91,9 @@ export function NextItemButton({
     try {
       leave?.();
       void session.flush();
-      const found = await nextItem(projectId, queueAfter);
+      const first = await nextItem(projectId, queueAfter);
+      const found =
+        first && shown.includes(first.target.id) ? await nextItem(projectId, first.after) : first;
       setQueue({ busy: false, empty: found === null });
       if (found) onOpen(found);
     } catch (error) {

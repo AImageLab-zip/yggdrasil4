@@ -339,6 +339,10 @@ test("volumes in MPR with crosshairs, and a brain MRI study in its hanging proto
     await viewerReady(page.locator('[data-guide="volume-viewer"]'));
     await expect.poll(() => sliceOf("axial")).toBe(shown);
     await expect(voi).toHaveText(window ?? "");
+    // Reset puts the file's window back, and the address follows.
+    await page.locator('[data-guide="volume-reset"]').click();
+    await expect(voi).not.toHaveText(window ?? "");
+    await expect.poll(() => new URL(page.url()).searchParams.get("w")).not.toBe(w);
     for (const kind of ["patient", "study"]) {
       const collapsed = page.locator(`[data-guide="worklist-${kind}"][aria-expanded="false"]`);
       while ((await collapsed.count()) > 0) await collapsed.first().getByRole("button").click();

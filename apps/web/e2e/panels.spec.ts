@@ -114,7 +114,7 @@ async function placement(
 
 /**
  * Waits until the picture is fitted as `expected` was: the same share of the viewport along its
- * limiting side, centred (within a pixel).
+ * limiting side and the same centre, within a hundredth.
  */
 const fittedAs = (page: Page, expected: Awaited<ReturnType<typeof placement>>) =>
   expect
@@ -123,7 +123,13 @@ const fittedAs = (page: Page, expected: Awaited<ReturnType<typeof placement>>) =
         const now = await placement(page);
         return Math.max(
           Math.abs(now.fill - expected.fill) * 100,
-          ...now.offset.map((v, i) => Math.abs(v - (expected.offset[i] ?? 0))),
+          // The offset in hundredths of the picture: its centre's place, whatever its scale.
+          ...now.offset.map(
+            (v, i) =>
+              Math.abs(
+                v / (now.size[i] ?? 1) - (expected.offset[i] ?? 0) / (expected.size[i] ?? 1),
+              ) * 100,
+          ),
         );
       },
       { timeout: 5_000 },
