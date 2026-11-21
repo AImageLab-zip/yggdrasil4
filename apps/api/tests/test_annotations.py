@@ -509,8 +509,9 @@ async def test_transition_and_permission_matrix(lab: Lab, sign_in: SignIn) -> No
         for verdict in ("accepted", "rejected"):
             gone = await lab.status(http, draft, verdict)
             assert (gone.status_code, problem_type(gone)) == (422, "validation")
+    # Another reader's draft is not theirs to see (audit SEC-15), let alone submit.
     foreign = await lab.status(other, draft, "submitted")
-    assert (foreign.status_code, problem_type(foreign)) == (403, "not-author")
+    assert (foreign.status_code, problem_type(foreign)) == (404, "not-found")
     reason = {"enc": b64(os.urandom(48)), "id": str(uuid.uuid7()), "epoch": 1}
     with_reason = await lab.status(author, draft, "submitted", reason=reason)
     assert with_reason.status_code == 422
@@ -529,9 +530,9 @@ async def test_transition_and_permission_matrix(lab: Lab, sign_in: SignIn) -> No
     back = await lab.revise(author, fixed.json(), status="draft")
     assert back.json()["status"] == "draft", back.text
 
-    # Only the author deletes.
+    # Only the author deletes; a draft again, it is not another reader's to see (SEC-15).
     stranger = await other.delete(f"{lab.url}/annotations/{draft['id']}")
-    assert (stranger.status_code, problem_type(stranger)) == (403, "not-author")
+    assert (stranger.status_code, problem_type(stranger)) == (404, "not-found")
     gone = await author.delete(f"{lab.url}/annotations/{draft['id']}")
     assert gone.status_code == 204
     assert (await admin.get(f"{lab.url}/annotations/{draft['id']}")).status_code == 404
@@ -544,6 +545,38 @@ async def test_transition_and_permission_matrix(lab: Lab, sign_in: SignIn) -> No
         "annotation.revise",
         "annotation.delete",
     ]
+
+
+async def test_drafts_are_their_authors_and_the_admins(lab: Lab, sign_in: SignIn) -> None:
+    """Owner decision on audit SEC-15: a viewer reads submitted answers only; another reader's
+    drafts, and the draft revisions of their submitted answers, are for admins."""
+    tree = await lab.tree()
+    author, admin = lab.annotator.http, lab.admin
+    viewer = await lab.data.ring.join(sign_in, role="viewer")
+    draft = await lab.annotate(author, "finding", "series", tree.series[0])
+
+    def ids(response: httpx2.Response) -> set[str]:
+        assert response.status_code == 200, response.text
+        return {item["id"] for item in response.json()["items"]}
+
+    assert draft["id"] not in ids(await viewer.http.get(f"{lab.url}/annotations"))
+    hidden = await viewer.http.get(f"{lab.url}/annotations/{draft['id']}")
+    assert hidden.status_code == 404, hidden.text
+    assert draft["id"] in ids(await admin.get(f"{lab.url}/annotations"))
+
+    submitted = await lab.status(author, draft, "submitted")
+    assert submitted.status_code == 200, submitted.text
+    assert draft["id"] in ids(await viewer.http.get(f"{lab.url}/annotations"))
+    revisions = f"{lab.url}/annotations/{draft['id']}/revisions"
+    # The submitted state shows; the drafts written before it do not.
+    current = submitted.json()
+    revised = await lab.revise(author, current, status="submitted")
+    assert revised.status_code == 201, revised.text
+    seen = [revision["revision"] for revision in (await viewer.http.get(revisions)).json()]
+    every = [revision["revision"] for revision in (await admin.get(revisions)).json()]
+    own = [revision["revision"] for revision in (await author.get(revisions)).json()]
+    assert every == own == [1, 2]
+    assert seen == [2]
 
 
 async def test_one_live_annotation_per_task_target_and_reader(lab: Lab) -> None:

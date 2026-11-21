@@ -2539,8 +2539,8 @@ export interface paths {
          * List Sessions
          * @description An item's history: the sessions whose revisions touched the annotations on it, or that
          *     deleted one (of the patient, and of the study and series named; without one, none of that
-         *     level), newest first, with what each changed. Members who annotate see their own sessions;
-         *     admins and viewers everyone's. Only the annotations the caller may see count (site,
+         *     level), newest first, with what each changed. Admins see everyone's sessions, every other
+         *     member their own only. Only the annotations the caller may see count (site,
          *     independence).
          */
         get: operations["annotations_list_sessions"];
@@ -2822,7 +2822,8 @@ export interface paths {
         };
         /**
          * List Revisions
-         * @description Every revision, oldest first.
+         * @description Every revision, oldest first. Of another reader's annotation, only admins get the
+         *     earlier revisions written as drafts (the current one is what the annotation shows).
          */
         get: operations["annotations_list_revisions"];
         put?: never;
@@ -3032,9 +3033,8 @@ export interface paths {
         };
         /**
          * List Project Events
-         * @description The project's audit chain, oldest first (or newest first with `order=desc`). A member
-         *     limited to one site sees that site's events and the project-wide ones only (other sites'
-         *     objects and review reasons stay out).
+         * @description The project's audit chain, oldest first (or newest first with `order=desc`): who did what
+         *     and when, for the project's admins only.
          */
         get: operations["projects_list_project_events"];
         put?: never;
@@ -9819,7 +9819,7 @@ export interface components {
          * Permission
          * @enum {string}
          */
-        Permission: "project.read" | "usage.read" | "data.read" | "manifest.edit" | "members.manage" | "data.upload" | "annotations.write" | "annotations.consensus" | "processors.manage" | "jobs.run" | "data.export";
+        Permission: "project.read" | "audit.read" | "usage.read" | "data.read" | "manifest.edit" | "members.manage" | "data.upload" | "annotations.write" | "annotations.consensus" | "processors.manage" | "jobs.run" | "data.export";
         /**
          * PluginFileIn
          * @description A file of a package beside its module, by its name in the manifest's `files`.

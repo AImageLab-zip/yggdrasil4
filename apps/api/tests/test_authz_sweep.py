@@ -256,7 +256,8 @@ GATES: dict[str, GateSpec] = {
     "projects_update_project": P.MANIFEST_EDIT,
     "projects_list_log": P.PROJECT_READ,
     "projects_post_genesis": P.MEMBERS_MANAGE,
-    "projects_list_project_events": P.PROJECT_READ,
+    # Who did what and when, for admins only (owner decision on audit SEC-15).
+    "projects_list_project_events": P.AUDIT_READ,
     "projects_declare": P.MANIFEST_EDIT,
     "projects_list_manifests": P.PROJECT_READ,
     "projects_get_manifest": P.PROJECT_READ,

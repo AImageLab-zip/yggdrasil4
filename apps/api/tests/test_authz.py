@@ -40,6 +40,7 @@ ROW_PERMISSIONS: dict[str, tuple[Permission, ...]] = {
     "Record a consensus of several readers": (P.ANNOTATIONS_CONSENSUS,),
     "Authorize processors and run jobs": (P.PROCESSORS_MANAGE, P.JOBS_RUN),
     "Export datasets": (P.DATA_EXPORT,),
+    "Read the audit chain, and other readers' drafts and annotation sessions": (P.AUDIT_READ,),
 }
 # Cell text → (the flag it needs or None, the row permissions it grants: None for all).
 CELLS: dict[str, tuple[Flag | None, frozenset[Permission] | None] | None] = {

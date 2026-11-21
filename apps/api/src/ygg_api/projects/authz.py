@@ -29,7 +29,9 @@ from ygg_api.projects.models import Membership, MembershipState, Project, Projec
 
 class Permission(StrEnum):
     PROJECT_READ = "project.read"
-    """See the project, its sites, signed log, manifests and audit chain."""
+    """See the project, its sites, signed log and manifests."""
+    AUDIT_READ = "audit.read"
+    """See the audit chain, and other readers' annotation sessions and drafts (admins)."""
     USAGE_READ = "usage.read"
     """See usage metadata: storage, counts, activity, members."""
     DATA_READ = "data.read"
@@ -77,7 +79,9 @@ FLAG_PERMISSIONS: dict[tuple[Role, Flag], Permission] = {
 }
 """What a flag adds to a role. A flag on any other role adds nothing."""
 
-READS = frozenset({Permission.PROJECT_READ, Permission.USAGE_READ, Permission.DATA_READ})
+READS = frozenset(
+    {Permission.PROJECT_READ, Permission.AUDIT_READ, Permission.USAGE_READ, Permission.DATA_READ}
+)
 EXPORTS = frozenset({Permission.DATA_EXPORT})
 """Exports read data out of a project with keys: allowed while it is `active`, `read-only` or
 `archived` (how data leaves an archived project), never before it is active or while suspended

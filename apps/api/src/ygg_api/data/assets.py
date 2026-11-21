@@ -62,7 +62,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ygg_api import audit
 from ygg_api.annotations import independence
 from ygg_api.annotations import service as annotations
-from ygg_api.annotations.models import Annotation, AnnotationRevision
+from ygg_api.annotations.models import Annotation, AnnotationRevision, RevisionStatus
 from ygg_api.auth import ratelimit
 from ygg_api.auth.sessions import AppSettings, CurrentAuth
 from ygg_api.data.models import (
@@ -452,7 +452,8 @@ async def readable(db: AsyncSession, access: ProjectAccess) -> Select[Asset]:
     Derived assets (masks) follow the annotations that name them: a member who does not see
     every annotation (independent reading, withheld AI help, `independence.visible_to`) reads
     their own and those a revision of an annotation they may see names, as the annotation routes
-    would show them (audit SEC-07). Visitors already get the stricter `visitor_assets`."""
+    would show them (audit SEC-07), never through another reader's earlier draft revision
+    (SEC-15). Visitors already get the stricter `visitor_assets`."""
     query = select(Asset).where(Asset.project_id == access.project.id, not_in_pending_series())
     if access.site_scope is not None:
         query = query.where(or_(Asset.site_id == access.site_scope, Asset.role.in_(PROJECT_ROLES)))
@@ -466,6 +467,11 @@ async def readable(db: AsyncSession, access: ProjectAccess) -> Select[Asset]:
             Annotation.deleted_at.is_(None),
             AnnotationRevision.annotation_id == Annotation.id,
             AnnotationRevision.assets.contains(array([Asset.id])),
+            or_(
+                AnnotationRevision.status != RevisionStatus.DRAFT,
+                AnnotationRevision.revision == Annotation.revision,
+                Annotation.author_user_id == user_id,
+            ),
             shown,
         )
         query = query.where(

@@ -402,7 +402,7 @@ async def declare(
 
 @router.get("/{project_id}/audit")
 async def list_project_events(
-    access: Annotated[ProjectAccess, allowed(Permission.PROJECT_READ)],
+    access: Annotated[ProjectAccess, allowed(Permission.AUDIT_READ)],
     db: Session,
     order: audit.Order = "asc",
     after: audit.AfterSeq = 0,
@@ -412,9 +412,8 @@ async def list_project_events(
     ] = None,
     limit: audit.Limit = 100,
 ) -> list[audit.AuditEventOut]:
-    """The project's audit chain, oldest first (or newest first with `order=desc`). A member
-    limited to one site sees that site's events and the project-wide ones only (other sites'
-    objects and review reasons stay out)."""
+    """The project's audit chain, oldest first (or newest first with `order=desc`): who did what
+    and when, for the project's admins only."""
     return await audit.list_chain(
         db,
         access.project.id,
