@@ -73,20 +73,36 @@ if [[ "${1:-}" == "--missing" ]]; then
     exit 1
   fi
   umask 077
-  choose_gid "$(sed -n 's/^YGG_SECRETS_GID=//p' "$target" | tail -n 1)"
+  recorded=$(sed -n 's/^YGG_SECRETS_GID=//p' "$target" | tail -n 1)
+  # Without a recorded group, the one the secrets already share (unless root's), so that a
+  # later `chmod 640` by their owner is all a manual fix needs.
+  if [[ -z "$recorded" && -z "${YGG_SECRETS_GID:-}" ]] && ! rootless; then
+    shared=$(find "$secrets" -maxdepth 1 -type f -printf '%G\n' | sort -u)
+    [[ "$shared" =~ ^[1-9][0-9]*$ ]] && recorded=$shared
+  fi
+  choose_gid "$recorded"
   added_secrets
   # Secrets written before the shared group (mode 644, readable by every user of the host), or
-  # copied from another host: the group and mode the containers expect.
+  # copied from another host: the group and mode the containers expect. A file this user does
+  # not own (or cannot change) stays as it is: at 644 the containers still read it, whatever
+  # the group, and the operator who owns it converts it once by hand.
+  left=0
   for file in "$secrets"/*; do
     [[ -f "$file" ]] || continue
-    if [[ "$(stat -c '%g %a' "$file")" != "$host_gid 640" ]]; then
-      chgrp "$host_gid" "$file"
-      chmod 640 "$file"
+    [[ "$(stat -c '%g %a' "$file")" == "$host_gid 640" ]] && continue
+    if [[ "$(id -u)" != 0 && ! -O "$file" ]] ||
+      ! { chgrp "$host_gid" "$file" && chmod 640 "$file"; } 2>/dev/null; then
+      left=$((left + 1))
     fi
   done
   if ! grep -q '^YGG_SECRETS_GID=' "$target"; then
     printf 'YGG_SECRETS_GID=%s\n' "$container_gid" >> "$target"
-    echo "init-env: the secrets are now mode 640 in group $host_gid (YGG_SECRETS_GID=$container_gid in $target)"
+    echo "init-env: YGG_SECRETS_GID=$container_gid in $target"
+  fi
+  if (( left > 0 )); then
+    dir=$(cd "$secrets" && pwd)
+    echo "init-env: warning: $left secret file(s) left as they were (not this user's to change);" \
+      "their owner runs once: chgrp $host_gid $dir/* && chmod 640 $dir/*"
   fi
   echo "init-env: $secrets/ holds every secret this release needs"
   # The owner's decision of 22 Oct 2026: RustFS replaced Garage as the bundled store.
