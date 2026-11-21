@@ -5,7 +5,7 @@
  */
 import type { AssetChange, AssetReview, PixelPreview } from "@yggdrasil/plugin-api";
 import type { ManifestModality, Structure } from "@yggdrasil/specs";
-import { Checkbox, cn } from "@yggdrasil/ui";
+import { Button, Checkbox, cn } from "@yggdrasil/ui";
 import { TriangleAlert } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import {
@@ -43,6 +43,7 @@ const messages = defineMessages({
   exclude: { id: "upload.review.exclude", defaultMessage: "Leave this series out" },
   files: { id: "upload.review.files", defaultMessage: "Changes per file" },
   details: { id: "upload.review.details", defaultMessage: "Details" },
+  nextCheck: { id: "upload.review.nextCheck", defaultMessage: "Next to check" },
   failed: { id: "upload.review.failed", defaultMessage: "Cannot be de-identified:" },
   cleaned: {
     id: "upload.review.cleaned",
@@ -253,6 +254,11 @@ const groupMessage = defineMessage<{ group: FieldGroup; count: number }>({
     "{group, select, names {Names and IDs} dates {Dates and times} places {Device and institution} uids {Image identifiers} private {Private tags} other {Other fields}} ({count, number})",
 });
 
+const queueMessage = defineMessage<{ checked: number; total: number }>({
+  id: "upload.review.queue",
+  defaultMessage: "Pixels checked: {checked, number} of {total, number}",
+});
+
 const groupsMessage = defineMessage<{ groups: string }>({
   id: "upload.review.groups",
   defaultMessage: "Removed or replaced: {groups}.",
@@ -461,6 +467,7 @@ function SeriesCard({
     <li
       className="flex flex-col gap-2 rounded-control border border-line p-3"
       data-guide="upload-review-series"
+      data-key={series.key}
       data-state={
         series.excluded
           ? "excluded"
@@ -592,11 +599,46 @@ export function ReviewView({
     }).length,
     failed: all.filter((series) => reviews.get(series.key)?.state === "failed").length,
   };
+  // The pixel checks as a queue: the flagged series in page order, the next unconfirmed one
+  // brought to the keyboard (its pixels opened, its confirmation focused).
+  const flagged = all.filter((series) => series.scanned.riskFlags.length > 0 && !series.excluded);
+  const checked = flagged.filter((series) => series.confirmed).length;
+  const [at, setAt] = useState(-1);
+  const next = () => {
+    const order = flagged.map((_, i) => (at + 1 + i) % flagged.length);
+    const index = order.find((i) => !flagged[i]?.confirmed) ?? -1;
+    const series = flagged[index];
+    if (!series) return;
+    setAt(index);
+    const item = [
+      ...document.querySelectorAll<HTMLElement>('[data-guide="upload-review-series"]'),
+    ].find((element) => element.dataset.key === series.key);
+    if (!item) return;
+    const tools = item.querySelector<HTMLDetailsElement>('[data-guide="upload-review-pixels"]');
+    if (tools) tools.open = true;
+    item.scrollIntoView({ block: "start" });
+    item.querySelector<HTMLElement>('[data-guide="upload-review-confirm"] input')?.focus();
+  };
   return (
     <div className="flex flex-col gap-4" data-guide="upload-review">
       <p className="text-sm font-medium" data-guide="upload-review-verdict">
         {intl.formatMessage(verdictMessage, verdict)}
       </p>
+      {flagged.length > 0 && (
+        <div
+          className="flex flex-wrap items-center gap-3 rounded-control border border-line bg-subtle px-3 py-2 text-sm"
+          data-guide="upload-review-queue"
+        >
+          <span role="status" className="tabular-nums">
+            {intl.formatMessage(queueMessage, { checked, total: flagged.length })}
+          </span>
+          {checked < flagged.length && (
+            <Button onPress={next} data-guide="upload-review-next">
+              <FormattedMessage {...messages.nextCheck} />
+            </Button>
+          )}
+        </div>
+      )}
       {patients
         .filter((patient) => patient.studies.length > 0)
         .map((patient) => (
