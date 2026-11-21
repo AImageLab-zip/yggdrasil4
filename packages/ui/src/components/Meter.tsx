@@ -22,11 +22,14 @@ export interface MeterProps
   errorAt?: number;
 }
 
-const tones: Record<MeterTone, { track: string; fill: string }> = {
-  accent: { track: "bg-ash-100", fill: "bg-ash-500" },
-  warn: { track: "bg-warn/20", fill: "bg-warn" },
-  error: { track: "bg-error/20", fill: "bg-error" },
+const fills: Record<MeterTone, string> = {
+  accent: "bg-ash-500",
+  warn: "bg-warn",
+  error: "bg-error",
 };
+
+/** The empty track: an outline at 3:1 against the surface, so "0 of 4" still shows a bar. */
+export const TRACK = "overflow-hidden rounded-full border border-track bg-surface";
 
 /** The tone of a meter at `share` (0–1) of its range. */
 export function meterTone(share: number, warnAt = 0.8, errorAt = 1): MeterTone {
@@ -37,7 +40,7 @@ export function meterTone(share: number, warnAt = 0.8, errorAt = 1): MeterTone {
 
 /**
  * A quantity within a known range, such as storage used against a quota. The fill carries the
- * severity and the track is a lighter step of the same hue; callers that colour by severity say
+ * severity on a neutral outlined track; callers that colour by severity say
  * so in text as well, since colour alone carries no meaning.
  *
  * It renders `role="meter"` itself: React Aria's `Meter` adds `progressbar` as a fallback role,
@@ -84,9 +87,9 @@ export function Meter({
           {showValue && <span className="ms-auto font-mono text-fg-muted">{text}</span>}
         </div>
       )}
-      <div className={cn("h-2 overflow-hidden rounded-full", tones[tone].track)} data-tone={tone}>
+      <div className={cn("h-2", TRACK)} data-tone={tone}>
         <div
-          className={cn("h-full rounded-full", tones[tone].fill)}
+          className={cn("h-full rounded-full", fills[tone])}
           style={{ width: `${clamped * 100}%` }}
         />
       </div>

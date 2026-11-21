@@ -47,6 +47,7 @@
   --color-subtle: var(--ygg-subtle);
   --color-line: var(--ygg-line);
   --color-line-strong: var(--ygg-line-strong);
+  --color-track: var(--ygg-track);
   --color-fg: var(--ygg-fg);
   --color-fg-muted: var(--ygg-fg-muted);
   --color-on-fill: var(--ygg-on-fill);
