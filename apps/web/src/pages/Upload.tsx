@@ -83,12 +83,15 @@ import {
   hasSeries,
   included,
   isAdded,
+  isLoose,
+  looseKey,
   matchResume,
   mergeMapping,
   type PlanPatient,
   type PlanSeries,
   planFromScan,
   planProblems,
+  splitLoose,
   takenPseudonyms,
   takesDicom,
   unconfirmedSeries,
@@ -173,6 +176,9 @@ const messages = defineMessages({
   },
   discard: { id: "upload.discard", defaultMessage: "Discard this upload" },
   discardTitle: { id: "upload.discardTitle", defaultMessage: "Discard this upload?" },
+  looseTitle: { id: "upload.loose.title", defaultMessage: "Same patient?" },
+  looseSame: { id: "upload.loose.same", defaultMessage: "Same patient" },
+  looseEach: { id: "upload.loose.each", defaultMessage: "One patient each" },
   discardKeep: { id: "upload.discardKeep", defaultMessage: "Keep it" },
   notKept: {
     id: "upload.notKept",
@@ -344,6 +350,10 @@ const keptMissingMessage = defineMessage<{ found: number; total: number }>({
   id: "upload.keptMissing",
   defaultMessage:
     "{found} of {total, plural, one {# series} other {# series}} found. Add the rest of the files.",
+});
+const looseBodyMessage = defineMessage<{ count: number }>({
+  id: "upload.loose.body",
+  defaultMessage: "{count} items name no patient.",
 });
 const discardBodyMessage = defineMessage<{ patients: number; files: number }>({
   id: "upload.discardBody",
@@ -900,6 +910,12 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
   const [planned, setPlanPatients] = useState<PlanPatient[]>(() => [
     ...(restored?.patients ?? kept?.patients ?? []),
   ]);
+  // Loose files (no patient in them) of one batch of picked files go on one patient until the
+  // uploader answers "Same patient?", asked once per batch of several.
+  const looseBatch = useRef(
+    Math.max(0, ...planned.map(({ key }) => Number(/^loose:batch:(\d+)$/.exec(key)?.[1] ?? 0))),
+  );
+  const [askLoose, setAskLoose] = useState<{ key: string; count: number }>();
   // Every change of the plan keeps the studies' default timepoints up to date: they continue
   // after an existing patient's studies once its pseudonym is known.
   const setPatients = (update: (previous: PlanPatient[]) => PlanPatient[]) =>
@@ -1065,9 +1081,20 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
         return;
       }
       setScan(result);
-      setPatients((previous) =>
-        applyMapping(planFromScan(result.series, previous, timepoints), mapping),
+      const known = new Set(
+        planned
+          .flatMap((patient) => patient.studies.flatMap((study) => study.series))
+          .map(({ key }) => key),
       );
+      const batch = looseKey({ batch: ++looseBatch.current });
+      const fresh = result.series.filter((item) => isLoose(item) && !known.has(item.key));
+      setPatients((previous) =>
+        applyMapping(
+          planFromScan(result.series, previous, timepoints, () => batch),
+          mapping,
+        ),
+      );
+      if (fresh.length > 1) setAskLoose({ key: batch, count: fresh.length });
     } catch (error) {
       setNotice({ text: errorMessage(intl, error), alert: true });
     } finally {
@@ -1809,6 +1836,35 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
           {jobs && <UploadJobs report={jobs} manifest={manifest} />}
         </div>
       </div>
+      {askLoose && (
+        <Modal isOpen onOpenChange={(open) => !open && setAskLoose(undefined)}>
+          <Dialog title={intl.formatMessage(messages.looseTitle)} data-guide="upload-loose">
+            <p className="text-sm">
+              {intl.formatMessage(looseBodyMessage, { count: askLoose.count })}
+            </p>
+            <div className="flex justify-end gap-2">
+              <Button
+                variant="ghost"
+                onPress={() => {
+                  setPatients((previous) => splitLoose(previous, askLoose.key));
+                  setAskLoose(undefined);
+                }}
+                data-guide="upload-loose-each"
+              >
+                <FormattedMessage {...messages.looseEach} />
+              </Button>
+              <Button
+                variant="primary"
+                autoFocus
+                onPress={() => setAskLoose(undefined)}
+                data-guide="upload-loose-same"
+              >
+                <FormattedMessage {...messages.looseSame} />
+              </Button>
+            </div>
+          </Dialog>
+        </Modal>
+      )}
       {discarding && (
         <Modal isOpen onOpenChange={(open) => !open && setDiscarding(false)}>
           <Dialog title={intl.formatMessage(messages.discardTitle)} role="alertdialog">

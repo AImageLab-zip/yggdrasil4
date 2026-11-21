@@ -8,12 +8,14 @@ import {
   applyMapping,
   effectiveForm,
   fixPseudonyms,
+  looseKey,
   matchResume,
   mergeMapping,
   type PlanSeries,
   planFromScan,
   planProblems,
   planSeries,
+  splitLoose,
   takenPseudonyms,
   takesDicom,
   unconfirmedSeries,
@@ -209,6 +211,40 @@ describe("upload plan", () => {
       series: study.series.map((item) => ({ ...item, confirmed: false, excluded: true })),
     }));
     expect(unconfirmedSeries([{ ...at(rescanned, 0), studies: excluded }])).toEqual([]);
+  });
+});
+
+describe("loose files", () => {
+  const loose = [series("a", null, "a"), series("b", null, "b")];
+
+  it("pools loose files on one patient unless the uploader says otherwise", () => {
+    const pooled = planFromScan(loose);
+    expect(pooled.map((patient) => patient.studies.length)).toEqual([2]);
+    expect(at(pooled, 0).sourceId).toBe("");
+  });
+
+  it("gives each loose file its own patient, kept across rescans", () => {
+    const separate = planFromScan(loose, [], [], (item) => looseKey({ series: item.key }));
+    const [a, b] = loose.map((item) => looseKey({ series: item.key }));
+    expect(separate.map((patient) => patient.key)).toEqual([a, b]);
+    expect(separate.map((patient) => patient.sourceId)).toEqual(["", ""]);
+    // More files later: the earlier ones stay where they are, the new batch pools apart.
+    const more = [...loose, series("c", null, "c"), series("d", "MRN-1", "S1")];
+    const rescanned = planFromScan(more, separate, [], () => looseKey({ batch: 2 }));
+    expect(rescanned.map((patient) => patient.key)).toEqual([a, b, "loose:batch:2", "file:MRN-1"]);
+    expect(at(rescanned, 3).sourceId).toBe("MRN-1");
+  });
+
+  it("splits a batch the uploader says is not one patient", () => {
+    const pooled = planFromScan(loose, [], [], () => looseKey({ batch: 1 }));
+    expect(pooled.map((patient) => patient.key)).toEqual(["loose:batch:1"]);
+    const split = splitLoose(pooled, "loose:batch:1");
+    expect(split.map((patient) => patient.key)).toEqual(
+      loose.map((item) => looseKey({ series: item.key })),
+    );
+    expect(planFromScan(loose, split).map((patient) => patient.key)).toEqual(
+      split.map((patient) => patient.key),
+    );
   });
 });
 
