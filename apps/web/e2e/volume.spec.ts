@@ -328,10 +328,13 @@ test("volumes in MPR with crosshairs, and a brain MRI study in its hanging proto
     const voi = page.locator('[data-guide="volume-axial"] [data-guide="volume-voi"]');
     const window = await voi.textContent();
     const [, w, l] = /W (-?\d+) L (-?\d+)/.exec(window ?? "") ?? [];
+    // The address keeps the window to a tenth (the overlay rounds it), so a reload opens on the
+    // same range.
     await expect
       .poll(() => {
         const search = new URL(page.url()).searchParams;
-        return [search.get("slice"), search.get("w"), search.get("l")];
+        const round = (name: string) => String(Math.round(Number(search.get(name))));
+        return [search.get("slice"), round("w"), round("l")];
       })
       .toEqual([String(shown), w, l]);
     await page.reload();

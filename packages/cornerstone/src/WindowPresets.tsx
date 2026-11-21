@@ -57,16 +57,17 @@ export interface ShownWindow {
 }
 
 /**
- * A view's range as a window to keep (the workspace's address), unrounded but for a thousandth:
- * opened again, it gives back the same range, where the overlay's rounded one may not.
+ * A view's range as a window to keep (the workspace's address), to a tenth: opened again, it gives
+ * back the same range (exactly for whole-number bounds, whose centre may be a half), where the
+ * overlay's rounded window is half a unit off.
  */
 export function exactWindow(range: { lower: number; upper: number }): ShownWindow {
   const { windowWidth, windowCenter } = utilities.windowLevel.toWindowLevel(
     range.lower,
     range.upper,
   );
-  const thousandths = (value: number) => Math.round(value * 1000) / 1000;
-  return { width: thousandths(windowWidth), center: thousandths(windowCenter) };
+  const tenths = (value: number) => Math.round(value * 10) / 10;
+  return { width: tenths(windowWidth), center: tenths(windowCenter) };
 }
 
 /**
