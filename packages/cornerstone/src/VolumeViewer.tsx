@@ -55,7 +55,7 @@ import {
   RotateCcw,
   ZoomIn,
 } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ListBox,
   ListBoxItem,
@@ -1018,8 +1018,14 @@ function VolumeViews({
       const { volumeId } = volume;
       setSampler(() => (world: Vec3) => sampleVolume(volumeId, world));
       labelmapLayer.current?.geometry(target.id, geometry);
-      void volume.loaded.then(() => {
-        if (!closed) setComplete(true);
+      const taken = volume;
+      void volume.loaded.then(async () => {
+        // Slices another viewer of this volume failed to load are requested again.
+        const missing = taken.refetch?.();
+        if (missing) await missing;
+        if (closed) return;
+        setComplete(true);
+        if (missing) for (const viewport of viewports.values()) viewport.render();
       });
     })().catch((error: unknown) => {
       if (closed) return;
@@ -1127,13 +1133,33 @@ function VolumeViews({
       viewport.render();
     }
   }, [ready, slab]);
+  /**
+   * Try again: when the views are up and only some slices failed, only those are requested
+   * again (the others stay); otherwise the views open afresh.
+   */
+  const retry = useCallback(() => {
+    const current = session.current;
+    const missing = loadFailed ? current?.volume.refetch?.() : undefined;
+    if (!current || !missing) {
+      onRetry();
+      return;
+    }
+    setLoadFailed(false);
+    setLoadCause(undefined);
+    setComplete(false);
+    void missing.then(() => {
+      if (session.current !== current) return;
+      setComplete(true);
+      for (const viewport of current.viewports.values()) viewport.render();
+    });
+  }, [loadFailed, onRetry]);
   // A load that failed is tried again by itself once the connection is back.
   const failedLoad = (status.kind === "error" && status.message === "failed") || loadFailed;
   useEffect(() => {
     if (!failedLoad) return;
-    window.addEventListener("online", onRetry);
-    return () => window.removeEventListener("online", onRetry);
-  }, [failedLoad, onRetry]);
+    window.addEventListener("online", retry);
+    return () => window.removeEventListener("online", retry);
+  }, [failedLoad, retry]);
 
   // The rendering shows the scan in grey and the shown masks of the series as surfaces (the
   // owner's review of 10 November 2026: the scan always shows, there is no toggle).
@@ -1549,7 +1575,12 @@ function VolumeViews({
                   })
                 : intl.formatMessage(planeNames[key === "plane" ? plane : (key as Plane)])
             }
-            className="absolute inset-0 [&_canvas]:cursor-crosshair"
+            // A volume that failed shows its message alone: no black field crossed by the
+            // crosshair lines of views with nothing to show.
+            className={cn(
+              "absolute inset-0 [&_canvas]:cursor-crosshair",
+              status.kind === "error" && "invisible",
+            )}
             data-guide="volume-canvas"
           />
           <LabelmapOverlay
@@ -1595,7 +1626,7 @@ function VolumeViews({
         >
           {intl.formatMessage(messages.someFailed)}
           {loadCause && ` ${intl.formatMessage(causeMessages[loadCause])}`}{" "}
-          <Button variant="ghost" className="ms-2" onPress={onRetry}>
+          <Button variant="ghost" className="ms-2" onPress={retry}>
             {intl.formatMessage(messages.retry)}
           </Button>
         </p>

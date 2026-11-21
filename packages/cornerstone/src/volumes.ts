@@ -8,7 +8,14 @@
  *   instances are fetched before the views appear; the others stream in.
  * - a NIfTI or NRRD file is decrypted, read in `volume.worker.ts` and becomes a local volume.
  */
-import { cache, Enums, metaData, type Types, volumeLoader } from "@cornerstonejs/core";
+import {
+  cache,
+  Enums,
+  imageLoadPoolManager,
+  metaData,
+  type Types,
+  volumeLoader,
+} from "@cornerstonejs/core";
 import type { ViewerAsset, ViewerData } from "@yggdrasil/plugin-api";
 import type { VolumeGeometry } from "@yggdrasil/specs";
 import { dicomVolume, type NotAVolume } from "./geometry.ts";
@@ -48,6 +55,12 @@ export interface Volume {
   readonly volumes: number;
   /** Settles once every slice is in (DICOM slices stream in after the views appear). */
   readonly loaded: Promise<void>;
+  /**
+   * Requests again only the slices that failed to load (a lost connection), once the others are
+   * in. Settles when they have been tried; undefined when none is missing or slices still stream
+   * in. Local (NIfTI, NRRD) volumes load whole and have none to retry.
+   */
+  refetch?(): Promise<void> | undefined;
   /** Drops the volume, its images and the decrypted instances. */
   release(): void;
   /**
@@ -167,6 +180,48 @@ async function loadFresh(
   return local(first, read, volume);
 }
 
+/** The parts of Cornerstone's streaming volume that a retry of its failed slices uses. */
+interface StreamingVolume {
+  readonly imageIds: readonly string[];
+  readonly cachedFrames: readonly unknown[];
+  framesProcessed: number;
+  readonly loadStatus: { loaded: boolean; loading: boolean; callbacks: (() => void)[] };
+  callLoadImage(imageId: string, index: number, options: unknown): Promise<unknown> | undefined;
+  getLoaderImageOptions(imageId: string): unknown;
+}
+
+/**
+ * Requests the slices of a loaded streaming volume that are not in (failed), as Cornerstone's
+ * own load does, and settles once they have been tried (`Volume.refetch`). The slices in stay.
+ */
+export function refetchMissing(volumeId: string): Promise<void> | undefined {
+  const volume = cache.getVolume(volumeId) as unknown as StreamingVolume | undefined;
+  if (!volume?.loadStatus?.loaded || volume.loadStatus.loading) return undefined;
+  const missing = volume.imageIds.flatMap((imageId, index) =>
+    volume.cachedFrames[index] === Enums.ImageQualityStatus.FULL_RESOLUTION
+      ? []
+      : [{ imageId, index }],
+  );
+  if (missing.length === 0) return undefined;
+  // Cornerstone counts a failed slice as processed: counted again, the load completes again
+  // (and calls its callbacks) once each has loaded or failed once more.
+  volume.framesProcessed -= missing.length;
+  volume.loadStatus.loaded = false;
+  volume.loadStatus.loading = true;
+  const done = new Promise<void>((resolve) => volume.loadStatus.callbacks.push(resolve));
+  for (const { imageId, index } of missing) {
+    imageLoadPoolManager.addRequest(
+      async () => {
+        await volume.callLoadImage(imageId, index, volume.getLoaderImageOptions(imageId));
+      },
+      Enums.RequestType.Prefetch,
+      { volumeId },
+      0,
+    );
+  }
+  return done;
+}
+
 async function dicom(assets: readonly ViewerAsset[], read: ViewerData["read"]): Promise<Volume> {
   const layout = dicomVolume(assets);
   if (!layout.ok) throw new VolumeLoadError(layout.reason);
@@ -201,6 +256,7 @@ async function dicom(assets: readonly ViewerAsset[], read: ViewerData["read"]): 
       volumeId,
       geometry: layout.geometry,
       modality,
+      refetch: () => refetchMissing(volumeId),
       hounsfield: modality === "CT",
       span: () => {
         // The lowest and highest values of the slices in so far.
