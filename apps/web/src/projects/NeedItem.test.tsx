@@ -35,6 +35,13 @@ async function renderNeed(need: Need, inProject = false) {
 }
 
 describe("NeedItem", () => {
+  test("the items left in the reader's queue open the workspace", async () => {
+    const need: Need = { kind: "queue", project, count: 12 };
+    const item = await renderNeed(need, true);
+    expect(item.textContent).toContain("12 items left in your queue");
+    expect(item.querySelector("a")?.getAttribute("href")).toContain("mode=annotate");
+  });
+
   test("names the project on Home, not on the project's own page", async () => {
     const need: Need = { kind: "consensus", project, count: 2, item: "item-1" };
     expect((await renderNeed(need)).textContent).toContain("Chest CT");

@@ -11306,6 +11306,17 @@
           "status": {
             "$ref": "#/components/schemas/ProjectStatus"
           },
+          "statusChange": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StatusChange-Output"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a member of a suspended, read-only or archived project: when the operator set that\nstatus, and their note, if any (from the latest status event of the project's chain)."
+          },
           "summary": {
             "title": "Summary",
             "type": "string"
@@ -15093,7 +15104,7 @@
         "title": "StartOver",
         "type": "object"
       },
-      "StatusChange": {
+      "StatusChange-Input": {
         "additionalProperties": false,
         "properties": {
           "reason": {
@@ -15116,6 +15127,33 @@
         },
         "required": [
           "status"
+        ],
+        "title": "StatusChange",
+        "type": "object"
+      },
+      "StatusChange-Output": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          }
+        },
+        "required": [
+          "since",
+          "note"
         ],
         "title": "StatusChange",
         "type": "object"
@@ -19114,7 +19152,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/StatusChange"
+                "$ref": "#/components/schemas/StatusChange-Input"
               }
             }
           },

@@ -10158,6 +10158,11 @@ export interface components {
             /** Slug */
             slug: string;
             status: components["schemas"]["ProjectStatus"];
+            /**
+             * @description For a member of a suspended, read-only or archived project: when the operator set that
+             *     status, and their note, if any (from the latest status event of the project's chain).
+             */
+            statusChange?: components["schemas"]["StatusChange-Output"] | null;
             /** Summary */
             summary: string;
             /** Title */
@@ -12015,7 +12020,7 @@ export interface components {
             x25519: string;
         };
         /** StatusChange */
-        StatusChange: {
+        "StatusChange-Input": {
             /**
              * Reason
              * @description Why, optional: kept in both audit chains (plaintext) and quoted in the admins' email
@@ -12028,6 +12033,16 @@ export interface components {
              *     was never active, the status it had (`restoreStatus`: `shell` or `keyed`).
              */
             status: components["schemas"]["ProjectStatus"];
+        };
+        /** StatusChange */
+        "StatusChange-Output": {
+            /** Note */
+            note: string | null;
+            /**
+             * Since
+             * Format: date-time
+             */
+            since: string;
         };
         /** StatusCounts */
         StatusCounts: {
@@ -14409,7 +14424,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["StatusChange"];
+                "application/json": components["schemas"]["StatusChange-Input"];
             };
         };
         responses: {

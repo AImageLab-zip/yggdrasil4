@@ -41,13 +41,13 @@ import { PEOPLE_VIEWS, type PeopleView } from "../people/search.ts";
 import { isVisitor, type Project, projectQuery } from "../projects/data.ts";
 import { joinRequestsQuery } from "../projects/demo.tsx";
 import { KeyNotice } from "../projects/KeyNotice.tsx";
+import type { Member } from "../projects/members.ts";
 import { StatusBadge } from "../projects/ProjectBadges.tsx";
 import {
   ProjectRestricted,
   ProjectUnavailable,
   projectUnavailable,
 } from "../projects/ProjectState.tsx";
-import type { Member } from "../projects/members.ts";
 import { adminsQuery } from "../projects/trust.ts";
 
 const soleMessages = defineMessages({

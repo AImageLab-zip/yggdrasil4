@@ -1,10 +1,13 @@
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { buttonClasses, PageState } from "@yggdrasil/ui";
 import { ArrowLeft, Lock } from "lucide-react";
 import type { ReactNode } from "react";
 import { defineMessages, FormattedMessage } from "react-intl";
 import { ApiError } from "../api/client.ts";
+import { projectsQuery } from "./data.ts";
 import { ProjectForgotten } from "./ProjectForgotten.tsx";
+import { StatusText } from "./StatusNotice.tsx";
 
 const messages = defineMessages({
   missingTitle: { id: "projectState.missingTitle", defaultMessage: "No access to this project" },
@@ -17,16 +20,50 @@ const messages = defineMessages({
     id: "projectState.restricted",
     defaultMessage: "Ask a project admin if you need it.",
   },
+  suspendedTitle: { id: "projectState.suspendedTitle", defaultMessage: "Project suspended" },
   projects: { id: "projectState.projects", defaultMessage: "Back to projects" },
   overview: { id: "projectState.overview", defaultMessage: "Back to the overview" },
 });
 
+/** Whether a project read was refused because the project is suspended (nothing opens). */
+export function projectSuspended(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 409 && error.slug === "project-status";
+}
+
 /**
  * Whether a project query's error means the project cannot be shown at all: it does not exist,
- * the account is not (or no longer) a member, or the address holds no project ID.
+ * the account is not (or no longer) a member, the address holds no project ID, or the project
+ * is suspended.
  */
 export function projectUnavailable(error: unknown): boolean {
-  return error instanceof ApiError && (error.status === 404 || error.status === 422);
+  return (
+    (error instanceof ApiError && (error.status === 404 || error.status === 422)) ||
+    projectSuspended(error)
+  );
+}
+
+/** A suspended project's state: since when and why, from the projects list. */
+function ProjectSuspended({ projectId }: { projectId: string }) {
+  const projects = useQuery(projectsQuery);
+  const project = projects.data?.find((each) => each.id === projectId);
+  return (
+    <PageState
+      icon={Lock}
+      title={project?.title ?? <FormattedMessage {...messages.suspendedTitle} />}
+      description={
+        <StatusText
+          project={{ status: "suspended", statusChange: project?.statusChange ?? null }}
+        />
+      }
+      action={
+        <Link to="/" className={back}>
+          <ArrowLeft aria-hidden />
+          <FormattedMessage {...messages.projects} />
+        </Link>
+      }
+      data-guide="project-suspended"
+    />
+  );
 }
 
 const back = `${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`;
@@ -37,6 +74,7 @@ const back = `${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-
  * the project, and says so.
  */
 export function ProjectUnavailable({ projectId, error }: { projectId: string; error?: unknown }) {
+  if (projectSuspended(error)) return <ProjectSuspended projectId={projectId} />;
   const removed = error instanceof ApiError && error.status === 404;
   return (
     <PageState
