@@ -109,6 +109,7 @@ import { assetGeometry, assetLoader, seriesAssetsQuery } from "../data/assets.ts
 import type { ProjectIndex, StudyEntry } from "../data/projectIndex.ts";
 import { projectIndexQuery } from "../data/sync.ts";
 import { errorMessage } from "../errors.ts";
+import { FieldRenderer } from "../fields/FieldRenderer.tsx";
 import { useGuideUntaken, usePageGuide, useStartGuide } from "../guides/GuideContext.tsx";
 import { workspaceTour } from "../guides/generate.ts";
 import { useTourOptions } from "../guides/hooks.ts";
@@ -190,6 +191,8 @@ const messages = defineMessages({
   spacing: { id: "workspace.spacing", defaultMessage: "Spacing" },
   thickness: { id: "workspace.sliceThickness", defaultMessage: "Slice thickness" },
   scanner: { id: "workspace.scanner", defaultMessage: "Scanner" },
+  site: { id: "workspace.site", defaultMessage: "Site" },
+  derivedFrom: { id: "workspace.derivedFrom", defaultMessage: "Made from" },
   noItem: { id: "workspace.noItem", defaultMessage: "Nothing open." },
   noItemNext: {
     id: "workspace.noItemNext",
@@ -705,11 +708,20 @@ function SeriesViewer({
 
 /** What is open, above the tasks: one row per fact, each on one line. */
 function ItemSummary({
+  projectId,
   located,
   entries,
+  index,
+  manifest,
+  siteName,
 }: {
+  projectId: string;
   located: Located;
   entries: ReadonlyMap<string, ManifestModality>;
+  index: ProjectIndex | undefined;
+  manifest: Manifest | undefined;
+  /** A site's name by ID, when the member may list sites. */
+  siteName: (id: string) => string | undefined;
 }) {
   const intl = useIntl();
   const incompleteText = useIncompleteText();
@@ -729,6 +741,8 @@ function ItemSummary({
   const rows: [string, string, boolean][] = [
     [intl.formatMessage(messages.patient), patient.meta.pseudonym, true],
   ];
+  const site = siteName(patient.siteId);
+  if (site) rows.push([intl.formatMessage(messages.site), site, false]);
   if (study) {
     const name = studyName(study) ?? intl.formatMessage(studyMessage, { number: study.ordinal });
     rows.push([
@@ -778,6 +792,11 @@ function ItemSummary({
       .join(" ");
     if (scanner) rows.push([intl.formatMessage(messages.scanner), scanner, false]);
   }
+  // The series it was made from (a processor's output), and the patient's clinical form.
+  const source = series?.meta.derivedFrom && index?.series.get(series.meta.derivedFrom.series);
+  const form = manifest?.structure?.clinicalForm ?? [];
+  const answers = patient.meta.form ?? {};
+  const answered = form.filter((field) => answers[field.id] !== undefined);
   return (
     <section className="flex flex-col" data-guide="item-summary">
       {compact && (
@@ -800,7 +819,37 @@ function ItemSummary({
             </dd>
           </div>
         ))}
+        {source && (
+          <div className="flex h-7.5 items-center gap-2 border-b border-line px-3 text-[0.8125rem]">
+            <dt className="w-21 shrink-0 truncate text-fg-muted">
+              <FormattedMessage {...messages.derivedFrom} />
+            </dt>
+            <dd className="min-w-0 flex-1 truncate">
+              <Link
+                to="/projects/$projectId/workspace"
+                params={{ projectId }}
+                search={{ item: source.id }}
+                className="rounded-control underline outline-none focus-visible:focus-ring"
+                data-guide="item-derived-from"
+              >
+                {seriesName(entries, source)}
+              </Link>
+            </dd>
+          </div>
+        )}
       </dl>
+      {answered.length > 0 && (
+        <div className="border-b border-line px-3 py-2" data-guide="item-form">
+          <FieldRenderer
+            fields={answered.map((field) => ({ ...field, showIf: undefined, required: false }))}
+            values={answers}
+            onChange={() => {}}
+            registry={registry}
+            asText
+            density="compact"
+          />
+        </div>
+      )}
     </section>
   );
 }
@@ -1908,7 +1957,16 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                           item={open}
                           taskPage={taskPage}
                           onTaskPage={onTaskPage}
-                          summary={<ItemSummary located={located} entries={entries} />}
+                          summary={
+                            <ItemSummary
+                              projectId={project.id}
+                              located={located}
+                              entries={entries}
+                              index={index.data}
+                              manifest={manifest}
+                              siteName={(id) => sites.data?.find((site) => site.id === id)?.name}
+                            />
+                          }
                           session={session}
                           sync={sync}
                           unsaved={unsaved}
