@@ -119,6 +119,9 @@ class User(IdMixin, TimestampMixin, Base):
     request_digest_at: Mapped[datetime | None] = _ts(nullable=True)
     """When this superadmin's last digest was sent: it lists the requests that arrived since."""
 
+    maintenance_dismissed: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
+    """The maintenance window whose banner this account dismissed, on any device (spec §4)."""
+
     # In-page guides the account has seen (spec §12): first-run tour keys and roles
     # (`projects`, `project.admin`, …) and the last "what's new" entry, nothing about projects.
     guide_tours: Mapped[list[str]] = mapped_column(

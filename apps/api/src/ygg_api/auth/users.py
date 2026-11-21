@@ -156,6 +156,8 @@ class Me(ApiModel):
     """When the account's keys were replaced (started over elsewhere, or reset by an operator)
     since this session began: the app shows a notice. Null otherwise, and in the session that
     started over."""
+    maintenance_dismissed: uuid.UUID | None = None
+    """The maintenance window whose banner the account dismissed (on any device)."""
 
     @classmethod
     def of(
@@ -186,4 +188,5 @@ class Me(ApiModel):
             locale=pick(user.locale) if user.locale else None,
             profile=profile_of(user),
             terms_accepted_at=terms_accepted_at(user),
+            maintenance_dismissed=user.maintenance_dismissed,
         )

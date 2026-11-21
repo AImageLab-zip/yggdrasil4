@@ -4,9 +4,11 @@ from typing import Any
 
 import httpx2
 from conftest import NewProject, SignIn
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from test_projects import problem_type
+from test_requests_users import mail_to, run_mail_jobs
 
-from ygg_api.instance import feedback
+from ygg_api.instance import alerts, feedback
 
 
 def context(**overrides: Any) -> dict[str, Any]:
@@ -171,3 +173,24 @@ async def test_the_project_is_kept_only_for_its_members_with_its_own_title(
     projects = [item["context"].get("project") for item in items]
     assert projects.count({"slug": slug, "title": "Glioma follow-up"}) == 1
     assert projects.count(None) == 1
+
+
+async def test_superadmins_are_emailed_new_feedback(
+    sign_in: SignIn,
+    superadmin: httpx2.AsyncClient,
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    operator = (await superadmin.get("/v1/me")).json()["email"]
+    http, _ = await sign_in(given_name="Ada", family_name="Rossi")
+    sent = await send(http, kind="problem", text="The <viewer> froze.")
+    assert sent.status_code == 201, sent.text
+    await mail_to(operator)
+    await run_mail_jobs(
+        sessionmaker, alerts.alert_superadmins.name, alerts.send_superadmin_alert.name
+    )
+    [message] = await mail_to(operator)
+    assert message["Subject"] == "New feedback: problem"
+    assert "Ada Rossi sent feedback (problem):" in message["Text"]
+    assert "The <viewer> froze." in message["Text"]
+    assert "The &lt;viewer&gt; froze." in message["HTML"]
+    assert f"/admin/feedback?item={sent.json()['id']}" in message["Text"]

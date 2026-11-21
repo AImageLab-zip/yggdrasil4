@@ -36,6 +36,9 @@ TASK_MODULES = [
     "ygg_api.instance.purge",
     "ygg_api.instance.requests",
     "ygg_api.instance.notices",
+    "ygg_api.instance.alerts",
+    "ygg_api.instance.maintenance",
+    "ygg_api.plugins.notify",
     "ygg_api.instance.legal",
     "ygg_api.instance.retention",
 ]

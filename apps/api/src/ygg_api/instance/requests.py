@@ -30,7 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit, jobs, mail
 from ygg_api.auth import ratelimit
-from ygg_api.auth.models import UserStatus
+from ygg_api.auth.models import User, UserStatus
 from ygg_api.auth.otp import redeem_email_verification, require_requests_open
 from ygg_api.auth.sessions import AppSettings, Superadmin, client_network
 from ygg_api.auth.users import find_user, mailbox_key
@@ -38,7 +38,14 @@ from ygg_api.db import Session
 from ygg_api.errors import ProblemError
 from ygg_api.i18n import Locale, catalog, pick
 from ygg_api.instance import notices
-from ygg_api.instance.models import EthicsStatus, ProjectRequest, RequestStatus, Support
+from ygg_api.instance.models import (
+    EthicsStatus,
+    ProjectRequest,
+    ProjectRequestMessage,
+    RequestMessageKind,
+    RequestStatus,
+    Support,
+)
 from ygg_api.projects.routes import CreateProject, Quotas, Slug, Summary, Title, create_shell
 from ygg_api.schema import ApiModel
 from ygg_api.settings import get_settings
@@ -92,6 +99,8 @@ class InstanceInfo(ApiModel):
     institution_name: str | None
     """The institution that runs this installation (`YGG_INSTITUTION_NAME`), or null when it
     names none."""
+    operator_email: str | None = None
+    """Where to write to the operator (`YGG_OPERATOR_EMAIL`), or null when unset."""
     site_url: str | None
     """The landing site and its documentation (`YGG_SITE_URL`, without a trailing slash), or null
     when the instance has none: the app links help pages there."""
@@ -111,6 +120,7 @@ async def instance_info(settings: AppSettings) -> InstanceInfo:
         terms_url=settings.terms_url or (f"{site}/terms/" if site else None),
         privacy_url=settings.privacy_url or (f"{site}/privacy/" if site else None),
         institution_name=settings.institution_name,
+        operator_email=settings.operator_email,
         site_url=site,
     )
 
@@ -356,6 +366,46 @@ class ProjectRequestOut(ApiModel):
         return cls.model_validate(row, from_attributes=True)
 
 
+class RequestStep(ApiModel):
+    """One step of a request's history after it arrived."""
+
+    id: uuid.UUID
+    kind: RequestMessageKind
+    message: str | None
+    """What the requester was emailed; null for an approval or a decline without a message."""
+    author_id: uuid.UUID | None
+    author_email: str | None
+    """The superadmin who acted; null once that account is deleted."""
+    created_at: datetime
+
+
+class ProjectRequestDetail(ProjectRequestOut):
+    history: list[RequestStep]
+    """Each question, approval and decline, oldest first (the request's `created_at` is when
+    it arrived)."""
+
+
+async def _detail(db: AsyncSession, row: ProjectRequest) -> ProjectRequestDetail:
+    steps = await db.execute(
+        select(ProjectRequestMessage, User.email)
+        .outerjoin(User, User.id == ProjectRequestMessage.author_id)
+        .where(ProjectRequestMessage.request_id == row.id)
+        .order_by(ProjectRequestMessage.created_at, ProjectRequestMessage.id)
+    )
+    history = [
+        RequestStep(
+            id=step.id,
+            kind=step.kind,
+            message=step.message,
+            author_id=step.author_id,
+            author_email=email,
+            created_at=step.created_at,
+        )
+        for step, email in steps
+    ]
+    return ProjectRequestDetail(**ProjectRequestOut.of(row).model_dump(), history=history)
+
+
 @admin_router.get("")
 async def list_requests(
     _: Superadmin,
@@ -391,9 +441,9 @@ async def _open(db: AsyncSession, request_id: uuid.UUID) -> ProjectRequest:
 
 
 @admin_router.get("/{request_id}")
-async def get_request(request_id: uuid.UUID, _: Superadmin, db: Session) -> ProjectRequestOut:
-    """One project request."""
-    return ProjectRequestOut.of(await _get(db, request_id))
+async def get_request(request_id: uuid.UUID, _: Superadmin, db: Session) -> ProjectRequestDetail:
+    """One project request, with its history."""
+    return await _detail(db, await _get(db, request_id))
 
 
 async def _handled(
@@ -402,14 +452,25 @@ async def _handled(
     status: RequestStatus,
     action: audit.AuditAction,
     actor_id: uuid.UUID,
-) -> ProjectRequestOut:
+    message: str | None = None,
+) -> ProjectRequestDetail:
     row.status = status
     row.handled_by = actor_id
     row.handled_at = datetime.now(UTC)
+    kind = {
+        RequestStatus.DETAILS_REQUESTED: RequestMessageKind.ASK,
+        RequestStatus.APPROVED: RequestMessageKind.APPROVE,
+        RequestStatus.DECLINED: RequestMessageKind.DECLINE,
+    }[status]
+    db.add(
+        ProjectRequestMessage(
+            id=uuid.uuid7(), request_id=row.id, kind=kind, message=message, author_id=actor_id
+        )
+    )
     await audit.append(db, action, actor_id=actor_id, object_id=row.id, instance=True)
     await db.commit()
     await db.refresh(row)
-    return ProjectRequestOut.of(row)
+    return await _detail(db, row)
 
 
 class Approval(ApiModel):
@@ -428,7 +489,7 @@ class Approval(ApiModel):
 @admin_router.post("/{request_id}/approve")
 async def approve_request(
     request_id: uuid.UUID, body: Approval, auth: Superadmin, db: Session
-) -> ProjectRequestOut:
+) -> ProjectRequestDetail:
     """Approve: create the project shell with the requester as its first admin (creating the
     account if needed) and email them the invitation."""
     row = await _open(db, request_id)
@@ -485,7 +546,7 @@ async def _reply(
 @admin_router.post("/{request_id}/ask")
 async def ask_for_details(
     request_id: uuid.UUID, body: Reply, auth: Superadmin, db: Session, settings: AppSettings
-) -> ProjectRequestOut:
+) -> ProjectRequestDetail:
     """Ask the requester for more details by email. The request stays open; the requester
     answers by replying to the email, which goes to `YGG_PROJECT_REQUESTS_REPLY_TO` (409
     `no-reply-address` while it is unset)."""
@@ -503,16 +564,22 @@ async def ask_for_details(
         RequestStatus.DETAILS_REQUESTED,
         audit.AuditAction.PROJECT_REQUEST_ASK,
         auth.user.id,
+        body.message,
     )
 
 
 @admin_router.post("/{request_id}/decline")
 async def decline_request(
     request_id: uuid.UUID, body: Decline, auth: Superadmin, db: Session
-) -> ProjectRequestOut:
+) -> ProjectRequestDetail:
     """Decline the request and tell the requester by email."""
     row = await _open(db, request_id)
     await _reply(db, row, "decline", body.message)
     return await _handled(
-        db, row, RequestStatus.DECLINED, audit.AuditAction.PROJECT_REQUEST_DECLINE, auth.user.id
+        db,
+        row,
+        RequestStatus.DECLINED,
+        audit.AuditAction.PROJECT_REQUEST_DECLINE,
+        auth.user.id,
+        body.message,
     )

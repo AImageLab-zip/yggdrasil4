@@ -410,6 +410,15 @@ class Settings(BaseSettings):
         'badges ("Offered by …"), and emails name it; unset, the installation names no '
         "institution.",
     )
+    operator_email: str | None = Field(
+        None,
+        max_length=254,
+        pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$",
+        description="Where people write to the operator of this installation (the landing "
+        "site's terms name the same address). The web app names it wherever it says to ask the "
+        "operator (a lost passkey, the only admin who lost their keys, a full project); unset, "
+        "it names no address.",
+    )
     default_locale: Literal["en", "it"] = Field(
         "en",
         description="The language of emails to people who have not chosen one in the app and "
@@ -653,6 +662,14 @@ class Settings(BaseSettings):
     def _escrow_key(cls, value: SecretStr | None) -> SecretStr | None:
         if value is not None and re.fullmatch(r"[0-9a-f]{64}", value.get_secret_value()) is None:
             raise ValueError("YGG_OPEN_PROJECTS_KEY must be 64 lowercase hex digits (32 bytes).")
+        return value
+
+    @field_validator("operator_email", mode="before")
+    @classmethod
+    def _operator_email(cls, value: object) -> object:
+        """Surrounding blanks dropped; a blank address is no address."""
+        if isinstance(value, str):
+            return value.strip() or None
         return value
 
     @field_validator("institution_name", mode="before")

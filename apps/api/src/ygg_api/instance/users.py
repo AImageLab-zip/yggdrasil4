@@ -66,6 +66,7 @@ from ygg_api.auth.sessions import (
 from ygg_api.auth.users import AccountProfile, profile_of
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
+from ygg_api.instance import alerts
 from ygg_api.projects.models import Membership, MembershipState, Project, ProjectStatus
 from ygg_api.schema import ApiModel
 
@@ -386,6 +387,8 @@ async def change_superadmin(
             object_id=user.id,
             instance=True,
         )
+        if body.superadmin:
+            await alerts.alert(db, "superadmin", user.id, auth.user.id)
         await db.commit()
     return await _detail(db, user_id)
 

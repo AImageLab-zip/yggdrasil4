@@ -27,6 +27,7 @@ from ygg_api.auth.models import User
 from ygg_api.auth.sessions import AppSettings, CurrentAuth, Superadmin
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
+from ygg_api.instance import alerts
 from ygg_api.instance.models import Feedback, FeedbackKind, FeedbackStatus
 from ygg_api.projects.authz import visitor_access
 from ygg_api.projects.models import Membership, MembershipState, Project
@@ -152,6 +153,8 @@ async def submit_feedback(
         context=context.model_dump(mode="json", by_alias=True, exclude_none=True),
     )
     db.add(row)
+    await db.flush()
+    await alerts.alert(db, "feedback", row.id)
     await db.commit()
     await db.refresh(row)
     return FeedbackReceipt(id=row.id, created_at=row.created_at)
