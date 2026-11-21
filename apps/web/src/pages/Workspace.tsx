@@ -39,6 +39,7 @@ import {
   ArrowLeft,
   BookOpen,
   ChevronRight,
+  FolderOpen,
   History,
   Info,
   ListChecks,
@@ -477,7 +478,7 @@ function PatientOverview({
                   data-guide="patient-overview-series"
                 >
                   <SeriesThumbnail projectId={projectId} seriesId={series.id} />
-                  <span className="min-w-0 flex-1 truncate text-[0.8125rem]">
+                  <span className="min-w-0 flex-1 wrap-break-word text-[0.8125rem]">
                     {seriesName(entries, series)}
                   </span>
                   <IncompleteBadge series={series} />
@@ -806,9 +807,12 @@ function ItemSummary({
             key={term}
             className="flex h-7.5 items-center gap-2 border-b border-line px-3 text-[0.8125rem]"
           >
-            <dt className="w-21 shrink-0 truncate text-fg-muted">{term}</dt>
+            <dt className="w-21 shrink-0 wrap-break-word text-fg-muted">{term}</dt>
             <dd
-              className={cn("min-w-0 flex-1 truncate", mono && "font-mono text-xs tabular-nums")}
+              className={cn(
+                "min-w-0 flex-1 wrap-anywhere",
+                mono && "font-mono text-xs tabular-nums",
+              )}
               title={value}
             >
               {value}
@@ -817,10 +821,10 @@ function ItemSummary({
         ))}
         {source && (
           <div className="flex h-7.5 items-center gap-2 border-b border-line px-3 text-[0.8125rem]">
-            <dt className="w-21 shrink-0 truncate text-fg-muted">
+            <dt className="w-21 shrink-0 wrap-break-word text-fg-muted">
               <FormattedMessage {...messages.derivedFrom} />
             </dt>
-            <dd className="min-w-0 flex-1 truncate">
+            <dd className="min-w-0 flex-1 wrap-break-word">
               <Link
                 to="/projects/$projectId/workspace"
                 params={{ projectId }}
@@ -894,20 +898,21 @@ function TopBar({
     <>
       <nav
         aria-label={intl.formatMessage(messages.breadcrumb)}
-        // Its parts are the top bar's own: each shrinks on its own terms (the project link to
-        // 24 px, the study and series to nothing), the pseudonym never.
-        className="contents whitespace-nowrap"
+        // Its parts are the top bar's own: the project is an icon (its name in the tooltip), the
+        // pseudonym keeps its width, and the study and series wrap rather than being cut.
+        className="contents"
       >
-        {/* The app's tooltip, not a native title: keyboard users see the cut-off name too. */}
+        {/* The app's tooltip, not a native title: keyboard users see the name too. */}
         <Tooltip content={project.title} placement="bottom" delay={300}>
           <Focusable>
             <Link
               to="/projects/$projectId"
               params={{ projectId: project.id }}
-              className="block h-6 min-w-6 shrink truncate rounded-control text-[0.8125rem] leading-6 text-fg-muted outline-none hover:text-fg focus-visible:focus-ring"
+              aria-label={project.title}
+              className="grid size-6 shrink-0 place-items-center rounded-control text-fg-muted outline-none hover:text-fg focus-visible:focus-ring"
               data-guide="workspace-project"
             >
-              {project.title}
+              <FolderOpen aria-hidden className="size-4" />
             </Link>
           </Focusable>
         </Tooltip>
@@ -915,7 +920,7 @@ function TopBar({
           <>
             <ChevronRight aria-hidden className="size-3.5 shrink-0 text-fg-muted rtl:rotate-180" />
             <span
-              className="max-w-48 shrink-0 truncate font-mono text-sm font-semibold"
+              className="max-w-48 shrink-0 wrap-anywhere font-mono text-sm font-semibold"
               title={patient.meta.pseudonym}
               data-guide="workspace-patient"
             >
@@ -925,7 +930,7 @@ function TopBar({
         )}
         {context && (
           <span
-            className="min-w-0 shrink-[2] truncate text-[0.8125rem] text-fg-muted max-md:hidden"
+            className="min-w-24 shrink-[2] wrap-break-word text-[0.8125rem] leading-4 text-fg-muted max-md:hidden"
             title={context}
             data-guide="workspace-context"
           >

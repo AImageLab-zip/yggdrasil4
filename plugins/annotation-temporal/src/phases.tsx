@@ -238,7 +238,7 @@ export function PhasesInput(props: InputProps<TemporalPhasesBody, Labelled>) {
                 data-guide="phases-phase"
               >
                 <Dot color={labels.get(phase.label)?.color} />
-                <span className="truncate font-medium">{name}</span>
+                <span className="wrap-break-word font-medium">{name}</span>
                 <span className="ms-auto font-mono text-xs text-fg-muted" data-guide="phases-span">
                   {intl.formatMessage(spanText, {
                     start: timecode(phase.start),

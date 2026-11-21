@@ -90,7 +90,7 @@ export function systemName(system: string): string {
 function TermText({ term, text }: { term: OntologyTerm; text: TextLookup }) {
   return (
     <span className="flex min-w-0 items-baseline gap-2">
-      <span className="truncate">{text(term.name)}</span>
+      <span className="wrap-anywhere">{text(term.name)}</span>
       <span className="ms-auto shrink-0 font-mono text-xs text-fg-muted">
         {systemName(term.code.system)} {term.code.code}
       </span>

@@ -744,7 +744,7 @@ export function AnnotateSection({
         {/* The switcher names the task; an image's section still says which image it is. */}
         {!shows && <h3 className="text-sm font-semibold">{heading}</h3>}
         {shows && section.level === "asset" && (
-          <h3 className="flex h-8.5 items-center truncate border-b border-line px-3 text-[0.8125rem] font-semibold">
+          <h3 className="flex min-h-8.5 items-center py-1 wrap-break-word border-b border-line px-3 text-[0.8125rem] font-semibold">
             {heading}
           </h3>
         )}
@@ -752,7 +752,9 @@ export function AnnotateSection({
         {recovered && (
           <p
             role="status"
-            className={shows ? "truncate px-3 py-1.5 text-xs text-info-fg" : "text-sm text-info-fg"}
+            className={
+              shows ? "wrap-break-word px-3 py-1.5 text-xs text-info-fg" : "text-sm text-info-fg"
+            }
             data-guide="draft-recovered"
           >
             <FormattedMessage {...messages.recovered} />
@@ -765,7 +767,9 @@ export function AnnotateSection({
         )}
         {canWrite && knownTasks.length > 0 && (
           <p
-            className={shows ? "truncate px-3 py-1.5 text-xs text-info-fg" : "text-sm text-info-fg"}
+            className={
+              shows ? "wrap-break-word px-3 py-1.5 text-xs text-info-fg" : "text-sm text-info-fg"
+            }
             title={intl.formatMessage(knownAnswersMessage, {
               tasks: intl.formatList(
                 knownTasks.map((task) => taskName(task)),
