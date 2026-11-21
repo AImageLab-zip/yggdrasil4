@@ -59,7 +59,7 @@ import { ProcessorNamesProvider } from "../processors/names.tsx";
 import { isSilent } from "../processors/pipeline.ts";
 import { startReadyJobs } from "../processors/trigger.ts";
 import { isVisitor, type Project, projectKeysQuery } from "../projects/data.ts";
-import { memberName, membersQuery } from "../projects/members.ts";
+import { membersQuery, readerNames } from "../projects/members.ts";
 import { toasts } from "../toasts.ts";
 import type { AssetParent } from "../upload/sealing.ts";
 import { AnnotateSection, type TaskStatus } from "./AnnotateSection.tsx";
@@ -1230,13 +1230,7 @@ export function TaskPanel({
 
   // Authors by their profile name, else their email; those not listed get a number, in the order
   // they appear.
-  const names = useMemo(
-    () =>
-      new Map(
-        (members.data ?? []).map((member) => [member.userId, memberName(member) ?? member.email]),
-      ),
-    [members.data],
-  );
+  const names = useMemo(() => readerNames(members.data ?? []), [members.data]);
   const readers = useMemo(() => {
     const numbers = new Map<string, number>();
     for (const { row } of annotations.data ?? []) {

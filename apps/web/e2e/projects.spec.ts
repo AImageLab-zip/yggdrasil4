@@ -800,7 +800,8 @@ test("Ada annotates from her queue: autosave, reload, a closed tab's draft, subm
       .filter({ hasText: name })
       .locator('[data-guide="review-item"]');
   const findingItem = ofTask("Finding");
-  await expect(findingItem.locator('[data-guide="review-author"]')).toHaveText(ADA);
+  // Readers by their profile name.
+  await expect(findingItem.locator('[data-guide="review-author"]')).toHaveText("Ada Lovelace");
   // Opinions show answers as text.
   await expect(findingItem.locator('[data-guide="field-answer"]')).toHaveText("Lesion");
   await expect(ofTask("Lesion description").locator('[data-guide="field-answer"]')).toHaveText(

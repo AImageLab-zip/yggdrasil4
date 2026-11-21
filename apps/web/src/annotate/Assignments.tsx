@@ -12,7 +12,7 @@ import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-
 import { api, type Schemas, unwrap } from "../api/client.ts";
 import { errorMessage } from "../errors.ts";
 import type { Project } from "../projects/data.ts";
-import { type Member, memberName } from "../projects/members.ts";
+import { type Member, readerNames } from "../projects/members.ts";
 import { manifestQuery } from "../projects/published.ts";
 
 export type Assignment = Schemas["Assignment"];
@@ -160,9 +160,7 @@ function SplitLoads({
   members: readonly Member[];
 }) {
   const intl = useIntl();
-  const names = new Map(
-    members.map((member) => [member.userId, memberName(member) ?? member.email]),
-  );
+  const names = readerNames(members);
   return (
     <div className="flex flex-col gap-1" data-guide="split-loads" data-task={split.task}>
       <h3 className="text-sm font-medium">
