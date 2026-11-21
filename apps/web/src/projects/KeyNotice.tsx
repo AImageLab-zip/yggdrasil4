@@ -19,74 +19,75 @@ import { adminsQuery, resetTrust } from "./trust.ts";
 const messages = defineMessages({
   awaitingWrap: {
     id: "project.awaitingWrap",
-    defaultMessage: "Waiting for an admin to share your key. Admins were emailed.",
+    defaultMessage: "Waiting for an admin to let you in. Admins were emailed.",
   },
   alertAdvice: {
     id: "project.alertAdvice",
-    defaultMessage: "Key operations are blocked here. Tell an admin and compare safety codes.",
+    defaultMessage:
+      "This browser stopped trusting this project. Ask an admin to call you and compare numbers.",
   },
-  reset: { id: "project.reset.open", defaultMessage: "Reset trust" },
-  resetTitle: { id: "project.reset.title", defaultMessage: "Reset trust" },
+  reset: { id: "project.reset.open", defaultMessage: "Confirm with an admin" },
+  resetTitle: { id: "project.reset.title", defaultMessage: "Confirm with an admin" },
   resetText: {
     id: "project.reset.text",
-    defaultMessage: "Re-verifies the whole history. Only after checking with an admin you know.",
+    defaultMessage: "Only with an admin you know.",
   },
   resetHow: {
     id: "project.reset.how",
     defaultMessage:
-      "Call or meet the admin; ask them to read your Safety code from People. Never trust a code sent through this site.",
+      "Call or meet the admin; ask them to read you the numbers for you from People. Never trust numbers sent through this site.",
   },
   admin: { id: "project.reset.admin", defaultMessage: "Admin" },
   noAdmins: {
     id: "project.reset.noAdmins",
-    defaultMessage: "No admin with keys listed.",
+    defaultMessage: "No admin listed.",
   },
-  code: { id: "project.reset.code", defaultMessage: "Safety code (read by admin)" },
+  code: { id: "project.reset.code", defaultMessage: "Numbers the admin reads you" },
   codeDescription: {
     id: "project.reset.codeDescription",
     defaultMessage: "30 digits; spaces ignored",
   },
   cancel: { id: "project.reset.cancel", defaultMessage: "Cancel" },
-  confirm: { id: "project.reset.confirm", defaultMessage: "Reset trust" },
+  confirm: { id: "project.reset.confirm", defaultMessage: "Numbers match" },
   mismatch: {
     id: "project.reset.mismatch",
-    defaultMessage: "Codes differ: nothing reset. Recheck with the admin.",
+    defaultMessage: "The numbers differ: nothing changed. Check again with the admin.",
   },
   rollback: {
     id: "project.reset.rollback",
     defaultMessage:
-      "The server's history lacks records this browser verified. Not fixable by code; tell the admin.",
+      "The server is missing part of the project's history. Numbers can't fix this; tell the admin.",
   },
   refused: {
     id: "project.reset.refused",
-    defaultMessage: "History doesn't verify for this admin: nothing reset.",
+    defaultMessage: "This admin can't be checked: nothing changed.",
   },
   done: {
     id: "project.reset.done",
-    defaultMessage: "Trust reset",
+    defaultMessage: "Confirmed",
   },
 });
 
 export const alertMessages = defineMessages({
   "root-changed": {
     id: "project.alert.rootChanged",
-    defaultMessage: "The project's origin changed.",
+    defaultMessage: "This project is not the one this browser knew.",
   },
   fork: {
     id: "project.alert.fork",
-    defaultMessage: "The server rewrote the project's history.",
+    defaultMessage: "The server changed the project's history.",
   },
   rollback: {
     id: "project.alert.rollback",
-    defaultMessage: "The server's history is shorter than verified.",
+    defaultMessage: "The server's history is shorter than what this browser saw.",
   },
   invalid: {
     id: "project.alert.invalid",
-    defaultMessage: "New history records are invalid.",
+    defaultMessage: "Something in the project's history doesn't check out.",
   },
   unreadable: {
     id: "project.alert.unreadable",
-    defaultMessage: "Local verification record is damaged.",
+    defaultMessage: "This browser's record of the project is damaged.",
   },
 }) satisfies Record<LogAlert, MessageDescriptor>;
 

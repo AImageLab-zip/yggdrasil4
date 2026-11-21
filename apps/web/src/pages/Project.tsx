@@ -59,7 +59,7 @@ const messages = defineMessages({
   secretsText: {
     id: "project.secretsText",
     defaultMessage:
-      "Keys the app uses for you, e.g. to replace patient IDs with pseudonyms on upload. Nobody needs to type them.",
+      "Values the app uses for you, e.g. to replace patient IDs with pseudonyms on upload. Nobody needs to type them.",
   },
   noSecrets: { id: "project.noSecrets", defaultMessage: "No project secrets." },
   logTitle: { id: "project.logTitle", defaultMessage: "Signed history" },

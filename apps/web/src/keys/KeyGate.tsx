@@ -9,8 +9,8 @@ import { KeySetup } from "./KeySetup.tsx";
 import { Unlock } from "./Unlock.tsx";
 
 const messages = defineMessages({
-  loading: { id: "keys.loading", defaultMessage: "Loading keys…" },
-  console: { id: "keys.superadminConsole", defaultMessage: "The Console needs no keys." },
+  loading: { id: "keys.loading", defaultMessage: "Loading…" },
+  console: { id: "keys.superadminConsole", defaultMessage: "The Console opens without this step." },
   openConsole: { id: "keys.openConsole", defaultMessage: "Open the Console" },
 });
 

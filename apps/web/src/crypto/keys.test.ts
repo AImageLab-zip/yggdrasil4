@@ -1,7 +1,15 @@
 // @vitest-environment node
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
-import { BEFORE_LOCK_MS, beforeLock, KEYED, lockKeys, onLock } from "./keys.ts";
+import {
+  BEFORE_LOCK_MS,
+  beforeLock,
+  KEYED,
+  lockKeys,
+  mayAutoUnlock,
+  onLock,
+  setKeyStatus,
+} from "./keys.ts";
 
 const SECRET = "words a person typed, which the page held for a moment";
 
@@ -60,5 +68,34 @@ describe("locking", () => {
       stopBefore();
       stopLock();
     }
+  });
+});
+
+describe("a manual lock", () => {
+  it("is remembered for the browser until the person unlocks or signs out", async () => {
+    const stored = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => void stored.set(key, value),
+      removeItem: (key: string) => void stored.delete(key),
+    });
+    const queryClient = new QueryClient();
+    await lockKeys(queryClient, "manual");
+    // What a reload or a new tab reads.
+    expect(stored.get("ygg-locked")).toBe("1");
+    expect(mayAutoUnlock()).toBe(false);
+
+    setKeyStatus(queryClient, {
+      unlocked: true,
+      userId: "u",
+      x25519: new Uint8Array(32),
+      ed25519: new Uint8Array(32),
+    });
+    expect(stored.has("ygg-locked")).toBe(false);
+
+    await lockKeys(queryClient, "manual");
+    await lockKeys(queryClient, "sign-out");
+    expect(stored.has("ygg-locked")).toBe(false);
+    vi.unstubAllGlobals();
   });
 });

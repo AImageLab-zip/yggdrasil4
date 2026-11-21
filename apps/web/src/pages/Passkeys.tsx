@@ -26,7 +26,7 @@ const messages = defineMessages({
   addTitle: { id: "passkeys.addTitle", defaultMessage: "Add a passkey" },
   intro: {
     id: "passkeys.intro",
-    defaultMessage: "Sign in without a code; most also unlock.",
+    defaultMessage: "Sign in without a code; most also open your data.",
   },
   requiredTitle: { id: "passkeys.requiredTitle", defaultMessage: "Register a passkey" },
   requiredText: {
@@ -46,7 +46,7 @@ const messages = defineMessages({
   added: { id: "passkeys.added", defaultMessage: "Passkey added" },
   addedUnlocks: {
     id: "passkeys.addedUnlocks",
-    defaultMessage: "Passkey added. It signs in and unlocks.",
+    defaultMessage: "Passkey added. It signs in and opens your data.",
   },
   addedNoPrf: {
     id: "passkeys.addedNoPrf",
@@ -56,7 +56,7 @@ const messages = defineMessages({
   addedLocked: {
     id: "passkeys.addedLocked",
     defaultMessage:
-      "Passkey added for sign-in only: your keys were locked. Unlock them, then choose “Unlock keys with it” here.",
+      "Passkey added for sign-in only: your data was locked. Unlock, then choose “Open my data with it” here.",
   },
   listLabel: { id: "passkeys.listLabel", defaultMessage: "Registered passkeys" },
   empty: { id: "passkeys.empty", defaultMessage: "No passkeys yet." },
@@ -68,10 +68,10 @@ const messages = defineMessages({
   synced: { id: "passkeys.synced", defaultMessage: "Synced" },
   prf: { id: "passkeys.prf", defaultMessage: "Signs in and opens data" },
   prfNoSlot: { id: "passkeys.prfNoSlot", defaultMessage: "Signs in only" },
-  addSlot: { id: "passkeys.addSlot", defaultMessage: "Unlock keys with it" },
+  addSlot: { id: "passkeys.addSlot", defaultMessage: "Open my data with it" },
   slotAdded: {
     id: "passkeys.slotAdded",
-    defaultMessage: "This passkey now unlocks.",
+    defaultMessage: "This passkey now opens your data.",
   },
   slotNoPrf: {
     id: "passkeys.slotNoPrf",
@@ -85,13 +85,13 @@ const messages = defineMessages({
   loading: { id: "passkeys.loading", defaultMessage: "Loading passkeys…" },
   lockedText: {
     id: "passkeys.lockedText",
-    defaultMessage: "Keys locked: a new passkey will only sign in.",
+    defaultMessage: "Locked: a new passkey will only sign in.",
   },
-  lockedUnlock: { id: "passkeys.lockedUnlock", defaultMessage: "Unlock your keys" },
+  lockedUnlock: { id: "passkeys.lockedUnlock", defaultMessage: "Unlock" },
   notRemovable: {
     id: "passkeys.notRemovable",
     defaultMessage:
-      "Passkeys can be deleted only after signing in with one that opens data. Lost it? Remove what it unlocks in Security, then ask this server's operator to delete it.",
+      "Passkeys can be deleted only after signing in with one that opens data. Lost it? Remove it under Your devices in Security, then ask this server's operator to delete it.",
   },
 });
 
@@ -111,7 +111,7 @@ const detailsMessage = defineMessage<{ created: string; lastUsed: string }>({
 const deleteTextMessage = defineMessage<{ name: string }>({
   id: "passkeys.deleteText",
   defaultMessage:
-    "{name} stops signing in and unlocking; its sessions end. Also remove it from the authenticator.",
+    "{name} stops signing in and opening your data; its sessions end. Also remove it from the authenticator.",
 });
 
 export function PasskeysPage() {

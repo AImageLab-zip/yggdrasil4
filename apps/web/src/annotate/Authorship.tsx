@@ -12,15 +12,15 @@ const messages = defineMessages({
   badge: { id: "authorship.badge", defaultMessage: "Author not verified" },
   unsigned: {
     id: "authorship.unsigned",
-    defaultMessage: "Not signed.",
+    defaultMessage: "Author unknown.",
   },
   invalid: {
     id: "authorship.invalid",
-    defaultMessage: "Signature does not verify.",
+    defaultMessage: "Author not verified.",
   },
   notTheWriter: {
     id: "authorship.notTheWriter",
-    defaultMessage: "Signed by a different member.",
+    defaultMessage: "Written by a different member.",
   },
   excluded: {
     id: "authorship.excluded",
@@ -31,11 +31,13 @@ const messages = defineMessages({
     id: "authorship.publishedText",
     defaultMessage: "Published by the project. Not verified; author not named.",
   },
-  earlierKey: { id: "authorship.earlierKey", defaultMessage: "Signed with an earlier key" },
+  earlierKey: {
+    id: "authorship.earlierKey",
+    defaultMessage: "Written before the author started over",
+  },
   earlierKeyText: {
     id: "authorship.earlierKeyText",
-    defaultMessage:
-      "Signed with keys the author has since replaced. Valid for the keys of that time.",
+    defaultMessage: "The author started over since. Still valid.",
   },
 });
 

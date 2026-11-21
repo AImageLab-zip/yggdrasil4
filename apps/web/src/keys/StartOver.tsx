@@ -16,23 +16,23 @@ import { toasts } from "../toasts.ts";
 import { useSoleAdminOf } from "./soleAdmin.ts";
 
 const messages = defineMessages({
-  title: { id: "startOver.title", defaultMessage: "Lost your keys?" },
+  title: { id: "startOver.title", defaultMessage: "Lost all your devices?" },
   text: {
     id: "startOver.text",
-    defaultMessage: "Lost every device and passkey? Start over: admins must let you back in.",
+    defaultMessage: "No device or passkey left? Start over: admins let you back in.",
   },
-  button: { id: "startOver.button", defaultMessage: "I lost my keys: start over" },
-  confirmTitle: { id: "startOver.confirmTitle", defaultMessage: "Start over with new keys?" },
+  button: { id: "startOver.button", defaultMessage: "I lost them: start over" },
+  confirmTitle: { id: "startOver.confirmTitle", defaultMessage: "Start over?" },
   confirmText: {
     id: "startOver.confirmText",
     defaultMessage:
-      "You lose access to every project until one of its admins lets you back in; they will compare a safety code with you first. Your passkeys stop opening data, other browsers where you are signed in lock, and we email you a notice. This cannot be undone.",
+      "You lose access to every project until one of its admins lets you back in; they will call you to confirm it's you. Your passkeys and other browsers stop opening your data, and we email you a notice. This cannot be undone.",
   },
-  done: { id: "startOver.done", defaultMessage: "New keys made" },
+  done: { id: "startOver.done", defaultMessage: "Started over" },
   doneNext: {
     id: "startOver.doneNext",
     defaultMessage:
-      "Projects show “Awaiting key” until an admin lets you back in. Add a passkey so this does not happen again.",
+      "Projects show “Waiting for access” until an admin lets you back in. Add a passkey so this does not happen again.",
   },
   addWay: { id: "startOver.addWay", defaultMessage: "Add a passkey" },
   confirm: { id: "startOver.confirm", defaultMessage: "Start over" },
@@ -40,14 +40,14 @@ const messages = defineMessages({
   lastAdmin: {
     id: "startOver.lastAdmin",
     defaultMessage:
-      "Not possible: you are a project's only admin, and it would be left without one for good. Unlock in another browser or with a passkey. If you have neither, only this server's operator can reset your keys, and the project then has no admin.",
+      "Not possible: you are a project's only admin, and it would be left without one for good. Continue on another browser or with a passkey. If you have neither, only this server's operator can help, and the project then has no admin.",
   },
 });
 
 const lastAdminOfMessage = defineMessage<{ projects: string }>({
   id: "startOver.lastAdminOf",
   defaultMessage:
-    "Not possible: you are the only admin of {projects}, which would be left without one for good. Unlock in another browser or with a passkey. If you have neither, only this server's operator can reset your keys, and the project then has no admin.",
+    "Not possible: you are the only admin of {projects}, which would be left without one for good. Continue on another browser or with a passkey. If you have neither, only this server's operator can help, and the project then has no admin.",
 });
 
 /** The server refused: the account is a project's only admin (it never admits an admin). */

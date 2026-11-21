@@ -22,7 +22,7 @@ const messages = defineMessages({
   title: { id: "approveDevice.title", defaultMessage: "Approve a new device" },
   text: {
     id: "approveDevice.text",
-    defaultMessage: "Enter or scan the code shown on the locked device.",
+    defaultMessage: "Enter or scan the code shown on the new device.",
   },
   codeLabel: { id: "approveDevice.codeLabel", defaultMessage: "Code on new device" },
   find: { id: "approveDevice.find", defaultMessage: "Continue" },
@@ -37,7 +37,7 @@ const messages = defineMessages({
   waiting: { id: "approveDevice.waiting", defaultMessage: "Waiting for device…" },
   compare: {
     id: "approveDevice.compare",
-    defaultMessage: "Same code on the new device? Approve only if it's yours: it gets your keys.",
+    defaultMessage: "Same code on the new device? Approve only if it's yours: it opens your data.",
   },
   verificationLabel: {
     id: "approveDevice.verificationLabel",

@@ -278,11 +278,11 @@ const messages = defineMessages({
   },
   noSecret: {
     id: "upload.noSecret",
-    defaultMessage: "No de-identification key yet. An admin must upload first.",
+    defaultMessage: "Not ready for uploads yet. An admin must upload first.",
   },
   interrupted: {
     id: "upload.interrupted",
-    defaultMessage: "Stopped by key lock. Files will be read again.",
+    defaultMessage: "Stopped by Lock. Files will be read again.",
   },
   cancel: { id: "upload.cancel", defaultMessage: "Cancel" },
   resume: { id: "upload.resume", defaultMessage: "Resume" },

@@ -28,51 +28,47 @@ import { useSoleAdminOf } from "../keys/soleAdmin.ts";
 import { toasts } from "../toasts.ts";
 
 const messages = defineMessages({
-  intro: {
-    id: "security.intro",
-    defaultMessage: "Each of these opens your data on a browser.",
-  },
   details: { id: "security.details", defaultMessage: "Details" },
-  identityTitle: { id: "security.identityTitle", defaultMessage: "Identity fingerprint" },
+  identityTitle: { id: "security.identityTitle", defaultMessage: "Fingerprint" },
   identityText: {
     id: "security.identityText",
-    defaultMessage: "Admins' safety codes come from this. It changes only if you start over.",
+    defaultMessage: "Changes only if you start over.",
   },
-  slotsTitle: { id: "security.slotsTitle", defaultMessage: "Ways to unlock" },
+  slotsTitle: { id: "security.slotsTitle", defaultMessage: "Your devices" },
   oneWay: {
     id: "security.oneWay",
-    defaultMessage: "Only one way to unlock. Add a passkey or a second device.",
+    defaultMessage: "Add a second way to sign in, in case you lose this one.",
   },
   passkey: { id: "security.passkey", defaultMessage: "Passkey" },
-  device: { id: "security.device", defaultMessage: "Device key" },
+  device: { id: "security.device", defaultMessage: "Browser" },
   thisDevice: { id: "security.thisDevice", defaultMessage: "This device" },
   remove: { id: "security.remove", defaultMessage: "Remove" },
-  removeTitle: { id: "security.removeTitle", defaultMessage: "Remove unlock method?" },
+  removeTitle: { id: "security.removeTitle", defaultMessage: "Remove this device?" },
   removeText: {
     id: "security.removeText",
-    defaultMessage: "It will no longer unlock your keys.",
+    defaultMessage: "It will no longer open your data.",
   },
   removed: { id: "security.removed", defaultMessage: "Removed" },
   cancel: { id: "security.cancel", defaultMessage: "Cancel" },
   addPasskey: { id: "security.addPasskey", defaultMessage: "Add a passkey" },
   passkeyAdded: {
     id: "security.passkeyAdded",
-    defaultMessage: "The passkey now unlocks your keys",
+    defaultMessage: "The passkey now opens your data",
   },
   passkeyUnsupported: {
     id: "security.passkeyUnsupported",
     defaultMessage:
       "Passkey added. It can sign in but cannot open data (its authenticator lacks the feature).",
   },
-  trustDevice: { id: "security.trustDevice", defaultMessage: "Trust this device" },
-  trusted: { id: "security.trusted", defaultMessage: "This device now unlocks your keys" },
-  removeDevice: { id: "security.removeDevice", defaultMessage: "Remove this device" },
+  trustDevice: { id: "security.trustDevice", defaultMessage: "Remember this browser" },
+  trusted: { id: "security.trusted", defaultMessage: "This browser is remembered" },
+  removeDevice: { id: "security.removeDevice", defaultMessage: "Forget this browser" },
 });
 
 const soleAdminMessage = defineMessage<{ projects: string }>({
   id: "security.soleAdmin",
   defaultMessage:
-    "You are the only admin of {projects}. If you lose your ways to unlock, nobody can manage it: add a second admin.",
+    "You are the only admin of {projects}. If you lose your devices, nobody can manage it: add a second admin.",
 });
 
 const addedMessage = defineMessage<{ date: string }>({
@@ -144,7 +140,8 @@ export function SecurityPage() {
 
   if (!bundle) return null;
   const isThisDevice = (slot: BundleSlot) => slot.id === deviceSlot.data;
-  const hasDevice = bundle.slots.some(isThisDevice);
+  const thisSlot = bundle.slots.find(isThisDevice);
+  const hasDevice = !!thisSlot;
   const passkeyName = (slot: BundleSlot) => {
     const id = slot.credentialId && toBase64(slot.credentialId);
     return passkeys.data?.find((passkey) => passkey.credentialId === id)?.name;
@@ -154,7 +151,7 @@ export function SecurityPage() {
       const name = passkeyName(slot);
       return `${intl.formatMessage(messages.passkey)}${name ? ` · ${name}` : ""}`;
     }
-    return intl.formatMessage(messages.device);
+    return slot.label ?? intl.formatMessage(messages.device);
   };
   const icon = (slot: BundleSlot) =>
     slot.kind === "passkey-prf" ? (
@@ -181,7 +178,7 @@ export function SecurityPage() {
             {hasDevice ? (
               bundle.slots.length > 1 && (
                 <ConfirmRemove
-                  label={intl.formatMessage(messages.device)}
+                  label={thisSlot ? label(thisSlot) : ""}
                   pending={removeSlot.isPending}
                   onRemove={(close) =>
                     deviceSlot.data && removeSlot.mutate(deviceSlot.data, { onSettled: close })
@@ -207,9 +204,6 @@ export function SecurityPage() {
         }
         guide="security-slots"
       >
-        <p className="text-xs text-fg-muted">
-          <FormattedMessage {...messages.intro} />
-        </p>
         {bundle.slots.length === 1 && (
           <p role="note" className="text-xs text-warn-fg" data-guide="security-one-way">
             <FormattedMessage {...messages.oneWay} />

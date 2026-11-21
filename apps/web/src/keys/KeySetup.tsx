@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { meQuery } from "../auth/session.ts";
 import {
+  isSharedBrowser,
   keyWorker,
   persistStorage,
   type StoredBundle,
@@ -17,18 +18,18 @@ import { TOURS } from "../guides/tours.ts";
 import { toasts } from "../toasts.ts";
 
 const messages = defineMessages({
-  title: { id: "setup.title", defaultMessage: "Setting up your keys" },
-  intro: {
-    id: "setup.intro",
-    defaultMessage: "Your keys stay in this browser. The server only stores them encrypted.",
-  },
-  working: { id: "setup.working", defaultMessage: "Creating your keys…" },
-  saveFailed: { id: "setup.saveFailed", defaultMessage: "Keys not stored. Try again." },
+  title: { id: "setup.title", defaultMessage: "Getting ready" },
+  working: { id: "setup.working", defaultMessage: "One moment…" },
+  saveFailed: { id: "setup.saveFailed", defaultMessage: "Setup didn't finish. Try again." },
   retry: { id: "setup.retry", defaultMessage: "Try again" },
-  oneWay: { id: "setup.oneWay", defaultMessage: "Only this browser opens your data" },
+  oneWay: { id: "setup.oneWay", defaultMessage: "Add a second way to sign in" },
   oneWayNext: {
     id: "setup.oneWayNext",
-    defaultMessage: "Add a passkey or a second device, in case you lose it.",
+    defaultMessage: "In case you lose this browser.",
+  },
+  oneWayShared: {
+    id: "setup.oneWayShared",
+    defaultMessage: "Then this shared computer can be forgotten when you sign out.",
   },
   addWay: { id: "setup.addWay", defaultMessage: "Add a passkey" },
 });
@@ -64,9 +65,10 @@ export function KeySetup({ userId, nested = false }: { userId: string; nested?: 
     // mutation's own onSuccess still runs. Demo accounts hold nothing worth a second way in.
     onSuccess: (bundle) => {
       if (bundle.slots.length > 1 || me?.tier === "demo") return;
+      const shared = isSharedBrowser(userId);
       toasts.add({
         title: intl.formatMessage(messages.oneWay),
-        description: intl.formatMessage(messages.oneWayNext),
+        description: intl.formatMessage(shared ? messages.oneWayShared : messages.oneWayNext),
         tone: "warn",
         action: {
           label: intl.formatMessage(messages.addWay),
@@ -88,9 +90,6 @@ export function KeySetup({ userId, nested = false }: { userId: string; nested?: 
         <Heading className="text-2xl font-semibold">
           <FormattedMessage {...messages.title} />
         </Heading>
-        <p className="text-sm text-fg-muted">
-          <FormattedMessage {...messages.intro} />
-        </p>
       </div>
       {!setUp.isError && (
         <p role="status" className="text-sm text-fg-muted">

@@ -45,7 +45,7 @@ const messages = defineMessages({
   checking: { id: "snapshots.compare.checking", defaultMessage: "Checking both snapshots…" },
   unverified: {
     id: "snapshots.compare.unverified",
-    defaultMessage: "Signature invalid: not compared.",
+    defaultMessage: "Not verified: not compared.",
   },
   kind: { id: "snapshots.compare.kind", defaultMessage: "Objects" },
   task: { id: "snapshots.compare.task", defaultMessage: "Task" },

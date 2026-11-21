@@ -49,18 +49,18 @@ export const messages = defineMessages({
   needsYouTitle: { id: "members.needsYou.title", defaultMessage: "Needs you" },
   needsYouText: {
     id: "members.needsYou.text",
-    defaultMessage: "Compare safety codes before granting access.",
+    defaultMessage: "Call them and compare a few numbers before letting them in.",
   },
-  compareCode: { id: "members.needsYou.compare", defaultMessage: "Compare the safety code" },
+  compareCode: { id: "members.needsYou.compare", defaultMessage: "Compare numbers" },
   rolesTitle: { id: "members.roles.title", defaultMessage: "Roles" },
   protectionTitle: { id: "members.protection.title", defaultMessage: "Data protection" },
   protectionE2e: {
     id: "members.protection.e2e",
-    defaultMessage: "End-to-end encrypted. Removing someone changes the key.",
+    defaultMessage: "End-to-end encrypted. Someone removed can't open anything added later.",
   },
   protectionOpen: {
     id: "members.protection.open",
-    defaultMessage: "Open: the server holds the key and admits annotators and viewers.",
+    defaultMessage: "Open: the server lets annotators and viewers in.",
   },
   emails: { id: "members.emails", defaultMessage: "Emails" },
   emailsHelp: {
@@ -76,25 +76,25 @@ export const messages = defineMessages({
   stateInvited: { id: "members.state.invited", defaultMessage: "Invited, not joined" },
   stateNoKeys: {
     id: "members.state.noKeys",
-    defaultMessage: "Awaiting new keys",
+    defaultMessage: "Waiting for them to sign in",
   },
   stateSharing: { id: "members.state.sharing", defaultMessage: "Getting access…" },
   stateUnknown: {
     id: "members.state.unknown",
-    defaultMessage: "Unverifiable: no access",
+    defaultMessage: "Can't be checked: no access",
   },
-  confirmKey: { id: "members.confirmKey", defaultMessage: "Confirm key" },
+  confirmKey: { id: "members.confirmKey", defaultMessage: "Confirm it's them" },
   openMember: {
     id: "members.openMember",
-    defaultMessage: "Open project: joins once keys are set up.",
+    defaultMessage: "Open project: joins once they sign in.",
   },
   openAdmin: {
     id: "members.openAdmin",
-    defaultMessage: "Admins wait for an admin to share the key. Invite as annotator to admit now.",
+    defaultMessage: "Admins wait for an admin to let them in. Invite as annotator to admit now.",
   },
-  showSafetyCode: { id: "members.showSafetyCode", defaultMessage: "Safety code" },
+  showSafetyCode: { id: "members.showSafetyCode", defaultMessage: "Numbers to compare" },
   showHistory: { id: "members.showHistory", defaultMessage: "Key history" },
-  codeTitle: { id: "members.codeTitle", defaultMessage: "Safety code" },
+  codeTitle: { id: "members.codeTitle", defaultMessage: "Numbers to compare" },
   historyTitle: { id: "members.historyTitle", defaultMessage: "Key history" },
   changesTitle: { id: "members.changesTitle", defaultMessage: "Key changes" },
   changesText: {
@@ -117,7 +117,7 @@ export const messages = defineMessages({
   inviteTitle: { id: "members.inviteTitle", defaultMessage: "Invite a member" },
   inviteText: {
     id: "members.inviteText",
-    defaultMessage: "They sign in and set up keys; an admin then shares the project key.",
+    defaultMessage: "They sign in, then an admin's app lets them in.",
   },
   sendInvitation: { id: "members.sendInvitation", defaultMessage: "Send invitation" },
   flags: { id: "members.flags", defaultMessage: "Permissions" },
@@ -130,26 +130,25 @@ export const messages = defineMessages({
   accessTitle: { id: "members.accessTitle", defaultMessage: "Permissions and site" },
   removeTitle: { id: "members.removeTitle", defaultMessage: "Remove member" },
   revokeTitle: { id: "members.revokeTitle", defaultMessage: "Revoke invitation" },
-  confirmTitle: { id: "members.confirmTitle", defaultMessage: "Confirm a key" },
-  safetyCode: { id: "members.safetyCode", defaultMessage: "Safety code" },
-  shareKey: { id: "members.shareKey", defaultMessage: "Codes match: share key" },
+  safetyCode: { id: "members.safetyCode", defaultMessage: "Numbers to compare" },
+  shareKey: { id: "members.shareKey", defaultMessage: "Numbers match: let them in" },
   notKeyed: {
     id: "members.notKeyed",
-    defaultMessage: "No project key yet. Invitations wait until set up.",
+    defaultMessage: "Not set up yet. Invitations wait until then.",
   },
   invited: { id: "members.invited", defaultMessage: "Invitation sent" },
   saved: { id: "members.saved", defaultMessage: "Updated" },
   roleSaved: { id: "members.roleSaved", defaultMessage: "Role changed" },
   promote: { id: "members.promote", defaultMessage: "Make admin" },
   demote: { id: "members.demote", defaultMessage: "Remove admin role" },
-  removed: { id: "members.removed", defaultMessage: "Removed; key renewed" },
+  removed: { id: "members.removed", defaultMessage: "Removed" },
   removedOpen: { id: "members.removedOpen", defaultMessage: "Removed" },
   revoked: { id: "members.revoked", defaultMessage: "Invitation revoked" },
-  keyShared: { id: "members.keyShared", defaultMessage: "Project key shared" },
-  rotateTitle: { id: "members.rotateTitle", defaultMessage: "Renew the project key" },
-  rotate: { id: "members.rotate", defaultMessage: "Renew project key" },
+  keyShared: { id: "members.keyShared", defaultMessage: "Access granted" },
+  rotateTitle: { id: "members.rotateTitle", defaultMessage: "Lock out their old devices?" },
+  rotate: { id: "members.rotate", defaultMessage: "Lock out old devices" },
   notNow: { id: "members.notNow", defaultMessage: "Not now" },
-  keyRotated: { id: "members.keyRotated", defaultMessage: "Project key renewed" },
+  keyRotated: { id: "members.keyRotated", defaultMessage: "Old devices locked out" },
 });
 
 export const flagMessages = defineMessages({
@@ -163,7 +162,7 @@ export type ConfirmReview = Extract<KeyReview, { kind: "confirm" }>;
 
 export const codeTextMessage = defineMessage<{ email: string }>({
   id: "members.codeText",
-  defaultMessage: "Read this code to {email} by phone or in person when they ask.",
+  defaultMessage: "Read these to {email} by phone or in person when they ask.",
 });
 
 export const historyTextMessage = defineMessage<{ email: string }>({
@@ -174,61 +173,60 @@ export const historyTextMessage = defineMessage<{ email: string }>({
 export const reasonMessages: Record<ConfirmReview["reason"], MessageDescriptor> = {
   "key-change": defineMessage<{ email: string }>({
     id: "members.reason.keyChange",
-    defaultMessage: "{email} has new keys (e.g. after a reset).",
+    defaultMessage: "{email} signs in differently now (for example after losing a device).",
   }),
   "known-person": defineMessage<{ email: string }>({
     id: "members.reason.knownPerson",
-    defaultMessage: "{email} had other keys before. Verify the code.",
+    defaultMessage: "{email} signed in differently before.",
   }),
   "trust-unreadable": defineMessage<{ email: string }>({
     id: "members.reason.trustUnreadable",
-    defaultMessage: "Key history unreadable. Share only if {email} confirms the code.",
+    defaultMessage:
+      "This browser can't check {email} on its own. Let them in only if the numbers match.",
   }),
   "keys-of-another": defineMessage<{ email: string }>({
     id: "members.reason.keysOfAnother",
     defaultMessage:
-      "These keys belong to another account. Share only if {email} confirms the code.",
+      "This belongs to another account. Let them in only if {email} confirms the numbers.",
   }),
 };
 
 export const rotateOfferMessage = defineMessage<{ email: string }>({
   id: "members.rotateOffer",
-  defaultMessage:
-    "Key shared with {email}. Their old keys still open current data: renew the key now if a device was lost.",
+  defaultMessage: "{email} is in. If they lost a device, lock it out now.",
 });
 
 export const compareMessage = defineMessage<{ email: string }>({
   id: "members.compare",
-  defaultMessage: "Compare with {email} by phone or in person. Share only if every digit matches.",
+  defaultMessage:
+    "Call {email} or meet them, and compare. Let them in only if every digit matches.",
 });
 
 export const twoAdminsMessage = defineMessage<{ holding: number }>({
   id: "members.twoAdmins",
   defaultMessage:
-    "Activates when two admins hold the key ({holding, plural, =0 {none yet} one {# now} other {# now}}). Invite a second admin.",
+    "Activates when two admins have access ({holding, plural, =0 {none yet} one {# now} other {# now}}). Invite a second admin.",
 });
 
 export const waitingForMessage = defineMessage<{ email: string }>({
   id: "members.waitingFor",
-  defaultMessage:
-    "Activates when two admins hold the key: waiting for {email} to sign in and set up their keys.",
+  defaultMessage: "Activates when two admins have access: waiting for {email} to sign in.",
 });
 
 export const shareWithMessage = defineMessage<{ email: string }>({
   id: "members.shareWith",
-  defaultMessage:
-    "Activates when two admins hold the key: share it with {email} (their row below; compare the safety code if asked).",
+  defaultMessage: "Activates when two admins have access: let {email} in (their row below).",
 });
 
 export const removeMessage = defineMessage<{ email: string }>({
   id: "members.removeText",
   defaultMessage:
-    "{email} loses access; the project key is renewed. Copies they already opened or downloaded stay with them.",
+    "{email} loses access to anything added from now on. Copies they already opened or downloaded stay with them.",
 });
 
 export const removeOpenMessage = defineMessage<{ email: string }>({
   id: "members.removeOpenText",
-  defaultMessage: "{email} loses access. Open project: the key is not renewed.",
+  defaultMessage: "{email} loses access.",
 });
 
 export const removeSelfMessage = defineMessage<{ email: string }>({
@@ -243,7 +241,7 @@ export const revokeMessage = defineMessage<{ email: string }>({
 
 export const promoteMessage = defineMessage<{ email: string }>({
   id: "members.promoteText",
-  defaultMessage: "{email} can manage members, keys, settings and processors.",
+  defaultMessage: "{email} can manage people, settings and processors.",
 });
 export const demoteMessage = defineMessage<{ email: string; role: string }>({
   id: "members.demoteText",
@@ -273,9 +271,14 @@ export const roleTexts = defineMessages({
   viewer: { id: "members.roleText.viewer", defaultMessage: "Reads, cannot change" },
 });
 
-export const needsKeyMessage = defineMessage<{ email: string }>({
-  id: "members.needsYou.newKeys",
-  defaultMessage: "{email} has new keys",
+export const confirmTitleMessage = defineMessage<{ name: string }>({
+  id: "members.confirmTitle",
+  defaultMessage: "Confirm it's really {name}",
+});
+
+export const needsKeyMessage = defineMessage<{ name: string }>({
+  id: "members.needsYou.confirm",
+  defaultMessage: "Confirm it's really {name}",
 });
 
 export const invitedCountMessage = defineMessage<{ count: number }>({

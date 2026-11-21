@@ -44,7 +44,7 @@ const messages = defineMessages({
   retention: { id: "wizard.review.retention", defaultMessage: "Retention" },
   ethics: { id: "wizard.review.ethics", defaultMessage: "Ethics approval" },
   declarations: { id: "wizard.review.declarations", defaultMessage: "Declarations" },
-  key: { id: "wizard.review.key", defaultMessage: "Project key" },
+  key: { id: "wizard.review.key", defaultMessage: "Encryption" },
   admins: { id: "wizard.review.admins", defaultMessage: "Admins" },
   content: { id: "wizard.review.content", defaultMessage: "Manifest" },
   text: { id: "wizard.review.text", defaultMessage: "Names and guidelines" },
@@ -77,7 +77,7 @@ const messages = defineMessages({
   publishTitle: { id: "wizard.review.publishTitle", defaultMessage: "Publish" },
   keyFirst: {
     id: "wizard.review.keyFirst",
-    defaultMessage: "Record the declarations and create the project key first.",
+    defaultMessage: "Record the declarations and turn on encryption first.",
   },
   fixFirst: {
     id: "wizard.review.fixFirst",
@@ -85,11 +85,11 @@ const messages = defineMessages({
   },
   waiting: {
     id: "wizard.review.waiting",
-    defaultMessage: "Active once two admins hold the key: invite a second admin in Members.",
+    defaultMessage: "Active once two admins have access: invite a second admin in Members.",
   },
   waitingOpen: {
     id: "wizard.review.waitingOpen",
-    defaultMessage: "Active once the key exists; one admin is enough.",
+    defaultMessage: "Active once encryption is on; one admin is enough.",
   },
   toMembers: { id: "wizard.review.toMembers", defaultMessage: "Go to members" },
   toProcessors: { id: "wizard.review.toProcessors", defaultMessage: "Go to processors" },
@@ -138,7 +138,7 @@ const unregisteredMessage = defineMessage<{ count: number }>({
 
 const publishedMessage = defineMessage<{ version: number }>({
   id: "wizard.review.live",
-  defaultMessage: "Version {version} is live, published and signed.",
+  defaultMessage: "Version {version} is live and published.",
 });
 
 const settingChangeMessage = defineMessage<{ name: string; before: string; after: string }>({

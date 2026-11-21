@@ -16,10 +16,11 @@ import {
 import type { Key } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import type { Me } from "../api/client.ts";
-import { meQuery, signOut } from "../auth/session.ts";
+import { meQuery } from "../auth/session.ts";
 import { keyStatusQuery, lockKeys } from "../crypto/keys.ts";
 import { LOCALE_NAMES, useLocale } from "../i18n/index.ts";
 import { otherLocale, useChooseLocale } from "../i18n/LocaleSwitch.tsx";
+import { useSignOut } from "../keys/SignOut.tsx";
 import { chooseTheme, THEMES, type Theme, useTheme } from "../theme.ts";
 
 const messages = defineMessages({
@@ -90,6 +91,7 @@ export function AccountMenu({
   const chooseLocale = useChooseLocale();
   const nextLocale = otherLocale(locale);
   const theme = useTheme();
+  const { signOut, dialog: signOutDialog } = useSignOut();
 
   const onAction = async (key: Key) => {
     if (key === "language") chooseLocale(nextLocale);
@@ -98,10 +100,7 @@ export function AccountMenu({
     if (key === "passkeys") await navigate({ to: "/account/passkeys" });
     if (key === "security") await navigate({ to: "/account/security" });
     if (key === "lock") await lockKeys(queryClient, "manual");
-    if (key === "sign-out") {
-      await signOut(queryClient);
-      await navigate({ to: "/sign-in" });
-    }
+    if (key === "sign-out") await signOut();
   };
 
   if (!me) return null;
@@ -139,76 +138,79 @@ export function AccountMenu({
     </Button>
   );
   return (
-    <MenuTrigger>
-      {/* Folded, the avatar alone stands for the account: the tooltip names it. */}
-      <Tooltip content={name || me.email} placement="end" isDisabled={!(rail && collapsed)}>
-        {trigger}
-      </Tooltip>
-      <Menu
-        placement={rail ? "top start" : "bottom end"}
-        aria-label={intl.formatMessage(messages.account)}
-        onAction={(key) => void onAction(key)}
-      >
-        {!me.passkeyRequired && (
-          <MenuItem id="profile" data-guide="menu-profile">
-            <IdCard aria-hidden />
-            <FormattedMessage {...messages.profile} />
-          </MenuItem>
-        )}
-        {!me.passkeyRequired && (
-          <MenuItem id="security" data-guide="menu-security">
-            <ShieldCheck aria-hidden />
-            <FormattedMessage {...messages.security} />
-          </MenuItem>
-        )}
-        <MenuItem id="passkeys" data-guide="menu-passkeys">
-          <KeyRound aria-hidden />
-          <FormattedMessage {...messages.passkeys} />
-        </MenuItem>
-        {!me.passkeyRequired && (
-          <MenuItem id="devices" data-guide="menu-devices">
-            <MonitorSmartphone aria-hidden />
-            <FormattedMessage {...messages.devices} />
-          </MenuItem>
-        )}
-        {keyStatus?.unlocked && (
-          <MenuItem id="lock" data-guide="menu-lock">
-            <Lock aria-hidden />
-            <FormattedMessage {...messages.lock} />
-          </MenuItem>
-        )}
-        <MenuItem
-          id="language"
-          data-guide="menu-language"
-          textValue={LOCALE_NAMES[nextLocale]}
-          aria-label={intl.formatMessage(languageMessage, { language: LOCALE_NAMES[nextLocale] })}
+    <>
+      <MenuTrigger>
+        {/* Folded, the avatar alone stands for the account: the tooltip names it. */}
+        <Tooltip content={name || me.email} placement="end" isDisabled={!(rail && collapsed)}>
+          {trigger}
+        </Tooltip>
+        <Menu
+          placement={rail ? "top start" : "bottom end"}
+          aria-label={intl.formatMessage(messages.account)}
+          onAction={(key) => void onAction(key)}
         >
-          <Languages aria-hidden />
-          <span lang={nextLocale}>{LOCALE_NAMES[nextLocale]}</span>
-        </MenuItem>
-        <MenuItem id="sign-out" data-guide="menu-sign-out">
-          <LogOut aria-hidden />
-          <FormattedMessage {...messages.signOut} />
-        </MenuItem>
-        <MenuSection
-          title={intl.formatMessage(messages.theme)}
-          selectionMode="single"
-          disallowEmptySelection
-          selectedKeys={[`theme-${theme}`]}
-          onSelectionChange={(keys) => {
-            const [key] = [...(keys === "all" ? [] : keys)];
-            const next = String(key ?? "").replace(/^theme-/, "");
-            if (THEMES.includes(next as Theme)) chooseTheme(next as Theme);
-          }}
-          data-guide="menu-theme"
-        >
-          {THEMES.map((id) => (
-            <MenuItem key={id} id={`theme-${id}`} textValue={intl.formatMessage(themeNames[id])}>
-              <FormattedMessage {...themeNames[id]} />
+          {!me.passkeyRequired && (
+            <MenuItem id="profile" data-guide="menu-profile">
+              <IdCard aria-hidden />
+              <FormattedMessage {...messages.profile} />
             </MenuItem>
-          ))}
-        </MenuSection>
-      </Menu>
-    </MenuTrigger>
+          )}
+          {!me.passkeyRequired && (
+            <MenuItem id="security" data-guide="menu-security">
+              <ShieldCheck aria-hidden />
+              <FormattedMessage {...messages.security} />
+            </MenuItem>
+          )}
+          <MenuItem id="passkeys" data-guide="menu-passkeys">
+            <KeyRound aria-hidden />
+            <FormattedMessage {...messages.passkeys} />
+          </MenuItem>
+          {!me.passkeyRequired && (
+            <MenuItem id="devices" data-guide="menu-devices">
+              <MonitorSmartphone aria-hidden />
+              <FormattedMessage {...messages.devices} />
+            </MenuItem>
+          )}
+          {keyStatus?.unlocked && (
+            <MenuItem id="lock" data-guide="menu-lock">
+              <Lock aria-hidden />
+              <FormattedMessage {...messages.lock} />
+            </MenuItem>
+          )}
+          <MenuItem
+            id="language"
+            data-guide="menu-language"
+            textValue={LOCALE_NAMES[nextLocale]}
+            aria-label={intl.formatMessage(languageMessage, { language: LOCALE_NAMES[nextLocale] })}
+          >
+            <Languages aria-hidden />
+            <span lang={nextLocale}>{LOCALE_NAMES[nextLocale]}</span>
+          </MenuItem>
+          <MenuItem id="sign-out" data-guide="menu-sign-out">
+            <LogOut aria-hidden />
+            <FormattedMessage {...messages.signOut} />
+          </MenuItem>
+          <MenuSection
+            title={intl.formatMessage(messages.theme)}
+            selectionMode="single"
+            disallowEmptySelection
+            selectedKeys={[`theme-${theme}`]}
+            onSelectionChange={(keys) => {
+              const [key] = [...(keys === "all" ? [] : keys)];
+              const next = String(key ?? "").replace(/^theme-/, "");
+              if (THEMES.includes(next as Theme)) chooseTheme(next as Theme);
+            }}
+            data-guide="menu-theme"
+          >
+            {THEMES.map((id) => (
+              <MenuItem key={id} id={`theme-${id}`} textValue={intl.formatMessage(themeNames[id])}>
+                <FormattedMessage {...themeNames[id]} />
+              </MenuItem>
+            ))}
+          </MenuSection>
+        </Menu>
+      </MenuTrigger>
+      {signOutDialog}
+    </>
   );
 }

@@ -28,7 +28,7 @@ const messages = defineMessages({
   declarationsText: {
     id: "wizard.keys.declarationsText",
     defaultMessage:
-      "Required before the project key. Recorded in the project's audit chain with your account and the time. The server cannot verify anonymization: it sees only ciphertext.",
+      "Required before encryption. Recorded with your account and the time. The server cannot verify anonymization: it sees only encrypted data.",
   },
   anonymization: {
     id: "wizard.keys.anonymization",
@@ -38,18 +38,18 @@ const messages = defineMessages({
   unrecoverable: {
     id: "wizard.keys.unrecoverable",
     defaultMessage:
-      "If every admin of an end-to-end encrypted project loses their keys, nobody can recover the data, not even the operator.",
+      "If every admin of an end-to-end encrypted project loses all their devices, nobody can recover the data, not even the operator.",
   },
   record: { id: "wizard.keys.record", defaultMessage: "Record declarations" },
-  keysTitle: { id: "wizard.keys.keysTitle", defaultMessage: "Project key" },
+  keysTitle: { id: "wizard.keys.keysTitle", defaultMessage: "Encryption" },
   keysText: {
     id: "wizard.keys.keysText",
     defaultMessage:
-      "Your app creates the project's key pair and signs its public key. An end-to-end encrypted project's private key reaches the server only wrapped to each member.",
+      "Your browser turns it on; the server never sees what it needs to read the data.",
   },
-  create: { id: "wizard.keys.create", defaultMessage: "Create the project key" },
-  createE2e: { id: "wizard.keys.createE2e", defaultMessage: "Create an end-to-end key" },
-  createOpen: { id: "wizard.keys.createOpen", defaultMessage: "Create a server-held key" },
+  create: { id: "wizard.keys.create", defaultMessage: "Turn on encryption" },
+  createE2e: { id: "wizard.keys.createE2e", defaultMessage: "Turn on end-to-end encryption" },
+  createOpen: { id: "wizard.keys.createOpen", defaultMessage: "Turn on server encryption" },
   confirmOpenTitle: {
     id: "wizard.keys.confirmOpenTitle",
     defaultMessage: "Server encrypted, for good?",
@@ -57,7 +57,7 @@ const messages = defineMessages({
   confirmOpenText: {
     id: "wizard.keys.confirmOpenText",
     defaultMessage:
-      "The server keeps this project's key, so the operator can read everything in it. Public data only. This cannot be changed once the key exists.",
+      "The server can read everything in this project, and so can the operator. Public data only. This cannot be changed later.",
   },
   cancel: { id: "wizard.keys.cancel", defaultMessage: "Cancel" },
   readers: { id: "wizard.keys.readers", defaultMessage: "Who can read the data?" },
@@ -69,16 +69,15 @@ const messages = defineMessages({
   open: { id: "wizard.keys.open", defaultMessage: "Server encrypted" },
   openText: {
     id: "wizard.keys.openText",
-    defaultMessage:
-      "Public data only: the server holds the key, so the operator can read everything.",
+    defaultMessage: "Public data only: the server can read everything, and so can the operator.",
   },
   forGood: {
     id: "wizard.keys.forGood",
-    defaultMessage: "This cannot be changed once the key exists.",
+    defaultMessage: "This cannot be changed later.",
   },
   isOpen: {
     id: "wizard.keys.isOpen",
-    defaultMessage: "Not end-to-end encrypted: the server holds the key. Public data only.",
+    defaultMessage: "Not end-to-end encrypted: the server can read the data. Public data only.",
   },
   declareFirst: {
     id: "wizard.keys.declareFirst",
@@ -93,7 +92,7 @@ const declaredMessage = defineMessage<{ who: string; when: Date }>({
 
 const keyedMessage = defineMessage({
   id: "wizard.keys.keyed",
-  defaultMessage: "The project key exists.",
+  defaultMessage: "Encryption is on.",
 });
 
 const youMessage = defineMessage({ id: "wizard.keys.you", defaultMessage: "you" });

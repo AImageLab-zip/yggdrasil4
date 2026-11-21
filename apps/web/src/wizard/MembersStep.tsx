@@ -15,24 +15,24 @@ const messages = defineMessages({
     id: "wizard.members.line",
     defaultMessage: "Invite now or after publishing.",
   },
-  topic: { id: "wizard.members.topic", defaultMessage: "Admins and the project key" },
+  topic: { id: "wizard.members.topic", defaultMessage: "Admins" },
   why: {
     id: "wizard.members.why",
     defaultMessage:
-      "A project needs at least two admins. If every admin loses access to their keys, nobody can recover the data, not even the operator. A second admin's app can also share the key with members whose keys were reset.",
+      "A project needs at least two admins. If every admin loses all their devices, nobody can recover the data, not even the operator. A second admin can also let back in members who started over.",
   },
   whyOpen: {
     id: "wizard.members.whyOpen",
     defaultMessage:
-      "The server keeps a copy of this open project's key, so one admin is enough: the key is not lost if an admin loses access. A second admin can still manage members when you cannot.",
+      "The server can always let people back into this open project, so one admin is enough. A second admin can still manage members when you cannot.",
   },
   active: {
     id: "wizard.members.active",
-    defaultMessage: "Two admins hold the project key: the project is active.",
+    defaultMessage: "Two admins have access: the project is active.",
   },
   activeOpen: {
     id: "wizard.members.activeOpen",
-    defaultMessage: "The project key exists: the project is active.",
+    defaultMessage: "Encryption is on: the project is active.",
   },
 });
 

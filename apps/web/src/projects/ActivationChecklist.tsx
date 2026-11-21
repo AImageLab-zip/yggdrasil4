@@ -27,11 +27,11 @@ const messages = defineMessages({
   title: { id: "activation.setupTitle", defaultMessage: "To finish setup" },
   text: {
     id: "activation.text",
-    defaultMessage: "Active once two admins hold the key.",
+    defaultMessage: "Active once two admins have access.",
   },
   textOpen: {
     id: "activation.textOpen",
-    defaultMessage: "Active once the key exists. One admin is enough.",
+    defaultMessage: "Active once encryption is on. One admin is enough.",
   },
   textActive: {
     id: "activation.textActive",
@@ -41,9 +41,9 @@ const messages = defineMessages({
   manifestTodo: { id: "activation.manifestTodo", defaultMessage: "Review and publish" },
   site: { id: "activation.site", defaultMessage: "At least one site" },
   siteTodo: { id: "activation.siteTodo", defaultMessage: "Add a site" },
-  keys: { id: "activation.keys", defaultMessage: "Project key created" },
-  keysTodo: { id: "activation.keysTodo", defaultMessage: "Create the project key" },
-  admin: { id: "activation.admin", defaultMessage: "A second admin holds the key" },
+  keys: { id: "activation.keys", defaultMessage: "Encryption turned on" },
+  keysTodo: { id: "activation.keysTodo", defaultMessage: "Turn on encryption" },
+  admin: { id: "activation.admin", defaultMessage: "A second admin has access" },
   adminTodo: { id: "activation.adminTodo", defaultMessage: "Invite a second admin" },
   done: { id: "activation.done", defaultMessage: "Done" },
   todo: { id: "activation.todo", defaultMessage: "To do" },

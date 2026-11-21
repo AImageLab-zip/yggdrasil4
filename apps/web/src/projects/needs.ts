@@ -12,7 +12,7 @@ import { useMemo } from "react";
 import { api, type Schemas, unwrap } from "../api/client.ts";
 import type { Project } from "./data.ts";
 import { needsSetup } from "./home.ts";
-import { keyReviewQuery } from "./members.ts";
+import { keyReviewQuery, memberName } from "./members.ts";
 
 type AnnotationRow = Schemas["AnnotationOut"];
 type TaskProgress = Schemas["TaskProgress"];
@@ -28,6 +28,8 @@ export interface Need {
   readonly count: number;
   /** A release's expiry (the soonest of the project's). */
   readonly expires?: string | null;
+  /** Keys: the one person to confirm, by name (or email), when only one waits. */
+  readonly name?: string;
   /** The workspace item to open (consensus: the first waiting target; drafts: the first draft's). */
   readonly item?: string;
 }
@@ -257,10 +259,12 @@ export function useNeeds(projects: readonly Project[]): { needs: Need[]; loading
   const needs: Need[] = [];
   for (const { row, project } of rows) {
     if (row.awaitingKey != null) {
-      const count = waitingMembers.filter(
+      const confirm = waitingMembers.filter(
         (entry, i) => entry.project === project && reviewQueries[i]?.data?.kind === "confirm",
-      ).length;
-      needs.push({ kind: "keys", project, count });
+      );
+      const only = confirm.length === 1 ? confirm[0]?.member : undefined;
+      const name = only && (memberName(only) ?? only.email);
+      needs.push({ kind: "keys", project, count: confirm.length, ...(name && { name }) });
     }
     if (row.failedJobs != null) needs.push({ kind: "jobs", project, count: row.failedJobs });
     if (row.consensus != null) {

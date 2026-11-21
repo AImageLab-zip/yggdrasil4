@@ -4,7 +4,7 @@
  * who must register a passkey first sees that tab alone.
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, type LinkProps, Outlet, useNavigate } from "@tanstack/react-router";
+import { Link, type LinkProps, Outlet } from "@tanstack/react-router";
 import { Button } from "@yggdrasil/ui";
 import {
   IdCard,
@@ -16,9 +16,10 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { defineMessages, FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
-import { meQuery, signOut } from "../auth/session.ts";
+import { meQuery } from "../auth/session.ts";
 import { keyStatusQuery, lockKeys } from "../crypto/keys.ts";
 import { useAutoUnlock } from "../keys/autoUnlock.ts";
+import { useSignOut } from "../keys/SignOut.tsx";
 import { displayName } from "../shell/AccountMenu.tsx";
 
 const messages = defineMessages({
@@ -67,20 +68,16 @@ const tabClasses =
 
 export function AccountLayout() {
   const intl = useIntl();
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { data: me } = useQuery(meQuery);
   const { data: keyStatus } = useQuery(keyStatusQuery);
   // Profile, Passkeys and Devices sit outside the key gate: unlock with this browser's key here
   // too, so a reload on them does not leave a trusted browser locked.
   useAutoUnlock();
+  const { signOut, dialog: signOutDialog } = useSignOut();
   if (!me) return null;
   const name = displayName(me);
   const tabs = me.passkeyRequired ? TABS.filter((tab) => tab.restricted) : TABS;
-  const leave = async () => {
-    await signOut(queryClient);
-    await navigate({ to: "/sign-in" });
-  };
   return (
     // The actions follow the section tabs in the DOM (keyboard order: navigation before Sign
     // out) and sit at the header's end on screen.
@@ -112,7 +109,7 @@ export function AccountLayout() {
             <FormattedMessage {...messages.lock} />
           </Button>
         )}
-        <Button onPress={() => void leave()} data-guide="account-sign-out">
+        <Button onPress={() => void signOut()} data-guide="account-sign-out">
           <LogOut aria-hidden />
           <FormattedMessage {...messages.signOut} />
         </Button>
@@ -120,6 +117,7 @@ export function AccountLayout() {
       <div className="col-span-2 row-start-3 min-h-0">
         <Outlet />
       </div>
+      {signOutDialog}
     </div>
   );
 }

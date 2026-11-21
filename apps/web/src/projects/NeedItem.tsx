@@ -7,10 +7,10 @@ import { buttonClasses, cn } from "@yggdrasil/ui";
 import {
   Download,
   FilePen,
-  KeyRound,
   type LucideIcon,
   Scale,
   Settings2,
+  ShieldCheck,
   TriangleAlert,
 } from "lucide-react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
@@ -19,15 +19,20 @@ import { type Need, type NeedKind, weekAgo } from "./needs.ts";
 const messages = defineMessages({
   needSetup: { id: "projects.need.setup", defaultMessage: "Setup unfinished" },
   actionReview: { id: "projects.need.review", defaultMessage: "Review" },
+  actionConfirm: { id: "projects.need.confirm", defaultMessage: "Confirm" },
   actionOpen: { id: "projects.need.open", defaultMessage: "Open" },
   actionReleases: { id: "projects.need.releases", defaultMessage: "Open releases" },
   actionContinue: { id: "projects.need.continue", defaultMessage: "Continue" },
 });
 
 const needKeys = defineMessage<{ count: number }>({
-  id: "projects.need.keys",
-  defaultMessage:
-    "{count, plural, one {# person waits for access} other {# people wait for access}}",
+  id: "projects.need.confirmPeople",
+  defaultMessage: "Confirm it's really them: {count, number} people",
+});
+
+const needKey = defineMessage<{ name: string }>({
+  id: "projects.need.confirmPerson",
+  defaultMessage: "Confirm it's really {name}",
 });
 
 const needJobs = defineMessage<{ count: number }>({
@@ -62,7 +67,7 @@ const expires = defineMessage<{ date: Date }>({
 });
 
 const NEED_ICONS: Record<NeedKind, LucideIcon> = {
-  keys: KeyRound,
+  keys: ShieldCheck,
   jobs: TriangleAlert,
   consensus: Scale,
   release: Download,
@@ -82,7 +87,7 @@ function NeedAction({ need }: { need: Need }) {
     case "keys":
       return (
         <Link to="/projects/$projectId/people" params={{ projectId }} className={linkClasses}>
-          <FormattedMessage {...messages.actionReview} />
+          <FormattedMessage {...messages.actionConfirm} />
         </Link>
       );
     case "jobs":
@@ -147,7 +152,10 @@ export function NeedItem({ need, inProject = false }: { need: Need; inProject?: 
   const Icon = NEED_ICONS[need.kind];
   const values = { count: need.count };
   const text = {
-    keys: () => intl.formatMessage(needKeys, values),
+    keys: () =>
+      need.name
+        ? intl.formatMessage(needKey, { name: need.name })
+        : intl.formatMessage(needKeys, values),
     jobs: () => intl.formatMessage(needJobs, values),
     consensus: () => intl.formatMessage(needConsensus, values),
     release: () => intl.formatMessage(needRelease, values),

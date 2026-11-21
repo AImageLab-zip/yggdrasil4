@@ -47,7 +47,7 @@ const messages = defineMessages({
   },
   passkeySessionRequired: {
     id: "errors.passkeySessionRequired",
-    defaultMessage: "Sign in with an unlocking passkey to delete passkeys.",
+    defaultMessage: "Sign in with a passkey that opens your data to delete passkeys.",
   },
   passkeyUnavailable: {
     id: "errors.passkeyUnavailable",
@@ -63,15 +63,15 @@ const messages = defineMessages({
   },
   keysLocked: {
     id: "errors.keysLocked",
-    defaultMessage: "Keys locked. Unlock and retry.",
+    defaultMessage: "Locked. Unlock and try again.",
   },
   passkeyCannotUnlock: {
     id: "errors.passkeyCannotUnlock",
-    defaultMessage: "This passkey can't unlock your keys.",
+    defaultMessage: "This passkey can't open your data.",
   },
   logAlert: {
     id: "errors.logAlert",
-    defaultMessage: "Project history failed verification. Keys blocked here.",
+    defaultMessage: "Something looks wrong with this project. Ask an admin to call you.",
   },
   verification: {
     id: "errors.verification",
@@ -80,15 +80,15 @@ const messages = defineMessages({
   epochBehind: {
     id: "errors.epochBehind",
     defaultMessage:
-      "The project key changed; waiting for the update. Work stays on this device until then.",
+      "Access to this project is being updated. Work stays on this device until then.",
   },
   rotationPending: {
     id: "errors.rotationPending",
-    defaultMessage: "Key rotation pending: nothing new is encrypted. Tell an admin.",
+    defaultMessage: "An access change is pending: nothing new can be added. Tell an admin.",
   },
   noEpochKey: {
     id: "errors.noEpochKey",
-    defaultMessage: "No project key for this data yet.",
+    defaultMessage: "You can't open this data yet.",
   },
   confirmationMismatch: {
     id: "errors.confirmationMismatch",
@@ -154,7 +154,7 @@ const messages = defineMessages({
   },
   keysChanged: {
     id: "errors.keysChanged",
-    defaultMessage: "Keys changed elsewhere. Try again.",
+    defaultMessage: "Changed on another device. Try again.",
   },
   emailInvalid: { id: "errors.emailInvalid", defaultMessage: "Not an email address." },
   network: {

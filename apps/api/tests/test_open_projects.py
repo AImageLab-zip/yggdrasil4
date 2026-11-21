@@ -403,9 +403,10 @@ async def test_the_admins_hear_of_a_key_only_they_can_share(
     admin = await invited(ring, sign_in, role="admin")
     await due_key_waiting_emails(sessionmaker)
     [sent] = await mail_to(admin_email)
-    assert sent["Subject"].startswith(f"{admin.email} is waiting for the key of ")
+    assert sent["Subject"].startswith(f"{admin.email} is waiting to join ")
     assert (
-        "unlock your keys" in sent["Text"] and f"/projects/{ring.setup.id}/members" in sent["Text"]
+        "lets them in at once" in sent["Text"]
+        and f"/projects/{ring.setup.id}/members" in sent["Text"]
     )
 
     # End-to-end encrypted: every invitee waits for an admin; starting over asks for a safety code.
@@ -417,7 +418,7 @@ async def test_the_admins_hear_of_a_key_only_they_can_share(
     member = await invited(e2e, sign_in)
     await due_key_waiting_emails(sessionmaker)
     [sent] = await mail_to(e2e_admin)
-    assert sent["Subject"].startswith(f"{member.email} is waiting for the key of ")
+    assert sent["Subject"].startswith(f"{member.email} is waiting to join ")
     admitted = await e2e.admit(member)
     assert admitted.status_code == 200, admitted.text
     keys = (await member.http.get("/v1/me/keys")).json()
@@ -435,4 +436,4 @@ async def test_the_admins_hear_of_a_key_only_they_can_share(
     assert response.status_code == 200, response.text
     await due_key_waiting_emails(sessionmaker)
     [sent] = await mail_to(e2e_admin)
-    assert "has new keys" in sent["Text"] and "safety code" in sent["Text"]
+    assert "signs in differently" in sent["Text"] and "compare the numbers" in sent["Text"]
