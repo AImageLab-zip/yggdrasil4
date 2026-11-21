@@ -64,8 +64,8 @@ test("the first sign-in needs only the email code; a reload unlocks with the dev
 
   await page.goto("/");
   await expect(projects(page)).toBeVisible();
-  // Home asks for a second way in while there is one.
-  await expect(page.locator('[data-guide="needs-second-way"]')).toBeVisible();
+  // Home's "Needs you" never lists the second way in: Account → Security keeps it.
+  await expect(page.locator('[data-guide="needs-second-way"]')).toHaveCount(0);
   await page.reload();
   await expect(projects(page)).toBeVisible();
   await expect(unlockScreen(page)).not.toBeVisible();

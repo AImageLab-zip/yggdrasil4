@@ -2847,8 +2847,6 @@
   "projects.need.release": "{count, plural, one {Rilascio pronto} other {# rilasci pronti}}",
   "projects.need.releases": "Apri i rilasci",
   "projects.need.review": "Rivedi",
-  "projects.need.secondWay": "Aggiungi un secondo modo per accedere",
-  "projects.need.secondWayAction": "Aggiungi una passkey",
   "projects.need.setup": "Non ancora impostato",
   "projects.needsYou": "Da fare",
   "projects.noMatchQuery": "Nessun progetto corrisponde a “{query}”",

@@ -2847,8 +2847,6 @@
   "projects.need.release": "{count, plural, one {Release ready} other {# releases ready}}",
   "projects.need.releases": "Open releases",
   "projects.need.review": "Review",
-  "projects.need.secondWay": "Add a second way to sign in",
-  "projects.need.secondWayAction": "Add a passkey",
   "projects.need.setup": "Not set up yet",
   "projects.needsYou": "Needs you",
   "projects.noMatchQuery": "No project matches “{query}”",
