@@ -1058,12 +1058,10 @@ test("guides: first-run offers, the project's role, and the workspace tour in th
   await expect(offer).toBeVisible();
   await expectNoViolations(page);
   await offer.getByRole("button", { name: "Take the tour" }).click();
-  await expect(guidePopover(page)).toContainText("The projects you are a member of.");
+  // Ada has work waiting, so the tour starts on Needs you (one request, loaded before the offer).
+  await expect(guidePopover(page)).toContainText("What waits for you across your projects");
   await expect(page.getByRole("dialog", { name: "Guide" })).toBeVisible();
-  await expect(page.locator(".driver-active-element")).toHaveAttribute(
-    "data-guide",
-    "project-list",
-  );
+  await expect(page.locator(".driver-active-element")).toHaveAttribute("data-guide", "needs-you");
   await expectNoViolations(page);
   await page.keyboard.press("Escape");
   await expect(guidePopover(page)).toHaveCount(0);
