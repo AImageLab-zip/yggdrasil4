@@ -10716,6 +10716,31 @@
         "title": "Payload",
         "type": "object"
       },
+      "PendingAdmissions": {
+        "additionalProperties": false,
+        "description": "The people who wait for the project key in one project the caller manages.",
+        "properties": {
+          "members": {
+            "description": "Waiting members whose keys are set, by user ID, at most `WAITING_PER_PROJECT`.",
+            "items": {
+              "$ref": "#/components/schemas/MemberOut"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "projectId": {
+            "format": "uuid",
+            "title": "Projectid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectId",
+          "members"
+        ],
+        "title": "PendingAdmissions",
+        "type": "object"
+      },
       "PendingMembership": {
         "additionalProperties": false,
         "description": "A project the caller was invited to and cannot open yet.",
@@ -20998,6 +21023,52 @@
           }
         },
         "summary": "Get Me",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/v1/me/admissions": {
+      "get": {
+        "description": "Projects with a key in which the caller may manage members (`members.manage` and\n`usage.read`, in a status that allows it), each with the people waiting for the project\nkey. Projects where nobody waits are left out.",
+        "operationId": "me_list_admissions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PendingAdmissions"
+                  },
+                  "title": "Response Me List Admissions",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "List Admissions",
         "tags": [
           "me"
         ]

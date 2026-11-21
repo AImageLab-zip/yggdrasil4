@@ -185,6 +185,8 @@ GATES: dict[str, GateSpec] = {
     "me_get_me": Gate.SIGNED_IN,
     # Home's "Needs you" across the caller's own memberships, each figure by role.
     "me_list_needs": Gate.USER,
+    # Who waits for the project key where the caller manages members (filtered inside).
+    "me_list_admissions": Gate.USER,
     "me_list_passkeys": Gate.SIGNED_IN,
     "me_start_passkey_registration": Gate.SIGNED_IN,
     "me_register_passkey": Gate.SIGNED_IN,

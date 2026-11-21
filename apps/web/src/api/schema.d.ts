@@ -1261,6 +1261,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/admissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Admissions
+         * @description Projects with a key in which the caller may manage members (`members.manage` and
+         *     `usage.read`, in a status that allows it), each with the people waiting for the project
+         *     key. Projects where nobody waits are left out.
+         */
+        get: operations["me_list_admissions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/device-approvals": {
         parameters: {
             query?: never;
@@ -9850,6 +9872,22 @@ export interface components {
             statementHash?: string | null;
         };
         /**
+         * PendingAdmissions
+         * @description The people who wait for the project key in one project the caller manages.
+         */
+        PendingAdmissions: {
+            /**
+             * Members
+             * @description Waiting members whose keys are set, by user ID, at most `WAITING_PER_PROJECT`.
+             */
+            members: components["schemas"]["MemberOut"][];
+            /**
+             * Projectid
+             * Format: uuid
+             */
+            projectId: string;
+        };
+        /**
          * PendingMembership
          * @description A project the caller was invited to and cannot open yet.
          */
@@ -15638,6 +15676,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Me"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    me_list_admissions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PendingAdmissions"][];
                 };
             };
             /** @description Client error */
