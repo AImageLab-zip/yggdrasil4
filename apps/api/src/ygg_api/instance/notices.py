@@ -240,6 +240,8 @@ class ConsoleSettings(ApiModel):
     """Emailed when a verified project request arrives."""
     request_digest: bool
     """Those emails come as one daily digest instead of one per request."""
+    feedback_notices: bool
+    """Emailed when someone sends feedback."""
     unread_requests: int
     """Pending requests that arrived after this superadmin last opened the inbox."""
     open_requests: int
@@ -254,14 +256,19 @@ class ConsoleSettingsChange(ApiModel):
     """Turn the emails about new project requests on or off for this account."""
     request_digest: bool | None = None
     """One daily digest instead of one email per request."""
+    feedback_notices: bool | None = None
+    """Turn the emails about new feedback on or off for this account."""
 
 
 async def _settings(db: AsyncSession, user_id: uuid.UUID, settings: Settings) -> ConsoleSettings:
-    notices, digest, seen = (
+    notices, digest, feedback, seen = (
         await db.execute(
-            select(User.request_notices, User.request_digest, User.requests_seen_at).where(
-                User.id == user_id
-            )
+            select(
+                User.request_notices,
+                User.request_digest,
+                User.feedback_notices,
+                User.requests_seen_at,
+            ).where(User.id == user_id)
         )
     ).one()
     unread = select(func.count()).where(ProjectRequest.status == RequestStatus.PENDING)
@@ -273,6 +280,7 @@ async def _settings(db: AsyncSession, user_id: uuid.UUID, settings: Settings) ->
     return ConsoleSettings(
         request_notices=notices,
         request_digest=digest,
+        feedback_notices=feedback,
         unread_requests=await db.scalar(unread) or 0,
         open_requests=await db.scalar(waiting) or 0,
         request_reply_to=settings.project_requests_reply_to,
@@ -296,6 +304,12 @@ async def change_console_settings(
     if body.request_notices is not None:
         await db.execute(
             update(User).where(User.id == auth.user.id).values(request_notices=body.request_notices)
+        )
+    if body.feedback_notices is not None:
+        await db.execute(
+            update(User)
+            .where(User.id == auth.user.id)
+            .values(feedback_notices=body.feedback_notices)
         )
     if body.request_digest is not None:
         # The first digest lists what arrives from now on.

@@ -636,6 +636,12 @@ export async function setRequestNotices(queryClient: QueryClient, on: boolean): 
   queryClient.setQueryData(consoleSettingsQuery.queryKey, settings);
 }
 
+/** Turns this superadmin's emails about new feedback on or off. */
+export async function setFeedbackNotices(queryClient: QueryClient, on: boolean): Promise<void> {
+  const settings = unwrap(await api.PATCH("/v1/admin/me", { body: { feedbackNotices: on } }));
+  queryClient.setQueryData(consoleSettingsQuery.queryKey, settings);
+}
+
 /** One daily digest of new requests instead of one email each. */
 export async function setRequestDigest(queryClient: QueryClient, on: boolean): Promise<void> {
   const settings = unwrap(await api.PATCH("/v1/admin/me", { body: { requestDigest: on } }));

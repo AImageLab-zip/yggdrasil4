@@ -118,6 +118,8 @@ class User(IdMixin, TimestampMixin, Base):
     """Email this superadmin one daily digest of new requests instead of one email each."""
     request_digest_at: Mapped[datetime | None] = _ts(nullable=True)
     """When this superadmin's last digest was sent: it lists the requests that arrived since."""
+    feedback_notices: Mapped[bool] = mapped_column(server_default=true(), default=True)
+    """Email this superadmin when someone sends feedback."""
 
     maintenance_dismissed: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
     """The maintenance window whose banner this account dismissed, on any device (spec §4)."""

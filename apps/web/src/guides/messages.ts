@@ -327,6 +327,10 @@ const pageTours = defineMessages({
     id: "guide.console.feedback.filter",
     defaultMessage: "Open items by default; close one once it is handled.",
   },
+  "guide.console.feedback.notices": {
+    id: "guide.console.feedback.notices",
+    defaultMessage: "Emails about new feedback, for your account only.",
+  },
   "guide.console.feedback.github": {
     id: "guide.console.feedback.github",
     defaultMessage:

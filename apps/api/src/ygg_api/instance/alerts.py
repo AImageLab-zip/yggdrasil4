@@ -3,8 +3,10 @@
 The request queues one job, ``instance.alert_superadmins``, in its own transaction; the job
 queues one email per active superadmin, and each email job checks again, when it sends, that its
 recipient is still an active superadmin and that what it is about still exists. Unlike request
-notices there is no opt-out: a new operator concerns every operator, and feedback is the
-console's own inbox.
+notices, a new operator concerns every operator: that email has no opt-out. A superadmin may
+turn off the feedback email for their own account (``users.feedback_notices``, on by default,
+changed on the console's Feedback page), checked both when the emails are queued and when one is
+sent.
 
 They carry plaintext instance metadata only (spec §4): an account's email, the feedback's kind
 and the start of its text, and link to the console.
@@ -47,7 +49,8 @@ TEXTS = catalog(
             "feedback.subject": "New feedback: {kind}",
             "feedback.body": "{who} sent feedback ({kind}):",
             "feedback.button": "Open the feedback",
-            "feedback.why": "You get this email as a superadmin of this instance.",
+            "feedback.why": "You get this email as a superadmin of this instance. Turn it off on "
+            "the console's Feedback page.",
             "kind.idea": "idea",
             "kind.problem": "problem",
             "kind.question": "question",
@@ -63,7 +66,8 @@ TEXTS = catalog(
             "feedback.subject": "Nuovo feedback: {kind}",
             "feedback.body": "{who} ha inviato un feedback ({kind}):",
             "feedback.button": "Apri il feedback",
-            "feedback.why": "Ricevi questa email come superamministratore di questa istanza.",
+            "feedback.why": "Ricevi questa email come superamministratore di questa istanza. "
+            "Disattivala nella pagina Feedback della console.",
             "kind.idea": "idea",
             "kind.problem": "problema",
             "kind.question": "domanda",
@@ -91,6 +95,11 @@ def _active_superadmin(user_id: uuid.UUID) -> list[ColumnElement[bool]]:
     return [User.id == user_id, User.is_superadmin.is_(True), User.status == UserStatus.ACTIVE]
 
 
+def _wants(kind: str) -> list[ColumnElement[bool]]:
+    """The recipient's own opt-out, for the kinds that have one."""
+    return [User.feedback_notices.is_(True)] if kind == "feedback" else []
+
+
 @jobs.app.task(name=ALERT_TASK, retry=procrastinate.RetryStrategy(max_attempts=4, wait=15))
 async def alert_superadmins(kind: str, object_id: str, actor_id: str | None = None) -> None:
     """Queue one email per active superadmin."""
@@ -98,7 +107,7 @@ async def alert_superadmins(kind: str, object_id: str, actor_id: str | None = No
         recipients = list(
             await db.scalars(
                 select(User.id).where(
-                    User.is_superadmin.is_(True), User.status == UserStatus.ACTIVE
+                    User.is_superadmin.is_(True), User.status == UserStatus.ACTIVE, *_wants(kind)
                 )
             )
         )
@@ -125,11 +134,15 @@ async def send_superadmin_alert(
     async with jobs.session() as db:
         found = (
             await db.execute(
-                select(User.email, User.locale).where(*_active_superadmin(uuid.UUID(user_id)))
+                select(User.email, User.locale).where(
+                    *_active_superadmin(uuid.UUID(user_id)), *_wants(kind)
+                )
             )
         ).one_or_none()
         if found is None:
-            logger.info("Superadmin alert dropped: the recipient is no longer a superadmin")
+            logger.info(
+                "Superadmin alert dropped: the recipient is no longer a superadmin or opted out"
+            )
             return
         to, chosen = found
         locale = pick(chosen, settings.default_locale)

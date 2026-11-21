@@ -64,6 +64,7 @@ async def test_a_new_request_emails_each_superadmin_once_and_counts_as_unread(
     assert before == {
         "requestNotices": True,
         "requestDigest": False,
+        "feedbackNotices": True,
         "unreadRequests": 0,
         "openRequests": 0,
         "requestReplyTo": get_settings().project_requests_reply_to,
