@@ -155,7 +155,12 @@ export function SnapshotsList({
           <FormattedMessage {...messages.loading} />
         </p>
       ) : (
-        <ul className="-me-2 flex min-h-0 flex-col gap-2 overflow-y-auto pe-2">
+        <ul
+          className="-me-2 flex min-h-0 flex-col gap-2 overflow-y-auto pe-2 outline-none focus-visible:focus-ring"
+          aria-label={intl.formatMessage(messages.title)}
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: the list scrolls, so it scrolls by keyboard too
+          tabIndex={0}
+        >
           {rows.length === 0 && (
             <li>
               <EmptyState

@@ -2580,7 +2580,6 @@
   "processorsPage.help": "Programs that read the data and write proposals, and their jobs.",
   "processorsPage.jobs": "Jobs",
   "processorsPage.loading": "Loading the project…",
-  "processorsPage.notFound": "Project not found or no access.",
   "processorsPage.pipeline": "Pipeline",
   "processorsPage.title": "Processors",
   "processorsPage.views": "Processor views",

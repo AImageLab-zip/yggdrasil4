@@ -482,8 +482,10 @@ export function ExportsList({
         />
       ) : (
         <ul
-          className="-mx-4 flex min-h-0 flex-col overflow-y-auto border-t border-line"
+          className="-mx-4 flex min-h-0 flex-col overflow-y-auto border-t border-line outline-none focus-visible:focus-ring"
           aria-label={intl.formatMessage(messages.title)}
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: the list scrolls, so it scrolls by keyboard too
+          tabIndex={0}
         >
           {rows.map((row) => {
             const unfinished = UNFINISHED.has(row.status);

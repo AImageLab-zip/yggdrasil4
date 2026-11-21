@@ -2579,7 +2579,6 @@
   "processorsPage.help": "Programmi che leggono i dati e scrivono proposte, con le loro elaborazioni.",
   "processorsPage.jobs": "Elaborazioni",
   "processorsPage.loading": "Caricamento del progetto…",
-  "processorsPage.notFound": "Progetto non trovato o accesso negato.",
   "processorsPage.pipeline": "Flusso",
   "processorsPage.title": "Processori",
   "processorsPage.views": "Viste dei processori",

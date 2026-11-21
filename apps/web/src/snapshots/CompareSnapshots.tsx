@@ -205,12 +205,15 @@ export function CompareSnapshots({
   return (
     <section
       className={cn(
-        "flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto rounded-panel border border-line bg-surface p-4",
+        "flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto rounded-panel border border-line bg-surface p-4 outline-none focus-visible:focus-ring",
         className,
       )}
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: the panel scrolls, so it scrolls by keyboard too
+      tabIndex={0}
+      aria-labelledby="snapshots-compare-title"
       data-guide="snapshots-compare"
     >
-      <h2 className="text-sm font-semibold">
+      <h2 id="snapshots-compare-title" className="text-sm font-semibold">
         <FormattedMessage {...messages.title} />
       </h2>
       {before === undefined || after === undefined ? (
