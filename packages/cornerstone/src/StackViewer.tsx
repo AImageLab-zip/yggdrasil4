@@ -42,6 +42,7 @@ import { AssistOverlay } from "./AssistOverlay.tsx";
 import { Calibration } from "./Calibration.tsx";
 import { applyCamera, type ShownCamera, shownCamera } from "./camera.ts";
 import { followSize, renderingEngine, startCornerstone } from "./engine.ts";
+import { causeMessages, type FailureCause, failureCause } from "./failure.ts";
 import { dicomVolume } from "./geometry.ts";
 import { ImageLabelmapOverlay, type PixelSampler } from "./LabelmapOverlay.tsx";
 import { FrameLoadError, imageIdOf, registerSource, releaseAsset, videoTrackOf } from "./loader.ts";
@@ -229,6 +230,7 @@ function StackView({
   const [tool, setTool] = useState<Tool>("window-level");
   /** An image other than the first one shown failed to load or decode. */
   const [loadFailed, setLoadFailed] = useState(false);
+  const [loadCause, setLoadCause] = useState<FailureCause | undefined>();
   const [shapeView, setShapeView] = useState<ShapeView | null>(null);
   const [sampler, setSampler] = useState<PixelSampler | null>(null);
   const drafts = useMemo(() => new Drafts(), []);
@@ -557,7 +559,10 @@ function StackView({
         joined?.navigate(planes?.[index]?.centre ?? null, stackFraction(index, imageIds.length));
       });
       listen(eventTarget, Enums.Events.IMAGE_LOAD_ERROR, ((event: CustomEvent) => {
-        if (imageIds.includes(event.detail?.imageId)) setLoadFailed(true);
+        if (imageIds.includes(event.detail?.imageId)) {
+          setLoadFailed(true);
+          setLoadCause(failureCause(event.detail?.error));
+        }
       }) as EventListener);
 
       // The image the workspace asks for (the address' `asset`) comes first, so the first image
@@ -1172,7 +1177,8 @@ function StackView({
           className="absolute inset-x-0 top-0 bg-surface px-3 py-1 text-sm text-warn-fg"
           data-guide="stack-load-failed"
         >
-          {intl.formatMessage(overlay.count === 1 ? messages.failedOne : messages.someFailed)}{" "}
+          {intl.formatMessage(overlay.count === 1 ? messages.failedOne : messages.someFailed)}
+          {loadCause && ` ${intl.formatMessage(causeMessages[loadCause])}`}{" "}
           <Button variant="ghost" className="ms-2" onPress={onRetry}>
             {intl.formatMessage(messages.retry)}
           </Button>

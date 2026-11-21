@@ -67,6 +67,7 @@ import { defineMessage, defineMessages, type IntlShape, useIntl } from "react-in
 import { AssistOverlay } from "./AssistOverlay.tsx";
 import { applyCamera, type ShownCamera, shownCamera } from "./camera.ts";
 import { followSize, renderingEngine, startCornerstone } from "./engine.ts";
+import { causeMessages, type FailureCause, failureCause } from "./failure.ts";
 import {
   add,
   cross,
@@ -266,7 +267,12 @@ interface Overlay {
 type Status =
   | { kind: "loading" }
   | { kind: "ready"; modality?: string; hounsfield: boolean }
-  | { kind: "error"; message: "failed" | "unsupported" | "sheared" };
+  | {
+      kind: "error";
+      message: "failed" | "unsupported" | "sheared";
+      /** Why a failed load failed, when the error says (`failureCause`). */
+      cause?: FailureCause | undefined;
+    };
 
 /** One viewer's Cornerstone state, while it is open. */
 interface Session {
@@ -584,6 +590,7 @@ function VolumeViews({
   armed.current = annotationTool !== null;
   const [plane, setPlane] = useState<Plane>("axial");
   const [loadFailed, setLoadFailed] = useState(false);
+  const [loadCause, setLoadCause] = useState<FailureCause | undefined>();
   const [slab, setSlab] = useState<Slab | null>(null);
   /** Every slice is in; DICOM slices keep streaming in after the views appear. */
   const [complete, setComplete] = useState(false);
@@ -616,6 +623,7 @@ function VolumeViews({
     setStatus({ kind: "loading" });
     setComplete(false);
     setLoadFailed(false);
+    setLoadCause(undefined);
     const id = ++viewers;
     const toolGroupId = `ygg-volume-${id}-tools`;
     const syncId = `ygg-volume-${id}-voi`;
@@ -916,7 +924,10 @@ function VolumeViews({
       }
       listen(eventTarget, Enums.Events.IMAGE_LOAD_ERROR, ((event: CustomEvent) => {
         const imageId = String(event.detail?.imageId ?? "");
-        if (assets.some(({ id }) => imageId.startsWith(`ygg:${id}`))) setLoadFailed(true);
+        if (assets.some(({ id }) => imageId.startsWith(`ygg:${id}`))) {
+          setLoadFailed(true);
+          setLoadCause(failureCause(event.detail?.error));
+        }
       }) as EventListener);
 
       const main = keys[0] === undefined ? undefined : viewports.get(keys[0]);
@@ -991,6 +1002,7 @@ function VolumeViews({
       setStatus({
         kind: "error",
         message: errorOf(error instanceof VolumeLoadError ? error.code : undefined),
+        cause: failureCause(error),
       });
     });
 
@@ -1541,7 +1553,8 @@ function VolumeViews({
           className="absolute inset-x-0 top-0 bg-surface px-3 py-1 text-sm text-warn-fg"
           data-guide="volume-load-failed"
         >
-          {intl.formatMessage(messages.someFailed)}{" "}
+          {intl.formatMessage(messages.someFailed)}
+          {loadCause && ` ${intl.formatMessage(causeMessages[loadCause])}`}{" "}
           <Button variant="ghost" className="ms-2" onPress={onRetry}>
             {intl.formatMessage(messages.retry)}
           </Button>
@@ -1569,7 +1582,14 @@ function VolumeViews({
             action: <Button onPress={onRetry}>{intl.formatMessage(messages.retry)}</Button>,
           })}
         >
-          {intl.formatMessage(messages[status.message])}
+          {[
+            intl.formatMessage(messages[status.message]),
+            status.message === "failed" && status.cause
+              ? intl.formatMessage(causeMessages[status.cause])
+              : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
         </Note>
       )}
     </div>
