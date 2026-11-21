@@ -1,5 +1,5 @@
 /**
- * What this browser verified about a project, on the page: its key-change history, the reset of
+ * What this browser verified about a project, on the page: the reset of
  * a log alert after comparing a safety code with an admin (specs/ygg1 §15), and forgetting a
  * project that answers 404. The crypto worker holds the trust store; these only ask it.
  */
@@ -20,13 +20,6 @@ export const adminsQuery = (projectId: string) =>
           params: { path: { project_id: projectId } },
         }),
       ),
-  });
-
-/** The key changes this browser replayed for the project, and its trust resets. */
-export const keyHistoryQuery = (projectId: string) =>
-  queryOptions({
-    queryKey: [...KEYED, projectId, "history"],
-    queryFn: () => keyWorker().keyHistory(projectId),
   });
 
 /**

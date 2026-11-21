@@ -160,12 +160,12 @@ test("a shell becomes an active project with a signed first manifest", async ({ 
   const published = await page.request.get(`/v1/projects/${project.id}/manifests/1`);
   expect(((await published.json()) as { manifest: string }).manifest).toBe(expected);
 
-  // The declarations are in the audit chain (the rail's Key changes).
-  await page.locator('[data-guide="project-key-changes"]').click();
-  const events = page.getByRole("table", { name: "Key changes, newest first" });
-  await expect(
-    events.getByRole("row").filter({ hasText: "You started the project" }),
-  ).toContainText("You");
+  // The declarations are in the audit chain: the API's, never shown to the admin.
+  const audit = (await (await page.request.get(`/v1/projects/${project.id}/audit`)).json()) as {
+    action: string;
+  }[];
+  expect(audit.some((event) => event.action === "project.declare")).toBe(true);
+  await expect(page.locator('[data-guide="project-key-changes"]')).toHaveCount(0);
 });
 
 test("a project made open before its key is open for good, and says so", async ({ browser }) => {
@@ -546,7 +546,7 @@ test("a shell shows its setup and members only; other pages say to finish setup 
   for (const anchor of ["export", "snapshots", "workspace", "upload", "processors"]) {
     await expect(page.locator(`[data-guide="project-${anchor}"]`)).toHaveCount(0);
   }
-  for (const path of ["export", "workspace", "upload", "statistics", "key-changes"]) {
+  for (const path of ["export", "workspace", "upload", "statistics"]) {
     await page.goto(`/projects/${project.id}/${path}`);
     await expect(page.locator('[data-guide="setup-first"] h1')).toContainText("once");
     await expect(page.locator('[data-guide="activation-checklist"]')).toBeVisible();

@@ -46,10 +46,6 @@ const pageTitles = defineMessages({
     id: "setupFirst.page.releases",
     defaultMessage: "Releases open once setup is finished",
   },
-  keyChanges: {
-    id: "setupFirst.page.keyChanges",
-    defaultMessage: "Key changes open once the project key exists",
-  },
 });
 
 /** A page `setupGated` wraps, for its title. */

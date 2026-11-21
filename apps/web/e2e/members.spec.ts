@@ -173,9 +173,18 @@ test("a changed key waits for the admin to confirm the safety code", async ({ br
   const rotate = admin.getByRole("dialog", { name: "Lock out their old devices?" });
   await expect(rotate).toContainText("If they lost a device, lock it out now.");
   await expectNoViolations(admin);
+  const epochs = async () =>
+    (
+      (await (await admin.request.get(`/v1/projects/${project.id}/audit`)).json()) as {
+        action: string;
+      }[]
+    ).filter((event) => event.action === "project.epoch").length;
+  const epochsBefore = await epochs();
   await rotate.getByRole("button", { name: "Lock out old devices" }).click();
   await expect(rotate).toBeHidden();
   await expect(admin.getByText("Old devices locked out")).toBeVisible();
+  // The renewal is in the audit chain (the API's; no history view in the app).
+  expect(await epochs()).toBe(epochsBefore + 1);
 
   // The same code stays at hand (Actions → Numbers to compare), to read to the member, for instance
   // when their browser asks for it before resetting its trust in the project.
@@ -185,20 +194,11 @@ test("a changed key waits for the admin to confirm the safety code", async ({ br
   await expect(codeDialog.locator('[data-guide="safety-code"]')).toHaveText(theirCode ?? "");
   await expectNoViolations(admin);
   await codeDialog.getByRole("button", { name: "Close" }).click();
-  // The key change is in the member's key history and the project's, signed by the admin.
+  // No key history in the app: neither a row action nor a page.
   await row.getByRole("button", { name: /^Actions for/ }).click();
-  await admin.getByRole("menuitem", { name: "Key history" }).click();
-  const history = admin.getByRole("dialog", { name: "Key history" });
-  const changed = history.locator('[data-guide="key-change"][data-kind="key-changed"]');
-  await expect(changed).toContainText(`signed by ${project.admin.email}`);
-  await expect(history.locator('[data-guide="key-change"]')).toHaveCount(2);
-  await expectNoViolations(admin);
-  await history.getByRole("button", { name: "Close" }).click();
-  // The project's key changes (their own page, linked from People) list both key epochs.
-  await admin.getByRole("link", { name: "Key changes", exact: true }).first().click();
-  await expect(
-    admin.locator('[data-guide="key-changes-list"] [data-guide="key-change"][data-kind="epoch"]'),
-  ).toHaveCount(2);
+  await expect(admin.getByRole("menuitem", { name: "Key history" })).toHaveCount(0);
+  await admin.keyboard.press("Escape");
+  await expect(admin.getByRole("link", { name: "Key changes", exact: true })).toHaveCount(0);
 
   await member.reload();
   await expectKey(member, project);
@@ -316,17 +316,20 @@ test("a removal rotates the key; the others still decrypt", async ({ browser }) 
 
   // The removed member has no wrap of any epoch; the project is at epoch 2.
   expect((await wrapOf()).response.status).toBe(404);
-  await admin.locator('[data-guide="nav-overview"]').click();
-  await expect(admin.locator('[data-guide="log-status"]')).toContainText(
-    "Key version 2; 2 keys held.",
-  );
+  // The admin and the remaining member hold epoch 2 with the chain back to epoch 1 (the API's
+  // word; the app shows no key versions).
+  const wrapEpoch = async (page: Page) => {
+    const response = await page.request.get(`/v1/projects/${project.id}/wrap`);
+    expect(response.status()).toBe(200);
+    const wrap = (await response.json()) as { epoch: number; chain: unknown[] };
+    return { epoch: wrap.epoch, chain: wrap.chain.length };
+  };
+  expect(await wrapEpoch(admin)).toEqual({ epoch: 2, chain: 1 });
 
   // The remaining member opens epoch 2 and, through the chain, the secret of epoch 1.
   await staying.reload();
   await expectKey(staying, project);
-  await expect(staying.locator('[data-guide="log-status"]')).toContainText(
-    "Key version 2; 2 keys held.",
-  );
+  expect(await wrapEpoch(staying)).toEqual({ epoch: 2, chain: 1 });
 });
 
 test("flags and site apply as they change and survive a reload; roles follow the signed-change rule", async ({

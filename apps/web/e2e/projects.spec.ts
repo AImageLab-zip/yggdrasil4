@@ -78,25 +78,22 @@ test("a seeded member opens the project and sees its decrypted texts and secret"
     "Synthetic demo protocol",
   );
   await expect(page.locator('[data-guide="project-notes"]')).toContainText("Seeded by make seed");
-  // Keys and signed history are folded away until opened; project secrets are for admins.
-  await page.locator('[data-guide="project-details"] summary').click();
+  // No signed history, keys or audit log on the page: the decrypted protocol above proves the
+  // key, and only an alert would show. Project secrets are for admins.
+  await expect(page.locator('[data-guide="project-details"]')).toHaveCount(0);
   await expect(page.locator('[data-guide="project-secrets"]')).toHaveCount(0);
-  await expect(page.locator('[data-guide="log-status"]')).toContainText(
-    /\d+ records verified\. Origin [0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4}\. Key version 1; 1 key held\./,
-  );
   await expect(page.locator('[data-guide="log-alert"]')).toHaveCount(0);
+  await expect(page.locator('[data-guide="project-key-changes"]')).toHaveCount(0);
 
   await expectNoViolations(page);
 
-  // The audit log is on the Key changes page.
-  await page.locator('[data-guide="project-key-changes"]').click();
-  await page.locator('[data-guide="audit-log"] summary').click();
-  const audit = page.getByRole("grid", { name: "Audit events" });
-  await expect(audit.getByRole("row").filter({ hasText: "project.create" })).toHaveCount(1);
-  await expect(audit.getByRole("row").filter({ hasText: "secret.update" })).toHaveCount(1);
-  await expectNoViolations(page);
-  await page.locator('[data-guide="nav-overview"]').click();
-  await expect(page.locator('[data-guide="project-details"]')).toBeVisible();
+  // The audit chain stays in the API, out of the UI.
+  const projectId = new URL(page.url()).pathname.split("/")[2];
+  const audit = (await (await page.request.get(`/v1/projects/${projectId}/audit`)).json()) as {
+    action: string;
+  }[];
+  expect(audit.filter((event) => event.action === "project.create")).toHaveLength(1);
+  expect(audit.filter((event) => event.action === "secret.update")).toHaveLength(1);
   // In-app navigation: a reload would ask an untrusted browser to unlock again.
   await page.getByRole("link", { name: "Projects" }).click();
   await expect(card(page)).toBeVisible();

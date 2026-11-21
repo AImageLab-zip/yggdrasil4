@@ -142,11 +142,6 @@ const pageTours = defineMessages({
     defaultMessage:
       "Keep at least two admins in an end-to-end encrypted project: if every admin loses access, the data cannot be recovered.",
   },
-  "guide.members.keyChanges": {
-    id: "guide.members.keyChanges",
-    defaultMessage:
-      "Key changes: every change of access in the signed history, with the admin who approved it, on its own page. Check that each one was expected.",
-  },
   "guide.processors.views": {
     id: "guide.processors.views",
     defaultMessage:
@@ -312,21 +307,6 @@ const pageTours = defineMessages({
     id: "guide.setupFirst.links",
     defaultMessage:
       "Admins continue the setup from here; the project home lists what is still missing.",
-  },
-  "guide.keyChanges.page": {
-    id: "guide.keyChanges.page",
-    defaultMessage:
-      "Who holds this project's key, and every change to it, from the signed history your browser verified. The server cannot add, hide or reorder these without your browser raising an alert.",
-  },
-  "guide.keyChanges.audit": {
-    id: "guide.keyChanges.audit",
-    defaultMessage:
-      "The audit log: every change to the project, in a hash chain the server cannot rewrite unnoticed.",
-  },
-  "guide.keyChanges.list": {
-    id: "guide.keyChanges.list",
-    defaultMessage:
-      "Each change names the admin who signed it. A key change for someone you work with is worth a safety code comparison with them; ask an admin if one surprises you.",
   },
   "guide.console.projects.terms": {
     id: "guide.console.projects.terms",

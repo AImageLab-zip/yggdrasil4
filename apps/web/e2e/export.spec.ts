@@ -479,17 +479,12 @@ test("export: choose, disclose, start, download signed out, revoke and expire", 
     expect(audit.some((e) => e.action === "export.create" && e.objectId === second)).toBe(true);
   });
 
-  await test.step("the audit view lists the disclosure", async () => {
+  await test.step("no audit view for the admin: the disclosure stays in the API", async () => {
     await admin.locator('[data-guide="export-page"]').waitFor();
     await admin.locator('[data-guide="nav-overview"]').click();
-    await admin.locator('[data-guide="project-key-changes"]').click();
-    await admin.locator('[data-guide="audit-log"] summary').click();
-    await expect(
-      admin.locator('[data-guide="audit-table"]').getByRole("rowheader", {
-        name: "export.operator-visible",
-      }),
-    ).toHaveCount(1);
-    await admin.locator('[data-guide="nav-overview"]').click();
+    await expect(admin.locator('[data-guide="project-figures"]')).toBeVisible();
+    await expect(admin.locator('[data-guide="project-key-changes"]')).toHaveCount(0);
+    await expect(admin.locator('[data-guide="audit-log"]')).toHaveCount(0);
     await admin.locator('[data-guide="project-releases"]').click();
   });
 

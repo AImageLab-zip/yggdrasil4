@@ -1,10 +1,10 @@
-import { type UseQueryResult, useQuery } from "@tanstack/react-query";
-import { getRouteApi, Link } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { getRouteApi } from "@tanstack/react-router";
 import type { Tour } from "@yggdrasil/specs";
 import { Button, cn } from "@yggdrasil/ui";
-import { ChevronRight, ShieldCheck } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { projectRoleStep } from "../guides/generate.ts";
 import { TOURS } from "../guides/tours.ts";
@@ -15,15 +15,13 @@ import {
   type EncryptedText,
   isVisitor,
   type Project,
-  type ProjectKeys,
   projectKeysQuery,
   projectQuery,
   secretsQuery,
 } from "../projects/data.ts";
 import { JoinRequestButton } from "../projects/demo.tsx";
 import { hasData, projectPages } from "../projects/home.ts";
-import { TrustResets } from "../projects/KeyHistory.tsx";
-import { alertMessages, KeyNotice } from "../projects/KeyNotice.tsx";
+import { KeyNotice } from "../projects/KeyNotice.tsx";
 import { NeedItem } from "../projects/NeedItem.tsx";
 import { sortNeeds, useNeeds } from "../projects/needs.ts";
 import { DecryptedText, Failure, Opened } from "../projects/Opened.tsx";
@@ -62,39 +60,22 @@ const messages = defineMessages({
       "Values the app uses for you, e.g. to replace patient IDs with pseudonyms on upload. Nobody needs to type them.",
   },
   noSecrets: { id: "project.noSecrets", defaultMessage: "No project secrets." },
-  logTitle: { id: "project.logTitle", defaultMessage: "Signed history" },
-  verifying: { id: "project.verifying", defaultMessage: "Verifying history…" },
-  noLog: {
-    id: "project.noLog",
-    defaultMessage: "No signed history yet.",
-  },
-  details: { id: "project.details", defaultMessage: "Keys and signed history" },
   reveal: { id: "project.secretReveal", defaultMessage: "Show" },
   hide: { id: "project.secretHide", defaultMessage: "Hide" },
-  keyChanges: { id: "project.openKeyChanges", defaultMessage: "Open key changes" },
-});
-
-const logMessage = defineMessage<{ records: number; root: string; epoch: number; keys: number }>({
-  id: "project.log",
-  defaultMessage:
-    "{records, plural, one {# record} other {# records}} verified. Origin {root}. Key version {epoch}; {keys, plural, =0 {no keys held} one {# key held} other {# keys held}}.",
 });
 
 function Section({
   title,
   children,
   guide,
-  level = 2,
 }: {
   title: string;
   children: ReactNode;
   guide: string;
-  level?: 2 | 3;
 }) {
-  const Heading = level === 2 ? "h2" : "h3";
   return (
     <section className="flex min-w-0 flex-col gap-1" data-guide={guide}>
-      <Heading className="text-sm font-semibold">{title}</Heading>
+      <h2 className="text-sm font-semibold">{title}</h2>
       {children}
     </section>
   );
@@ -216,10 +197,9 @@ function MaskedSecret({ projectId, value }: { projectId: string; value: Encrypte
 }
 
 function Secrets({ projectId }: { projectId: string }) {
-  const intl = useIntl();
   const secrets = useQuery(secretsQuery(projectId));
   return (
-    <Section title={intl.formatMessage(messages.secrets)} guide="project-secrets" level={3}>
+    <section className="flex min-w-0 flex-col gap-1" data-guide="project-secrets">
       <p className="text-xs text-fg-muted">
         <FormattedMessage {...messages.secretsText} />
       </p>
@@ -241,67 +221,16 @@ function Secrets({ projectId }: { projectId: string }) {
           ))}
         </dl>
       )}
-    </Section>
+    </section>
   );
 }
-
-const NO_NAMES: ReadonlyMap<string, string> = new Map();
-
-function LogSummary({ projectId, keys }: { projectId: string; keys: UseQueryResult<ProjectKeys> }) {
-  const intl = useIntl();
-  const log = keys.data?.log;
-  let body: ReactNode;
-  if (keys.isError) body = <Failure error={keys.error} />;
-  else if (log === null) {
-    body = (
-      <p className="text-sm text-fg-muted">
-        <FormattedMessage {...messages.noLog} />
-      </p>
-    );
-  } else if (!log) {
-    body = (
-      <p className="text-sm text-fg-muted">
-        <FormattedMessage {...messages.verifying} />
-      </p>
-    );
-  } else if (log.alert) {
-    body = (
-      <p className="text-sm text-error-fg">
-        <FormattedMessage {...alertMessages[log.alert]} />
-      </p>
-    );
-  } else {
-    const root = asHex(log.root.subarray(0, 8)).replace(/(.{4})(?!$)/g, "$1 ");
-    body = (
-      <p className="text-sm">
-        <FormattedMessage
-          {...logMessage}
-          values={{
-            records: log.head,
-            root,
-            epoch: log.epoch,
-            keys: keys.data?.epochs.length ?? 0,
-          }}
-        />
-      </p>
-    );
-  }
-  return (
-    <Section title={intl.formatMessage(messages.logTitle)} guide="log-status" level={3}>
-      {body}
-      <TrustResets projectId={projectId} names={NO_NAMES} />
-    </Section>
-  );
-}
-
-const keyChangesLink =
-  "rounded-control text-xs text-fg-muted underline-offset-2 outline-none hover:text-fg hover:underline focus-visible:focus-ring";
 
 /**
- * The project's secrets (masked until shown; admins only) and verified log, folded at the bottom
- * of the page, with a link to Key changes, where the history itself lives.
+ * The project's secrets (masked until shown), folded at the bottom of the page: for admins only.
+ * The signed history stays out of the page; only its alert shows (`KeyNotice`).
  */
-function Details({ project, keys }: { project: Project; keys: UseQueryResult<ProjectKeys> }) {
+function Details({ project }: { project: Project }) {
+  if (project.membership?.role !== "admin") return null;
   return (
     <details className="group rounded-panel border border-line" data-guide="project-details">
       <summary className="flex cursor-pointer list-none items-center gap-2 rounded-panel px-3 py-2 text-sm outline-none select-none hover:bg-subtle focus-visible:focus-ring [&::-webkit-details-marker]:hidden">
@@ -309,21 +238,12 @@ function Details({ project, keys }: { project: Project; keys: UseQueryResult<Pro
           aria-hidden
           className="size-4 shrink-0 text-fg-muted transition-transform group-open:rotate-90 motion-reduce:transition-none rtl:-scale-x-100 rtl:group-open:-rotate-90"
         />
-        <ShieldCheck aria-hidden className="size-4 shrink-0 text-ash-700" />
         <span className="font-medium">
-          <FormattedMessage {...messages.details} />
+          <FormattedMessage {...messages.secrets} />
         </span>
       </summary>
       <div className="flex flex-col gap-5 border-t border-line p-3">
-        {project.membership?.role === "admin" && <Secrets projectId={project.id} />}
-        <LogSummary projectId={project.id} keys={keys} />
-        <Link
-          to="/projects/$projectId/key-changes"
-          params={{ projectId: project.id }}
-          className={cn(keyChangesLink, "self-start")}
-        >
-          <FormattedMessage {...messages.keyChanges} />
-        </Link>
+        <Secrets projectId={project.id} />
       </div>
     </details>
   );
@@ -393,8 +313,8 @@ function VisitorProject({ project }: { project: Project }) {
 
 /**
  * A project's home: its header, the workspace with the annotation progress, the pages the
- * member's role may open, the protocol and notes when set, and the keys and signed history
- * folded below. The audit log is on the Key changes page.
+ * member's role may open, the protocol and notes when set, and, for admins, the project secrets
+ * folded below. No signed history or audit log here: records stay out of the UI.
  */
 export function ProjectPage() {
   const { projectId } = route.useParams();
@@ -461,7 +381,7 @@ export function ProjectPage() {
               <FormattedMessage {...messages.noAbout} />
             </p>
           )}
-          <Details project={data} keys={keys} />
+          <Details project={data} />
         </Card>
         {readers && <ReadersCard project={data} className="lg:col-span-2" />}
       </div>

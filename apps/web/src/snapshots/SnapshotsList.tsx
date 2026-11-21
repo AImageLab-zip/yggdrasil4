@@ -1,7 +1,7 @@
 /**
  * The project's snapshots: name (decrypted), when and by whom each was sealed, its
- * manifest version, whether consensus was applied, what it holds, and whether its signed
- * statement verifies over the entries the server lists. Export opens the Export page on it;
+ * manifest version, whether consensus was applied and what it holds; a warning only when its
+ * signed statement does not verify over the entries the server lists. Export opens the Export page on it;
  * Delete asks first. A draft (a creation that did not finish) shows as such; the server deletes
  * it within a day.
  */
@@ -31,8 +31,6 @@ const messages = defineMessages({
   },
   loading: { id: "snapshots.list.loading", defaultMessage: "Loading the snapshots…" },
   draft: { id: "snapshots.list.draft", defaultMessage: "Unfinished" },
-  checking: { id: "snapshots.list.checking", defaultMessage: "Checking…" },
-  verified: { id: "snapshots.list.verified", defaultMessage: "Verified" },
   consensus: { id: "snapshots.list.consensus", defaultMessage: "Consensus applied" },
   opinions: { id: "snapshots.list.opinions", defaultMessage: "Every reader's answer" },
   export: { id: "snapshots.list.export", defaultMessage: "Export" },
@@ -64,9 +62,9 @@ const countsMessage = defineMessage<{
   defaultMessage:
     "{patients, plural, one {# patient} other {# patients}} · {studies, plural, one {# study} other {# studies}} · {series} series · {images, plural, one {# file} other {# files}} · {annotations, plural, one {# annotation} other {# annotations}}",
 });
-const unverifiedMessage = defineMessage<{ reason: string }>({
+const unverifiedMessage = defineMessage({
   id: "snapshots.list.unverified",
-  defaultMessage: "Not verified ({reason})",
+  defaultMessage: "Altered or damaged: don't use it",
 });
 
 /** A snapshot's name, decrypted. */
@@ -77,27 +75,28 @@ export function SnapshotName({ project, row }: { project: Project; row: Snapshot
   return <span>{notes.data?.name ?? intl.formatMessage(messages.unnamed)}</span>;
 }
 
+/**
+ * The signature check of a snapshot: nothing on screen while it runs or once it passes (a valid
+ * signature is not news; `data-state` says which, for tests), a plain warning when it fails.
+ */
 function Verification({ project, row }: { project: Project; row: SnapshotRow }) {
   const intl = useIntl();
   const checked = useQuery(checkedSnapshotQuery(project.id, row));
   if (row.sealed === null)
     return <Badge tone="neutral">{intl.formatMessage(messages.draft)}</Badge>;
-  if (checked.isPending) {
-    return <Badge tone="neutral">{intl.formatMessage(messages.checking)}</Badge>;
-  }
+  if (checked.isPending) return <span hidden data-guide="snapshots-check" data-state="checking" />;
   if (checked.isError) {
     return <Badge tone="error">{errorMessage(intl, checked.error)}</Badge>;
   }
   const { verification } = checked.data;
-  return verification.status === "verified" ? (
-    <Badge tone="ok" data-guide="snapshots-verified">
-      {intl.formatMessage(messages.verified)}
-    </Badge>
-  ) : (
+  if (verification.status === "verified") {
+    return <span hidden data-guide="snapshots-check" data-state="verified" />;
+  }
+  return (
     <Badge tone="error" data-guide="snapshots-unverified">
-      {intl.formatMessage(unverifiedMessage, {
-        reason: verification.status === "unverified" ? verification.reason : "draft",
-      })}
+      <span title={verification.status === "unverified" ? verification.reason : undefined}>
+        {intl.formatMessage(unverifiedMessage)}
+      </span>
     </Badge>
   );
 }

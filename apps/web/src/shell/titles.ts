@@ -15,7 +15,6 @@ export const titles = defineMessages({
   processors: { id: "title.processors", defaultMessage: "Processors" },
   releases: { id: "title.releases", defaultMessage: "Releases" },
   statistics: { id: "title.statistics", defaultMessage: "Statistics" },
-  keyChanges: { id: "title.keyChanges", defaultMessage: "Key changes" },
   workspace: { id: "title.workspace", defaultMessage: "Workspace" },
   upload: { id: "title.upload", defaultMessage: "Upload" },
   settings: { id: "title.settings", defaultMessage: "Settings" },

@@ -2,7 +2,7 @@
  * The pieces of the People page, which the setup wizard's members step shows too: the "needs you"
  * items (a changed key to confirm with its safety code), the people table with its row menu and
  * dialogs, the roles legend, requests to join a demo project, the readers of assigned and split
- * tasks, and the project's access history (its key changes).
+ * tasks.
  */
 import {
   useIsFetching,
@@ -11,7 +11,6 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import {
   Badge,
   Button,
@@ -30,7 +29,6 @@ import {
 } from "@yggdrasil/ui";
 import {
   Ellipsis,
-  History,
   KeyRound,
   ShieldCheck,
   SlidersHorizontal,
@@ -59,12 +57,10 @@ import {
   AccessDialog,
   ConfirmKeyDialog,
   Failure,
-  HistoryDialog,
   InviteDialog,
   RemoveDialog,
   RoleDialog,
   SafetyCodeDialog,
-  useNames,
   useSites,
 } from "./dialogs.tsx";
 import {
@@ -375,16 +371,9 @@ export function PeopleBoard({
     isMe: member.userId === me?.id,
     menuOpen: menuFor === member.userId,
   }));
-  const names = useNames(project.id, keys);
   const needsYou = useReviews(project.id, members);
   const onAction = (member: Member, key: string) => {
-    if (
-      key === "role" ||
-      key === "access" ||
-      key === "remove" ||
-      key === "code" ||
-      key === "history"
-    ) {
+    if (key === "role" || key === "access" || key === "remove" || key === "code") {
       setDialog({ kind: key, member });
     }
   };
@@ -480,10 +469,6 @@ export function PeopleBoard({
                           {intl.formatMessage(messages.showSafetyCode)}
                         </MenuItem>
                       ) : null}
-                      <MenuItem id="history">
-                        <History aria-hidden />
-                        {intl.formatMessage(messages.showHistory)}
-                      </MenuItem>
                       <MenuItem id="remove">
                         <UserMinus aria-hidden />
                         {intl.formatMessage(
@@ -518,9 +503,6 @@ export function PeopleBoard({
       )}
       {dialog?.kind === "code" && (
         <SafetyCodeDialog projectId={project.id} member={dialog.member} close={close} />
-      )}
-      {dialog?.kind === "history" && (
-        <HistoryDialog projectId={project.id} member={dialog.member} names={names} close={close} />
       )}
       {dialog?.kind === "confirm" && (
         <ConfirmKeyDialog
@@ -571,8 +553,7 @@ export function RolesLegend({ project }: { project: Project }) {
 
 /**
  * The members of a project the user manages, as the setup wizard's members step shows them:
- * notices, what needs the admin, the table and its dialogs, requests to join, readers and the
- * access history. The invite button is the caller's (`InviteDialog`).
+ * notices, what needs the admin, the table and its dialogs, requests to join and readers. The invite button is the caller's (`InviteDialog`).
  */
 export function MembersPanel({ project }: { project: Project }) {
   const intl = useIntl();
@@ -593,7 +574,6 @@ export function MembersPanel({ project }: { project: Project }) {
       {current && <PeopleBoard project={project} members={current} keys={keys.data} />}
       {project.demo && <JoinRequests projectId={projectId} />}
       {current && <TaskAssignments project={project} members={current} />}
-      <KeyChanges projectId={projectId} />
     </>
   );
 }
@@ -690,26 +670,6 @@ export function JoinRequests({ projectId }: { projectId: string }) {
           </TableBody>
         </Table>
       </div>
-    </section>
-  );
-}
-
-/** Where the project's key changes are: their own page, the one place that lists them. */
-export function KeyChanges({ projectId }: { projectId: string }) {
-  const intl = useIntl();
-  return (
-    <section className="flex flex-col gap-2" data-guide="key-changes">
-      <h2 className="text-sm font-semibold">{intl.formatMessage(messages.changesTitle)}</h2>
-      <p className="text-xs text-fg-muted">
-        <FormattedMessage {...messages.changesText} />
-      </p>
-      <Link
-        to="/projects/$projectId/key-changes"
-        params={{ projectId }}
-        className="self-start rounded-control text-sm underline underline-offset-2 outline-none hover:text-fg focus-visible:focus-ring"
-      >
-        <FormattedMessage {...messages.openKeyChanges} />
-      </Link>
     </section>
   );
 }

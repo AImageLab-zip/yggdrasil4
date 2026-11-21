@@ -88,14 +88,6 @@
           "message": "guide.members.joinRequests"
         }
       ]
-    },
-    {
-      "anchor": "members-view-history",
-      "body": [
-        {
-          "message": "guide.members.keyChanges"
-        }
-      ]
     }
   ]
 }

@@ -14,7 +14,6 @@ import {
   Cpu,
   FolderKanban,
   Inbox,
-  KeyRound,
   LayoutDashboard,
   type LucideIcon,
   MessageSquarePlus,
@@ -58,7 +57,6 @@ const messages = defineMessages({
   releases: { id: "shell.nav.releases", defaultMessage: "Releases" },
   statistics: { id: "shell.nav.statistics", defaultMessage: "Statistics" },
   archive: { id: "shell.nav.archive", defaultMessage: "Archive" },
-  keyChanges: { id: "shell.nav.keyChanges", defaultMessage: "Key changes" },
   settings: { id: "shell.nav.settings", defaultMessage: "Settings" },
   consoleSections: { id: "shell.console.sections", defaultMessage: "Console sections" },
   consoleOverview: { id: "shell.console.overview", defaultMessage: "Overview" },
@@ -183,12 +181,6 @@ const PAGES: Record<
     label: messages.statistics,
     "data-guide": "project-statistics",
   },
-  keyChanges: {
-    to: "/projects/$projectId/key-changes",
-    icon: KeyRound,
-    label: messages.keyChanges,
-    "data-guide": "project-key-changes",
-  },
   manifest: {
     to: "/projects/$projectId/setup",
     icon: Settings2,
@@ -205,7 +197,6 @@ const ORDER: readonly RailKey[] = [
   "releases",
   "statistics",
   "archive",
-  "keyChanges",
   "manifest",
 ];
 
