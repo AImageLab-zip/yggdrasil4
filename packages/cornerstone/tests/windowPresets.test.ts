@@ -1,7 +1,8 @@
+import { utilities } from "@cornerstonejs/core";
 import { describe, expect, it } from "vitest";
 import { windowPresets } from "../src/stack.ts";
 import { voxelRange } from "../src/volumeFile.ts";
-import { appliedPreset } from "../src/WindowPresets.tsx";
+import { appliedPreset, exactWindow } from "../src/WindowPresets.tsx";
 
 describe("voxelRange", () => {
   /** `count` voxels: a share of them at `air`, the rest spread from `low` to `high`. */
@@ -43,5 +44,19 @@ describe("appliedPreset", () => {
     expect(appliedPreset(presets, { width: 1800, center: 400 }, null)).toBe("bone");
     expect(appliedPreset(presets, { width: 1500, center: -600 }, null)).toBe("lung");
     expect(appliedPreset(presets, undefined, null)).toBeNull();
+  });
+});
+
+describe("exactWindow", () => {
+  it("gives back the same range when opened again (the overlay rounds it)", () => {
+    for (const [lower, upper] of [
+      [0, 3000],
+      [0, 1000],
+      [-1024, 3071],
+      [0, 255],
+    ] as const) {
+      const { width, center } = exactWindow({ lower, upper });
+      expect(utilities.windowLevel.toLowHighRange(width, center)).toEqual({ lower, upper });
+    }
   });
 });

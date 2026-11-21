@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { WorkspaceShell } from "@yggdrasil/viewer-shell";
 import { useState } from "react";
@@ -60,6 +60,16 @@ describe("NextItemButton", () => {
     renderHost(0);
     await userEvent.click(screen.getByRole("button", { name: /Next item/ }));
     expect(await screen.findByText("On c")).toBeDefined();
+  });
+
+  it("opens the item on screen again for its second reading", async () => {
+    queue.items = [{ ...item("a"), reading: 2 } as NextItem, item("c")];
+    renderHost(0);
+    await userEvent.click(screen.getByRole("button", { name: /Next item/ }));
+    await waitFor(() => expect(queue.items).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(queue.items).toHaveLength(1);
+    expect(screen.getByText("On a")).toBeDefined();
   });
 
   it("says plainly when the queue is empty", async () => {

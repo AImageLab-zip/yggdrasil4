@@ -79,6 +79,7 @@ import { VideoBar } from "./VideoBar.tsx";
 import { decoderConfig, VideoError } from "./video.ts";
 import {
   appliedPreset,
+  exactWindow,
   IMAGE_WINDOW,
   InvertButton,
   presetName,
@@ -757,10 +758,18 @@ function StackView({
   const looping = loop !== null;
   useEffect(() => {
     if (!ready || overlay.count < 1 || looping) return;
+    // The window as the view has it, not as the overlay rounds it: the address opens on the
+    // same range again.
+    const range =
+      shownWidth === undefined ? undefined : viewportRef.current?.getProperties().voiRange;
+    const window = range
+      ? exactWindow(range)
+      : shownWidth !== undefined && shownCenter !== undefined
+        ? { width: shownWidth, center: shownCenter }
+        : undefined;
     reportView.current?.({
       ...(overlay.count > 1 && { slice: overlay.index + 1 }),
-      ...(shownWidth !== undefined &&
-        shownCenter !== undefined && { window: { width: shownWidth, center: shownCenter } }),
+      ...(window && { window }),
     });
   }, [ready, overlay.index, overlay.count, shownWidth, shownCenter, looping]);
   const start = onScreen ? firstImageOf(assets, onScreen.assetId) : 0;

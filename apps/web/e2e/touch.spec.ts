@@ -228,7 +228,7 @@ test("touch on a tablet: taps draw a polygon, a finger paints and grows a mask, 
   });
 
   // Every tool below leaves the camera and the window as they are now.
-  const still = await viewOf(page, series);
+  let still = await viewOf(page, series);
   const unmoved = async () => expect(await viewOf(page, series)).toEqual(still);
 
   await test.step("taps draw a polygon, closed by a tap on its first vertex", async () => {
@@ -269,6 +269,9 @@ test("touch on a tablet: taps draw a polygon, a finger paints and grows a mask, 
     const size = lesion.getByRole("slider", { name: "Diameter" });
     await size.fill("3");
     await size.press("Tab");
+    // Another task page may change the viewer's size, and a resize fits the picture again
+    // (spec §12): the stroke is what must leave the view as it is.
+    still = await viewOf(page, series);
     await fingers.stroke(await at([36, 28]), await at([50, 28]));
     for (const pixel of [
       [36, 28],
