@@ -423,7 +423,7 @@ export async function signInAsSuperadmin(page: Page): Promise<string> {
 
 /**
  * The terms of use and the privacy notice inside `scope`: links to the landing site's
- * pages, which resolve and still carry their draft banner.
+ * pages, which resolve.
  */
 export async function expectLegalLinks(scope: Locator): Promise<void> {
   const page = scope.page();
@@ -439,7 +439,7 @@ export async function expectLegalLinks(scope: Locator): Promise<void> {
     expect(response.status(), `${SITE_URL}${path}`).toBe(200);
     const html = await response.text();
     expect(html).toContain(`<title>${title}`);
-    expect(html).toContain("DRAFT, pending review");
+    expect(html).not.toContain("DRAFT");
   }
 }
 

@@ -13,9 +13,8 @@
  *   link from an Italian page to another page of the site stays in Italian (`/it/…`), except the
  *   language switch (`hreflang`) and a link to the same page in English (a translation's
  *   original).
- * - The legal texts (`/terms/`, `/privacy/`, in each language) show their draft banner until the
- *   build puts them in force (`YGG_TERMS_DATE`, `YGG_PRIVACY_DATE`), and no banner or placeholder
- *   after. A site in force names its own security contact, not the repository's default.
+ * - The legal texts (`/terms/`, `/privacy/`, in each language) exist, and carry no placeholder once
+ *   the build dates them (`YGG_TERMS_DATE`, `YGG_PRIVACY_DATE`).
  * - The docs name the app's pages as the app does: no page or label the app no longer has
  *   (`STALE_NAMES`).
  *
@@ -187,43 +186,21 @@ for (const file of files) {
   }
 }
 
-// The legal texts carry a draft banner until the operator's review: the terms of use until the
-// build sets `YGG_TERMS_DATE`, the privacy notice until it sets `YGG_PRIVACY_DATE` (each with the
-// settings it requires). A text in force has no banner and no placeholder.
-for (const [path, draft] of [
-  ["/terms/", !termsInForce],
-  ["/privacy/", !privacyInForce],
-  ["/it/terms/", !termsInForceIt],
-  ["/it/privacy/", !privacyInForceIt],
+// The legal texts are final. A dated one (`YGG_TERMS_DATE`, `YGG_PRIVACY_DATE`, each with the
+// settings it requires) has every operator detail filled in: no placeholder.
+for (const [path, dated] of [
+  ["/terms/", termsInForce],
+  ["/privacy/", privacyInForce],
+  ["/it/terms/", termsInForceIt],
+  ["/it/privacy/", privacyInForceIt],
 ] as const) {
   const file = target(path);
   if (!file) {
     problems.push(`${path}: the page does not exist`);
     continue;
   }
-  const page = load(file);
-  if (draft && !page.querySelector("main [data-legal-draft]")) {
-    problems.push(`${path}: no "DRAFT, pending review" banner`);
-  }
-  if (
-    !draft &&
-    (page.querySelector("[data-legal-draft]") ||
-      /PLACEHOLDER|SEGNAPOSTO/.test(page.body.textContent ?? ""))
-  ) {
-    problems.push(`${path}: in force, but still a draft banner or a placeholder`);
-  }
-}
-
-// A site in force must name a reachable security contact (config.ts requires the setting): the
-// default, the repository's private vulnerability reporting, answers 404 while it is private.
-if (termsInForce || privacyInForce) {
-  const securityTxt = join(dist, ".well-known/security.txt");
-  const contact = existsSync(securityTxt)
-    ? /^Contact: (.*)$/m.exec(readFileSync(securityTxt, "utf8"))?.[1]
-    : undefined;
-  if (!contact) problems.push("/.well-known/security.txt: no Contact");
-  else if (contact === `${sourceUrl}/security/advisories/new`) {
-    problems.push("/.well-known/security.txt: in force, but Contact is the repository's default");
+  if (dated && /PLACEHOLDER|SEGNAPOSTO/.test(load(file).body.textContent ?? "")) {
+    problems.push(`${path}: dated, but still a placeholder`);
   }
 }
 

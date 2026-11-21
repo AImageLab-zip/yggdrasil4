@@ -8,11 +8,10 @@
  *   points it at its own repository.
  * - `YGG_STATUS_URL`: the status page, if the operator has one. Unset, the footer omits the link.
  * - `YGG_SECURITY_CONTACT`: where vulnerabilities are reported (security.txt `Contact`), an
- *   `https:` page or a `mailto:` address. Defaults to the repository's private vulnerability
- *   reporting, which answers 404 while the repository is private; a build that puts the terms of
- *   use or the privacy notice in force (a production site) must set it.
+ *   `https:` page or a `mailto:` address. Defaults to GitHub's private vulnerability reporting on `YGG_SOURCE_URL`; a
+ *   fork whose repository is elsewhere sets it.
  * - `YGG_EDIT_LINKS`: true to show "Edit page" on the docs, linking into `YGG_SOURCE_URL`. Off by
- *   default: those links answer 404 while the repository is private.
+ *   default.
  * - `YGG_OPERATOR`, `YGG_OPERATOR_ADDRESS`, `YGG_OPERATOR_EMAIL`, `YGG_OPERATOR_COURTS`: the
  *   institution that runs this installation for its own projects (spec §16), named in the terms
  *   of use and the privacy notice. Unset, those pages show placeholders: the software ships no
@@ -26,13 +25,12 @@
  *   they are kept as other accounts are.
  * - `YGG_LLM_PROVIDER_NAME`: the AI model provider the API's LLM assistant uses, as the privacy
  *   notice names it ("Anthropic"). Unset, the notice says AI models may be used without naming one.
- * - `YGG_TERMS_DATE`: the date (YYYY-MM-DD) the terms of use take effect. Unset, they are a draft
- *   with a "DRAFT, pending review" banner; set, every operator setting and `YGG_SECURITY_CONTACT`
- *   are required.
+ * - `YGG_TERMS_DATE`: the date (YYYY-MM-DD) the terms of use took effect, printed under them; set,
+ *   every operator setting is required. Unset, the terms show no date.
  * - `YGG_PRIVACY_*` (`privacySettings` below): the privacy notice's details from the operator's
  *   data protection officer, each with an optional `_IT` variant for the Italian page.
- *   `YGG_PRIVACY_DATE` (YYYY-MM-DD) puts the notice in force and requires every one of them,
- *   every operator setting and `YGG_SECURITY_CONTACT`; unset, the notice is a draft with placeholders and a banner.
+ *   `YGG_PRIVACY_DATE` (YYYY-MM-DD), printed under the notice, requires every one of them and
+ *   every operator setting; unset, the notice shows no date. An unset detail shows a placeholder.
  */
 
 function url(name: string, fallback: string): string {
@@ -137,12 +135,9 @@ const OPERATOR_SETTINGS = [
   "YGG_OPERATOR_ADDRESS",
   "YGG_OPERATOR_EMAIL",
   "YGG_OPERATOR_COURTS",
-  // A site in force names where vulnerabilities go (security.txt): the default, the source
-  // repository's private reporting, answers 404 while that repository is private.
-  "YGG_SECURITY_CONTACT",
 ] as const;
 
-/** The day the terms of use took effect ("10 October 2026"), or undefined while they are a draft. */
+/** The day the terms of use took effect ("10 October 2026"), or undefined when the build sets none. */
 export const termsInForce = inForce("YGG_TERMS_DATE", OPERATOR_SETTINGS, "en-GB");
 
 /** `termsInForce` for the Italian pages ("10 ottobre 2026"). */
@@ -225,7 +220,7 @@ const PRIVACY_REQUIRED = [
   ...Object.values(privacySettings).map(([name]) => name),
 ];
 
-/** The day the privacy notice took effect, or undefined while it is a draft. */
+/** The day the privacy notice took effect, or undefined when the build sets none. */
 export const privacyInForce = inForce("YGG_PRIVACY_DATE", PRIVACY_REQUIRED, "en-GB");
 
 /** `privacyInForce` for the Italian pages. */

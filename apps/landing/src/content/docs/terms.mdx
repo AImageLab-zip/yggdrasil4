@@ -3,19 +3,8 @@ title: Terms of use
 description: Terms of use of this Yggdrasil service, which one institution runs for its own research projects.
 ---
 
-import { Aside } from "@astrojs/starlight/components";
 import OperatorEmail from "../../components/OperatorEmail.astro";
 import { operator, termsInForce } from "../../config.ts";
-
-{!termsInForce && (
-  <Aside type="caution" title="DRAFT, pending review">
-    {/* For operators: the YGG_OPERATOR_* build settings fill the placeholders, then
-    YGG_TERMS_DATE puts the terms in force (the install guide lists them). */}
-    <strong data-legal-draft>DRAFT, pending review.</strong> These terms are not in force on this
-    installation, and you cannot rely on them yet. Every passage marked [PLACEHOLDER: …] is still
-    missing: the institution that runs this service fills it in once it has reviewed the terms.
-  </Aside>
-)}
 
 These terms apply to the Yggdrasil service that this website links to ("the service"), run by {operator.name}, {operator.address} ("the operator"). **The operator runs the service for its own research projects**: each installation of Yggdrasil belongs to one institution and holds only that institution's projects. Other institutions run their own installation of the same software, which holds none of this service's data. Yggdrasil itself is free software under the GNU AGPL v3.0; these terms cover the service, not the software.
 
@@ -93,4 +82,4 @@ These terms are governed by the law of the country where the operator is establi
 - Security problems: the [security policy](/security/).
 - Personal data: the [privacy notice](/privacy/).
 
-{termsInForce ? <em>Version 1.0, in force from {termsInForce}.</em> : <em>Version 1.0, draft.</em>}
+{termsInForce ? <em>Version 1.0, in force from {termsInForce}.</em> : <em>Version 1.0.</em>}

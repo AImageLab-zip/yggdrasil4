@@ -43,7 +43,7 @@ test("the sign-in page links the terms of use and the privacy notice", async ({ 
   await legal.getByRole("link", { name: /^Terms of use/ }).click();
   const terms = await opened;
   await expect(terms.getByRole("heading", { name: "Terms of use", level: 1 })).toBeVisible();
-  await expect(terms.getByText("DRAFT, pending review.", { exact: true })).toBeVisible();
+  await expect(terms.getByText("Version 1.0", { exact: false })).toBeVisible();
   await terms.close();
   await expect(page.getByRole("button", { name: "Send code" })).toBeVisible();
 });
