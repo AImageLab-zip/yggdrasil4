@@ -30,6 +30,7 @@ import {
   WindowLevelTool,
   ZoomTool,
 } from "@cornerstonejs/tools";
+import { logging } from "@cornerstonejs/utils";
 import { registerYggLoader, releaseAll } from "./loader.ts";
 import { forgetVolumeFiles } from "./volumes.ts";
 
@@ -42,6 +43,7 @@ let started: Promise<void> | undefined;
 /** Starts Cornerstone once per page; later calls return the same promise. */
 export function startCornerstone(): Promise<void> {
   started ??= (async () => {
+    quietLibraryLogs();
     initCore();
     initDicomLoader({
       maxWebWorkers: Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)),
@@ -70,6 +72,17 @@ export function startCornerstone(): Promise<void> {
     new RenderingEngine(ENGINE_ID);
   })();
   return started;
+}
+
+/**
+ * The libraries' log lines that are noise here, so real errors stay visible: dcmjs reports each
+ * slice's implicit-VR pixel data ("Invalid vr type ox - using OW", per slice), and Cornerstone
+ * each plane of a single-file volume it finds no image ID for ("No imageId found …"); both are
+ * handled as they say, and the images render.
+ */
+function quietLibraryLogs(): void {
+  logging.log.getLogger("validation.dcmjs").setLevel("silent");
+  logging.coreLog.getLogger("utilities", "getClosestImageId").setLevel("error");
 }
 
 export function renderingEngine(): RenderingEngine {
