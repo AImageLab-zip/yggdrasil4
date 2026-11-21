@@ -135,10 +135,10 @@ const liveMessage = defineMessage<{ version: number }>({
   defaultMessage: "Version {version} live",
 });
 
-const draftMessage = defineMessage<{ version: number; changes: number }>({
-  id: "projectSetup.draft",
-  defaultMessage:
-    "Version {version} draft · {changes, plural, =0 {no changes yet} one {# change} other {# changes}}",
+// The draft autosaves, so nothing says there is one: only changes waiting to be published show.
+const toPublishMessage = defineMessage<{ changes: number }>({
+  id: "projectSetup.toPublish",
+  defaultMessage: "{changes, plural, one {# change} other {# changes}} to publish",
 });
 
 const sectionProblems = defineMessage<{ name: string; problems: number }>({
@@ -428,9 +428,9 @@ function VersionActions({ wizard, frozen }: { wizard: WizardState; frozen: boole
     <>
       <span className="flex items-center gap-1.5" data-guide="manifest-edit">
         <Badge tone="ok">{intl.formatMessage(liveMessage, { version })}</Badge>
-        {wizard.editing && (
-          <Badge tone="warn">
-            {intl.formatMessage(draftMessage, { version: version + 1, changes })}
+        {changes > 0 && (
+          <Badge tone="warn" data-guide="manifest-to-publish-count">
+            {intl.formatMessage(toPublishMessage, { changes })}
           </Badge>
         )}
       </span>
@@ -609,7 +609,7 @@ function Wizard({ project, step }: { project: Project; step: StepId }) {
           <>
             {!published && <StatusBadge status={project.status} />}
             <EncryptionBadge project={project} />
-            {(!published || editing) && (
+            {!published && (
               <span className="flex shrink-0 items-center" data-guide="wizard-draft-here">
                 <Badge tone="neutral">
                   <FormattedMessage {...messages.draftChip} />
