@@ -248,6 +248,12 @@
             "title": "Updatedat",
             "type": "string"
           },
+          "usedBy": {
+            "default": 0,
+            "description": "Projects with an active registration of this descriptor file. An entry no project uses\ncan be deleted at once, offered or not.",
+            "title": "Usedby",
+            "type": "integer"
+          },
           "withdrawnAt": {
             "anyOf": [
               {
@@ -18167,7 +18173,7 @@
     },
     "/v1/admin/processor-catalog/{entry_id}": {
       "delete": {
-        "description": "Delete a withdrawn entry for good (409 `catalog-offered` while it is on offer: withdraw\nit first). Projects that registered its processor keep their own registration and copy of\nits descriptor; nothing else refers to the entry.",
+        "description": "Delete an entry for good: a withdrawn one, or one no project uses (409 `catalog-offered`\nfor an entry on offer that a project registered: withdraw it first). Projects that registered\nits processor keep their own registration and copy of its descriptor; nothing else refers to\nthe entry.",
         "operationId": "admin_delete_catalog_entry",
         "parameters": [
           {

@@ -28,6 +28,7 @@ import {
   parseDescriptor,
   parsePublicKeys,
 } from "../processors/descriptor.ts";
+import { invalidDescriptorText } from "../processors/descriptorText.ts";
 import { AccessBadge } from "../processors/ProcessorBadges.tsx";
 import { toasts } from "../toasts.ts";
 import { ConsolePage, Panel, Toolbar } from "./ConsolePage.tsx";
@@ -113,7 +114,7 @@ const messages = defineMessages({
   deleteTitle: { id: "admin.catalog.deleteTitle", defaultMessage: "Delete entry?" },
   deleteText: {
     id: "admin.catalog.deleteText",
-    defaultMessage: "Removed from this list. Projects keep their own copy.",
+    defaultMessage: "Removed from the catalog for good. Projects that use it keep their own copy.",
   },
   deletedToast: { id: "admin.catalog.deletedToast", defaultMessage: "The entry was deleted." },
   search: { id: "admin.catalog.search", defaultMessage: "Search by name, version or description" },
@@ -133,10 +134,6 @@ const SHOW: readonly { id: CatalogShow; label: keyof typeof messages }[] = [
 const describedMessage = defineMessage<{ name: string; version: string }>({
   id: "admin.catalog.described",
   defaultMessage: "{name} {version}",
-});
-const invalidMessage = defineMessage<{ pointer: string; detail: string }>({
-  id: "admin.catalog.invalid",
-  defaultMessage: "Invalid descriptor: {pointer} {detail}",
 });
 const addedByMessage = defineMessage<{ when: string; who: string }>({
   id: "admin.catalog.addedBy",
@@ -460,6 +457,13 @@ function EntryCard({
             <Ban aria-hidden />
             <FormattedMessage {...messages.withdraw} />
           </Button>
+          {/* No project registered it: nothing to keep, so it goes at once. */}
+          {entry.usedBy === 0 && (
+            <Button onPress={onDelete} data-guide="console-catalog-delete">
+              <Trash2 aria-hidden />
+              <FormattedMessage {...messages.delete} />
+            </Button>
+          )}
         </div>
       )}
       {details && (
@@ -510,7 +514,7 @@ export function AdminProcessorsPage() {
     if (isProblem(parsed)) {
       setProblem(
         parsed.code === "invalid"
-          ? intl.formatMessage(invalidMessage, { pointer: parsed.pointer, detail: parsed.detail })
+          ? invalidDescriptorText(intl, parsed.problems)
           : intl.formatMessage(messages.notJson),
       );
       return;

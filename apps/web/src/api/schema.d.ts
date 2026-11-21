@@ -394,9 +394,10 @@ export interface paths {
         post?: never;
         /**
          * Delete Catalog Entry
-         * @description Delete a withdrawn entry for good (409 `catalog-offered` while it is on offer: withdraw
-         *     it first). Projects that registered its processor keep their own registration and copy of
-         *     its descriptor; nothing else refers to the entry.
+         * @description Delete an entry for good: a withdrawn one, or one no project uses (409 `catalog-offered`
+         *     for an entry on offer that a project registered: withdraw it first). Projects that registered
+         *     its processor keep their own registration and copy of its descriptor; nothing else refers to
+         *     the entry.
          */
         delete: operations["admin_delete_catalog_entry"];
         options?: never;
@@ -4768,6 +4769,13 @@ export interface components {
              * Format: date-time
              */
             updatedAt: string;
+            /**
+             * Usedby
+             * @description Projects with an active registration of this descriptor file. An entry no project uses
+             *     can be deleted at once, offered or not.
+             * @default 0
+             */
+            usedBy: number;
             /** Withdrawnat */
             withdrawnAt: string | null;
         };

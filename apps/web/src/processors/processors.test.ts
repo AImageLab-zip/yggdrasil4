@@ -16,6 +16,7 @@ import {
   parsePublicKeys,
   sha256,
 } from "./descriptor.ts";
+import { invalidDescriptorText } from "./descriptorText.ts";
 import { keptFor } from "./keptDescriptors.ts";
 import { proposerName } from "./names.tsx";
 import { initialValues, parameterForm, parameterProblems, parseStrings } from "./parameters.ts";
@@ -61,6 +62,13 @@ describe("descriptors", () => {
     expect(await parseDescriptor(new TextEncoder().encode("{"))).toEqual({ code: "not-json" });
     const invalid = await parseDescriptor(new TextEncoder().encode('{"id": "x"}'));
     expect(isProblem(invalid) && invalid.code).toBe("invalid");
+    // Every problem, in plain words.
+    if (!isProblem(invalid) || invalid.code !== "invalid") throw new Error("not refused");
+    const intl = createIntl({ locale: "en", messages: {} });
+    const text = invalidDescriptorText(intl, invalid.problems);
+    expect(text).toMatch(/^This descriptor cannot be used: /);
+    expect(text).toContain("inputs is missing");
+    expect(invalid.problems.filter((p) => p.kind === "missing").length).toBeGreaterThan(1);
   });
 
   it("reads the operator's public keys", () => {
