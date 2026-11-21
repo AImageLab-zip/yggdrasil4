@@ -123,7 +123,7 @@ export function NextItemButton({
           data-guide="queue-empty"
         >
           <CircleCheck aria-hidden className="size-4 shrink-0" />
-          <span className="truncate">
+          <span className="wrap-break-word">
             <FormattedMessage {...messages.queueEmpty} />
           </span>
         </p>
@@ -158,7 +158,7 @@ export function NextItemButton({
       {queue.error && (
         <p
           role="alert"
-          className={cn("min-w-0 truncate text-xs text-error-fg", !primary && "max-w-40")}
+          className={cn("min-w-0 wrap-break-word text-xs text-error-fg", !primary && "max-w-40")}
           title={queue.error}
         >
           {queue.error}

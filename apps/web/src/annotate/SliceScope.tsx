@@ -80,7 +80,7 @@ export function SliceScope({
 export function NothingOnSlice() {
   const intl = useIntl();
   return (
-    <p className="truncate px-3 py-1 text-xs text-fg-muted" data-guide="slice-scope-empty">
+    <p className="wrap-break-word px-3 py-1 text-xs text-fg-muted" data-guide="slice-scope-empty">
       {intl.formatMessage(messages.empty)}
     </p>
   );

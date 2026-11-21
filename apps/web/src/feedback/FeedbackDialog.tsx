@@ -83,7 +83,7 @@ function Fact({ label, value }: { label: MessageDescriptor; value: string }) {
       <dt className="text-fg-muted">
         <FormattedMessage {...label} />
       </dt>
-      <dd className="min-w-0 truncate" title={value}>
+      <dd className="min-w-0 wrap-break-word" title={value}>
         {value}
       </dd>
     </>

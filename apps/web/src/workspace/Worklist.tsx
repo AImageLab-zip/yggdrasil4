@@ -294,15 +294,15 @@ export function Worklist({
           className="pe-2"
           data-guide="worklist-patient"
           content={
-            <span className="flex min-w-0 flex-1 items-center gap-2 whitespace-nowrap">
+            <span className="flex min-w-0 flex-1 items-center gap-2">
               <span
-                className="truncate font-mono text-[0.8125rem] font-semibold"
+                className="wrap-anywhere font-mono text-[0.8125rem] font-semibold"
                 title={node.entry.meta.pseudonym}
               >
                 {node.entry.meta.pseudonym}
               </span>
               {filterable && (
-                <span className="ms-auto min-w-0 truncate text-xs text-fg-muted">
+                <span className="ms-auto min-w-0 wrap-break-word text-xs text-fg-muted">
                   {siteNames.get(node.entry.siteId)}
                 </span>
               )}
@@ -332,8 +332,8 @@ export function Worklist({
           className="pe-2"
           data-guide="worklist-study"
           content={
-            <span className="flex min-w-0 flex-1 items-center gap-2 whitespace-nowrap text-[0.8125rem] text-fg-muted">
-              <span className="truncate" title={name}>
+            <span className="flex min-w-0 flex-1 items-center gap-2 text-[0.8125rem] text-fg-muted">
+              <span className="wrap-break-word" title={name}>
                 {name}
               </span>
               {meta.date && meta.date !== name && (
@@ -373,9 +373,9 @@ export function Worklist({
         className="pe-2"
         data-guide="worklist-series"
         content={
-          <span className="flex min-w-0 flex-1 items-center gap-2 whitespace-nowrap">
+          <span className="flex min-w-0 flex-1 items-center gap-2">
             {thumbnail?.(node.id)}
-            <span className="min-w-0 truncate text-[0.8125rem] font-medium" title={name}>
+            <span className="min-w-0 wrap-break-word text-[0.8125rem] font-medium" title={name}>
               {name}
             </span>
             {processorName && (
@@ -384,7 +384,7 @@ export function Worklist({
             <IncompleteBadge series={entry} />
             {/* The modality and count yield before the name does. */}
             <span
-              className="ms-auto min-w-0 shrink-[100] truncate font-mono text-[0.6875rem] text-fg-muted tabular-nums"
+              className="ms-auto min-w-0 shrink-[100] wrap-anywhere font-mono text-[0.6875rem] text-fg-muted tabular-nums"
               title={images}
             >
               {modality !== name && modality}
@@ -511,7 +511,7 @@ export function Worklist({
       )}
       {index.unreadable.size > 0 && (
         <p
-          className="truncate border-b border-line px-3 py-1.5 text-xs text-warn-fg"
+          className="wrap-break-word border-b border-line px-3 py-1.5 text-xs text-warn-fg"
           title={intl.formatMessage(unreadableMessage, { count: index.unreadable.size })}
           data-guide="worklist-unreadable"
         >
@@ -553,8 +553,8 @@ export function Worklist({
       >
         {renderNode}
       </Tree>
-      <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-t border-line px-3 text-xs whitespace-nowrap text-fg-muted">
-        <span className="truncate font-mono tabular-nums" data-guide="worklist-count">
+      <div className="flex min-h-9 py-1 shrink-0 items-center justify-between gap-2 border-t border-line px-3 text-xs text-fg-muted">
+        <span className="wrap-anywhere font-mono tabular-nums" data-guide="worklist-count">
           {nodes.length === index.patients.size ? (
             <FormattedMessage {...countMessage} values={{ total: index.patients.size }} />
           ) : (
@@ -565,7 +565,7 @@ export function Worklist({
           )}
         </span>
         {scopedSiteId !== null && (
-          <span className="min-w-0 truncate" data-guide="worklist-scope">
+          <span className="min-w-0 wrap-break-word" data-guide="worklist-scope">
             <FormattedMessage
               {...scopeMessage}
               values={{ site: siteNames.get(scopedSiteId) ?? scopedSiteId.slice(0, 8) }}

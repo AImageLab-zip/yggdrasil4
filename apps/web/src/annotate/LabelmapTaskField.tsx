@@ -679,12 +679,12 @@ export function LabelmapTaskField({
           <PanelSection title={intl.formatMessage(messages.frames)} data-guide="labelmap-frames">
             <div className="flex flex-col gap-1.5 px-3">
               {frame !== null && (
-                <p className="truncate text-xs font-medium" data-guide="labelmap-frame">
+                <p className="wrap-break-word text-xs font-medium" data-guide="labelmap-frame">
                   {intl.formatMessage(onFrame, { frame: frame + 1 })}
                 </p>
               )}
               {frames.length === 0 ? (
-                <p className="truncate text-xs text-fg-muted">
+                <p className="wrap-break-word text-xs text-fg-muted">
                   {intl.formatMessage(messages.noFrames)}
                 </p>
               ) : (
@@ -784,7 +784,7 @@ export function LabelmapTaskField({
             {framed && previous && (
               <div className="flex px-3 py-1">
                 <Button
-                  className="min-w-0 truncate"
+                  className="min-w-0 wrap-break-word"
                   isDisabled={!armed || brush.mode === "eraser" || copying}
                   onPress={() => {
                     const label = intl.formatMessage(interpolatedFrames, {
@@ -1252,7 +1252,7 @@ function ValueRangeSettings({
             <span className="sr-only">{intl.formatMessage(messages.ranged)}</span>
           </Checkbox>
           {brush.ranged && (
-            <span className="min-w-0 truncate font-mono text-xs text-fg tabular-nums">
+            <span className="min-w-0 wrap-anywhere font-mono text-xs text-fg tabular-nums">
               {range.lower === undefined ? "…" : number(range.lower)} –{" "}
               {range.upper === undefined ? "…" : number(range.upper)}
               {unit === "hu" ? " HU" : ""}
@@ -1276,7 +1276,7 @@ function ValueRangeSettings({
         {(brush.ranged || brush.mode === "grow") && (
           <FieldRow label={intl.formatMessage(messages.pointerShort)}>
             <span
-              className="min-w-0 truncate font-mono text-xs text-fg tabular-nums"
+              className="min-w-0 wrap-anywhere font-mono text-xs text-fg tabular-nums"
               title={
                 pointed
                   ? intl.formatMessage(pointerValue, { value: number(pointed.value), unit })

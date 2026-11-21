@@ -444,19 +444,17 @@ function Requests() {
                     <Link
                       to="/admin/requests/$requestId"
                       params={{ requestId: request.id }}
-                      className="line-clamp-2 rounded-control font-medium break-words underline-offset-2 outline-none hover:underline focus-visible:focus-ring"
+                      className="rounded-control font-medium break-words underline-offset-2 outline-none hover:underline focus-visible:focus-ring"
                       title={request.projectTitle}
                     >
                       {request.projectTitle}
                     </Link>
-                    <span className="line-clamp-1 text-xs break-all text-fg-muted">
-                      {request.institution}
-                    </span>
+                    <span className="text-xs break-all text-fg-muted">{request.institution}</span>
                     <RequestStatusBadge status={request.status} />
                   </div>
                 </Cell>
                 <Cell className="max-xl:hidden">
-                  <span className="line-clamp-2 max-w-48 break-words">{request.requesterName}</span>
+                  <span className="max-w-48 break-words">{request.requesterName}</span>
                 </Cell>
                 <Cell className="max-2xl:hidden">
                   <RequestData request={request} />
@@ -521,7 +519,7 @@ function StatusCard() {
               <Link
                 to="/admin/users/$userId"
                 params={{ userId: user.userId }}
-                className="min-w-0 truncate rounded-control underline-offset-2 outline-none hover:underline focus-visible:focus-ring"
+                className="min-w-0 wrap-anywhere rounded-control underline-offset-2 outline-none hover:underline focus-visible:focus-ring"
               >
                 {user.displayName ?? user.email}
               </Link>

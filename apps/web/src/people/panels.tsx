@@ -235,10 +235,10 @@ function Person({ member, isMe }: { member: Member; isMe: boolean }) {
       </span>
       {/* The name from the profile, with the address below it; the address alone until then. */}
       <span className="flex min-w-0 flex-col">
-        <span className="truncate font-medium" title={member.email}>
+        <span className="wrap-anywhere font-medium" title={member.email}>
           {name ?? member.email}
         </span>
-        {name && <span className="truncate text-xs text-fg-muted">{member.email}</span>}
+        {name && <span className="wrap-anywhere text-xs text-fg-muted">{member.email}</span>}
       </span>
       {isMe && <span className="shrink-0 text-fg-muted">{intl.formatMessage(messages.you)}</span>}
     </span>
@@ -272,7 +272,7 @@ function NeedsYou({
         >
           <KeyRound aria-hidden className="size-5 shrink-0 text-warn-fg" />
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="truncate text-sm font-medium" title={member.email}>
+            <span className="wrap-anywhere text-sm font-medium" title={member.email}>
               {intl.formatMessage(needsKeyMessage, { name: memberName(member) ?? member.email })}
             </span>
             <span className="text-xs text-fg-muted">
@@ -423,7 +423,7 @@ export function PeopleBoard({
                     <Permissions member={member} />
                   </span>
                 </Cell>
-                <Cell className="whitespace-nowrap max-xl:hidden">
+                <Cell className="max-xl:hidden">
                   <SiteName projectId={project.id} member={member} />
                 </Cell>
                 <Cell className="max-xl:hidden">

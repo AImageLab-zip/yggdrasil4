@@ -216,7 +216,7 @@ export function OpinionsSection({
               data-guide="review-reader-colour"
             />
           )}
-          <span className="min-w-0 truncate" data-guide="review-author">
+          <span className="min-w-0 wrap-break-word" data-guide="review-author">
             {author(item)}
           </span>
           <Badge tone={statusTones[item.row.status]} data-guide="annotation-status">

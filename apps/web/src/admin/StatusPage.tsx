@@ -121,7 +121,7 @@ function Audit({ open }: { open: boolean }) {
         <h2 id="status-audit" className="text-sm font-semibold">
           <FormattedMessage {...messages.audit} />
         </h2>
-        <p className="me-auto min-w-0 truncate text-xs text-fg-muted">
+        <p className="me-auto min-w-0 wrap-break-word text-xs text-fg-muted">
           <FormattedMessage {...messages.auditHelp} />
         </p>
         <ExportButton compact />

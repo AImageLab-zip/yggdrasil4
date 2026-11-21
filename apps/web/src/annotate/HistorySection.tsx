@@ -205,8 +205,8 @@ export function HistorySection({
               )}
               data-guide="history-session"
             >
-              <div className="flex h-6 min-w-0 items-center gap-2 text-[0.8125rem] whitespace-nowrap">
-                <span className="min-w-0 truncate font-medium" title={who(entry)}>
+              <div className="flex min-h-6 min-w-0 items-center gap-2 text-[0.8125rem]">
+                <span className="min-w-0 wrap-break-word font-medium" title={who(entry)}>
                   {who(entry)}
                 </span>
                 <span className="shrink-0 font-mono text-[0.6875rem] text-fg-muted tabular-nums">
@@ -240,9 +240,9 @@ export function HistorySection({
                   </Badge>
                 )}
               </div>
-              <div className="flex h-7 min-w-0 items-center gap-0.5 text-xs whitespace-nowrap text-fg-muted">
+              <div className="flex min-h-7 min-w-0 items-center gap-0.5 text-xs text-fg-muted">
                 <span
-                  className="min-w-0 flex-1 truncate"
+                  className="min-w-0 flex-1 wrap-break-word"
                   title={intl.formatMessage(changed, {
                     count: entry.changes.length,
                     tasks: intl.formatList(tasks),
@@ -294,7 +294,7 @@ export function HistorySection({
               </div>
               {superseded && (
                 <p
-                  className="truncate text-xs text-fg-muted"
+                  className="wrap-break-word text-xs text-fg-muted"
                   title={intl.formatMessage(messages.superseded)}
                 >
                   <FormattedMessage {...messages.superseded} />
@@ -302,7 +302,7 @@ export function HistorySection({
               )}
               {shown && (
                 <p
-                  className="truncate text-xs text-fg-muted"
+                  className="wrap-break-word text-xs text-fg-muted"
                   title={intl.formatMessage(messages.previewNote)}
                 >
                   <FormattedMessage {...messages.previewNote} />

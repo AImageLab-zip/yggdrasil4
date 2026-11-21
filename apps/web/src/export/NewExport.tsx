@@ -484,7 +484,9 @@ function Group({
           className="size-4 shrink-0 -rotate-90 text-fg-muted transition-transform group-open:rotate-0 rtl:rotate-90 rtl:group-open:rotate-0"
         />
         {heading}
-        <span className="min-w-0 truncate text-xs text-fg-muted group-open:hidden">{summary}</span>
+        <span className="min-w-0 wrap-break-word text-xs text-fg-muted group-open:hidden">
+          {summary}
+        </span>
       </summary>
       <div className="mt-2 flex flex-col gap-2">{children}</div>
     </details>
@@ -516,7 +518,7 @@ function SelectionTree({
           content={
             <span className="flex min-w-0 flex-1 items-center gap-2">
               {box}
-              <span className="truncate font-medium">{node.entry.meta.pseudonym}</span>
+              <span className="wrap-anywhere font-medium">{node.entry.meta.pseudonym}</span>
             </span>
           }
         >
@@ -539,7 +541,7 @@ function SelectionTree({
           content={
             <span className="flex min-w-0 flex-1 items-center gap-2">
               {box}
-              <span className="truncate">{name}</span>
+              <span className="wrap-break-word">{name}</span>
             </span>
           }
         >
@@ -556,7 +558,7 @@ function SelectionTree({
         content={
           <span className="flex min-w-0 flex-1 items-center gap-2">
             {box}
-            <span className="truncate">{name}</span>
+            <span className="wrap-anywhere">{name}</span>
             <span className="ms-auto shrink-0 font-mono text-xs text-fg-muted">
               {node.entry.modality}
             </span>

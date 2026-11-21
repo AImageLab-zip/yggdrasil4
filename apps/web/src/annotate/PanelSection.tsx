@@ -31,13 +31,13 @@ export function PanelSection({
       className={cn("flex flex-col border-b border-line pb-2", className)}
       data-guide={guide}
     >
-      <div className="flex h-8.5 shrink-0 items-center gap-1.5 ps-3 pe-1.5">
+      <div className="flex min-h-8.5 shrink-0 items-center gap-1.5 ps-3 pe-1.5">
         <h3
           id={id}
-          className="flex min-w-0 flex-1 items-center gap-1.5 text-[0.6875rem] font-semibold tracking-wider whitespace-nowrap text-fg-muted uppercase"
+          className="flex min-w-0 flex-1 items-center gap-1.5 text-[0.6875rem] font-semibold tracking-wider text-fg-muted uppercase"
         >
           {Icon && <Icon aria-hidden className="size-3.5 shrink-0" />}
-          <span className="truncate">{title}</span>
+          <span className="wrap-break-word">{title}</span>
         </h3>
         {actions && <div className="flex shrink-0 items-center gap-0.5">{actions}</div>}
       </div>
@@ -60,10 +60,10 @@ export function FieldRow({
 }) {
   return (
     <div
-      className={cn("flex h-8.5 min-w-0 items-center gap-2.5 px-3 text-[0.8125rem]", className)}
+      className={cn("flex min-h-8.5 min-w-0 items-center gap-2.5 px-3 text-[0.8125rem]", className)}
       data-guide={guide}
     >
-      <span className="w-18 shrink-0 truncate text-fg-muted">{label}</span>
+      <span className="w-18 shrink-0 wrap-break-word text-fg-muted">{label}</span>
       {children}
     </div>
   );
@@ -86,7 +86,7 @@ export function PanelNote({
       role={role}
       title={children}
       className={cn(
-        "truncate px-3 py-1 text-xs",
+        "wrap-break-word px-3 py-1 text-xs",
         tone === "muted" && "text-fg-muted",
         tone === "warn" && "text-warn-fg",
         tone === "error" && "text-error-fg",

@@ -733,7 +733,7 @@ function RecentJobs({
               )}
             >
               <JobStatusBadge status={job.status} />
-              <span className="min-w-0 flex-1 truncate">
+              <span className="min-w-0 flex-1 wrap-break-word">
                 <JobTargets job={job} index={index.data} />
               </span>
               <span className="shrink-0 text-xs text-fg-muted">

@@ -81,7 +81,7 @@ export function AccountLayout() {
       <PageHeader
         title={<FormattedMessage {...messages.title} />}
         subtitle={
-          <p className="truncate" data-guide="account-who">
+          <p className="wrap-anywhere" data-guide="account-who">
             {name ? `${name} · ${me.email}` : me.email}
           </p>
         }

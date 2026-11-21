@@ -307,7 +307,7 @@ export function BarList({
         >
           {/* The whole name on hover when the column cuts it. */}
           <span
-            className="truncate"
+            className="wrap-break-word"
             title={typeof item.label === "string" ? item.label : undefined}
           >
             {item.label}

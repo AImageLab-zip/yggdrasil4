@@ -266,7 +266,7 @@ export function ShapeTaskField({
             <div
               className={
                 dense
-                  ? "flex h-[max(2.125rem,var(--ygg-control-height))] items-center gap-1 pe-1.5"
+                  ? "flex min-h-[max(2.125rem,var(--ygg-control-height))] items-center gap-1 pe-1.5"
                   : "flex items-center gap-1"
               }
             >
@@ -274,8 +274,8 @@ export function ShapeTaskField({
                 type="button"
                 className={
                   dense
-                    ? "flex h-full min-w-0 flex-1 items-center gap-2.5 ps-3 text-start text-[0.8125rem] whitespace-nowrap outline-none hover:bg-subtle focus-visible:focus-ring"
-                    : "flex h-control min-w-0 flex-1 items-center gap-2 rounded-control px-2 text-start text-sm outline-none hover:bg-subtle focus-visible:focus-ring"
+                    ? "flex min-h-[max(2.125rem,var(--ygg-control-height))] self-stretch min-w-0 flex-1 items-center gap-2.5 ps-3 py-1 text-start text-[0.8125rem] outline-none hover:bg-subtle focus-visible:focus-ring"
+                    : "flex min-h-control min-w-0 flex-1 items-center gap-2 rounded-control px-2 text-start text-sm outline-none hover:bg-subtle focus-visible:focus-ring"
                 }
                 aria-pressed={isSelected}
                 aria-keyshortcuts={canWrite && editable(state) ? "Delete" : undefined}
@@ -295,7 +295,7 @@ export function ShapeTaskField({
                   className="inline-block size-3 shrink-0 rounded-full"
                   style={{ backgroundColor: label?.color }}
                 />
-                <span className="min-w-0 flex-1 truncate">{name}</span>
+                <span className="min-w-0 flex-1 wrap-break-word">{name}</span>
                 {measured && (
                   <span
                     className="shrink-0 text-end font-mono text-xs text-fg tabular-nums"
@@ -499,7 +499,7 @@ export function ShapeTaskField({
           data-guide="shape-section"
         >
           {states.length === 0 ? (
-            <p className="truncate px-3 py-1 text-xs text-fg-muted">
+            <p className="wrap-break-word px-3 py-1 text-xs text-fg-muted">
               {intl.formatMessage(messages.none)}
             </p>
           ) : listed.length === 0 ? (
@@ -523,12 +523,12 @@ export function ShapeTaskField({
                       className="size-3 shrink-0 rounded-[3px]"
                       style={{ backgroundColor: toolLabel.color }}
                     />
-                    <span className={cn("truncate", !tool && "text-fg-muted")}>
+                    <span className={cn("wrap-anywhere", !tool && "text-fg-muted")}>
                       {text(toolLabel.name)}
                     </span>
                   </>
                 ) : (
-                  <span className="truncate text-fg-muted">–</span>
+                  <span className="wrap-break-word text-fg-muted">–</span>
                 )}
               </span>
               {/* The key as the toolbar's tooltips write it: one cap per key ("Shift" "K"). */}
@@ -574,7 +574,7 @@ export function ShapeTaskField({
                   data-guide="shape-copy-frame"
                 >
                   <Copy aria-hidden />
-                  <span className="truncate">
+                  <span className="wrap-break-word">
                     {intl.formatMessage(copyFrame, {
                       count: copyable.keys.length,
                       frame: copyable.from + 1,

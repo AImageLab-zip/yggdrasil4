@@ -429,14 +429,17 @@ function Card({
         ) : (
           <Icon aria-hidden className="size-3.5 shrink-0" />
         )}
-        <span className="truncate">{text.kind}</span>
+        <span className="wrap-anywhere">{text.kind}</span>
       </span>
-      <span className="line-clamp-2 text-sm leading-5 font-semibold break-words" title={text.name}>
+      <span className="text-sm leading-5 font-semibold break-words" title={text.name}>
         {text.name}
       </span>
       {isProcessor && live && counts !== undefined && state !== "silent" ? (
         <span
-          className={cn("truncate text-xs", counts.failed > 0 ? "text-error-fg" : "text-fg-muted")}
+          className={cn(
+            "wrap-break-word text-xs",
+            counts.failed > 0 ? "text-error-fg" : "text-fg-muted",
+          )}
           data-guide="pipeline-live-counts"
         >
           {liveText(intl, counts)}
@@ -444,7 +447,7 @@ function Card({
       ) : (
         <span
           className={cn(
-            "truncate text-xs",
+            "wrap-break-word text-xs",
             state !== "ready" && state !== "checking" ? "text-warn-fg" : "text-fg-muted",
           )}
           title={text.line}

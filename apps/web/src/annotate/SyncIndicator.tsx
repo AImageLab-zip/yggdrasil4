@@ -152,7 +152,7 @@ export function SyncLine(props: SyncIndicatorProps) {
       data-state={kind}
     >
       <span aria-hidden className={cn("size-2 shrink-0 rounded-full", dots[kind])} />
-      <span className="truncate">{intl.formatMessage(shortMessages[kind])}</span>
+      <span className="wrap-break-word">{intl.formatMessage(shortMessages[kind])}</span>
     </span>
   );
 }

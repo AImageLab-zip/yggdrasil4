@@ -194,7 +194,7 @@ function FeedbackPanel({
             </Badge>
             <StatusBadge status={item.status} />
           </div>
-          <h3 id="feedback-panel-title" className="truncate text-base font-semibold">
+          <h3 id="feedback-panel-title" className="wrap-break-word text-base font-semibold">
             {senderName(item) || intl.formatMessage(messages.deletedAccount)}
           </h3>
           <span className="text-xs text-fg-muted">{formatDateTime(intl, item.createdAt)}</span>
@@ -264,7 +264,7 @@ function FeedbackPanel({
               href={item.githubIssueUrl}
               target="_blank"
               rel="noreferrer"
-              className="min-w-0 flex-1 truncate text-ash-600 underline"
+              className="min-w-0 flex-1 wrap-break-word text-ash-600 underline"
             >
               {item.githubIssueUrl}
             </a>
@@ -464,7 +464,7 @@ export function AdminFeedbackPage() {
                         {formatDateTime(intl, item.createdAt)}
                       </Cell>
                       <Cell>
-                        <span className="block max-w-40 truncate">
+                        <span className="block max-w-40 wrap-break-word">
                           {senderName(item) || intl.formatMessage(messages.deletedAccount)}
                         </span>
                       </Cell>
@@ -472,7 +472,7 @@ export function AdminFeedbackPage() {
                         {intl.formatMessage(feedbackKindMessages[item.kind])}
                       </Cell>
                       <Cell className="hidden min-[90rem]:table-cell">
-                        <span className="block max-w-48 truncate" title={item.context.path}>
+                        <span className="block max-w-48 wrap-anywhere" title={item.context.path}>
                           {item.context.project?.title ?? (
                             <span className="font-mono text-xs">
                               {item.context.route || item.context.path}
@@ -481,7 +481,7 @@ export function AdminFeedbackPage() {
                         </span>
                       </Cell>
                       <Cell>
-                        <span className="line-clamp-2 min-w-48 break-words">{item.text}</span>
+                        <span className="min-w-48 break-words">{item.text}</span>
                       </Cell>
                       <Cell>
                         <StatusBadge status={item.status} />

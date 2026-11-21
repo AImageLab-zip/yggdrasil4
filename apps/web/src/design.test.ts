@@ -45,3 +45,21 @@ test("pages use the shared page header, not a hand-rolled h1", () => {
   ];
   expect(strays.filter((file) => !exempt.includes(file))).toEqual([]);
 });
+
+test("text wraps, never cut with an ellipsis", () => {
+  const cut = /(?<=["'`\s(])(truncate|line-clamp-\d|text-ellipsis)(?=["'`\s)])/;
+  const strays = sources(root).flatMap((file) =>
+    readFileSync(file, "utf8")
+      .split("\n")
+      .flatMap((line, i) => (cut.test(line) ? [`${file.slice(root.length)}:${i + 1}`] : [])),
+  );
+  // The project's protocol and notes fold to three lines behind "Show all"; the workspace's
+  // own files change with the viewer work and follow once it lands.
+  const exempt = [
+    "pages/Project.tsx",
+    "pages/Workspace.tsx",
+    "annotate/Proposals.tsx",
+    "annotate/AnnotateSection.tsx",
+  ];
+  expect(strays.filter((place) => !exempt.includes(place.split(":")[0] ?? ""))).toEqual([]);
+});

@@ -202,9 +202,9 @@ export function NeedItem({ need, inProject = false }: { need: Need; inProject?: 
         )}
       />
       <div className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-sm font-medium">{text}</span>
+        <span className="wrap-break-word text-sm font-medium">{text}</span>
         {detail && (
-          <span className="truncate text-xs text-fg-muted" title={detail}>
+          <span className="wrap-break-word text-xs text-fg-muted" title={detail}>
             {detail}
           </span>
         )}

@@ -287,7 +287,9 @@ function GroupNav({ wizard, current }: { wizard: WizardState; current: StepId })
                 </span>
                 <span className="flex min-w-0 flex-col">
                   <span className="text-sm font-semibold">{intl.formatMessage(title)}</span>
-                  <span className="truncate text-xs text-fg-muted">{intl.formatMessage(sub)}</span>
+                  <span className="wrap-break-word text-xs text-fg-muted">
+                    {intl.formatMessage(sub)}
+                  </span>
                 </span>
               </div>
               <ol className="flex flex-col gap-0.5 ps-9 pb-1">
@@ -400,7 +402,7 @@ function StepFooter({ projectId, step }: { projectId: string; step: StepId }) {
       ) : (
         <span />
       )}
-      <span className="hidden truncate text-sm text-fg-muted sm:inline">
+      <span className="hidden wrap-break-word text-sm text-fg-muted sm:inline">
         {groupId &&
           intl.formatMessage(partOfMessage, {
             number: group + 1,

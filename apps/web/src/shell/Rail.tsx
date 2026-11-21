@@ -125,7 +125,7 @@ function Item({
             data-guide={guide}
           >
             <Icon aria-hidden />
-            <span className={collapsed ? "sr-only" : "truncate"}>{name}</span>
+            <span className={collapsed ? "sr-only" : "wrap-break-word"}>{name}</span>
             {badge}
           </Link>
         </Focusable>
@@ -225,7 +225,7 @@ function ProjectNav({ project, collapsed }: { project: Project; collapsed: boole
     >
       {!collapsed && (
         <div className="flex min-w-0 flex-col gap-1 px-2.5 pb-1">
-          <span className="truncate text-sm font-semibold" title={project.title}>
+          <span className="wrap-break-word text-sm font-semibold" title={project.title}>
             {project.title}
           </span>
           <span className="flex">

@@ -131,11 +131,11 @@ export function DerivedFrom({
   }
   return (
     <span
-      className="flex min-w-0 items-center gap-1 truncate text-xs text-fg-muted"
+      className="flex min-w-0 items-center gap-1 wrap-break-word text-xs text-fg-muted"
       data-guide="workspace-derived"
     >
       <GitBranch aria-hidden className="size-3 shrink-0" />
-      <span className="truncate">{text}</span>
+      <span className="wrap-break-word">{text}</span>
       {link}
     </span>
   );

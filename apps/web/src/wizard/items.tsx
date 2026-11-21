@@ -270,7 +270,7 @@ export function ItemCard({
       aria-label={title}
     >
       <div className="flex items-center gap-2">
-        <h4 className="min-w-0 flex-1 truncate text-sm font-semibold">{title}</h4>
+        <h4 className="min-w-0 flex-1 wrap-break-word text-sm font-semibold">{title}</h4>
         <IconButton
           icon={ArrowUp}
           label={intl.formatMessage(cardMessages.moveUp, { name: title })}
