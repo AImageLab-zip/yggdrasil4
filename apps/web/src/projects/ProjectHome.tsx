@@ -226,7 +226,7 @@ export function ProgressCard({ project, className }: { project: Project; classNa
           <Link
             to="/projects/$projectId/statistics"
             params={{ projectId: project.id }}
-            className="rounded-control text-xs text-fg-muted underline-offset-2 outline-none hover:text-fg hover:underline focus-visible:focus-ring"
+            className="inline-flex min-h-6 items-center rounded-control text-xs text-fg-muted underline-offset-2 outline-none hover:text-fg hover:underline focus-visible:focus-ring"
             data-guide="project-progress-statistics"
           >
             <FormattedMessage {...messages.statistics} />
@@ -639,7 +639,7 @@ export function ReadersCard({ project, className }: { project: Project; classNam
           <Link
             to="/projects/$projectId/people"
             params={{ projectId: project.id }}
-            className="rounded-control text-xs text-fg-muted underline-offset-2 outline-none hover:text-fg hover:underline focus-visible:focus-ring"
+            className="inline-flex min-h-6 items-center rounded-control text-xs text-fg-muted underline-offset-2 outline-none hover:text-fg hover:underline focus-visible:focus-ring"
             data-guide="project-readers-people"
           >
             <FormattedMessage {...messages.managePeople} />

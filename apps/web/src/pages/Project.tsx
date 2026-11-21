@@ -107,7 +107,7 @@ function ClampedText({ bytes }: { bytes: Uint8Array }) {
       {(overflows || open) && (
         <Button
           variant="ghost"
-          className="h-auto self-start px-0 text-xs text-fg-muted hover:text-fg"
+          className="h-auto min-h-6 self-start px-0 text-xs text-fg-muted hover:text-fg"
           onPress={() => setOpen(!open)}
           aria-expanded={open}
         >

@@ -60,7 +60,7 @@ export function Column({ className, children, ...props }: ColumnProps) {
               ? ArrowDown
               : ArrowUpDown;
         return (
-          <span className="inline-flex items-center gap-1">
+          <span className="inline-flex min-h-6 items-center gap-1">
             {content}
             <Icon
               aria-hidden
