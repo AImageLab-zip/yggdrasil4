@@ -129,19 +129,28 @@ export function AccountMenu({
       {!collapsed && <ChevronsUpDown aria-hidden className="text-fg-muted" />}
     </Button>
   ) : (
-    <Button variant="ghost" data-guide="account-menu">
+    <Button
+      variant="ghost"
+      data-guide="account-menu"
+      // Compact (the workspace's top bar), an icon: named "Account", the tooltip says whose.
+      {...(compact && { "aria-label": intl.formatMessage(messages.account) })}
+      className={compact ? "shrink-0" : undefined}
+    >
       <CircleUser aria-hidden className={compact ? undefined : "sm:hidden"} />
-      <span className={compact ? "sr-only" : "max-sm:sr-only sm:max-w-60 sm:truncate"}>
-        {me.email}
-      </span>
+      {!compact && <span className="max-sm:sr-only sm:max-w-60 sm:truncate">{me.email}</span>}
       <ChevronDown aria-hidden />
     </Button>
   );
   return (
     <>
       <MenuTrigger>
-        {/* Folded, the avatar alone stands for the account: the tooltip names it. */}
-        <Tooltip content={name || me.email} placement="end" isDisabled={!(rail && collapsed)}>
+        {/* Folded, the avatar alone stands for the account, and compact, an icon: the tooltip
+            names it. */}
+        <Tooltip
+          content={name ? `${name} · ${me.email}` : me.email}
+          placement={compact ? "bottom" : "end"}
+          isDisabled={!(compact || (rail && collapsed))}
+        >
           {trigger}
         </Tooltip>
         <Menu
