@@ -97,9 +97,11 @@ import {
   edgeLabels,
   NEAREST_FROM,
   scaleBar,
+  sliceThickness,
   stackFraction,
   type WindowPreset,
   windowPresets,
+  zoomPercent,
 } from "./stack.ts";
 import { exposeRenderingSurfaces, exposeVolume } from "./testHooks.ts";
 import { showGrey, useRenderingSurfaces } from "./volumeRendering.ts";
@@ -231,6 +233,14 @@ const scaleValue = defineMessage<{ mm: number }>({
   id: "volumeViewer.scale",
   defaultMessage: "{mm} mm",
 });
+const thicknessValue = defineMessage<{ mm: number }>({
+  id: "volumeViewer.thickness",
+  defaultMessage: "{mm} mm thick",
+});
+const zoomValue = defineMessage<{ zoom: number }>({
+  id: "volumeViewer.zoomValue",
+  defaultMessage: "{zoom}%",
+});
 const windowChange = defineMessage<{ preset: string }>({
   id: "volumeViewer.windowChange",
   defaultMessage: "Window: {preset}",
@@ -264,6 +274,10 @@ interface Overlay {
   readonly edges?: ReturnType<typeof edgeLabels>;
   /** The zoom and pan, as the address keeps them. */
   readonly camera?: ShownCamera;
+  /** The distance between this view's slices, in millimetres. */
+  readonly thickness?: number;
+  /** The zoom in percent: 100 is one voxel per CSS pixel. */
+  readonly zoom?: number;
 }
 
 type Status =
@@ -866,6 +880,12 @@ function VolumeViews({
         const range = viewport.getProperties()?.voiRange;
         const window = range && utilities.windowLevel.toWindowLevel(range.lower, range.upper);
         const element = elements.current.get(key);
+        const data = viewport.getImageData();
+        const thickness =
+          data && camera.viewPlaneNormal
+            ? sliceThickness(data.direction, data.spacing, camera.viewPlaneNormal)
+            : undefined;
+        const zoom = zoomPercent(spacing, mmPerPixel);
         setOverlays((previous) => ({
           ...previous,
           [key]: {
@@ -878,6 +898,8 @@ function VolumeViews({
             },
             scale: scaleBar(mmPerPixel, (element?.clientWidth ?? 0) / 4),
             camera: shownCamera(viewport),
+            ...(thickness !== undefined && { thickness }),
+            ...(zoom !== undefined && { zoom }),
             edges:
               camera.viewUp && camera.viewPlaneNormal
                 ? edgeLabels(camera.viewUp as Vec3, camera.viewPlaneNormal as Vec3)
@@ -1543,7 +1565,7 @@ function VolumeViews({
             drafts={drafts}
           />
           <AssistOverlay view={shapeViews.get(key) ?? null} seriesId={target.id} />
-          {ready && overlays[key] && <Overlays overlay={overlays[key]} />}
+          {ready && overlays[key] && <Overlays overlay={overlays[key]} slab={slab} />}
         </section>
       ))}
       <ShapeKeys seriesId={target.id} drafts={drafts} enabled={controls} />
@@ -1615,14 +1637,23 @@ function VolumeViews({
 }
 
 /**
- * The corner texts a view narrower than 16rem leaves out (its container's width): the window and
- * the scale, which would run into the slice counter. The plane, the slice and the orientation stay.
+ * The corner texts a view narrower than 16rem leaves out (its container's width): the window, the
+ * scale, the thickness and the zoom, which would run into the slice counter. The plane, the slice
+ * and the orientation stay.
  */
 const NARROW_HIDDEN = "@max-[16rem]:hidden";
 
-function Overlays({ overlay }: { overlay: Overlay }) {
+function Overlays({ overlay, slab }: { overlay: Overlay; slab: Slab | null }) {
   const intl = useIntl();
-  const { plane, index, count, voi, scale, edges } = overlay;
+  const { plane, index, count, voi, scale, edges, zoom } = overlay;
+  // A slab shows its own thickness, not the slices'.
+  const thickness = slab?.thickness ?? overlay.thickness;
+  const details = [
+    thickness === undefined ? "" : intl.formatMessage(thicknessValue, { mm: thickness }),
+    zoom === undefined ? "" : intl.formatMessage(zoomValue, { zoom }),
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const text =
     "pointer-events-none absolute font-mono text-xs text-white/90 [text-shadow:0_0_2px_black,0_0_1px_black,1px_1px_0_black,-1px_-1px_0_black]";
   return (
@@ -1634,12 +1665,16 @@ function Overlays({ overlay }: { overlay: Overlay }) {
       >
         {intl.formatMessage(planeNames[plane])}
       </p>
-      <p
-        className={`${text} start-2 bottom-2 max-w-[calc(50%-0.75rem)] truncate`}
-        data-guide="volume-position"
-      >
-        {intl.formatMessage(position, { index: index + 1, count })}
-      </p>
+      <div className={`${text} start-2 bottom-2 flex max-w-[calc(50%-0.75rem)] flex-col`}>
+        {details && (
+          <p className={`${NARROW_HIDDEN} truncate`} data-guide="volume-details">
+            {details}
+          </p>
+        )}
+        <p className="truncate" data-guide="volume-position">
+          {intl.formatMessage(position, { index: index + 1, count })}
+        </p>
+      </div>
       {voi && (
         <p
           className={`${text} ${NARROW_HIDDEN} end-2 bottom-2 max-w-[calc(50%-0.75rem)] truncate`}

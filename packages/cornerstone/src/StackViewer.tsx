@@ -88,6 +88,7 @@ import {
   type Vec3,
   type WindowPreset,
   windowPresets,
+  zoomPercent,
 } from "./stack.ts";
 import { exposeViewer } from "./testHooks.ts";
 import { displayMap, fittedCamera, isIdentity } from "./transform.ts";
@@ -165,12 +166,16 @@ const scaleValue = defineMessage<{ mm: number }>({
   id: "stackViewer.scale",
   defaultMessage: "{mm} mm",
 });
+const zoomValue = defineMessage<{ zoom: number }>({
+  id: "stackViewer.zoomValue",
+  defaultMessage: "{zoom}%",
+});
 const windowChange = defineMessage<{ preset: string }>({
   id: "stackViewer.windowChange",
   defaultMessage: "Window: {preset}",
 });
 
-/** The corner texts a viewer narrower than 16rem leaves out: the window and the scale. */
+/** The corner texts a viewer narrower than 16rem leaves out: the window, the scale and the zoom. */
 const NARROW_HIDDEN = "@max-[16rem]:hidden";
 
 const SUPPORTED = new Set([
@@ -201,6 +206,8 @@ interface Overlay {
   readonly regions?: readonly string[];
   /** The zoom and pan, as the address keeps them. */
   readonly camera?: ShownCamera;
+  /** The zoom in percent: 100 is one image pixel per CSS pixel ("Actual size"). */
+  readonly zoom?: number;
 }
 
 type Status =
@@ -518,6 +525,7 @@ function StackView({
               : undefined,
           scale: hasSpacing ? scaleBar(worldPerPixel, host.clientWidth / 4) : undefined,
           camera: shownCamera(viewport),
+          zoom: zoomPercent(imagePixel, worldPerPixel),
           edges: !(camera.viewUp && camera.viewPlaneNormal)
             ? undefined
             : placed.has(assetId)
@@ -1374,19 +1382,23 @@ function firstImageOf(assets: readonly ViewerAsset[], assetId: string): number {
 
 function Overlays({ overlay, video }: { overlay: Overlay; video: boolean }) {
   const intl = useIntl();
-  const { index, count, voi, scale, edges } = overlay;
+  const { index, count, voi, scale, edges, zoom } = overlay;
   // A video's place is in its player's bar.
   if (video) return null;
   const text =
     "pointer-events-none absolute font-mono text-xs text-white/90 [text-shadow:0_0_2px_black,0_0_1px_black,1px_1px_0_black,-1px_-1px_0_black]";
   return (
     <>
-      <p
-        className={`${text} start-2 bottom-2 max-w-[calc(50%-0.75rem)] truncate`}
-        data-guide="stack-position"
-      >
-        {intl.formatMessage(position, { index: index + 1, count })}
-      </p>
+      <div className={`${text} start-2 bottom-2 flex max-w-[calc(50%-0.75rem)] flex-col`}>
+        {zoom !== undefined && (
+          <p className={`${NARROW_HIDDEN} truncate`} data-guide="stack-zoom">
+            {intl.formatMessage(zoomValue, { zoom })}
+          </p>
+        )}
+        <p className="truncate" data-guide="stack-position">
+          {intl.formatMessage(position, { index: index + 1, count })}
+        </p>
+      </div>
       {voi && (
         <p
           className={`${text} ${NARROW_HIDDEN} end-2 bottom-2 max-w-[calc(50%-0.75rem)] truncate`}

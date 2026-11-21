@@ -9,8 +9,10 @@ import {
   isClip,
   orientationLabel,
   scaleBar,
+  sliceThickness,
   stackImages,
   windowPresets,
+  zoomPercent,
 } from "../src/stack.ts";
 
 const instance = (id: string, dicom: NonNullable<ViewerAsset["meta"]["dicom"]>): ViewerAsset => ({
@@ -111,6 +113,27 @@ describe("exifPresentation", () => {
       { rotation: 270, flipHorizontal: false },
     ]);
     expect(exifPresentation(undefined)).toEqual(exifPresentation(1));
+  });
+});
+
+describe("zoomPercent", () => {
+  it("is 100 at one image pixel per screen pixel", () => {
+    expect(zoomPercent(0.78, 0.78)).toBe(100);
+    expect(zoomPercent(0.7, 0.5)).toBe(140);
+    expect(zoomPercent(1, 0)).toBeUndefined();
+  });
+});
+
+describe("sliceThickness", () => {
+  const identity = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+  it("is the spacing along the normal", () => {
+    expect(sliceThickness(identity, [0.78, 0.78, 2.5], [0, 0, 1])).toBe(2.5);
+    expect(sliceThickness(identity, [0.78, 0.78, 2.5], [0, -1, 0])).toBe(0.78);
+    expect(sliceThickness(identity, [1, 1, 1], [0, 0, 0])).toBeUndefined();
+  });
+  it("follows an oblique normal", () => {
+    const n = [0, Math.SQRT1_2, Math.SQRT1_2];
+    expect(sliceThickness(identity, [1, 2, 2], n)).toBe(2);
   });
 });
 
