@@ -16,6 +16,7 @@ import {
   Dialog,
   DropZone,
   EmptyState,
+  IconButton,
   Modal,
   PageHeader,
   ProgressBar,
@@ -32,6 +33,7 @@ import {
   PanelsTopLeft,
   Settings2,
   Upload,
+  X,
 } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { FileTrigger } from "react-aria-components";
@@ -417,6 +419,7 @@ type RejectReason =
   | "modality"
   | "too-large"
   | "unreadable"
+  | "truncated"
   | "duplicate"
   | "partner"
   | "bzip2"
@@ -435,6 +438,7 @@ const REASONS: Readonly<Record<string, RejectReason>> = {
   modality: "modality",
   "too-large": "too-large",
   unreadable: "unreadable",
+  truncated: "truncated",
   duplicate: "duplicate",
   "nrrd-data": "partner",
   "nifti-pair": "partner",
@@ -474,6 +478,11 @@ const rejectMessages = {
   unreadable: defineMessage<{ count: number; names: string }>({
     id: "upload.rejected",
     defaultMessage: "{count, plural, one {# file} other {# files}} could not be read: {names}",
+  }),
+  truncated: defineMessage<{ count: number; names: string }>({
+    id: "upload.rejectedTruncated",
+    defaultMessage:
+      "{count, plural, one {# DICOM file is} other {# DICOM files are}} cut short (image data missing). Copy {count, plural, one {it} other {them}} again: {names}",
   }),
   duplicate: defineMessage<{ count: number; names: string }>({
     id: "upload.rejectedDuplicate",
@@ -566,6 +575,10 @@ function rejections(intl: IntlShape, scan: HostScan): Rejection[] {
     ...[...byText].map(([text, files]) => ({ reason: "plugin" as const, text, files })),
   ];
 }
+const removeFileMessage = defineMessage<{ name: string }>({
+  id: "upload.removeRejected",
+  defaultMessage: "Remove {name} from the list",
+});
 const mappingErrorMessage = defineMessage<{ line: number }>({
   id: "upload.mappingError",
   defaultMessage: "Invalid mapping (line {line}). Expected CSV: real_id, pseudonym.",
@@ -1097,6 +1110,19 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
     }
   }
 
+  /** Leaves a file the scan left out off the list: nothing is scanned again. */
+  function dropRejected(file: File) {
+    setFiles((previous) => previous.filter((each) => each.file !== file));
+    setScan(
+      (previous) =>
+        previous && {
+          ...previous,
+          unrecognized: previous.unrecognized.filter((each) => each !== file),
+          rejected: previous.rejected.filter((each) => each.file !== file),
+        },
+    );
+  }
+
   function clearFiles() {
     host.dispose();
     setFiles([]);
@@ -1552,16 +1578,46 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
                         data-guide="upload-rejected-reason"
                         data-reason={rejection.reason}
                       >
-                        {rejection.reason === "plugin"
-                          ? intl.formatMessage(pluginRejectMessage, {
-                              count: rejection.files.length,
-                              reason: rejection.text,
-                              names: names(rejection.files),
-                            })
-                          : intl.formatMessage(rejectMessages[rejection.reason], {
-                              count: rejection.files.length,
-                              names: names(rejection.files),
+                        {/* Each reason folds its files away, every one with its path. */}
+                        <details className="group">
+                          <summary className="cursor-default rounded-control outline-none focus-visible:focus-ring">
+                            {rejection.reason === "plugin"
+                              ? intl.formatMessage(pluginRejectMessage, {
+                                  count: rejection.files.length,
+                                  reason: rejection.text,
+                                  names: names(rejection.files),
+                                })
+                              : intl.formatMessage(rejectMessages[rejection.reason], {
+                                  count: rejection.files.length,
+                                  names: names(rejection.files),
+                                })}
+                          </summary>
+                          <ul className="mt-1 flex flex-col ps-4 text-fg">
+                            {rejection.files.map((file) => {
+                              const path = file.webkitRelativePath || file.name;
+                              return (
+                                <li
+                                  key={path}
+                                  className="flex min-w-0 items-center gap-1"
+                                  data-guide="upload-rejected-file"
+                                >
+                                  <span
+                                    className="min-w-0 flex-1 truncate font-mono text-xs"
+                                    title={path}
+                                  >
+                                    {path}
+                                  </span>
+                                  <IconButton
+                                    icon={X}
+                                    label={intl.formatMessage(removeFileMessage, { name: path })}
+                                    onPress={() => dropRejected(file)}
+                                    className="size-6"
+                                  />
+                                </li>
+                              );
                             })}
+                          </ul>
+                        </details>
                       </li>
                     ))}
                   </ul>

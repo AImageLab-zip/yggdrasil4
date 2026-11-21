@@ -260,6 +260,7 @@ const REJECT_REASONS: Readonly<Record<string, string>> = {
   "not-part10": "named as DICOM, but not a DICOM file",
   "too-large": "larger than 2 GiB, the most de-identification holds",
   modality: "a DICOM Modality no modality of this project takes",
+  truncated: "a DICOM file cut short (its image data is missing): copy it again",
   duplicate: "the same DICOM instance as another file",
   "nrrd-data": "an NRRD header or data file without its other half in the folder",
   "nrrd-bzip2": "an NRRD in bzip2, which is not read: save it raw or gzip",

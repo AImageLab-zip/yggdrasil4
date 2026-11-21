@@ -103,6 +103,15 @@ const byLabel = (series: readonly ScannedSeries[], label: string) => {
 };
 
 describe("volume ingest", () => {
+  it("leaves out a DICOM file cut short in its pixel data (SETUP-29)", async () => {
+    const [whole] = mr("CUT", { patientId: "MRN-CUT" }) as [Uint8Array];
+    // The 8 × 8 slice's pixel data is 128 bytes: its last 40 are gone.
+    const list = [file("whole.dcm", whole), file("cut.dcm", whole.slice(0, whole.length - 40))];
+    const { series, rejected } = await opened(volume(), [brain], list);
+    expect(rejected).toEqual([{ file: 1, code: "truncated" }]);
+    expect(series).toHaveLength(1);
+  });
+
   it("groups DICOM by patient, study and series and assigns sequences", async () => {
     const { series, rejected } = await opened(volume(), [brain], files);
     const index = (path: string) => files.findIndex((item) => item.path === path);
