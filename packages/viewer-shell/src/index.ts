@@ -28,6 +28,7 @@ export {
   type SequenceName,
   useViewerCell,
   type ViewerCell,
+  ViewerCellProvider,
   type WorldPoint,
 } from "./hanging.tsx";
 export {

@@ -195,7 +195,7 @@ A modality is a versioned frontend package that owns everything from "files drop
 5. **Annotation compatibility**: which annotation types and selectors it can draw and edit.
 6. **Exporters**: format adapters for its data (section 14). They run in the export worker, not in the browser (owner decision, 6 Oct 2026).
 
-The core provides the Viewer Shell: layout, toolbar slots, task panel, keyboard shortcut registry, hanging protocols, undo stack, and the guide anchors (section 12). Plugins fill slots; they never build their own page chrome. A plugin offers only the layouts that suit the series on screen: a NIfTI or NRRD volume has no stack layout, which pages through DICOM slices.
+The core provides the Viewer Shell: layout, toolbar slots, task panel, keyboard shortcut registry, hanging protocols, undo stack, and the guide anchors (section 12). Plugins fill slots; they never build their own page chrome. A plugin offers only the layouts that suit the series on screen: a NIfTI or NRRD volume has no stack layout, which pages through DICOM slices. A series of two to four pictures (a two-view mammogram) can also be shown side by side, each cell opening on its own picture.
 
 **Initial modality catalog**
 

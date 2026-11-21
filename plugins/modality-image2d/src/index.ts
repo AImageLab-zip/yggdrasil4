@@ -1,4 +1,4 @@
-import { StackViewer } from "@yggdrasil/cornerstone";
+import { SideBySideViewer, StackViewer, sideBySideSuits } from "@yggdrasil/cornerstone";
 import { acceptRules } from "@yggdrasil/ingest/accept";
 import type { DeidCatalog, ModalityPlugin } from "@yggdrasil/plugin-api";
 import type { ModalityDescriptor } from "@yggdrasil/specs";
@@ -17,6 +17,8 @@ export const image2d: ModalityPlugin = {
       type: "module",
       name: "ygg.image2d ingest",
     }),
-  viewers: { single: StackViewer },
+  viewers: { single: StackViewer, "side-by-side": SideBySideViewer },
+  // Two to four pictures (a two-view mammogram) can also be shown side by side.
+  layoutsFor: (assets) => (sideBySideSuits(assets) ? ["single", "side-by-side"] : ["single"]),
   previewSamples: imageSamples,
 };
