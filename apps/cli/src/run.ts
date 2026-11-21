@@ -22,7 +22,7 @@ import {
   TAG_BYTES,
   uuidv7,
 } from "@yggdrasil/crypto";
-import { importUidKey, patientDateShift } from "@yggdrasil/deid";
+import { importUidKey, patientDateShift, withPixelCheck } from "@yggdrasil/deid";
 import { encodePng, thumbnailOf } from "@yggdrasil/ingest/thumbnail";
 import type { IngestContext } from "@yggdrasil/plugin-api";
 import type {
@@ -534,7 +534,8 @@ export async function runUpload(
               modality: series.modality,
               plugin: series.plugin,
               encMeta: project.sealMeta(seriesId, meta, studyId),
-              deidReceipt: { ...described.receipt },
+              // A flagged series reaches the upload only with `--include-flagged`.
+              deidReceipt: { ...withPixelCheck(described.receipt, "cli", true) },
             },
           }),
         ),

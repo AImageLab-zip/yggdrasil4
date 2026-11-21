@@ -8,6 +8,7 @@ import {
   randomFileName,
   STANDARD,
   TOOL,
+  withPixelCheck,
 } from "../src/index.ts";
 
 describe("dicomReceipt", () => {
@@ -79,5 +80,21 @@ describe("randomFileName", () => {
       expect(name).toMatch(new RegExp(`^${uuid}${extension.replaceAll(".", "\\.")}$`));
     }
     expect(randomFileName("a.png")).not.toBe(randomFileName("a.png"));
+  });
+});
+
+describe("withPixelCheck", () => {
+  const flagged = dicomReceipt([], ["burned-in-annotation"]);
+
+  it("records a confirmed flagged series as receipt 1.1", () => {
+    const receipt = withPixelCheck(flagged, "cli", true);
+    expect(receipt.pixelCheck).toEqual({ client: "cli" });
+    expect(validate("urn:ygg:schema:deid:receipt:1", receipt).ok).toBe(true);
+  });
+
+  it("adds nothing to an unflagged or unconfirmed series", () => {
+    expect(withPixelCheck(dicomReceipt([], []), "web", true)).not.toHaveProperty("pixelCheck");
+    expect(withPixelCheck(flagged, "web", false)).not.toHaveProperty("pixelCheck");
+    expect(withPixelCheck(withPixelCheck(flagged, "web", true), "web", false)).toEqual(flagged);
   });
 });

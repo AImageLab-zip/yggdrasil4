@@ -23778,7 +23778,7 @@ return errors === 0;
 validate526.evaluated = {"dynamicProps":false,"dynamicItems":false};
 
 export const v102 = validate527;
-const schema201 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:deid:receipt:1","title":"DeidReceipt","description":"How a series was de-identified (spec §4, §7). The uploader's client writes it and the server stores it as plaintext with the series; the server cannot check it against the ciphertext.","type":"object","required":["profile","options","tool","riskFlags"],"properties":{"profile":{"title":"DeidProfileVersion","type":"object","required":["id","version"],"properties":{"id":{"description":"A de-identification profile ID of the modality plugin's catalog, for example `ps3.15-basic`.","$ref":"urn:ygg:schema:common:1#/$defs/localId"},"version":{"description":"Version of the tool's implementation of the profile. It increases when the same input, options and standard edition give a different result.","type":"integer","minimum":1}},"additionalProperties":false},"options":{"description":"The profile options applied, from the same catalog.","type":"array","maxItems":32,"uniqueItems":true,"items":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"}},"tool":{"title":"DeidTool","description":"The library that de-identified the data.","type":"object","required":["name","version"],"properties":{"name":{"type":"string","minLength":1,"maxLength":100},"version":{"$ref":"urn:ygg:schema:common:1#/$defs/semver"}},"additionalProperties":false},"standard":{"title":"DeidStandard","description":"The standard whose published tables generated the profile's rules, for DICOM profiles.","type":"object","required":["name","edition"],"properties":{"name":{"enum":["DICOM"]},"edition":{"description":"The edition, for example `2026c`.","type":"string","pattern":"^[0-9]{4}[a-z]$(?!\\n)"}},"additionalProperties":false},"riskFlags":{"description":"Risks the tool found and could not remove, over all of the series' files, for example `burned-in-annotation`. Empty when none.","type":"array","maxItems":32,"uniqueItems":true,"items":{"type":"string","pattern":"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$(?!\\n)","maxLength":64}}},"additionalProperties":false};
+const schema201 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:deid:receipt:1","title":"DeidReceipt","description":"How a series was de-identified (spec §4, §7). The uploader's client writes it and the server stores it as plaintext with the series; the server cannot check it against the ciphertext. Receipt 1.1 (contracts 1.56.0) adds `pixelCheck`.","type":"object","required":["profile","options","tool","riskFlags"],"properties":{"profile":{"title":"DeidProfileVersion","type":"object","required":["id","version"],"properties":{"id":{"description":"A de-identification profile ID of the modality plugin's catalog, for example `ps3.15-basic`.","$ref":"urn:ygg:schema:common:1#/$defs/localId"},"version":{"description":"Version of the tool's implementation of the profile. It increases when the same input, options and standard edition give a different result.","type":"integer","minimum":1}},"additionalProperties":false},"options":{"description":"The profile options applied, from the same catalog.","type":"array","maxItems":32,"uniqueItems":true,"items":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"}},"tool":{"title":"DeidTool","description":"The library that de-identified the data.","type":"object","required":["name","version"],"properties":{"name":{"type":"string","minLength":1,"maxLength":100},"version":{"$ref":"urn:ygg:schema:common:1#/$defs/semver"}},"additionalProperties":false},"standard":{"title":"DeidStandard","description":"The standard whose published tables generated the profile's rules, for DICOM profiles.","type":"object","required":["name","edition"],"properties":{"name":{"enum":["DICOM"]},"edition":{"description":"The edition, for example `2026c`.","type":"string","pattern":"^[0-9]{4}[a-z]$(?!\\n)"}},"additionalProperties":false},"riskFlags":{"description":"Risks the tool found and could not remove, over all of the series' files, for example `burned-in-annotation`. Empty when none.","type":"array","maxItems":32,"uniqueItems":true,"items":{"type":"string","pattern":"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$(?!\\n)","maxLength":64}},"pixelCheck":{"title":"DeidPixelCheck","description":"Since receipt 1.1: a person confirmed that the pixels of this series, which has risk flags, show no identifying text or face before it was uploaded (spec §7 step 4). Absent on a series without risk flags, and on receipts written before 1.1.","type":"object","required":["client"],"properties":{"client":{"description":"Where the uploader confirmed: `web`, the upload page, after its pixel preview (where text can be found and masked); `cli`, the `ygg` command line's `--include-flagged`, by which the uploader states they checked the pixels in another viewer.","enum":["web","cli"]}},"additionalProperties":false}},"dependentSchemas":{"pixelCheck":{"properties":{"riskFlags":{"minItems":1}}}},"additionalProperties":false};
 const pattern51 = new RegExp("^[0-9]{4}[a-z]$(?!\\n)", "u");
 const pattern52 = new RegExp("^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$(?!\\n)", "u");
 
@@ -23835,7 +23835,7 @@ vErrors.push(err3);
 errors++;
 }
 for(const key0 in data){
-if(!(((((key0 === "profile") || (key0 === "options")) || (key0 === "tool")) || (key0 === "standard")) || (key0 === "riskFlags"))){
+if(!((((((key0 === "profile") || (key0 === "options")) || (key0 === "tool")) || (key0 === "standard")) || (key0 === "riskFlags")) || (key0 === "pixelCheck"))){
 const err4 = {instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"};
 if(vErrors === null){
 vErrors = [err4];
@@ -24233,14 +24233,83 @@ vErrors.push(err33);
 errors++;
 }
 }
-}
-else {
-const err34 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(data.pixelCheck !== undefined){
+let data13 = data.pixelCheck;
+if(data13 && typeof data13 == "object" && !Array.isArray(data13)){
+if(data13.client === undefined){
+const err34 = {instancePath:instancePath+"/pixelCheck",schemaPath:"#/properties/pixelCheck/required",keyword:"required",params:{missingProperty: "client"},message:"must have required property '"+"client"+"'"};
 if(vErrors === null){
 vErrors = [err34];
 }
 else {
 vErrors.push(err34);
+}
+errors++;
+}
+for(const key4 in data13){
+if(!(key4 === "client")){
+const err35 = {instancePath:instancePath+"/pixelCheck",schemaPath:"#/properties/pixelCheck/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key4},message:"must NOT have additional properties"};
+if(vErrors === null){
+vErrors = [err35];
+}
+else {
+vErrors.push(err35);
+}
+errors++;
+}
+}
+if(data13.client !== undefined){
+let data14 = data13.client;
+if(!((data14 === "web") || (data14 === "cli"))){
+const err36 = {instancePath:instancePath+"/pixelCheck/client",schemaPath:"#/properties/pixelCheck/properties/client/enum",keyword:"enum",params:{allowedValues: schema201.properties.pixelCheck.properties.client.enum},message:"must be equal to one of the allowed values"};
+if(vErrors === null){
+vErrors = [err36];
+}
+else {
+vErrors.push(err36);
+}
+errors++;
+}
+}
+}
+else {
+const err37 = {instancePath:instancePath+"/pixelCheck",schemaPath:"#/properties/pixelCheck/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(vErrors === null){
+vErrors = [err37];
+}
+else {
+vErrors.push(err37);
+}
+errors++;
+}
+}
+if(data.pixelCheck !== undefined){
+if(data && typeof data == "object" && !Array.isArray(data)){
+if(data.riskFlags !== undefined){
+let data15 = data.riskFlags;
+if(Array.isArray(data15)){
+if(data15.length < 1){
+const err38 = {instancePath:instancePath+"/riskFlags",schemaPath:"#/dependentSchemas/pixelCheck/properties/riskFlags/minItems",keyword:"minItems",params:{limit: 1},message:"must NOT have fewer than 1 items"};
+if(vErrors === null){
+vErrors = [err38];
+}
+else {
+vErrors.push(err38);
+}
+errors++;
+}
+}
+}
+}
+}
+}
+else {
+const err39 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(vErrors === null){
+vErrors = [err39];
+}
+else {
+vErrors.push(err39);
 }
 errors++;
 }
