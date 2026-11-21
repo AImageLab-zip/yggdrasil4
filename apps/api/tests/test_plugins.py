@@ -7,9 +7,12 @@ import uuid
 from typing import Any
 
 import httpx2
-from conftest import SignIn
+from conftest import NewProject, SignIn
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from test_projects import problem_type
-from test_requests_users import instance_actions
+from test_requests_users import instance_actions, mail_to, run_mail_jobs
+
+from ygg_api.plugins import notify
 
 ADMIN = "/v1/admin/plugins"
 MODULE = b"export default (host) => ({ annotationTypes: [] });\n"
@@ -130,6 +133,16 @@ async def test_superadmins_add_enable_and_remove_plugins(
         ("plugin.disable", newer.json()["id"]),
         ("plugin.remove", newer.json()["id"]),
     ]
+    # What the removed entry was stays, for the audit chain's events.
+    removed = (await superadmin.get(f"{ADMIN}/removed")).json()
+    tombstone = next(item for item in removed if item["entryId"] == newer.json()["id"])
+    assert (tombstone["pluginId"], tombstone["version"], tombstone["integrity"]) == (
+        "org.example.rating",
+        "1.1.0",
+        integrity(newer_module),
+    )
+    assert tombstone["removedBy"] == me["id"]
+    assert (await member.get(f"{ADMIN}/removed")).status_code == 403
 
 
 async def test_packages_whose_refs_meet_cannot_both_be_enabled(
@@ -286,3 +299,25 @@ async def test_package_files_are_checked(superadmin: httpx2.AsyncClient) -> None
     numbers = json.dumps({"org.example.rating.count": 3}).encode()
     named = with_files({"messages.en.json": numbers}, messages={"en": "messages.en.json"})
     assert (await refused(named, {"messages.en.json": numbers}))[0]["code"] == "type"
+
+
+async def test_project_admins_are_emailed_when_a_plugin_is_enabled(
+    superadmin: httpx2.AsyncClient,
+    new_project: NewProject,
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    project = await new_project()
+    admin_email = (await project.admin.get("/v1/me")).json()["email"]
+    module = MODULE + b"// notice\n"
+    version = f"7.{uuid.uuid4().int % 100000}.0"
+    added = await add(superadmin, manifest(module, version=version, author="Example Lab"), module)
+    assert added.status_code == 201, added.text
+    url = f"{ADMIN}/{added.json()['id']}"
+    assert (await superadmin.post(f"{url}/enable")).status_code == 200
+    await mail_to(admin_email)
+    await run_mail_jobs(sessionmaker, notify.NOTIFY_TASK, notify.SEND_TASK)
+    messages = await mail_to(admin_email)
+    assert [m["Subject"] for m in messages] == ["New plugin: Star rating"]
+    assert version in messages[0]["Text"] and "Example Lab" in messages[0]["Text"]
+    assert "integrity" not in messages[0]["Text"].lower()
+    assert (await superadmin.post(f"{url}/disable")).status_code == 200

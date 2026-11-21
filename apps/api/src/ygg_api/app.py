@@ -146,6 +146,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         project_requests.info_router,
         maintenance.public_router,
         maintenance.router,
+        maintenance.me_router,
         activity.router,
         project_requests.admin_router,
         instance_feedback.router,

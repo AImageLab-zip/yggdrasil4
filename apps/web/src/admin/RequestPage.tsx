@@ -15,10 +15,8 @@ import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
 import { toasts } from "../toasts.ts";
-import { shortId } from "./AuditTable.tsx";
 import { ConsolePage, Panel } from "./ConsolePage.tsx";
 import {
-  actorQuery,
   adminRequestQuery,
   approveRequest,
   askForDetails,
@@ -26,6 +24,7 @@ import {
   declineRequest,
   isOpen,
   type ProjectRequest,
+  type ProjectRequestDetail,
   SLUG_PATTERN,
   slugify,
 } from "./data.ts";
@@ -53,8 +52,10 @@ const messages = defineMessages({
   duration: { id: "admin.request.duration", defaultMessage: "Duration" },
   support: { id: "admin.request.support", defaultMessage: "Support" },
   received: { id: "admin.request.received", defaultMessage: "Received" },
-  handled: { id: "admin.request.handled", defaultMessage: "Last handled" },
-  reply: { id: "admin.request.reply", defaultMessage: "Last message emailed" },
+  history: { id: "admin.request.history", defaultMessage: "History" },
+  stepAsk: { id: "admin.request.step.ask", defaultMessage: "Asked for details" },
+  stepApprove: { id: "admin.request.step.approve", defaultMessage: "Approved" },
+  stepDecline: { id: "admin.request.step.decline", defaultMessage: "Declined" },
   project: { id: "admin.request.project", defaultMessage: "Project" },
   openProject: { id: "admin.request.openProject", defaultMessage: "Open in the console" },
   projectDeleted: { id: "admin.request.projectDeleted", defaultMessage: "Deleted" },
@@ -148,10 +149,58 @@ const actionNamed = defineMessage<{ action: string; title: string }>({
   defaultMessage: "{action}: {title}",
 });
 
-const handledBy = defineMessage<{ when: string; who: string }>({
-  id: "admin.request.handledBy",
-  defaultMessage: "{when} by {who}",
+const stepBy = defineMessage<{ when: string; who: string }>({
+  id: "admin.request.stepBy",
+  defaultMessage: "{when} · {who}",
 });
+
+const stepLabels = {
+  ask: messages.stepAsk,
+  approve: messages.stepApprove,
+  decline: messages.stepDecline,
+} as const;
+
+/** What happened to the request, oldest first: arrival, then each question and decision. */
+function History({ request }: { request: ProjectRequestDetail }) {
+  const intl = useIntl();
+  const when = (value: string) => formatWhen(intl, value, "");
+  return (
+    <section
+      aria-labelledby="request-history"
+      className="flex flex-col gap-3 rounded-panel border border-line bg-surface p-4"
+      data-guide="console-request-history"
+    >
+      <h2 id="request-history" className="text-sm font-semibold">
+        <FormattedMessage {...messages.history} />
+      </h2>
+      <ol className="flex flex-col gap-3 border-s border-line ps-3">
+        <li className="flex flex-col gap-0.5 text-sm">
+          <span className="font-medium">
+            <FormattedMessage {...messages.received} />
+          </span>
+          <span className="text-xs text-fg-muted">{when(request.createdAt)}</span>
+        </li>
+        {request.history.map((step) => (
+          <li key={step.id} className="flex flex-col gap-1 text-sm">
+            <span className="font-medium">
+              <FormattedMessage {...stepLabels[step.kind]} />
+            </span>
+            <span className="text-xs text-fg-muted">
+              {step.authorEmail
+                ? intl.formatMessage(stepBy, { when: when(step.createdAt), who: step.authorEmail })
+                : when(step.createdAt)}
+            </span>
+            {step.message && (
+              <blockquote className="border-s-2 border-line ps-2 whitespace-pre-wrap text-fg-muted">
+                {step.message}
+              </blockquote>
+            )}
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -491,8 +540,6 @@ export function AdminRequestPage() {
   const intl = useIntl();
   const { requestId } = route.useParams();
   const detail = useQuery(adminRequestQuery(requestId));
-  const handler = detail.data?.handledBy;
-  const actor = useQuery({ ...actorQuery(handler ?? ""), enabled: !!handler });
   const back = { to: "/admin/requests" as const, label: <FormattedMessage {...messages.back} /> };
   if (detail.isError) {
     return (
@@ -574,22 +621,6 @@ export function AdminRequestPage() {
                   {request.email}
                 </span>
               </Fact>
-              <Fact label={intl.formatMessage(messages.received)}>{when(request.createdAt)}</Fact>
-              {request.handledAt && (
-                <Fact label={intl.formatMessage(messages.handled)}>
-                  {request.handledBy
-                    ? intl.formatMessage(handledBy, {
-                        when: when(request.handledAt),
-                        who: actor.data ?? shortId(request.handledBy),
-                      })
-                    : when(request.handledAt)}
-                </Fact>
-              )}
-              {request.reply && (
-                <Fact label={intl.formatMessage(messages.reply)}>
-                  <span className="whitespace-pre-wrap">{request.reply}</span>
-                </Fact>
-              )}
               {request.status === "approved" && (
                 <Fact label={intl.formatMessage(messages.project)}>
                   {request.projectId ? (
@@ -608,6 +639,7 @@ export function AdminRequestPage() {
               )}
             </dl>
           </section>
+          <History request={request} />
           {open && <RequestSummary requestId={request.id} />}
         </div>
       </div>

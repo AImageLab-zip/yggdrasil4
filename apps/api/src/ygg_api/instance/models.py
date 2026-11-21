@@ -12,7 +12,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import ARRAY, CheckConstraint, DateTime, ForeignKey, String, Text
+from sqlalchemy import ARRAY, CheckConstraint, DateTime, ForeignKey, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -83,6 +83,8 @@ class MaintenanceState(StrEnum):
     DONE = "done"
     FAILED = "failed"
     CANCELLED = "cancelled"
+    MISSED = "missed"
+    """Scheduled, but no deploy began it before its expected end (plus a grace period)."""
 
 
 class MaintenanceWindow(IdMixin, TimestampMixin, Base):
@@ -103,12 +105,39 @@ class MaintenanceWindow(IdMixin, TimestampMixin, Base):
     )
     reason: Mapped[str] = mapped_column(String(500), default="")
     """For operators (for example the commit a deploy updates to); never shown to users."""
+    note: Mapped[str] = mapped_column(String(280), default="", server_default="")
+    """The operator's public note, shown to users in the banner (empty for none)."""
     began_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )
     """The superadmin who scheduled it; null when the command line (the deploy) did."""
+
+
+class RequestMessageKind(StrEnum):
+    ASK = "ask"
+    APPROVE = "approve"
+    DECLINE = "decline"
+
+
+class ProjectRequestMessage(IdMixin, Base):
+    """One step of a project request's history: a superadmin asked for details, approved or
+    declined it, with the message emailed to the requester (none for an approval, or a decline
+    sent without one). Plaintext like the request itself (spec §4)."""
+
+    __tablename__ = "project_request_messages"
+    __table_args__ = (one_of("kind", RequestMessageKind),)
+
+    request_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("project_requests.id", ondelete="CASCADE"), index=True
+    )
+    kind: Mapped[RequestMessageKind] = mapped_column(enum_column(RequestMessageKind))
+    message: Mapped[str | None] = mapped_column(Text)
+    """What the requester was emailed; null when nothing but the decision was sent."""
+    author_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    """The superadmin who acted; null once that account is deleted."""
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class FeedbackKind(StrEnum):

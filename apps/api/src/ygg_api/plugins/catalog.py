@@ -38,12 +38,13 @@ from pydantic import Field
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ygg_api import audit, contracts
+from ygg_api import audit, contracts, jobs
 from ygg_api.auth.models import User
 from ygg_api.auth.sessions import Superadmin
 from ygg_api.db import Session
 from ygg_api.errors import InvalidParam, ProblemError
-from ygg_api.plugins.models import PluginEntry, PluginFile
+from ygg_api.plugins import notify
+from ygg_api.plugins.models import PluginEntry, PluginFile, PluginRemoval
 from ygg_api.schema import ApiModel, Base64Bytes, byte_length
 
 router = APIRouter(prefix="/plugins", tags=["plugins"])
@@ -554,6 +555,30 @@ async def list_plugins(_: Superadmin, db: Session) -> list[AdminPluginEntry]:
     return [await _admin_out(db, row) for row in rows]
 
 
+class RemovedPlugin(ApiModel):
+    """A removed catalog entry, as its removal record keeps it."""
+
+    entry_id: uuid.UUID
+    """The removed entry's ID: the object of its `plugin.*` audit events."""
+    plugin_id: str
+    version: str
+    integrity: str
+    added_at: datetime
+    removed_at: datetime
+    removed_by: uuid.UUID | None
+
+
+@admin_router.get("/removed")
+async def list_removed_plugins(_: Superadmin, db: Session) -> list[RemovedPlugin]:
+    """Removed entries, newest removal first: what the audit chain's `plugin.*` events named."""
+    rows = await db.scalars(
+        select(PluginRemoval).order_by(
+            PluginRemoval.removed_at.desc(), PluginRemoval.entry_id.desc()
+        )
+    )
+    return [RemovedPlugin.model_validate(row, from_attributes=True) for row in rows]
+
+
 @admin_router.post("", status_code=201)
 async def add_plugin(body: PluginIn, auth: Superadmin, db: Session) -> AdminPluginEntry:
     """Add a plugin package, disabled. The manifest must pass its schema and rules (422
@@ -627,6 +652,7 @@ async def enable_plugin(entry_id: uuid.UUID, auth: Superadmin, db: Session) -> A
                 )
         row.enabled_at = datetime.now(UTC)
         await audit.append(db, ENABLE, actor_id=auth.user.id, object_id=row.id, instance=True)
+        await jobs.defer(db, notify.notify_enabled, entry_id=str(row.id))
     await db.commit()
     await db.refresh(row)
     return await _admin_out(db, row)
@@ -648,10 +674,21 @@ async def disable_plugin(entry_id: uuid.UUID, auth: Superadmin, db: Session) -> 
 @admin_router.delete("/{entry_id}", status_code=204)
 async def remove_plugin(entry_id: uuid.UUID, auth: Superadmin, db: Session) -> None:
     """Remove a disabled entry, its module and its files (409 `plugin-enabled` while it is
-    enabled)."""
+    enabled). What it was (package, version, integrity) stays as a removal record, which the
+    `plugin.remove` audit event names (`GET …/removed`)."""
     row = await _locked(db, entry_id)
     if row.enabled_at is not None:
         raise ProblemError(409, "plugin-enabled", "Disable the plugin before removing it.")
+    db.add(
+        PluginRemoval(
+            entry_id=row.id,
+            plugin_id=row.plugin_id,
+            version=row.version,
+            integrity=row.integrity,
+            added_at=row.created_at,
+            removed_by=auth.user.id,
+        )
+    )
     await db.execute(delete(PluginFile).where(PluginFile.entry_id == entry_id))
     await db.delete(row)
     await audit.append(db, REMOVE, actor_id=auth.user.id, object_id=entry_id, instance=True)

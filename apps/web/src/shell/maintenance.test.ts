@@ -26,6 +26,7 @@ function status(
       startsAt: new Date(NOW + (window.lead ?? 0)).toISOString(),
       durationMinutes: 10,
       state: window.state ?? "scheduled",
+      note: "",
     },
   };
 }
@@ -55,6 +56,21 @@ describe("maintenance banner", () => {
       kind: "scheduled",
       dismissible: false,
     });
+  });
+
+  it("shows a scheduled window from a day before only", () => {
+    expect(bannerState({ ...base, status: status({ lead: 25 * 60 * MIN }) })).toEqual({
+      kind: "none",
+    });
+    expect(bannerState({ ...base, status: status({ lead: 23 * 60 * MIN }) })).toMatchObject({
+      kind: "scheduled",
+    });
+  });
+
+  it("carries the operator's public note", () => {
+    const noted = status({ lead: 30 * MIN });
+    if (noted.window) noted.window.note = "Uploads pause.";
+    expect(bannerState({ ...base, status: noted })).toMatchObject({ note: "Uploads pause." });
   });
 
   it("says the window is starting once its time is reached", () => {

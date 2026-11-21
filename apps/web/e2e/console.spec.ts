@@ -471,12 +471,14 @@ test("a scheduled maintenance window shows every user a banner until it is cance
   await page.goto("/admin/maintenance");
   const form = page.locator('[data-guide="console-maintenance-schedule"]');
   await expect(form).toBeVisible();
-  // Tomorrow, so the banner is dismissible and other tests running meanwhile are not held up.
-  const at = new Date(Date.now() + 26 * 3_600_000);
+  // Within the banner's 24 hours but far enough to be dismissible, so other tests running
+  // meanwhile are not held up.
+  const at = new Date(Date.now() + 23 * 3_600_000);
   const pad = (n: number) => String(n).padStart(2, "0");
   const local = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:00`;
   await form.getByLabel("Start").fill(local);
   await form.getByLabel("Reason").fill("E2E rehearsal");
+  await form.getByLabel("Note for users").fill("Uploads pause.");
   await form.getByRole("button", { name: "Schedule", exact: true }).click();
 
   const open = page.locator('[data-guide="console-maintenance-open"]');
@@ -484,7 +486,8 @@ test("a scheduled maintenance window shows every user a banner until it is cance
   await expect(open.locator('[data-guide="console-maintenance-state"]')).toHaveText("Scheduled");
   const banner = page.locator('[data-guide="maintenance-banner"]');
   await expect(banner).toHaveAttribute("data-state", "scheduled");
-  await expect(banner).toContainText(/Maintenance (tomorrow|on \w+day).*~10 minutes/);
+  await expect(banner).toContainText(/Maintenance (today|tomorrow|on \w+day).*~10 minutes/);
+  await expect(banner).toContainText("Uploads pause.");
 
   // Someone signed out sees it too.
   const visitor = await (await browser.newContext()).newPage();

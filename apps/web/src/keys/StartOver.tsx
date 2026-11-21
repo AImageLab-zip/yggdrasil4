@@ -11,6 +11,7 @@ import {
   setKeyStatus,
 } from "../crypto/keys.ts";
 import { errorMessage } from "../errors.ts";
+import { OperatorContact } from "../shell/OperatorContact.tsx";
 import { toasts } from "../toasts.ts";
 import { useSoleAdminOf } from "./soleAdmin.ts";
 
@@ -129,6 +130,9 @@ export function StartOver({ bundle }: { bundle: StoredBundle }) {
                         : errorMessage(intl, startOver.error)
                       : null}
                 </p>
+                {(soleAdmin.length > 0 || isLastAdmin(startOver.error)) && (
+                  <OperatorContact className="text-xs" />
+                )}
                 <div className="flex justify-end gap-2">
                   <Button onPress={close} autoFocus>
                     <FormattedMessage {...messages.cancel} />

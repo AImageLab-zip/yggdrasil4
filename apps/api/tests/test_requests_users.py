@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx2
+import pytest
 from conftest import (
     WEB_ORIGIN,
     ClientFactory,
@@ -25,6 +26,7 @@ from webauthn_soft import SoftAuthenticator
 from ygg_api import audit, jobs
 from ygg_api.auth.models import KeySlot, OtpChallenge, SlotKind, User
 from ygg_api.auth.sessions import get_app_settings
+from ygg_api.instance import alerts
 from ygg_api.instance import requests as project_requests
 from ygg_api.projects.models import Membership, MembershipState
 from ygg_api.settings import Settings, get_settings
@@ -221,6 +223,22 @@ async def test_the_instance_links_its_legal_texts_on_the_landing_site(
     assert info["privacyUrl"] == "https://www.example.edu/privacy/research-imaging"
 
 
+async def test_the_instance_names_its_operator_contact(
+    app: FastAPI, client: httpx2.AsyncClient, settings: Settings
+) -> None:
+    app.dependency_overrides[get_app_settings] = lambda: settings.model_copy(
+        update={"operator_email": "imaging-ops@example.edu"}
+    )
+    try:
+        info = (await client.get("/v1/instance")).json()
+    finally:
+        app.dependency_overrides.pop(get_app_settings)
+    assert info["operatorEmail"] == "imaging-ops@example.edu"
+    assert Settings(operator_email="  ").operator_email is None
+    with pytest.raises(ValueError):
+        Settings(operator_email="not an address")
+
+
 async def test_an_instance_without_requests_refuses_the_form_and_its_codes(
     app: FastAPI,
     client: httpx2.AsyncClient,
@@ -234,6 +252,7 @@ async def test_an_instance_without_requests_refuses_the_form_and_its_codes(
         "termsUrl": None,
         "privacyUrl": None,
         "institutionName": None,
+        "operatorEmail": None,
         "siteUrl": None,
     }
     token = await verification_token(client, queued_code, new_email())
@@ -248,6 +267,7 @@ async def test_an_instance_without_requests_refuses_the_form_and_its_codes(
             "termsUrl": None,
             "privacyUrl": None,
             "institutionName": None,
+            "operatorEmail": None,
             "siteUrl": None,
         }
         closed = await client.post("/v1/project-requests", json=form(token))
@@ -457,6 +477,14 @@ async def test_asking_for_details_and_declining_email_the_requester(
     declined = await superadmin.post(f"{url}/decline", json={"message": "Out of scope."})
     assert declined.status_code == 200, declined.text
     assert (declined.json()["status"], declined.json()["reply"]) == ("declined", "Out of scope.")
+    history = declined.json()["history"]
+    assert [(step["kind"], step["message"]) for step in history] == [
+        ("ask", "Which scanners do the sites use?\n\nAnd how many sites?"),
+        ("decline", "Out of scope."),
+    ]
+    assert {step["authorEmail"] for step in history} == {me["email"]}
+    fetched = (await superadmin.get(url)).json()
+    assert fetched["history"] == history
     assert declined.json()["projectId"] is None
     closed = await superadmin.post(f"{url}/ask", json={"message": "One more thing"})
     assert (closed.status_code, problem_type(closed)) == (409, "request-closed")
@@ -715,6 +743,15 @@ async def test_a_superadmin_makes_another_one_and_stops_it(
     )
     assert replayed.status_code == 200  # already a superadmin: nothing to confirm
     assert granted.json()["isSuperadmin"] is True
+    # Every superadmin, the new one included, is told.
+    acting = (await superadmin.get("/v1/me")).json()["email"]
+    await run_mail_jobs(
+        sessionmaker, alerts.alert_superadmins.name, alerts.send_superadmin_alert.name
+    )
+    for recipient in (acting, email):
+        told = await mail_to(recipient)
+        assert [m["Subject"] for m in told] == [f"New superadmin: {email}"]
+        assert f"{acting} made {email} a superadmin" in told[0]["Text"]
     # Superadmin at once; an email-code session may only register a passkey.
     refused = await http.get("/v1/admin/users")
     assert (refused.status_code, problem_type(refused)) == (403, "passkey-required")

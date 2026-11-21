@@ -7,7 +7,13 @@ console, and the deploy script marks it begun and finished (`ygg-admin maintenan
 
 States: `scheduled` → `in-progress` (begin); `scheduled` or `in-progress` → `done` or `failed`
 (finish; failing a scheduled one covers a rehearsal that failed before going live); `scheduled`
-→ `cancelled`. At most one window is open (scheduled or in progress): scheduling another is
+→ `cancelled`; `in-progress`, or `scheduled` once its start has passed, → `done` (a superadmin's
+"End now"); `scheduled` → `missed` when no deploy began it by its expected end plus
+`MISSED_GRACE` (the periodic `instance.expire_maintenance`, also before scheduling; the public
+status already ignores such a window); a deploy that begins a `missed` window late still may,
+while no other window is open.
+
+At most one window is open (scheduled or in progress): scheduling another is
 refused (409 `maintenance-open`) unless the command line replaces the open one, which it may
 only while that one is still scheduled. Only a scheduled window moves; a start in the past
 becomes now ("start now"), except on the console's `POST`, which refuses it (422
@@ -15,21 +21,22 @@ becomes now ("start now"), except on the console's `POST`, which refuses it (422
 
 The rules live here once: the console's routes and the command line both call these functions,
 which never commit. The reason is for operators (the commit a deploy updates to): users see the
-time and the expected duration only.
+time, the expected duration and the operator's public note.
 """
 
+import logging
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Response
 from pydantic import AwareDatetime, Field, StringConstraints
-from sqlalchemy import ColumnElement, select, text
+from sqlalchemy import ColumnElement, and_, func, literal, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ygg_api import __version__, audit
+from ygg_api import __version__, audit, jobs
 from ygg_api.auth.models import User
-from ygg_api.auth.sessions import Superadmin
+from ygg_api.auth.sessions import CurrentAuth, Superadmin
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
 from ygg_api.instance.models import MaintenanceState, MaintenanceWindow
@@ -43,11 +50,15 @@ DEFAULT_LEAD_MINUTES = 30
 """How far ahead the command line schedules a window by default."""
 DEFAULT_DURATION_MINUTES = 10
 MAX_REASON = 500
+MAX_NOTE = 280
+MISSED_GRACE = timedelta(minutes=30)
+"""How long after its expected end a scheduled window that no deploy began becomes `missed`."""
 LISTED = 20
 """Windows the console lists, newest first."""
 
 Duration = Annotated[int, Field(ge=1, le=MAX_DURATION_MINUTES)]
 Reason = Annotated[str, StringConstraints(strip_whitespace=True, max_length=MAX_REASON)]
+Note = Annotated[str, StringConstraints(strip_whitespace=True, max_length=MAX_NOTE)]
 PAST_GRACE = timedelta(minutes=1)
 """How far in the past the console's start may be (the browser's clock against the server's)."""
 
@@ -75,6 +86,13 @@ def _check_duration(minutes: int) -> int:
     return minutes
 
 
+def _check_note(note: str) -> str:
+    note = " ".join(note.split())
+    if len(note) > MAX_NOTE:
+        raise ProblemError(422, "invalid-note", f"A note has at most {MAX_NOTE} characters.")
+    return note
+
+
 def _check_reason(reason: str) -> str:
     reason = reason.strip()
     if len(reason) > MAX_REASON:
@@ -82,11 +100,44 @@ def _check_reason(reason: str) -> str:
     return reason
 
 
+def _overdue() -> ColumnElement[bool]:
+    """A scheduled window past its expected end plus the grace: missed."""
+    ends = MaintenanceWindow.starts_at + func.make_interval(
+        0, 0, 0, 0, 0, MaintenanceWindow.duration_minutes
+    )
+    return and_(
+        MaintenanceWindow.state == M.SCHEDULED,
+        ends + literal(MISSED_GRACE) < func.now(),
+    )
+
+
+async def expire_missed(db: AsyncSession) -> int:
+    """Mark scheduled windows that no deploy began by their expected end (plus the grace)
+    `missed`, audited without an actor. Returns how many."""
+    missed = list(
+        await db.scalars(
+            update(MaintenanceWindow)
+            .where(_overdue())
+            .values(state=M.MISSED, ended_at=func.now())
+            .returning(MaintenanceWindow.id)
+        )
+    )
+    for window_id in missed:
+        await audit.append(
+            db,
+            audit.AuditAction.MAINTENANCE_MISSED,
+            actor_id=None,
+            object_id=window_id,
+            instance=True,
+        )
+    return len(missed)
+
+
 async def open_window(db: AsyncSession) -> MaintenanceWindow | None:
-    """The scheduled or in-progress window, if any."""
+    """The scheduled or in-progress window, if any (never one already overdue: missed)."""
     found: MaintenanceWindow | None = await db.scalar(
         select(MaintenanceWindow)
-        .where(MaintenanceWindow.state.in_(OPEN))
+        .where(MaintenanceWindow.state.in_(OPEN), ~_overdue())
         .order_by(MaintenanceWindow.id.desc())
         .limit(1)
     )
@@ -121,6 +172,7 @@ async def schedule(
     starts_at: datetime,
     duration_minutes: int,
     reason: str = "",
+    note: str = "",
     actor_id: uuid.UUID | None,
     replace: bool = False,
 ) -> MaintenanceWindow:
@@ -129,6 +181,7 @@ async def schedule(
     """
     # Serializes schedulers, so two cannot both find no open window and add one each.
     await db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended('ygg.maintenance', 0))"))
+    await expire_missed(db)
     current = await open_window(db)
     if current is not None:
         if not replace or current.state is not M.SCHEDULED:
@@ -145,6 +198,7 @@ async def schedule(
         duration_minutes=_check_duration(duration_minutes),
         state=M.SCHEDULED,
         reason=_check_reason(reason),
+        note=_check_note(note),
         created_by=actor_id,
     )
     db.add(window)
@@ -165,9 +219,11 @@ async def reschedule(
     *,
     starts_at: datetime | None = None,
     duration_minutes: int | None = None,
+    note: str | None = None,
     actor_id: uuid.UUID | None,
 ) -> MaintenanceWindow:
-    """Move a scheduled window or change its duration; a start in the past starts it now."""
+    """Move a scheduled window, change its duration or its public note; a start in the past
+    starts it now."""
     window = await _locked(db, window_id)
     if window.state is not M.SCHEDULED:
         raise _refuse(window, "rescheduled")
@@ -175,6 +231,8 @@ async def reschedule(
         window.starts_at = _not_before_now(starts_at)
     if duration_minutes is not None:
         window.duration_minutes = _check_duration(duration_minutes)
+    if note is not None:
+        window.note = _check_note(note)
     await audit.append(
         db,
         audit.AuditAction.MAINTENANCE_RESCHEDULED,
@@ -206,11 +264,40 @@ async def cancel(
     return window
 
 
+async def end(
+    db: AsyncSession, window_id: uuid.UUID, *, actor_id: uuid.UUID | None
+) -> MaintenanceWindow:
+    """End now: a window in progress, or a scheduled one whose start has passed (opened by hand
+    for work that is done), becomes `done`."""
+    window = await _locked(db, window_id)
+    started = window.state is M.IN_PROGRESS or (
+        window.state is M.SCHEDULED and window.starts_at <= _now()
+    )
+    if not started:
+        raise _refuse(window, "ended")
+    window.state = M.DONE
+    window.ended_at = _now()
+    await audit.append(
+        db,
+        audit.AuditAction.MAINTENANCE_ENDED,
+        actor_id=actor_id,
+        object_id=window.id,
+        instance=True,
+    )
+    await db.flush()
+    return window
+
+
 async def begin(db: AsyncSession, window_id: uuid.UUID) -> MaintenanceWindow:
     """Mark a scheduled window in progress (the deploy took the instance down). Not audited:
-    the deploy script, not a person, reports it, and the window's row keeps the time."""
+    the deploy script, not a person, reports it, and the window's row keeps the time. A deploy
+    that runs late may begin a `missed` window while no other window is open."""
     window = await _locked(db, window_id)
-    if window.state is not M.SCHEDULED:
+    if window.state is M.MISSED:
+        other = await open_window(db)
+        if other is not None:
+            raise _refuse(window, "begun")
+    elif window.state is not M.SCHEDULED:
         raise _refuse(window, "begun")
     window.state = M.IN_PROGRESS
     window.began_at = _now()
@@ -243,6 +330,8 @@ class MaintenanceRecord(ApiModel):
     state: MaintenanceState
     reason: str
     """For operators only; never shown to users."""
+    note: str
+    """Shown to users in the banner; empty for none."""
     began_at: datetime | None
     ended_at: datetime | None
 
@@ -254,6 +343,7 @@ class MaintenanceRecord(ApiModel):
             duration_minutes=window.duration_minutes,
             state=window.state,
             reason=window.reason,
+            note=window.note,
             began_at=window.began_at,
             ended_at=window.ended_at,
         )
@@ -281,6 +371,8 @@ class MaintenanceNotice(ApiModel):
     duration_minutes: int
     """The expected length, an estimate."""
     state: Literal["scheduled", "in-progress"]
+    note: str
+    """The operator's public note; empty for none."""
 
 
 class MaintenanceStatus(ApiModel):
@@ -296,6 +388,8 @@ class ScheduleMaintenance(ApiModel):
     duration_minutes: Duration
     reason: Reason = ""
     """For operators (what the maintenance is for); never shown to users."""
+    note: Note = ""
+    """Shown to users in the banner."""
 
 
 class RescheduleMaintenance(ApiModel):
@@ -304,6 +398,13 @@ class RescheduleMaintenance(ApiModel):
     starts_at: AwareDatetime | None = None
     """A time in the past starts the window now."""
     duration_minutes: Duration | None = None
+    note: Note | None = None
+    """The public note; an empty string removes it."""
+
+
+class MaintenanceDismissal(ApiModel):
+    window_id: uuid.UUID
+    """The window whose banner the account dismisses."""
 
 
 # --- Routes -----------------------------------------------------------------------------------
@@ -325,6 +426,7 @@ async def maintenance_status(db: Session) -> MaintenanceStatus:
             starts_at=window.starts_at,
             duration_minutes=window.duration_minutes,
             state="in-progress" if window.state is M.IN_PROGRESS else "scheduled",
+            note=window.note,
         )
         if window is not None
         else None
@@ -386,6 +488,7 @@ async def schedule_maintenance(
         starts_at=body.starts_at,
         duration_minutes=body.duration_minutes,
         reason=body.reason,
+        note=body.note,
         actor_id=auth.user.id,
     )
     await db.commit()
@@ -403,6 +506,7 @@ async def reschedule_maintenance(
         window_id,
         starts_at=body.starts_at,
         duration_minutes=body.duration_minutes,
+        note=body.note,
         actor_id=auth.user.id,
     )
     await db.commit()
@@ -417,3 +521,50 @@ async def cancel_maintenance(
     await cancel(db, window_id, actor_id=auth.user.id)
     await db.commit()
     return await _admin_window(db, window_id)
+
+
+@router.post("/{window_id}/end")
+async def end_maintenance(
+    window_id: uuid.UUID, auth: Superadmin, db: Session
+) -> AdminMaintenanceWindow:
+    """End now: a window in progress, or a scheduled one whose start has passed, is done (409
+    `status-transition` otherwise). Audited `maintenance.end`."""
+    await end(db, window_id, actor_id=auth.user.id)
+    await db.commit()
+    return await _admin_window(db, window_id)
+
+
+me_router = APIRouter(prefix="/me", tags=["me"])
+
+
+@me_router.put("/maintenance-dismissal", status_code=204, response_class=Response)
+async def dismiss_maintenance(
+    body: MaintenanceDismissal, auth: CurrentAuth, db: Session
+) -> Response:
+    """The account dismissed the banner of a maintenance window: it stays hidden on every device
+    until shortly before the start (the web app's rule). An account setting: not audited."""
+    await db.execute(
+        update(User).where(User.id == auth.user.id).values(maintenance_dismissed=body.window_id)
+    )
+    await db.commit()
+    return Response(status_code=204)
+
+
+EXPIRE_TASK = "instance.expire_maintenance"
+logger = logging.getLogger(__name__)
+
+
+@jobs.app.periodic(cron="*/5 * * * *")
+@jobs.app.task(name=EXPIRE_TASK, queueing_lock=EXPIRE_TASK)
+async def expire_maintenance(timestamp: int) -> int:
+    """Every five minutes: scheduled windows no deploy began become `missed` (`expire_missed`)."""
+    del timestamp
+    async with jobs.session() as db:
+        await db.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended('ygg.maintenance', 0))")
+        )
+        missed = await expire_missed(db)
+        await db.commit()
+    if missed:
+        logger.info("Maintenance windows missed", extra={"windows": missed})
+    return missed

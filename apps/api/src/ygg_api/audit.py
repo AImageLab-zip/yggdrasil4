@@ -222,6 +222,10 @@ class AuditAction(StrEnum):
     MAINTENANCE_RESCHEDULED = "maintenance.reschedule"
     """A maintenance window moved, or started now."""
     MAINTENANCE_CANCELLED = "maintenance.cancel"
+    MAINTENANCE_ENDED = "maintenance.end"
+    """A superadmin ended a window that had begun, or whose start had passed ("End now")."""
+    MAINTENANCE_MISSED = "maintenance.missed"
+    """A scheduled window expired without a deploy beginning it (no actor)."""
 
 
 SITE_SCOPED = ("patient", "study", "series", "asset", "annotation", "job")

@@ -62,6 +62,8 @@ x-api-env: &api-env
   YGG_INVITATIONS_PER_ADMIN_PER_DAY: ${YGG_INVITATIONS_PER_ADMIN_PER_DAY:-}
   # The institution the app and emails name.
   YGG_INSTITUTION_NAME: ${YGG_INSTITUTION_NAME:-}
+  # Where the app tells people to write to the operator.
+  YGG_OPERATOR_EMAIL: ${YGG_OPERATOR_EMAIL:-}
   # The language of emails to people who chose none.
   YGG_DEFAULT_LOCALE: ${YGG_DEFAULT_LOCALE:-en}
   # The web app links the terms of use and the privacy notice on it.

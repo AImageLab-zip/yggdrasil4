@@ -148,6 +148,7 @@ GATES: dict[str, GateSpec] = {
     "admin_enable_plugin": Gate.SUPERADMIN,
     "admin_disable_plugin": Gate.SUPERADMIN,
     "admin_remove_plugin": Gate.SUPERADMIN,
+    "admin_list_removed_plugins": Gate.SUPERADMIN,
     "plugins_list_installed": Gate.PUBLIC,
     "plugins_get_module": Gate.PUBLIC,
     "plugins_get_file": Gate.PUBLIC,
@@ -165,6 +166,7 @@ GATES: dict[str, GateSpec] = {
     "admin_schedule_maintenance": Gate.SUPERADMIN,
     "admin_reschedule_maintenance": Gate.SUPERADMIN,
     "admin_cancel_maintenance": Gate.SUPERADMIN,
+    "admin_end_maintenance": Gate.SUPERADMIN,
     "admin_get_activity": Gate.SUPERADMIN,
     # Authentication.
     "auth_logout": Gate.PUBLIC,
@@ -205,6 +207,7 @@ GATES: dict[str, GateSpec] = {
     "me_get_guides": Gate.USER,
     "me_change_guides": Gate.USER,
     "me_set_locale": Gate.SIGNED_IN,
+    "me_dismiss_maintenance": Gate.USER,
     "me_set_profile": Gate.USER,
     "me_accept_terms": Gate.USER,
     "projects_list_projects": Gate.USER,
