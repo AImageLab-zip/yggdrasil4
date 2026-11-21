@@ -347,7 +347,9 @@ test("Chiara's rows are Bologna's only, and her photo decrypts", async ({ page }
 async function openWorkspace(page: Page): Promise<void> {
   await card(page).getByRole("link", { name: SEED_TITLE }).click();
   await page.locator('[data-guide="project-workspace"]').click();
-  await expect(page.locator('[data-guide="workspace-top-bar"]')).toContainText(SEED_TITLE);
+  await expect(
+    page.locator('[data-guide="workspace-top-bar"]').getByRole("link", { name: SEED_TITLE }),
+  ).toBeVisible();
   await expect(page.locator('[data-guide="worklist-tree"]')).toBeVisible();
 }
 
