@@ -30,8 +30,9 @@ import {
 } from "@cornerstonejs/tools";
 import type { ViewerProps } from "@yggdrasil/plugin-api";
 import type { VolumeGeometry, VolumeKey } from "@yggdrasil/specs";
-import { Button, cn, Spinner, ToggleButton } from "@yggdrasil/ui";
+import { Button, cn, ToggleButton } from "@yggdrasil/ui";
 import {
+  LOADING_ONLY,
   ToolAction,
   ToolButton,
   ToolbarGroup,
@@ -41,6 +42,7 @@ import {
   useShortcut,
   useUndo,
   useViewerCell,
+  ViewerSpinner,
   type WorldPoint,
 } from "@yggdrasil/viewer-shell";
 import {
@@ -1395,11 +1397,12 @@ function VolumeViews({
   return (
     <div
       ref={root}
-      className={
-        mpr
-          ? "absolute inset-0 grid grid-cols-2 grid-rows-2 gap-px bg-bark-900"
-          : "absolute inset-0 grid"
-      }
+      className={cn(
+        "absolute inset-0 grid",
+        mpr && "grid-cols-2 grid-rows-2 gap-px bg-bark-900",
+        // Until the first image, only the spinner: no pane borders, crosshairs or overlays.
+        status.kind === "loading" && `bg-black ${LOADING_ONLY}`,
+      )}
       data-guide="volume-viewer"
       data-layout={layout}
       data-state={status.kind}
@@ -1585,7 +1588,7 @@ function VolumeViews({
         </p>
       )}
       {status.kind === "loading" && (
-        <Spinner
+        <ViewerSpinner
           label={intl.formatMessage(messages.loading)}
           className="pointer-events-none absolute inset-0"
         />

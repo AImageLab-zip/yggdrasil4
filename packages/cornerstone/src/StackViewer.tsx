@@ -20,9 +20,10 @@ import {
 } from "@cornerstonejs/core";
 import { ToolGroupManager, Enums as ToolsEnums } from "@cornerstonejs/tools";
 import type { ViewerAsset, ViewerProps } from "@yggdrasil/plugin-api";
-import { Button, Spinner } from "@yggdrasil/ui";
+import { Button, cn } from "@yggdrasil/ui";
 import {
   annotationFrames,
+  LOADING_ONLY,
   type PictureTransform,
   ToolAction,
   ToolButton,
@@ -33,6 +34,7 @@ import {
   useUndo,
   useVideoLayer,
   useViewerCell,
+  ViewerSpinner,
 } from "@yggdrasil/viewer-shell";
 import {
   ChevronDown,
@@ -1106,7 +1108,11 @@ function StackView({
       // biome-ignore lint/a11y/noNoninteractiveTabindex: the viewport takes the keyboard focus (spec §12)
       tabIndex={0}
       // A size container: a narrow viewer drops its window and scale texts (`NARROW_HIDDEN`).
-      className="@container absolute inset-0 outline-none focus-visible:focus-ring focus-visible:outline-offset-[-2px]"
+      className={cn(
+        "@container absolute inset-0 outline-none focus-visible:focus-ring focus-visible:outline-offset-[-2px]",
+        // Until the first image, only the spinner.
+        status.kind === "loading" && LOADING_ONLY,
+      )}
       data-guide="stack-viewer"
       data-state={status.kind}
     >
@@ -1285,7 +1291,7 @@ function StackView({
         </p>
       )}
       {status.kind === "loading" && (
-        <Spinner
+        <ViewerSpinner
           label={intl.formatMessage(messages.loading)}
           className="pointer-events-none absolute inset-0"
         />

@@ -10,14 +10,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import type { ModalityPlugin, ViewerData, ViewerView } from "@yggdrasil/plugin-api";
 import type { Manifest, ManifestModality } from "@yggdrasil/specs";
-import {
-  buttonClasses,
-  cn,
-  EmptyState,
-  LoadProgressContext,
-  Spinner,
-  Tooltip,
-} from "@yggdrasil/ui";
+import { buttonClasses, cn, EmptyState, LoadProgressContext, Tooltip } from "@yggdrasil/ui";
 import {
   AssistLayerContext,
   COMPACT_QUERY,
@@ -39,6 +32,7 @@ import {
   type VideoLayer,
   VideoLayerContext,
   ViewerSlot,
+  ViewerSpinner,
   WorkspaceShell,
 } from "@yggdrasil/viewer-shell";
 import {
@@ -670,7 +664,9 @@ function SeriesViewer({
     return <CanvasNote alert>{errorMessage(intl, query.error)}</CanvasNote>;
   }
   if (!loading) {
-    return <Spinner label={intl.formatMessage(messages.decryptingSeries)} className="h-full p-6" />;
+    return (
+      <ViewerSpinner label={intl.formatMessage(messages.decryptingSeries)} className="h-full p-6" />
+    );
   }
   const { data, counter } = loading;
   const unreadable = query.data?.unreadable.length ?? 0;
