@@ -132,6 +132,37 @@ describe("setup draft", () => {
     }
   });
 
+  it("loads a draft without a note, kept before the note autosaved", async () => {
+    server = { epoch: 1, enc: sealed("old"), revision: 1 };
+    const draft = await client.fetchQuery(draftQuery(PROJECT, true));
+    expect(draft).toEqual({ manifest: "old", encryptText: false });
+    expect(draft?.note).toBeUndefined();
+  });
+
+  it("keeps the note to members with the draft, here and on the server", async () => {
+    vi.useFakeTimers();
+    try {
+      await client.fetchQuery(draftQuery(PROJECT, true));
+      const draft = { manifest: "m", encryptText: false, note: "New labels: see guide 2." };
+      await saveDraft(client, PROJECT, true, draft);
+      expect(JSON.parse(local.get(PROJECT) ?? "").note).toBe(draft.note);
+      await vi.advanceTimersByTimeAsync(SERVER_DELAY_MS);
+      expect(server && JSON.parse(decode(server.enc)).note).toBe(draft.note);
+    } finally {
+      vi.useRealTimers();
+    }
+    // A reload reads it back, from this device and from the server.
+    expect((await new QueryClient().fetchQuery(draftQuery(PROJECT, false)))?.note).toBe(
+      "New labels: see guide 2.",
+    );
+    local.clear();
+    expect((await new QueryClient().fetchQuery(draftQuery(PROJECT, true)))?.note).toBe(
+      "New labels: see guide 2.",
+    );
+    await deleteDraft(client, PROJECT);
+    expect(server).toBeNull();
+  });
+
   it("forgets it everywhere once published", async () => {
     server = { epoch: 1, enc: sealed("x"), revision: 1 };
     await client.fetchQuery(draftQuery(PROJECT, true));

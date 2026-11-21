@@ -1,5 +1,5 @@
 /**
- * The setup draft of a project (its manifest and the encrypted-text switch).
+ * The setup draft of a project (its manifest, the encrypted-text switch and the note to members).
  *
  * Two copies: the crypto worker's encrypted draft store on this device (specs/ygg1 §10.2), written
  * at once, and, once the project has a key, the server's copy for the project's admins, sealed
@@ -21,6 +21,8 @@ export interface Draft {
   readonly manifest: string;
   /** The encrypted-text switch: names and guidelines are encrypted when published. */
   readonly encryptText: boolean;
+  /** The note to the project's people, emailed with version 2 or later; absent or empty: none. */
+  readonly note?: string;
 }
 
 /** What the draft store holds for a project. */
@@ -29,6 +31,8 @@ interface StoredDraft {
   readonly manifest: string;
   /** Absent means off. */
   readonly encryptText?: boolean;
+  /** Absent means none (drafts kept before the note autosaved have none). */
+  readonly note?: string;
   /** The server revision this copy was read from or last written as; absent: none. */
   readonly base?: number;
   /** Changes the server does not have yet. Absent on drafts kept before the server copy. */
@@ -40,6 +44,8 @@ interface SealedDraft {
   readonly format: 1;
   readonly manifest: string;
   readonly encryptText: boolean;
+  /** Absent means none. */
+  readonly note?: string;
 }
 
 /** The server revision and sync state each project's draft is at, as this page knows it. */
@@ -48,6 +54,10 @@ const states = new Map<string, { base: number; synced: boolean }>();
 const ref = (projectId: string) =>
   ({ context: { type: "project-text" }, objectId: projectId }) as const;
 const path = (projectId: string) => ({ params: { path: { project_id: projectId } } });
+
+/** A stored or sealed draft's note, when it has a non-empty one. */
+const noteOf = (draft: { readonly note?: unknown }): { note?: string } =>
+  typeof draft.note === "string" && draft.note !== "" ? { note: draft.note } : {};
 
 function parseStored(text: string | null): StoredDraft | null {
   if (text === null) return null;
@@ -65,6 +75,7 @@ function writeLocal(projectId: string, draft: Draft, base: number, synced: boole
     format: 1,
     manifest: draft.manifest,
     ...(draft.encryptText && { encryptText: true }),
+    ...(draft.note && { note: draft.note }),
     ...(base > 0 && { base }),
     ...(synced && { synced: true }),
   };
@@ -88,7 +99,11 @@ async function readServer(
   const sealed = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as SealedDraft;
   if (sealed.format !== 1 || typeof sealed.manifest !== "string") return null;
   return {
-    draft: { manifest: sealed.manifest, encryptText: sealed.encryptText === true },
+    draft: {
+      manifest: sealed.manifest,
+      encryptText: sealed.encryptText === true,
+      ...noteOf(sealed),
+    },
     revision: stored.revision,
   };
 }
@@ -106,6 +121,7 @@ export const draftQuery = (projectId: string, remote: boolean) =>
       const localDraft: Draft | null = local && {
         manifest: local.manifest,
         encryptText: local.encryptText === true,
+        ...noteOf(local),
       };
       const base = local?.base ?? 0;
       const synced = local?.synced === true;
@@ -161,6 +177,7 @@ function push(queryClient: QueryClient, projectId: string, draft: Draft): Promis
       format: 1,
       manifest: draft.manifest,
       encryptText: draft.encryptText,
+      ...(draft.note && { note: draft.note }),
     };
     const { epoch, sealed: enc } = await keyWorker().sealSmall(
       projectId,

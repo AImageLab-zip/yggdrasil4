@@ -528,8 +528,14 @@ function Wizard({ project, step }: { project: Project; step: StepId }) {
   // re-render with its new text within the keystroke's event, or React puts the old text back and
   // the caret jumps to the end. Rendering again now reads the query's new data at once.
   const [, rerender] = useReducer((n: number) => n + 1, 0);
-  const save = (manifest: string, encrypt: boolean) => {
-    const write = saveDraft(queryClient, project.id, remote, { manifest, encryptText: encrypt });
+  // The note to members autosaves with the draft, so it survives a reload, tab close or Lock.
+  const note = stored?.note ?? "";
+  const save = (manifest: string, encrypt: boolean, nextNote = note) => {
+    const write = saveDraft(queryClient, project.id, remote, {
+      manifest,
+      encryptText: encrypt,
+      ...(nextNote && { note: nextNote }),
+    });
     rerender();
     return write.catch((error: unknown) =>
       toasts.add({
@@ -550,6 +556,8 @@ function Wizard({ project, step }: { project: Project; step: StepId }) {
     },
     encryptText,
     setEncryptText: (on) => save(text, on),
+    note,
+    setNote: (next) => save(text, encryptText, next),
     problems,
     shown,
     touch: (pointers) => setTouched((current) => addTouches(current, pointers)),
