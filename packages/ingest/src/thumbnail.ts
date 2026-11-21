@@ -68,8 +68,59 @@ export function thumbnailOf(
       rgba[o + 3] = Math.round(a / n);
     }
   }
+  stretchGrey(rgba);
   return { width: outWidth, height: outHeight, rgba };
 }
+
+/**
+ * Windows a grey thumbnail on what it shows: a mammogram or an ultrasound frame is mostly black
+ * border around dim tissue, which at 24 px reads as a black square. The grey levels of the pixels
+ * that are not black are stretched from their 2nd to 98th percentile to the full range; black
+ * stays black. Colour pictures (photographs) keep their colours.
+ */
+export function stretchGrey(rgba: Uint8Array): void {
+  const pixels = rgba.length / 4;
+  const levels = new Uint32Array(256);
+  let coloured = 0;
+  let lit = 0;
+  for (let i = 0; i < rgba.length; i += 4) {
+    const [r, g, b] = [rgba[i] ?? 0, rgba[i + 1] ?? 0, rgba[i + 2] ?? 0];
+    if (Math.max(r, g, b) - Math.min(r, g, b) > GREY_SPREAD) coloured++;
+    else if (r > BLACK) {
+      levels[r] = (levels[r] ?? 0) + 1;
+      lit++;
+    }
+  }
+  if (coloured * 100 > pixels || lit === 0) return;
+  const at = (share: number) => {
+    let seen = 0;
+    for (let level = 0; level < 256; level++) {
+      seen += levels[level] ?? 0;
+      if (seen >= share * lit) return level;
+    }
+    return 255;
+  };
+  const [low, high] = [at(0.02), at(0.98)];
+  // Already spread, or too flat to stretch without inventing contrast.
+  if (high - low < MIN_SPAN || high - low >= WIDE_SPAN) return;
+  const scale = 255 / (high - low);
+  for (let i = 0; i < rgba.length; i += 4) {
+    if ((rgba[i] ?? 0) <= BLACK) continue;
+    for (let c = 0; c < 3; c++) {
+      const value = Math.round(((rgba[i + c] ?? 0) - low) * scale);
+      rgba[i + c] = Math.min(255, Math.max(0, value));
+    }
+  }
+}
+
+/** Grey levels at or below this are the picture's black border, left as they are. */
+const BLACK = 8;
+/** A pixel whose channels differ by more than this is coloured. */
+const GREY_SPREAD = 6;
+/** The narrowest spread of grey levels worth stretching. */
+const MIN_SPAN = 16;
+/** A spread of grey levels this wide already reads well. */
+const WIDE_SPAN = 200;
 
 const SIGNATURE = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
 

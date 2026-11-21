@@ -1,6 +1,6 @@
 import { inflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { encodePng, THUMBNAIL_SIZE, thumbnailOf } from "../src/thumbnail.ts";
+import { encodePng, stretchGrey, THUMBNAIL_SIZE, thumbnailOf } from "../src/thumbnail.ts";
 
 /** A `width` × `height` RGBA picture whose every pixel is `(x, y, 7, 255)`. */
 function gradient(width: number, height: number) {
@@ -34,6 +34,37 @@ describe("thumbnailOf", () => {
 
   it("refuses pixels of another size", () => {
     expect(() => thumbnailOf({ width: 4, height: 4, rgba: new ArrayBuffer(8) })).toThrow();
+  });
+});
+
+describe("stretchGrey", () => {
+  const grey = (levels: readonly number[]) =>
+    Uint8Array.from(levels.flatMap((level) => [level, level, level, 255]));
+
+  it("stretches dim tissue on a black border to the full range, black kept", () => {
+    // Half border, half tissue between 20 and 60.
+    const rgba = grey([
+      ...Array(100).fill(0),
+      ...Array.from({ length: 100 }, (_, i) => 20 + Math.round((i * 40) / 99)),
+    ]);
+    stretchGrey(rgba);
+    expect(rgba[0]).toBe(0);
+    const tissue = Array.from({ length: 100 }, (_, i) => rgba[(100 + i) * 4] ?? 0);
+    expect(Math.min(...tissue)).toBeLessThanOrEqual(10);
+    expect(Math.max(...tissue)).toBe(255);
+  });
+
+  it("leaves colour pictures and well-spread greys alone", () => {
+    const colour = Uint8Array.from(
+      Array.from({ length: 50 }, (_, i) => [30 + i, 20, 40, 255]).flat(),
+    );
+    const before = [...colour];
+    stretchGrey(colour);
+    expect([...colour]).toEqual(before);
+    const spread = grey(Array.from({ length: 256 }, (_, i) => i));
+    const kept = [...spread];
+    stretchGrey(spread);
+    expect([...spread]).toEqual(kept);
   });
 });
 
