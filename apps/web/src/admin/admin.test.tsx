@@ -84,32 +84,31 @@ describe("console paging", () => {
 
 describe("status actions", () => {
   it("offers what the server allows from each status", () => {
-    expect(statusActions({ status: "active", resumeStatus: null, wasActive: true })).toEqual([
-      "read-only",
-      "archived",
-      "suspended",
-    ]);
-    expect(statusActions({ status: "read-only", resumeStatus: null, wasActive: true })).toEqual([
-      "active",
-      "archived",
-      "suspended",
-    ]);
-    expect(statusActions({ status: "archived", resumeStatus: null, wasActive: true })).toEqual([
-      "active",
-      "read-only",
-      "suspended",
-    ]);
-    // An archive of a project that was never active goes back only through its setup.
-    expect(statusActions({ status: "archived", resumeStatus: null, wasActive: false })).toEqual([
-      "suspended",
-    ]);
-    expect(statusActions({ status: "shell", resumeStatus: null, wasActive: false })).toEqual([
-      "archived",
-      "suspended",
-    ]);
-    expect(statusActions({ status: "suspended", resumeStatus: "keyed", wasActive: false })).toEqual(
-      ["resume"],
-    );
+    const none = { restoreStatus: null };
+    expect(
+      statusActions({ ...none, status: "active", resumeStatus: null, wasActive: true }),
+    ).toEqual(["read-only", "archived", "suspended"]);
+    expect(
+      statusActions({ ...none, status: "read-only", resumeStatus: null, wasActive: true }),
+    ).toEqual(["active", "archived", "suspended"]);
+    expect(
+      statusActions({ ...none, status: "archived", resumeStatus: null, wasActive: true }),
+    ).toEqual(["active", "read-only", "suspended"]);
+    // An archive of a project that was never active goes back to the status it had.
+    expect(
+      statusActions({
+        status: "archived",
+        resumeStatus: null,
+        wasActive: false,
+        restoreStatus: "keyed",
+      }),
+    ).toEqual(["restore", "suspended"]);
+    expect(
+      statusActions({ ...none, status: "shell", resumeStatus: null, wasActive: false }),
+    ).toEqual(["archived", "suspended"]);
+    expect(
+      statusActions({ ...none, status: "suspended", resumeStatus: "keyed", wasActive: false }),
+    ).toEqual(["resume"]);
   });
 });
 

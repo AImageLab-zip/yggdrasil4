@@ -23,7 +23,7 @@ from test_projects import problem_type
 from ygg_api.auth.sessions import get_app_settings
 from ygg_api.data.assets import is_container_length
 from ygg_api.data.models import Asset
-from ygg_api.projects.models import Project
+from ygg_api.projects.models import Membership, Project
 from ygg_api.settings import Settings
 from ygg_api.storage import Storage
 from yggdrasil_processor.crypto import CHUNK_SIZE, HEADER_BYTES, TAG_BYTES
@@ -696,7 +696,9 @@ async def test_metadata_revisions(data: Data) -> None:
 # --- Project secrets --------------------------------------------------------------------------
 
 
-async def test_project_secrets(data: Data, sign_in: SignIn) -> None:
+async def test_project_secrets(
+    data: Data, sign_in: SignIn, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
     value = {"enc": b64(os.urandom(64)), "id": str(uuid.uuid7()), "epoch": 1}
     created = await data.admin.put(f"{data.url}/secrets/deid-uid", json=value)
     assert created.status_code == 201, created.text
@@ -710,11 +712,24 @@ async def test_project_secrets(data: Data, sign_in: SignIn) -> None:
     bad_name = await data.admin.put(f"{data.url}/secrets/Bad_Name", json=value)
     assert bad_name.status_code == 422
 
+    # Admins and uploaders read them (an upload needs the de-identification key); other
+    # members do not.
     viewer = await data.ring.join(sign_in, role="viewer")
-    listed = (await viewer.http.get(f"{data.url}/secrets")).json()
-    assert [s["name"] for s in listed] == ["deid-uid"]
+    refused = await viewer.http.get(f"{data.url}/secrets")
+    assert (refused.status_code, problem_type(refused)) == (403, "forbidden")
     write = await viewer.http.put(f"{data.url}/secrets/deid-uid", json=value)
     assert write.status_code == 403
+    uploader = await data.ring.join(sign_in, role="annotator")
+    assert (await uploader.http.get(f"{data.url}/secrets")).status_code == 403
+    async with sessionmaker() as db:
+        await db.execute(
+            update(Membership)
+            .where(Membership.project_id == data.ring.setup.id, Membership.user_id == uploader.id)
+            .values(can_upload=True)
+        )
+        await db.commit()
+    listed = (await uploader.http.get(f"{data.url}/secrets")).json()
+    assert [s["name"] for s in listed] == ["deid-uid"]
 
 
 async def test_concurrent_secret_creations_keep_the_first(data: Data, sign_in: SignIn) -> None:

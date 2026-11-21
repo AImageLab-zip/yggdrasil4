@@ -53,7 +53,7 @@ ARG YGG_OPERATOR_ADDRESS=
 ARG YGG_OPERATOR_EMAIL=
 ARG YGG_OPERATOR_COURTS=
 ARG YGG_TERMS_DATE=
-# The privacy notice's details (unset in released images: a draft); a RUN step sees ARGs as
+# The privacy notice's details (unset in released images: placeholders); a RUN step sees ARGs as
 # environment variables.
 ARG YGG_PRIVACY_DATE=
 ARG YGG_PRIVACY_DPO=

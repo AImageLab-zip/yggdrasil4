@@ -108,12 +108,6 @@ const progressMessage = defineMessage<{ done: number; total: number }>({
   defaultMessage: "{done, number} of {total, number}",
 });
 
-const scannedMessage = defineMessage<{ scanned: number; total: number }>({
-  id: "projects.need.scanned",
-  defaultMessage:
-    "Checked your {scanned, number} most recently changed projects of {total, number}.",
-});
-
 const moreNeeds = defineMessage<{ count: number }>({
   id: "projects.need.more",
   defaultMessage: "+{count, number} more",
@@ -325,11 +319,6 @@ function NeedsYou({
             >
               <FormattedMessage {...moreNeeds} values={{ count: rest }} />
             </Button>
-          )}
-          {found.scannedOf && (
-            <p className="mt-2 text-xs text-fg-muted" data-guide="needs-scanned">
-              {intl.formatMessage(scannedMessage, found.scannedOf)}
-            </p>
           )}
           {waiting.length > 0 && (
             <>

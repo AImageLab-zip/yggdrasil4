@@ -39,7 +39,7 @@ from ygg_api.processors import api as processor_api
 from ygg_api.processors import catalog, claims, job_routes, offers, registration
 from ygg_api.processors import outputs as processor_outputs
 from ygg_api.processors import sessions as session_relay
-from ygg_api.projects import demo, epochs, escrow, log, manifests, members, secrets
+from ygg_api.projects import demo, epochs, escrow, log, manifests, members, needs, secrets
 from ygg_api.projects import routes as projects
 from ygg_api.settings import Settings, get_settings
 from ygg_api.snapshots import routes as snapshots
@@ -106,6 +106,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         manifests.router,
         members.router,
         members.me_router,
+        needs.router,
         epochs.router,
         escrow.router,
         demo.router,

@@ -183,6 +183,8 @@ GATES: dict[str, GateSpec] = {
     "requests_submit_request": Gate.PUBLIC,
     # The account itself.
     "me_get_me": Gate.SIGNED_IN,
+    # Home's "Needs you" across the caller's own memberships, each figure by role.
+    "me_list_needs": Gate.USER,
     "me_list_passkeys": Gate.SIGNED_IN,
     "me_start_passkey_registration": Gate.SIGNED_IN,
     "me_register_passkey": Gate.SIGNED_IN,
@@ -259,7 +261,9 @@ GATES: dict[str, GateSpec] = {
     "projects_create_site": P.MANIFEST_EDIT,
     "projects_update_site": P.MANIFEST_EDIT,
     "projects_delete_site": P.MANIFEST_EDIT,
-    "projects_list_secrets": P.DATA_READ,
+    # Admins and uploaders (the de-identification key), by role: an admin of a read-only or
+    # archived project still reads them (owner, 21 November 2026).
+    "projects_list_secrets": frozenset({P.MANIFEST_EDIT, P.DATA_UPLOAD}),
     "projects_create_secret": P.MANIFEST_EDIT,
     "projects_put_secret": P.MANIFEST_EDIT,
     "members_list_admins": P.PROJECT_READ,
@@ -498,6 +502,8 @@ FIRST_CHECKED: dict[str, Permission] = {
     # the writer permissions, and at the asset role's own permission once they found the asset.
     "data_complete_asset": P.DATA_READ,
     "data_delete_asset": P.DATA_READ,
+    # The secrets need data.read (role, then status), then an admin's or uploader's role.
+    "projects_list_secrets": P.DATA_READ,
 }
 """Operations that check another permission, role and status, before their gate."""
 

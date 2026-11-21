@@ -883,6 +883,17 @@
           "recovery": {
             "$ref": "#/components/schemas/RecoveryState"
           },
+          "restoreStatus": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectStatus"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For an archive of a project that was never active, the status restoring it gives back\n(`shell` or `keyed`)."
+          },
           "resumeStatus": {
             "anyOf": [
               {
@@ -931,6 +942,7 @@
           "status",
           "resumeStatus",
           "wasActive",
+          "restoreStatus",
           "quotas",
           "manifestVersion",
           "epoch",
@@ -1033,6 +1045,17 @@
           "recovery": {
             "$ref": "#/components/schemas/RecoveryState"
           },
+          "restoreStatus": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectStatus"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For an archive of a project that was never active, the status restoring it gives back\n(`shell` or `keyed`)."
+          },
           "resumeStatus": {
             "anyOf": [
               {
@@ -1108,6 +1131,7 @@
           "status",
           "resumeStatus",
           "wasActive",
+          "restoreStatus",
           "quotas",
           "manifestVersion",
           "epoch",
@@ -2984,6 +3008,18 @@
             "title": "Id",
             "type": "string"
           },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Plaintext a superadmin wrote, such as the reason for a status change.",
+            "title": "Note"
+          },
           "objectId": {
             "anyOf": [
               {
@@ -3393,6 +3429,18 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Plaintext a superadmin wrote, such as the reason for a status change (hashed).",
+            "title": "Note"
           },
           "objectId": {
             "anyOf": [
@@ -10650,6 +10698,121 @@
         "title": "ProjectJob",
         "type": "object"
       },
+      "ProjectNeeds": {
+        "additionalProperties": false,
+        "description": "What waits in one project. A figure the caller's role does not allow is null.",
+        "properties": {
+          "awaitingKey": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "People whose keys are set and who wait for an admin's app to share the project key.",
+            "title": "Awaitingkey"
+          },
+          "consensus": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Items (per video frame) whose readers have all submitted and that have no consensus yet.",
+            "title": "Consensus"
+          },
+          "consensusItem": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The first of them, when it is a worklist item (a patient, study or series).",
+            "title": "Consensusitem"
+          },
+          "draftItem": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the first of them is, when it is a worklist item.",
+            "title": "Draftitem"
+          },
+          "drafts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The caller's own drafts of the current manifest's tasks.",
+            "title": "Drafts"
+          },
+          "failedJobs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Jobs that failed, created at or after `since`.",
+            "title": "Failedjobs"
+          },
+          "projectId": {
+            "format": "uuid",
+            "title": "Projectid",
+            "type": "string"
+          },
+          "readyReleases": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ready releases nobody downloaded yet that have not expired.",
+            "title": "Readyreleases"
+          },
+          "releaseExpires": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The soonest expiry among them.",
+            "title": "Releaseexpires"
+          }
+        },
+        "required": [
+          "projectId"
+        ],
+        "title": "ProjectNeeds",
+        "type": "object"
+      },
       "ProjectOut": {
         "additionalProperties": false,
         "properties": {
@@ -11672,6 +11835,19 @@
               }
             ],
             "description": "Annotations and patients' answers this version archives or migrates, applied in\nthe same transaction: what it removes or redefines may then be in use before."
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For version 2 or later: the admin's note to the members, quoted in the email that\ntells them of the new version (plaintext, in the email job only; not kept with the manifest).",
+            "title": "Note"
           },
           "record": {
             "$ref": "#/components/schemas/SignedRecord",
@@ -14426,9 +14602,22 @@
       "StatusChange": {
         "additionalProperties": false,
         "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why, optional: kept in both audit chains (plaintext) and quoted in the admins' email\non a suspension or an archive.",
+            "title": "Reason"
+          },
           "status": {
             "$ref": "#/components/schemas/ProjectStatus",
-            "description": "`read-only`, `archived` or `suspended`; `active` for a read-only project; or, for a\nsuspended one, the status it had before (`resumeStatus`)."
+            "description": "`read-only`, `archived` or `suspended`; `active` for a read-only project; for a\nsuspended one, the status it had before (`resumeStatus`); for an archive of a project that\nwas never active, the status it had (`restoreStatus`: `shell` or `keyed`)."
           }
         },
         "required": [
@@ -20769,6 +20958,73 @@
           }
         },
         "summary": "Dismiss Maintenance",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/v1/me/needs": {
+      "get": {
+        "description": "What waits for the caller in each project they are an active member of (but suspended\nones), each figure where their role allows it.",
+        "operationId": "me_list_needs",
+        "parameters": [
+          {
+            "description": "Failed jobs created at or after this time; default 7 days ago.",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Failed jobs created at or after this time; default 7 days ago.",
+              "title": "Since"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProjectNeeds"
+                  },
+                  "title": "Response Me List Needs",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "List Needs",
         "tags": [
           "me"
         ]
@@ -29962,6 +30218,9 @@
               }
             },
             "description": "Successful Response"
+          },
+          "403": {
+            "description": "Only admins and uploaders read secrets"
           },
           "4XX": {
             "content": {

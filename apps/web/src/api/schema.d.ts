@@ -1541,6 +1541,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/needs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Needs
+         * @description What waits for the caller in each project they are an active member of (but suspended
+         *     ones), each figure where their role allows it.
+         */
+        get: operations["me_list_needs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/passkeys": {
         parameters: {
             query?: never;
@@ -4871,6 +4892,11 @@ export interface components {
             open: boolean;
             quotas: components["schemas"]["Quotas"];
             recovery: components["schemas"]["RecoveryState"];
+            /**
+             * @description For an archive of a project that was never active, the status restoring it gives back
+             *     (`shell` or `keyed`).
+             */
+            restoreStatus: components["schemas"]["ProjectStatus"] | null;
             /** @description While suspended, the status that resuming restores. */
             resumeStatus: components["schemas"]["ProjectStatus"] | null;
             /** Slug */
@@ -4948,6 +4974,11 @@ export interface components {
              */
             recentJobs: components["schemas"]["AdminJob"][];
             recovery: components["schemas"]["RecoveryState"];
+            /**
+             * @description For an archive of a project that was never active, the status restoring it gives back
+             *     (`shell` or `keyed`).
+             */
+            restoreStatus: components["schemas"]["ProjectStatus"] | null;
             /** @description While suspended, the status that resuming restores. */
             resumeStatus: components["schemas"]["ProjectStatus"] | null;
             /**
@@ -5814,6 +5845,11 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Note
+             * @description Plaintext a superadmin wrote, such as the reason for a status change.
+             */
+            note?: string | null;
             /** Objectid */
             objectId: string | null;
             /**
@@ -6013,6 +6049,11 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Note
+             * @description Plaintext a superadmin wrote, such as the reason for a status change (hashed).
+             */
+            note?: string | null;
             /** Objectid */
             objectId: string | null;
             /**
@@ -9677,6 +9718,57 @@ export interface components {
              */
             updated: string;
         };
+        /**
+         * ProjectNeeds
+         * @description What waits in one project. A figure the caller's role does not allow is null.
+         */
+        ProjectNeeds: {
+            /**
+             * Awaitingkey
+             * @description People whose keys are set and who wait for an admin's app to share the project key.
+             */
+            awaitingKey?: number | null;
+            /**
+             * Consensus
+             * @description Items (per video frame) whose readers have all submitted and that have no consensus yet.
+             */
+            consensus?: number | null;
+            /**
+             * Consensusitem
+             * @description The first of them, when it is a worklist item (a patient, study or series).
+             */
+            consensusItem?: string | null;
+            /**
+             * Draftitem
+             * @description Where the first of them is, when it is a worklist item.
+             */
+            draftItem?: string | null;
+            /**
+             * Drafts
+             * @description The caller's own drafts of the current manifest's tasks.
+             */
+            drafts?: number | null;
+            /**
+             * Failedjobs
+             * @description Jobs that failed, created at or after `since`.
+             */
+            failedJobs?: number | null;
+            /**
+             * Projectid
+             * Format: uuid
+             */
+            projectId: string;
+            /**
+             * Readyreleases
+             * @description Ready releases nobody downloaded yet that have not expired.
+             */
+            readyReleases?: number | null;
+            /**
+             * Releaseexpires
+             * @description The soonest expiry among them.
+             */
+            releaseExpires?: string | null;
+        };
         /** ProjectOut */
         ProjectOut: {
             /**
@@ -10150,6 +10242,12 @@ export interface components {
              *     the same transaction: what it removes or redefines may then be in use before.
              */
             migration?: components["schemas"]["Migration"] | null;
+            /**
+             * Note
+             * @description For version 2 or later: the admin's note to the members, quoted in the email that
+             *     tells them of the new version (plaintext, in the email job only; not kept with the manifest).
+             */
+            note?: string | null;
             /** @description The admin's `manifest` record for this version. */
             record: components["schemas"]["SignedRecord"];
         };
@@ -11526,8 +11624,15 @@ export interface components {
         /** StatusChange */
         StatusChange: {
             /**
-             * @description `read-only`, `archived` or `suspended`; `active` for a read-only project; or, for a
-             *     suspended one, the status it had before (`resumeStatus`).
+             * Reason
+             * @description Why, optional: kept in both audit chains (plaintext) and quoted in the admins' email
+             *     on a suspension or an archive.
+             */
+            reason?: string | null;
+            /**
+             * @description `read-only`, `archived` or `suspended`; `active` for a read-only project; for a
+             *     suspended one, the status it had before (`resumeStatus`); for an archive of a project that
+             *     was never active, the status it had (`restoreStatus`: `shell` or `keyed`).
              */
             status: components["schemas"]["ProjectStatus"];
         };
@@ -15679,6 +15784,47 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    me_list_needs: {
+        parameters: {
+            query?: {
+                /** @description Failed jobs created at or after this time; default 7 days ago. */
+                since?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectNeeds"][];
+                };
             };
             /** @description Client error */
             "4XX": {
@@ -21345,6 +21491,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["SecretOut"][];
                 };
+            };
+            /** @description Only admins and uploaders read secrets */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Client error */
             "4XX": {

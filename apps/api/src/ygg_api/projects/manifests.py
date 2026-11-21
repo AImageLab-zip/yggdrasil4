@@ -40,7 +40,7 @@ from ygg_api.annotations.tasks import MASK_PREFIX, TIMED_SPACE
 from ygg_api.auth.sessions import CurrentAuth
 from ygg_api.db import Session, locked_now
 from ygg_api.errors import InvalidParam, ProblemError
-from ygg_api.projects import log
+from ygg_api.projects import log, notices
 from ygg_api.projects.authz import Permission, ProjectAccess, allowed
 from ygg_api.projects.models import LogRecord, ManifestVersion, Project, Site
 from ygg_api.schema import ApiModel
@@ -498,6 +498,9 @@ class PublishManifest(ApiModel):
     migration: Migration | None = None
     """Annotations and patients' answers this version archives or migrates, applied in
     the same transaction: what it removes or redefines may then be in use before."""
+    note: Annotated[str | None, Field(max_length=notices.MAX_NOTE)] = None
+    """For version 2 or later: the admin's note to the members, quoted in the email that
+    tells them of the new version (plaintext, in the email job only; not kept with the manifest)."""
 
 
 class ManifestInfo(ApiModel):
@@ -664,6 +667,12 @@ async def publish_manifest(
         object_id=project.id,
         project_id=project.id,
     )
+    if latest:
+        # A later version changes what members work with: they are told, with the admin's note.
+        note = (body.note or "").strip() or None
+        await notices.notify_members(
+            db, project, version=row.version, note=note, except_id=auth.user.id
+        )
     if voice_tasks(document) != voice_tasks(previous):
         await audit.append(
             db,

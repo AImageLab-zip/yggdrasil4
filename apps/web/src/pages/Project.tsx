@@ -298,8 +298,8 @@ const keyChangesLink =
   "rounded-control text-xs text-fg-muted underline-offset-2 outline-none hover:text-fg hover:underline focus-visible:focus-ring";
 
 /**
- * The project's secrets (masked until shown) and verified log, folded at the bottom of the page,
- * with a link to Key changes, where the history itself lives.
+ * The project's secrets (masked until shown; admins only) and verified log, folded at the bottom
+ * of the page, with a link to Key changes, where the history itself lives.
  */
 function Details({ project, keys }: { project: Project; keys: UseQueryResult<ProjectKeys> }) {
   return (
@@ -315,7 +315,7 @@ function Details({ project, keys }: { project: Project; keys: UseQueryResult<Pro
         </span>
       </summary>
       <div className="flex flex-col gap-5 border-t border-line p-3">
-        <Secrets projectId={project.id} />
+        {project.membership?.role === "admin" && <Secrets projectId={project.id} />}
         <LogSummary projectId={project.id} keys={keys} />
         <Link
           to="/projects/$projectId/key-changes"

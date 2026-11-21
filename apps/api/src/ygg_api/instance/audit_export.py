@@ -66,6 +66,8 @@ class ChainEventOut(ApiModel):
     occurred_at: datetime
     has_reason: bool
     """The event carries an encrypted reason, which superadmins do not receive."""
+    note: str | None = None
+    """Plaintext a superadmin wrote, such as the reason for a status change (hashed)."""
     prev_hash: Base64Bytes
     hash: Base64Bytes
 
@@ -79,6 +81,7 @@ class ChainEventOut(ApiModel):
             object_id=event.object_id,
             occurred_at=event.occurred_at,
             has_reason=event.reason is not None,
+            note=event.note,
             prev_hash=event.prev_hash,
             hash=event.hash,
         )

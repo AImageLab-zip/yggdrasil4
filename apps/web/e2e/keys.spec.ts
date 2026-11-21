@@ -276,18 +276,12 @@ test("sign out everywhere else ends the other sessions only", async ({ browser, 
   await context.close();
 });
 
-/** The project's secret as a member's app decrypts it on the overview. */
-async function expectSecret(page: Page, project: FreshProject): Promise<void> {
-  const details = page.locator('[data-guide="project-details"]');
-  if (!(await details.evaluate((element) => (element as HTMLDetailsElement).open))) {
-    await details.locator("summary").click();
-  }
-  const secret = page.locator('[data-guide="project-secret"]').filter({ hasText: "deid-uid" });
-  // Masked until shown: decrypted only then.
-  const show = secret.getByRole("button", { name: "Show" });
-  await expect(secret.getByRole("button", { name: /^(Show|Hide)$/ })).toBeVisible();
-  if (await show.isVisible()) await show.click();
-  await expect(secret.locator("code")).toHaveText(project.secret);
+/**
+ * Proof that a member holds the key: the app decrypts the project's protocol on the overview
+ * (project secrets are for admins).
+ */
+async function expectKey(page: Page, project: FreshProject): Promise<void> {
+  await expect(page.locator('[data-guide="project-protocol"]')).toContainText(project.protocol);
 }
 
 test("a rewritten history stays blocked whatever the code; the whole history clears it", async ({
@@ -301,7 +295,7 @@ test("a rewritten history stays blocked whatever the code; the whole history cle
   await signInWithOtp(page, member.email);
   await unlockWithDeviceKey(page, member.device);
   await page.getByRole("link", { name: project.title }).click();
-  await expectSecret(page, project);
+  await expectKey(page, project);
 
   // The operator rewrites the pinned head in the database: the browser stops the project.
   await project.forkHead();
@@ -345,10 +339,10 @@ test("a rewritten history stays blocked whatever the code; the whole history cle
 
   // Trusted again: the alert is gone, the reset is recorded, and the secret decrypts.
   await expect(alert).toHaveCount(0);
-  await expectSecret(page, project);
+  await expectKey(page, project);
   await expect(page.locator('[data-guide="trust-resets"]')).toContainText(project.admin.email);
   await page.reload();
-  await expectSecret(page, project);
+  await expectKey(page, project);
 });
 
 /** How many index-cache parts this browser keeps for `projectId`. */

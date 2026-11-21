@@ -117,6 +117,9 @@ export function createUser(email: string, { superadmin = false } = {}): string {
 /** The subject of a superadmin's notice of a new project request, before the title. */
 export const NOTICE_SUBJECT = "New project request: ";
 
+/** The subjects of the emails that carry a code (sign-in, sign-up, verification). */
+const OTP_SUBJECT = /^Yggdrasil (sign-in|sign-up|verification) code$|^Codic/;
+
 interface MailpitSearch {
   messages: { ID: string; Created: string; Subject: string }[];
 }
@@ -167,9 +170,10 @@ export async function readOtp(email: string, after = new Date(0)): Promise<strin
         const found = (await (
           await fetch(`${MAILPIT_API}/search?${query}`)
         ).json()) as MailpitSearch;
-        // Superadmins also get notices of new project requests, which hold no code.
+        // Only the code emails: superadmins also get notices of new project requests, and
+        // members notices of access and settings, which hold no code.
         const newest = found.messages.find(
-          (m) => new Date(m.Created) >= after && !m.Subject.startsWith(NOTICE_SUBJECT),
+          (m) => new Date(m.Created) >= after && OTP_SUBJECT.test(m.Subject),
         );
         if (!newest) return undefined;
         const message = (await (await fetch(`${MAILPIT_API}/message/${newest.ID}`)).json()) as {
@@ -423,7 +427,7 @@ export async function signInAsSuperadmin(page: Page): Promise<string> {
 
 /**
  * The terms of use and the privacy notice inside `scope`: links to the landing site's
- * pages, which resolve and still carry their draft banner.
+ * pages, which resolve.
  */
 export async function expectLegalLinks(scope: Locator): Promise<void> {
   const page = scope.page();
@@ -439,7 +443,7 @@ export async function expectLegalLinks(scope: Locator): Promise<void> {
     expect(response.status(), `${SITE_URL}${path}`).toBe(200);
     const html = await response.text();
     expect(html).toContain(`<title>${title}`);
-    expect(html).toContain("DRAFT, pending review");
+    expect(html).not.toContain("DRAFT");
   }
 }
 
