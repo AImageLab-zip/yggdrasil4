@@ -568,8 +568,13 @@ function Showcase() {
       <Section title="Spinner">
         <Spinner label="Loading the viewer…" className="h-40 w-64" />
         <LoadProgressContext.Provider value={GALLERY_LOAD}>
-          <Spinner label="Loading the volume…" className="h-40 w-64" />
+          <Spinner
+            label="Loading the volume…"
+            quips={["Reslicing in three planes…", "Counting the slices twice…"]}
+            className="h-48 w-64"
+          />
         </LoadProgressContext.Provider>
+        <Spinner label="Loading…" size="sm" className="h-24 w-64" />
       </Section>
 
       <Section title="Viewer surface">
