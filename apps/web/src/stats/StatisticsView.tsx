@@ -1135,23 +1135,25 @@ export function StatisticsView({ project, manifest, userId, tab, onTab }: ViewPr
               ) : (
                 <AgreementSummary tasks={result.tasks} taskName={taskName} />
               )}
-              {result.tasks.map((stats) => {
-                const task = tasksById.get(stats.task);
-                if (!task) return null;
-                return (
-                  <TaskCard
-                    key={stats.task}
-                    task={task}
-                    stats={stats}
-                    categoryName={(id) => categoryName(stats.task, id)}
-                    readerName={readerName}
-                    maskProgress={maskProgress?.task === stats.task ? maskProgress : null}
-                    maskBusy={maskProgress !== null}
-                    maskError={maskError}
-                    onCompareMasks={() => void compare(stats.task)}
-                  />
-                );
-              })}
+              <div className="grid items-start gap-4 xl:grid-cols-2">
+                {result.tasks.map((stats) => {
+                  const task = tasksById.get(stats.task);
+                  if (!task) return null;
+                  return (
+                    <TaskCard
+                      key={stats.task}
+                      task={task}
+                      stats={stats}
+                      categoryName={(id) => categoryName(stats.task, id)}
+                      readerName={readerName}
+                      maskProgress={maskProgress?.task === stats.task ? maskProgress : null}
+                      maskBusy={maskProgress !== null}
+                      maskError={maskError}
+                      onCompareMasks={() => void compare(stats.task)}
+                    />
+                  );
+                })}
+              </div>
               <p className="text-xs text-fg-muted">
                 <FormattedMessage {...messages.notDefinedNote} />
               </p>
@@ -1249,6 +1251,12 @@ export function byValue(a: { key: string }, b: { key: string }): number {
   return Number.parseFloat(a.key) - Number.parseFloat(b.key) || a.key.localeCompare(b.key);
 }
 
+const foldedMessage = defineMessage<{ count: number; tasks: string }>({
+  id: "stats.agreementFolded",
+  defaultMessage:
+    "No agreement figure yet for {count, plural, one {# task} other {# tasks}}: {tasks}. A figure needs two readers on one item.",
+});
+
 function AgreementSummary({
   tasks,
   taskName,
@@ -1258,62 +1266,85 @@ function AgreementSummary({
 }) {
   const intl = useIntl();
   const title = intl.formatMessage(messages.between);
+  // Tasks with no figure to show (no measure for their type, or no item two readers share) are
+  // one line under the table, not a row each.
+  const silent = (stats: TaskStats) => {
+    const missing = missingFigure(stats);
+    return missing === messages.noMeasure || missing === messages.noShared;
+  };
+  const rows = tasks.filter((stats) => !silent(stats));
+  const folded = tasks.filter(silent);
   return (
-    <Table aria-label={title} data-guide="stats-agreement">
-      <TableHeader>
-        <Column id="task" isRowHeader>
-          {intl.formatMessage(messages.task)}
-        </Column>
-        <Column id="measure">{intl.formatMessage(messages.measure)}</Column>
-        <Column id="value" className="text-end">
-          {intl.formatMessage(messages.value)}
-        </Column>
-        <Column id="interval" className="text-end">
-          {intl.formatMessage(messages.interval)}
-        </Column>
-        <Column id="items" className="text-end">
-          {intl.formatMessage(messages.items)}
-        </Column>
-      </TableHeader>
-      <TableBody items={tasks.map((stats) => ({ id: stats.task, stats }))}>
-        {({ stats }) => {
-          const missing = missingFigure(stats);
-          const figure = stats.group[0];
-          // On a handful of items a value is noise: shown muted, and said to be.
-          const few = !missing && figure !== undefined && figure.items < MIN_ITEMS;
-          return (
-            <Row id={stats.task}>
-              <Cell>{taskName(stats.task)}</Cell>
-              <Cell>
-                {missing ? (
-                  <span className="text-fg-muted">{intl.formatMessage(missing)}</span>
-                ) : figure ? (
-                  <span className="flex flex-wrap items-center gap-x-2">
-                    {intl.formatMessage(measureNames[figure.measure])}
-                    {few && (
-                      <Badge tone="warn" data-guide="stats-too-few">
-                        {intl.formatMessage(messages.tooFew)}
-                      </Badge>
+    <div className="flex flex-col gap-2">
+      {rows.length > 0 && (
+        <Table aria-label={title} data-guide="stats-agreement">
+          <TableHeader>
+            <Column id="task" isRowHeader>
+              {intl.formatMessage(messages.task)}
+            </Column>
+            <Column id="measure">{intl.formatMessage(messages.measure)}</Column>
+            <Column id="value" className="text-end">
+              {intl.formatMessage(messages.value)}
+            </Column>
+            <Column id="interval" className="text-end">
+              {intl.formatMessage(messages.interval)}
+            </Column>
+            <Column id="items" className="text-end">
+              {intl.formatMessage(messages.items)}
+            </Column>
+          </TableHeader>
+          <TableBody items={rows.map((stats) => ({ id: stats.task, stats }))}>
+            {({ stats }) => {
+              const missing = missingFigure(stats);
+              const figure = stats.group[0];
+              // On a handful of items a value is noise: shown muted, and said to be.
+              const few = !missing && figure !== undefined && figure.items < MIN_ITEMS;
+              return (
+                <Row id={stats.task}>
+                  <Cell>{taskName(stats.task)}</Cell>
+                  <Cell>
+                    {missing ? (
+                      <span className="text-fg-muted">{intl.formatMessage(missing)}</span>
+                    ) : figure ? (
+                      <span className="flex flex-wrap items-center gap-x-2">
+                        {intl.formatMessage(measureNames[figure.measure])}
+                        {few && (
+                          <Badge tone="warn" data-guide="stats-too-few">
+                            {intl.formatMessage(messages.tooFew)}
+                          </Badge>
+                        )}
+                      </span>
+                    ) : (
+                      ""
                     )}
-                  </span>
-                ) : (
-                  ""
-                )}
-              </Cell>
-              <Cell className={cn("text-end font-mono tabular-nums", few && "text-fg-muted")}>
-                {!missing && figure ? formatFigure(intl, figure) : ""}
-              </Cell>
-              <Cell className="text-end font-mono tabular-nums">
-                {!missing && figure ? intervalOf(intl, figure) : ""}
-              </Cell>
-              <Cell className="text-end font-mono tabular-nums">
-                {!missing && figure ? intl.formatNumber(figure.items) : ""}
-              </Cell>
-            </Row>
-          );
-        }}
-      </TableBody>
-    </Table>
+                  </Cell>
+                  <Cell className={cn("text-end font-mono tabular-nums", few && "text-fg-muted")}>
+                    {!missing && figure ? formatFigure(intl, figure) : ""}
+                  </Cell>
+                  <Cell className="text-end font-mono tabular-nums">
+                    {!missing && figure ? intervalOf(intl, figure) : ""}
+                  </Cell>
+                  <Cell className="text-end font-mono tabular-nums">
+                    {!missing && figure ? intl.formatNumber(figure.items) : ""}
+                  </Cell>
+                </Row>
+              );
+            }}
+          </TableBody>
+        </Table>
+      )}
+      {folded.length > 0 && (
+        <p className="text-sm text-fg-muted" data-guide="stats-agreement-folded">
+          {intl.formatMessage(foldedMessage, {
+            count: folded.length,
+            tasks: intl.formatList(
+              folded.map((stats) => taskName(stats.task)),
+              { type: "conjunction" },
+            ),
+          })}
+        </p>
+      )}
+    </div>
   );
 }
 

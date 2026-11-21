@@ -303,7 +303,13 @@ export function BarList({
           key={item.key}
           className="grid grid-cols-[minmax(6rem,12rem)_1fr] items-center gap-2 text-xs"
         >
-          <span className="truncate">{item.label}</span>
+          {/* The whole name on hover when the column cuts it. */}
+          <span
+            className="truncate"
+            title={typeof item.label === "string" ? item.label : undefined}
+          >
+            {item.label}
+          </span>
           <span className="flex min-w-0 items-center gap-2">
             <span
               aria-hidden
