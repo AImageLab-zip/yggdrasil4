@@ -55,6 +55,23 @@ export function writeGuideState(userId: string, state: GuideState): void {
   }
 }
 
+/**
+ * Forgets every account's copy on this device (on sign-out): the server keeps the state, and a
+ * later user of the browser profile does not learn earlier accounts' IDs from the keys.
+ */
+export function clearGuideStates(): void {
+  try {
+    const store = storage();
+    if (!store) return;
+    const keys = Array.from({ length: store.length }, (_, i) => store.key(i)).filter(
+      (key): key is string => !!key?.startsWith("ygg-guides:"),
+    );
+    for (const key of keys) store.removeItem(key);
+  } catch {
+    // Storage blocked: nothing was kept.
+  }
+}
+
 export function withSeen(state: GuideState, key: string): GuideState {
   return state.seen.includes(key) ? state : { ...state, seen: [...state.seen, key] };
 }

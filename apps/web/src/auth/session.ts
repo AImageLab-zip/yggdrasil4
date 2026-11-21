@@ -7,6 +7,7 @@ import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { api, type Me, unwrap } from "../api/client.ts";
 import { forgetSharedBrowser, lockKeys } from "../crypto/keys.ts";
 import { handOverPrfOutput, prfExtension, takePrfOutput, wipe } from "../crypto/passkeys.ts";
+import { clearGuideStates } from "../guides/store.ts";
 
 /**
  * Whether this browser last had a session (`in`) or none (`out`), so a signed-out page does not
@@ -104,6 +105,7 @@ export async function signOut(queryClient: QueryClient): Promise<void> {
     await lockKeys(queryClient, "sign-out");
     await api.POST("/v1/auth/logout");
   } finally {
+    clearGuideStates();
     queryClient.clear();
     queryClient.setQueryData(meQuery.queryKey, null);
   }
