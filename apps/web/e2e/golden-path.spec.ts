@@ -426,6 +426,8 @@ test("golden path: request, approve, set up, invite, upload, annotate, process",
     const entry = requester.locator('[data-guide="processor-entry"]');
     await entry.locator('[data-guide="processor-entry-register"]').click();
     const dialog = requester.locator('[data-guide="register-dialog"]');
+    // Run by another institution: the dialog opens on a pairing code.
+    await dialog.locator('[data-guide="pairing-mode"]').click();
     const chooser = requester.waitForEvent("filechooser");
     await dialog.locator('[data-guide="register-descriptor-file"]').click();
     await (await chooser).setFiles(DESCRIPTOR);

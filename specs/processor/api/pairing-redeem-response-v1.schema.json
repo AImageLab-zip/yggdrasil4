@@ -4,11 +4,7 @@
   "title": "PairingRedeemResponse",
   "description": "Response to `POST /v1/processors/pairings/redeem` (since 1.56.0).",
   "type": "object",
-  "required": [
-    "pairing",
-    "project",
-    "expiresAt"
-  ],
+  "required": ["pairing", "project", "expiresAt"],
   "properties": {
     "pairing": {
       "description": "The pairing, to collect from.",
