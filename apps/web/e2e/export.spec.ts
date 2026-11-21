@@ -471,7 +471,8 @@ test("export: choose, disclose, start, download signed out, revoke and expire", 
     await expect(row.locator('[data-guide="export-operator-visible"]')).toHaveCount(0);
     await row.locator('[data-guide="export-cancel"]').click();
     await admin.locator('[data-guide="export-cancel-confirm"]').click();
-    await expect(row).toHaveAttribute("data-status", "cancelled");
+    // A cancelled release leaves the list (the API keeps it).
+    await expect(row).toHaveCount(0);
 
     const audit = ok(
       await project.admin.session.api.GET("/v1/projects/{project_id}/audit", {
@@ -573,7 +574,8 @@ test("export: choose, disclose, start, download signed out, revoke and expire", 
       "files are deleted",
     );
     await admin.locator('[data-guide="export-revoke-confirm"]').click();
-    await expect(row).toHaveAttribute("data-status", "revoked");
+    // A revoked release leaves the list (the API keeps it).
+    await expect(row).toHaveCount(0);
     // A protected link says nothing without its code, then that it was revoked.
     await anyone.goto(`${WEB_URL}/x/${protectedToken}`);
     await anyone.getByRole("textbox", { name: "Code" }).fill(protectedCode);
