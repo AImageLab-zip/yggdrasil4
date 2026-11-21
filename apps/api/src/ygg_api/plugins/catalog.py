@@ -81,8 +81,8 @@ SVG_REFUSED = re.compile(
     re.IGNORECASE,
 )
 """What an SVG of a package must not hold: scripts, foreign objects (HTML), event handlers,
-`javascript:` links and entity declarations. None of them would run in an `<img>`; refusing them keeps a package's images
-pictures, whatever opens them."""
+`javascript:` links and entity declarations. None of them would run in an `<img>`; refusing them
+keeps a package's images pictures, whatever opens them."""
 
 ADD = audit.AuditAction.PLUGIN_ADD
 ENABLE = audit.AuditAction.PLUGIN_ENABLE
