@@ -18,13 +18,11 @@ import type { RepeatReading } from "./annotate/tasks.ts";
 import { safeRedirect } from "./auth/redirect.ts";
 import { meQuery } from "./auth/session.ts";
 import { GuideProvider } from "./guides/GuideContext.tsx";
-import { KeyGate } from "./keys/KeyGate.tsx";
 import { parsePeopleSearch } from "./people/search.ts";
 import { parseJobsSearch } from "./processors/search.ts";
 import { parseProjectsSearch } from "./projects/home.ts";
 import type { GatedPage } from "./projects/SetupFirst.tsx";
 import { parseReleasesSearch } from "./releases/search.ts";
-import { Layout } from "./shell/Layout.tsx";
 import { MaintenanceBanner } from "./shell/MaintenanceBanner.tsx";
 import type { PhoneScope } from "./shell/phone.tsx";
 import { ConsoleRestricted, NotFound, RouteError } from "./shell/RouteStates.tsx";
@@ -143,14 +141,21 @@ const appRoute = createRoute({
       throw redirect({ to: "/account/passkeys" });
     }
   },
-  component: Layout,
+  // The signed-in shell (rail, menus, dialogs) is its own chunk: the public pages (sign-in,
+  // request, download) do not load it (audit X-49).
+  component: lazyRouteComponent(() => import("./shell/Layout.tsx"), "Layout"),
 });
+
+const KeyGateRoute = lazyRouteComponent(() => import("./keys/KeyGate.tsx"), "KeyGate");
+const NestedKeyGate = lazyRouteComponent(() =>
+  import("./keys/KeyGate.tsx").then(({ KeyGate }) => ({ default: () => <KeyGate nested /> })),
+);
 
 /** Pages that need the user's keys: setup or unlock first (`KeyGate`). */
 const keysRoute = createRoute({
   getParentRoute: () => appRoute,
   id: "keys",
-  component: KeyGate,
+  component: KeyGateRoute,
 });
 
 const projectsRoute = createRoute({
@@ -409,7 +414,7 @@ const accountKeysRoute = createRoute({
   getParentRoute: () => accountRoute,
   id: "account-keys",
   // Inside the account's frame, whose h1 is "Account": the key screens' titles are h2 there.
-  component: () => <KeyGate nested />,
+  component: NestedKeyGate,
 });
 
 /** `approve`: the code of a device approval, from the new device's QR code (specs/ygg1 §11.6). */
