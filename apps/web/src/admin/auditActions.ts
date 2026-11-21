@@ -99,6 +99,7 @@ const labels = defineMessages({
     id: "admin.auditAction.termsNotice",
     defaultMessage: "Terms change announced",
   },
+  "instance.backup": { id: "admin.auditAction.backup", defaultMessage: "Backup made" },
   "maintenance.schedule": {
     id: "admin.auditAction.maintenanceSchedule",
     defaultMessage: "Maintenance scheduled",

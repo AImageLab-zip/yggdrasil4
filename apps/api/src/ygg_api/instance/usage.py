@@ -209,6 +209,14 @@ def _storage_parts(scope: Scope) -> list[Subquery]:
     ]
 
 
+async def storage_used(db: AsyncSession) -> int:
+    """Every project's storage use together (what the storage quotas count)."""
+    total = 0
+    for part in _storage_parts(None):
+        total += int(await db.scalar(select(func.coalesce(func.sum(part.c.value), 0))) or 0)
+    return total
+
+
 def _admins_with_key(scope: Scope) -> Subquery:
     query = (
         select(Membership.project_id.label("project_id"), func.count().label("value"))

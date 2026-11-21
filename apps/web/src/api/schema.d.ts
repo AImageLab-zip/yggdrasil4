@@ -118,7 +118,8 @@ export interface paths {
         };
         /**
          * Instance Health
-         * @description Probe the database, storage and SMTP server; report the job queue and migrations.
+         * @description Probe the database, storage and SMTP server; report storage use, the job queue, the
+         *     export worker, the last backup and migrations.
          */
         get: operations["admin_instance_health"];
         put?: never;
@@ -5981,7 +5982,7 @@ export interface components {
          * AuditAction
          * @enum {string}
          */
-        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.open" | "project.escrow-signer" | "project.demo" | "project.public-tasks" | "join.request" | "join.dismiss" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "project.end-notice" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "patient.migrate" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "series.chain" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "banner.upload" | "banner.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "annotation.undelete" | "annotation.publish" | "annotation.archive" | "annotation.migrate" | "annotation-session.start" | "annotation-session.end" | "annotation-session.discard" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "processor.claim" | "processor.offer" | "processor.pairing-create" | "processor.pairing-redeem" | "processor.pairing-complete" | "processor.pairing-cancel" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "snapshot.create" | "snapshot.delete" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.superadmin-grant" | "user.superadmin-revoke" | "user.sessions-revoke" | "user.passkey-remove" | "user.purge" | "user.delete" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw" | "processor-catalog.delete" | "plugin.add" | "plugin.enable" | "plugin.disable" | "plugin.remove" | "instance.terms-notice" | "maintenance.schedule" | "maintenance.reschedule" | "maintenance.cancel" | "maintenance.end" | "maintenance.missed" | "feedback.close" | "feedback.reopen";
+        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.open" | "project.escrow-signer" | "project.demo" | "project.public-tasks" | "join.request" | "join.dismiss" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "project.end-notice" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "patient.migrate" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "series.chain" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "banner.upload" | "banner.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "annotation.undelete" | "annotation.publish" | "annotation.archive" | "annotation.migrate" | "annotation-session.start" | "annotation-session.end" | "annotation-session.discard" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "processor.claim" | "processor.offer" | "processor.pairing-create" | "processor.pairing-redeem" | "processor.pairing-complete" | "processor.pairing-cancel" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "snapshot.create" | "snapshot.delete" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.superadmin-grant" | "user.superadmin-revoke" | "user.sessions-revoke" | "user.passkey-remove" | "user.purge" | "user.delete" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw" | "processor-catalog.delete" | "plugin.add" | "plugin.enable" | "plugin.disable" | "plugin.remove" | "instance.terms-notice" | "instance.backup" | "maintenance.schedule" | "maintenance.reschedule" | "maintenance.cancel" | "maintenance.end" | "maintenance.missed" | "feedback.close" | "feedback.reopen";
         /**
          * AuditEventOut
          * @description One audit event, with the hashes that chain it.
@@ -6017,6 +6018,14 @@ export interface components {
             reason: components["schemas"]["EncryptedText"] | null;
             /** Seq */
             seq: number;
+        };
+        /** BackupHealth */
+        BackupHealth: {
+            /**
+             * Lastat
+             * @description When `ygg-admin backup` last completed, if it ever did.
+             */
+            lastAt: string | null;
         };
         /**
          * BundledClaim
@@ -7526,6 +7535,22 @@ export interface components {
          */
         ExportStatus: "draft" | "queued" | "claimed" | "running" | "uploading" | "ready" | "expired" | "revoked" | "failed" | "cancelled";
         /**
+         * ExportWorkerHealth
+         * @description The hosting server's export worker.
+         */
+        ExportWorkerHealth: {
+            /** Seenat */
+            seenAt: string | null;
+            /**
+             * Status
+             * @description `off`: no instance token is set, so none runs; `not-seen`: none asked for work lately.
+             * @enum {string}
+             */
+            status: "ok" | "not-seen" | "off";
+            /** Version */
+            version: string | null;
+        };
+        /**
          * ExportWorkerInstance
          * @description What admins' clients need to register the hosting server's export worker.
          */
@@ -8007,6 +8032,7 @@ export interface components {
         };
         /** InstanceHealth */
         InstanceHealth: {
+            backup: components["schemas"]["BackupHealth"];
             /**
              * Checkedat
              * Format: date-time
@@ -8014,15 +8040,18 @@ export interface components {
             checkedAt: string;
             database: components["schemas"]["HealthProbe"];
             email: components["schemas"]["EmailHealth"];
+            exportWorker: components["schemas"]["ExportWorkerHealth"];
             migrations: components["schemas"]["MigrationState"];
             queue: components["schemas"]["QueueHealth"];
             /**
              * Status
-             * @description `degraded` when any probe failed, no worker is alive or migrations are pending.
+             * @description `degraded` when any probe failed, no worker is alive, the export worker is configured
+             *     but not seen, or migrations are pending.
              * @enum {string}
              */
             status: "ok" | "degraded";
             storage: components["schemas"]["HealthProbe"];
+            storageUse: components["schemas"]["StorageUse"];
             /** Version */
             version: string;
         };
@@ -12107,6 +12136,23 @@ export interface components {
             /** Plugin */
             plugin: string;
             role: components["schemas"]["AssetRole"];
+        };
+        /**
+         * StorageUse
+         * @description What the projects store, against what their quotas allow (the storage service reports no
+         *     capacity of its own).
+         */
+        StorageUse: {
+            /**
+             * Allocatedbytes
+             * @description Every project's storage quota, together.
+             */
+            allocatedBytes: number;
+            /**
+             * Usedbytes
+             * @description Live assets and export archives on the host, every project.
+             */
+            usedBytes: number;
         };
         /**
          * StoredAssetMeta

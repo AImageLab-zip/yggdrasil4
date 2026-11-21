@@ -2973,6 +2973,7 @@
           "plugin.disable",
           "plugin.remove",
           "instance.terms-notice",
+          "instance.backup",
           "maintenance.schedule",
           "maintenance.reschedule",
           "maintenance.cancel",
@@ -3075,6 +3076,29 @@
           "hash"
         ],
         "title": "AuditEventOut",
+        "type": "object"
+      },
+      "BackupHealth": {
+        "additionalProperties": false,
+        "properties": {
+          "lastAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When `ygg-admin backup` last completed, if it ever did.",
+            "title": "Lastat"
+          }
+        },
+        "required": [
+          "lastAt"
+        ],
+        "title": "BackupHealth",
         "type": "object"
       },
       "BundledClaim": {
@@ -6196,6 +6220,52 @@
         "title": "ExportStatus",
         "type": "string"
       },
+      "ExportWorkerHealth": {
+        "additionalProperties": false,
+        "description": "The hosting server's export worker.",
+        "properties": {
+          "seenAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seenat"
+          },
+          "status": {
+            "description": "`off`: no instance token is set, so none runs; `not-seen`: none asked for work lately.",
+            "enum": [
+              "ok",
+              "not-seen",
+              "off"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "status",
+          "seenAt",
+          "version"
+        ],
+        "title": "ExportWorkerHealth",
+        "type": "object"
+      },
       "ExportWorkerInstance": {
         "additionalProperties": false,
         "description": "What admins' clients need to register the hosting server's export worker.",
@@ -7098,6 +7168,9 @@
       "InstanceHealth": {
         "additionalProperties": false,
         "properties": {
+          "backup": {
+            "$ref": "#/components/schemas/BackupHealth"
+          },
           "checkedAt": {
             "format": "date-time",
             "title": "Checkedat",
@@ -7109,6 +7182,9 @@
           "email": {
             "$ref": "#/components/schemas/EmailHealth"
           },
+          "exportWorker": {
+            "$ref": "#/components/schemas/ExportWorkerHealth"
+          },
           "migrations": {
             "$ref": "#/components/schemas/MigrationState"
           },
@@ -7116,7 +7192,7 @@
             "$ref": "#/components/schemas/QueueHealth"
           },
           "status": {
-            "description": "`degraded` when any probe failed, no worker is alive or migrations are pending.",
+            "description": "`degraded` when any probe failed, no worker is alive, the export worker is configured\nbut not seen, or migrations are pending.",
             "enum": [
               "ok",
               "degraded"
@@ -7126,6 +7202,9 @@
           },
           "storage": {
             "$ref": "#/components/schemas/HealthProbe"
+          },
+          "storageUse": {
+            "$ref": "#/components/schemas/StorageUse"
           },
           "version": {
             "title": "Version",
@@ -7138,8 +7217,11 @@
           "checkedAt",
           "database",
           "storage",
+          "storageUse",
           "queue",
+          "exportWorker",
           "email",
+          "backup",
           "migrations"
         ],
         "title": "InstanceHealth",
@@ -15256,6 +15338,28 @@
         "title": "StorageShare",
         "type": "object"
       },
+      "StorageUse": {
+        "additionalProperties": false,
+        "description": "What the projects store, against what their quotas allow (the storage service reports no\ncapacity of its own).",
+        "properties": {
+          "allocatedBytes": {
+            "description": "Every project's storage quota, together.",
+            "title": "Allocatedbytes",
+            "type": "integer"
+          },
+          "usedBytes": {
+            "description": "Live assets and export archives on the host, every project.",
+            "title": "Usedbytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "usedBytes",
+          "allocatedBytes"
+        ],
+        "title": "StorageUse",
+        "type": "object"
+      },
       "StoredAssetMeta": {
         "additionalProperties": false,
         "description": "An asset's encrypted metadata as stored; `enc` is empty for assets a processor wrote,\nsince the processor API carries none (the referencing annotation's body describes them).",
@@ -17260,7 +17364,7 @@
     },
     "/v1/admin/health": {
       "get": {
-        "description": "Probe the database, storage and SMTP server; report the job queue and migrations.",
+        "description": "Probe the database, storage and SMTP server; report storage use, the job queue, the\nexport worker, the last backup and migrations.",
         "operationId": "admin_instance_health",
         "responses": {
           "200": {
