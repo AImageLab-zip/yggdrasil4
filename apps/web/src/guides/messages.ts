@@ -327,6 +327,10 @@ const pageTours = defineMessages({
     id: "guide.console.feedback.filter",
     defaultMessage: "Open items by default; close one once it is handled.",
   },
+  "guide.console.feedback.notices": {
+    id: "guide.console.feedback.notices",
+    defaultMessage: "Emails about new feedback, for your account only.",
+  },
   "guide.console.feedback.github": {
     id: "guide.console.feedback.github",
     defaultMessage:
@@ -590,6 +594,10 @@ const pageTours = defineMessages({
     id: "guide.unlock.trust",
     defaultMessage:
       "Remember this browser so you aren't asked next time. Never on a shared computer.",
+  },
+  "guide.sharedPasskey.add": {
+    id: "guide.sharedPasskey.add",
+    defaultMessage: "Your phone, a security key or this computer's sign-in can be a passkey.",
   },
   "guide.keySetup.setup": {
     id: "guide.keySetup.setup",

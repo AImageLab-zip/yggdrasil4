@@ -39,6 +39,7 @@ import setupReview from "./tours/setup.review.json";
 import setupStructure from "./tours/setup.structure.json";
 import setupTasks from "./tours/setup.tasks.json";
 import setupFirst from "./tours/setup-first.json";
+import sharedPasskey from "./tours/shared-passkey.json";
 import signIn from "./tours/sign-in.json";
 import signUp from "./tours/sign-up.json";
 import snapshots from "./tours/snapshots.json";
@@ -73,6 +74,7 @@ export const TOURS = {
   download: download as Tour,
   export: exportTour as Tour,
   "key-setup": keySetup as Tour,
+  "shared-passkey": sharedPasskey as Tour,
   members: members as Tour,
   passkeys: passkeys as Tour,
   processors: processors as Tour,

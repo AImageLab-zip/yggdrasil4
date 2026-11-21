@@ -40,6 +40,25 @@ export function takePrfOutput<T extends object>(
   return { results: safe as T, output };
 }
 
+/**
+ * Whether this browser can make a passkey that opens data: WebAuthn, and PRF unless the browser
+ * says it lacks it (`getClientCapabilities`, where the browser has it).
+ */
+export async function canMakePasskeys(): Promise<boolean> {
+  if (typeof PublicKeyCredential !== "function") return false;
+  const ask = (
+    PublicKeyCredential as unknown as {
+      getClientCapabilities?: () => Promise<Record<string, boolean | undefined>>;
+    }
+  ).getClientCapabilities;
+  if (!ask) return true;
+  try {
+    return (await ask.call(PublicKeyCredential))["extension:prf"] !== false;
+  } catch {
+    return true;
+  }
+}
+
 /** Zeroes a PRF output the page still holds (one handed over is detached already). */
 export function wipe(output: Uint8Array | undefined): void {
   if (output && output.byteLength > 0) output.fill(0);

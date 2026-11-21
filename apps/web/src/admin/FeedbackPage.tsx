@@ -38,6 +38,7 @@ import { feedbackKindMessages } from "../feedback/FeedbackDialog.tsx";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
 import { ConsolePage, Toolbar } from "./ConsolePage.tsx";
+import { consoleSettingsQuery, setFeedbackNotices } from "./data.ts";
 import { Pager, usePageSize } from "./Pager.tsx";
 
 const route = getRouteApi("/app/admin/feedback");
@@ -58,6 +59,7 @@ const messages = defineMessages({
     defaultMessage: "From the Help menu, newest first.",
   },
   show: { id: "admin.feedback.show", defaultMessage: "Show" },
+  notices: { id: "admin.feedback.notices", defaultMessage: "Email me new feedback" },
   open: { id: "admin.feedback.open", defaultMessage: "Open" },
   closed: { id: "admin.feedback.closed", defaultMessage: "Closed" },
   all: { id: "admin.feedback.all", defaultMessage: "All" },
@@ -338,6 +340,32 @@ function FeedbackPanel({
   );
 }
 
+/** This superadmin's emails about new feedback: applied as soon as it changes. */
+function NoticesToggle() {
+  const intl = useIntl();
+  const queryClient = useQueryClient();
+  const settings = useQuery(consoleSettingsQuery);
+  const change = useMutation({ mutationFn: (on: boolean) => setFeedbackNotices(queryClient, on) });
+  if (!settings.data) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+      <Checkbox
+        isSelected={change.isPending ? change.variables : settings.data.feedbackNotices}
+        onChange={(on) => change.mutate(on)}
+        isDisabled={change.isPending}
+        data-guide="console-feedback-notices"
+      >
+        <FormattedMessage {...messages.notices} />
+      </Checkbox>
+      {change.error && (
+        <p role="alert" className="text-xs text-error-fg">
+          {errorMessage(intl, change.error)}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** The feedback inbox (spec §13): open items by default, a side panel for the selected one. */
 export function AdminFeedbackPage() {
   usePageGuide(TOURS["console.feedback"]);
@@ -372,6 +400,7 @@ export function AdminFeedbackPage() {
     <ConsolePage
       title={<FormattedMessage {...messages.heading} />}
       help={<FormattedMessage {...messages.intro} />}
+      actions={<NoticesToggle />}
     >
       <Toolbar>
         <Select

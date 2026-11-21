@@ -3663,6 +3663,11 @@
         "additionalProperties": false,
         "description": "The signed-in superadmin's own console settings and counts.",
         "properties": {
+          "feedbackNotices": {
+            "description": "Emailed when someone sends feedback.",
+            "title": "Feedbacknotices",
+            "type": "boolean"
+          },
           "openRequests": {
             "description": "Requests waiting for a decision (pending or details requested): the rail's count.",
             "title": "Openrequests",
@@ -3699,6 +3704,7 @@
         "required": [
           "requestNotices",
           "requestDigest",
+          "feedbackNotices",
           "unreadRequests",
           "openRequests",
           "requestReplyTo"
@@ -3709,6 +3715,18 @@
       "ConsoleSettingsChange": {
         "additionalProperties": false,
         "properties": {
+          "feedbackNotices": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Turn the emails about new feedback on or off for this account.",
+            "title": "Feedbacknotices"
+          },
           "requestDigest": {
             "anyOf": [
               {

@@ -194,3 +194,42 @@ async def test_superadmins_are_emailed_new_feedback(
     assert "The <viewer> froze." in message["Text"]
     assert "The &lt;viewer&gt; froze." in message["HTML"]
     assert f"/admin/feedback?item={sent.json()['id']}" in message["Text"]
+
+
+async def test_a_superadmin_can_turn_off_the_feedback_email(
+    sign_in: SignIn,
+    superadmin: httpx2.AsyncClient,
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    """Owner decision (Q2): one per-account setting, on by default."""
+    operator = (await superadmin.get("/v1/me")).json()["email"]
+    assert (await superadmin.get("/v1/admin/me")).json()["feedbackNotices"] is True
+    off = await superadmin.patch("/v1/admin/me", json={"feedbackNotices": False})
+    assert off.status_code == 200, off.text
+    assert off.json()["feedbackNotices"] is False
+    # Request notices are a separate setting.
+    assert off.json()["requestNotices"] is True
+
+    http, _ = await sign_in()
+    await mail_to(operator)
+    assert (await send(http, kind="idea", text="Quiet, please.")).status_code == 201
+    await run_mail_jobs(
+        sessionmaker, alerts.alert_superadmins.name, alerts.send_superadmin_alert.name
+    )
+    assert await mail_to(operator) == []
+
+    # Turned off after the emails were queued: the send job checks again.
+    sent = await send(http, kind="idea", text="Queued, then off.")
+    me = (await superadmin.get("/v1/me")).json()
+    await alerts.send_superadmin_alert(
+        user_id=me["id"], kind="feedback", object_id=sent.json()["id"]
+    )
+    assert await mail_to(operator) == []
+
+    on = await superadmin.patch("/v1/admin/me", json={"feedbackNotices": True})
+    assert on.json()["feedbackNotices"] is True
+    await alerts.send_superadmin_alert(
+        user_id=me["id"], kind="feedback", object_id=sent.json()["id"]
+    )
+    [message] = await mail_to(operator)
+    assert "Turn it off on the console's Feedback page." in message["Text"]

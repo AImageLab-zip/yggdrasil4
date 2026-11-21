@@ -6315,6 +6315,11 @@ export interface components {
          */
         ConsoleSettings: {
             /**
+             * Feedbacknotices
+             * @description Emailed when someone sends feedback.
+             */
+            feedbackNotices: boolean;
+            /**
              * Openrequests
              * @description Requests waiting for a decision (pending or details requested): the rail's count.
              */
@@ -6343,6 +6348,11 @@ export interface components {
         };
         /** ConsoleSettingsChange */
         ConsoleSettingsChange: {
+            /**
+             * Feedbacknotices
+             * @description Turn the emails about new feedback on or off for this account.
+             */
+            feedbackNotices?: boolean | null;
             /**
              * Requestdigest
              * @description One daily digest instead of one email per request.

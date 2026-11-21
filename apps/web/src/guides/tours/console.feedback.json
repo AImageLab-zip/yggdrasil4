@@ -18,6 +18,14 @@
       ]
     },
     {
+      "anchor": "console-feedback-notices",
+      "body": [
+        {
+          "message": "guide.console.feedback.notices"
+        }
+      ]
+    },
+    {
       "anchor": "console-feedback-github",
       "body": [
         {
