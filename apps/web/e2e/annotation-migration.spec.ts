@@ -69,6 +69,7 @@ test("removing a used option maps the answers, removing a used label archives", 
 
   await page.locator('[data-guide="wizard-step-review"]').click();
   await page.locator('[data-guide="manifest-publish"]').click();
+  await page.locator('[data-guide="manifest-publish-confirm"]').click();
   const dialog = page.getByRole("dialog", { name: "Migrate annotations" });
   const groups = dialog.locator('[data-guide="migration-groups"]');
   await expect(groups).toContainText("Male (male): 2 patients' answers");
