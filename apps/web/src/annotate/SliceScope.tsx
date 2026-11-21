@@ -86,21 +86,8 @@ export function NothingOnSlice() {
   );
 }
 
-/**
- * How many voxels of each value the slice of `labelmap` that `slice` shows holds, recounted when
- * the mask changes (at most once per animation frame); null when not following a slice (or the
- * mask is not in memory). A plane outside the volume holds nothing.
- */
-export function useMaskSlice(
-  labelmap: Labelmap | null,
-  slice: ViewSlice | null,
-): {
-  readonly counts: ReadonlyMap<number, number>;
-  /** The index axis across the slice, for its voxels' area. */
-  readonly axis: 0 | 1 | 2;
-} | null {
-  const plane = slice?.plane?.patient ? slice.plane : undefined;
-  const position = labelmap && plane ? maskSlice(labelmap.geometry, plane) : undefined;
+/** Counts `labelmap`'s changes, at most once per animation frame, for what is recounted on them. */
+function useMaskVersion(labelmap: Labelmap | null): number {
   const [version, setVersion] = useState(0);
   useEffect(() => {
     if (!labelmap) return;
@@ -119,6 +106,46 @@ export function useMaskSlice(
       cancelAnimationFrame(handle);
     };
   }, [labelmap]);
+  return version;
+}
+
+/**
+ * How many pixels of each value a 2D mask (an image's, a video frame's) holds, recounted as it is
+ * painted, so a label's area follows the stroke rather than the saved copy; null without a mask.
+ */
+export function useMaskCounts(labelmap: Labelmap | null): ReadonlyMap<number, number> | null {
+  const version = useMaskVersion(labelmap);
+  // `version` counts the mask's changes: the mask is counted again.
+  return useMemo(
+    () =>
+      labelmap
+        ? sliceCounts(
+            [labelmap.geometry.dimensions[0], labelmap.geometry.dimensions[1], 1],
+            labelmap.voxels,
+            2,
+            0,
+          )
+        : null,
+    [labelmap, version],
+  );
+}
+
+/**
+ * How many voxels of each value the slice of `labelmap` that `slice` shows holds, recounted when
+ * the mask changes (at most once per animation frame); null when not following a slice (or the
+ * mask is not in memory). A plane outside the volume holds nothing.
+ */
+export function useMaskSlice(
+  labelmap: Labelmap | null,
+  slice: ViewSlice | null,
+): {
+  readonly counts: ReadonlyMap<number, number>;
+  /** The index axis across the slice, for its voxels' area. */
+  readonly axis: 0 | 1 | 2;
+} | null {
+  const plane = slice?.plane?.patient ? slice.plane : undefined;
+  const position = labelmap && plane ? maskSlice(labelmap.geometry, plane) : undefined;
+  const version = useMaskVersion(labelmap);
   const axis = position?.axis;
   const index = position?.index;
   const outside = position === null;
