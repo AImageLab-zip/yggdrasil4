@@ -127,6 +127,8 @@ export interface WorkspaceShellProps {
   children: ReactNode;
   /** Starts the page's guide. Without it, the Guide button opens the keyboard shortcuts. */
   onGuide?: () => void;
+  /** The page's tour is still to be taken: the Guide button shows a dot. */
+  guideUntaken?: boolean;
   /** The undo stack is cleared whenever this changes (for example, the item on screen). */
   undoScope?: string;
   /** The page's own undo stack, when code outside the shell pushes to it too; else the shell's. */
@@ -296,6 +298,7 @@ export function WorkspaceShell({
   taskPanel,
   children,
   onGuide,
+  guideUntaken = false,
   undoScope,
   undo: pageUndo,
   embedded = false,
@@ -621,6 +624,7 @@ export function WorkspaceShell({
                 icon={CircleHelp}
                 label={intl.formatMessage(messages.guide)}
                 onPress={onGuide ?? (() => setCheatSheet(true))}
+                dot={guideUntaken}
                 data-guide="guide-button"
               />
             )}

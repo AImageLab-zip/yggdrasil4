@@ -1163,6 +1163,14 @@ test("guides: a tour offered in one browser is not offered again in another of t
   await offer(laptop).getByRole("button", { name: "No thanks" }).click();
   expect((await recorded).status()).toBe(200);
   await expect(offer(laptop)).toHaveCount(0);
+  // Declined, the tour lives on in Help, whose button keeps a dot until the tour is taken.
+  const dot = laptop.locator('[data-guide="guide-button"] [data-guide="guide-dot"]');
+  await expect(dot).toBeVisible();
+  await laptop.locator('[data-guide="guide-button"]').click();
+  await laptop.locator('[data-guide="menu-guide"]').click();
+  await expect(guidePopover(laptop)).toBeVisible();
+  await laptop.keyboard.press("Escape");
+  await expect(dot).toHaveCount(0);
   await first.close();
 
   // Another browser, with nothing on its device: the project page's tour is still offered (the

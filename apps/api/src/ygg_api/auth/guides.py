@@ -2,7 +2,8 @@
 
 The web app offers a page's first-run tour, and the "what's new" tour after an upgrade, once per
 account. The account's state follows it across devices: the first-run keys it was offered
-(``projects``, ``project.admin``, ``workspace.annotator``, …) and the ID of the last "what's new"
+(``projects``, ``project.admin``, ``workspace.annotator``, …), ``taken.<key>`` for each of those
+tours it took (the Guide button shows a dot until then), and the ID of the last "what's new"
 entry it saw. Both are plaintext account settings (spec §4): page keys and roles, nothing about
 projects or patients. Browsers keep a copy as a cache and send what they learned offline.
 
@@ -33,7 +34,7 @@ class GuideState(ApiModel):
     """The guides the signed-in account has seen."""
 
     tours: list[str]
-    """First-run tour keys already offered (taken or declined)."""
+    """First-run tour keys already offered (taken or declined), and `taken.<key>` for those taken."""
     news: str | None
     """The last "what's new" entry seen; null before the account's first visit."""
 

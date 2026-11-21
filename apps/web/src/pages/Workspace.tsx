@@ -101,7 +101,7 @@ import { assetGeometry, assetLoader, seriesAssetsQuery } from "../data/assets.ts
 import type { ProjectIndex, StudyEntry } from "../data/projectIndex.ts";
 import { projectIndexQuery } from "../data/sync.ts";
 import { errorMessage } from "../errors.ts";
-import { usePageGuide, useStartGuide } from "../guides/GuideContext.tsx";
+import { useGuideUntaken, usePageGuide, useStartGuide } from "../guides/GuideContext.tsx";
 import { workspaceTour } from "../guides/generate.ts";
 import { useTourOptions } from "../guides/hooks.ts";
 import { registry } from "../plugins.ts";
@@ -1010,6 +1010,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   );
   usePageGuide(tour, `workspace.${project.membership?.role ?? "member"}`);
   const startGuide = useStartGuide();
+  const guideUntaken = useGuideUntaken();
   const patientId = located.patient?.id;
   // A second reading shows none of the first readings (`inReading`).
   const inView = useCallback(
@@ -1662,6 +1663,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                       undoScope={annotating ? "annotating" : (item ?? "")}
                       undo={undo}
                       onGuide={() => startGuide()}
+                      guideUntaken={guideUntaken}
                       {...(canWrite && {
                         annotate: {
                           active: annotating,

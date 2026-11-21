@@ -152,20 +152,27 @@ describe("GuideProvider", () => {
     await user.click(await screen.findByRole("button", { name: "Take the tour" }));
     expect((await screen.findByRole("dialog")).textContent).toContain("The thing.");
     expect(screen.queryByRole("button", { name: "Take the tour" })).toBeNull();
-    expect(readGuideState("u1").seen).toEqual(["test.admin"]);
+    expect(readGuideState("u1").seen).toEqual(["test.admin", "taken.test.admin"]);
     unmount();
     renderPage("test.admin");
     await screen.findByRole("button", { name: "Guide" });
     expect(screen.queryByRole("button", { name: "Take the tour" })).toBeNull();
   });
 
-  it("declines a first-run offer for good", async () => {
+  it("declines a first-run offer for good; the Guide button keeps a dot until the tour", async () => {
     const user = userEvent.setup();
-    renderPage("test.viewer");
+    const { container } = renderPage("test.viewer");
     await user.click(await screen.findByRole("button", { name: "No thanks" }));
     expect(screen.queryByRole("button", { name: "Take the tour" })).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(readGuideState("u1").seen).toEqual(["test.viewer"]);
+    const dot = () =>
+      container.querySelector('[data-guide="guide-button"] [data-guide="guide-dot"]');
+    expect(dot()).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "Guide" }));
+    await screen.findByRole("dialog");
+    expect(readGuideState("u1").seen).toEqual(["test.viewer", "taken.test.viewer"]);
+    await waitFor(() => expect(dot()).toBeNull());
   });
 
   it("shows what is new since the last visit, before any first-run offer", async () => {
