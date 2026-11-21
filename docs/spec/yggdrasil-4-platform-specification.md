@@ -505,7 +505,7 @@ Starter templates: brain tumour MRI segmentation, dental CBCT and intraoral scan
 - The workspace's address keeps the view (the main view's slice, the window, the zoom and pan, and the layout; in a hanging protocol, the protocol shown and each cell's view and volume) and, in annotation mode, the task page open, so a reload or a shared link opens on them (owner decision, 21 November 2026).
 - Stylus pressure support on tablets.
 
-**Mobile and tablet.** The layout is responsive: on phones the viewer goes full screen and panels become bottom sheets. Phones support viewing, classification, points, boxes and voice captions. Precise segmentation targets desktop and tablets with a stylus.
+**Mobile and tablet.** The layout is responsive: on phones the viewer goes full screen and panels become bottom sheets. A tall, narrow viewer (a tablet in portrait beside the task panel) shows the three planes with the axial one across the top and the other two below it; the layout stays the one chosen. Phones support viewing, classification, points, boxes and voice captions. Precise segmentation targets desktop and tablets with a stylus.
 
 **In-page guides**
 

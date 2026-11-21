@@ -55,7 +55,15 @@ import {
   RotateCcw,
   ZoomIn,
 } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   ListBox,
   ListBoxItem,
@@ -589,6 +597,7 @@ function VolumeViews({
   const slices = keys.length > 0;
   const root = useRef<HTMLDivElement>(null);
   useCtrlWheel(root);
+  const tall = useTallPlanes(root, mpr && !threeD);
   const elements = useRef(new Map<string, HTMLDivElement>());
   const renderingElement = useRef<HTMLDivElement>(null);
   const session = useRef<Session | null>(null);
@@ -1450,7 +1459,11 @@ function VolumeViews({
         mpr && "grid-cols-2 grid-rows-2 gap-px bg-bark-900",
         // Until the first image, only the spinner: no pane borders, crosshairs or overlays.
         status.kind === "loading" && `bg-black ${LOADING_ONLY}`,
+        // A tall, narrow viewer (a tablet in portrait, beside the task panel): the axial plane
+        // across the top, the other two below, rather than three thin columns of image.
+        tall && "grid-rows-[3fr_2fr]",
       )}
+      data-tall={tall || undefined}
       data-guide="volume-viewer"
       data-layout={layout}
       data-state={status.kind}
@@ -1547,7 +1560,7 @@ function VolumeViews({
           className={cn(
             // A size container: a narrow view drops its window and scale texts (`Overlays`).
             "@container relative min-h-0 min-w-0 bg-black outline-none focus-visible:focus-ring focus-visible:outline-offset-[-2px]",
-            mpr && !threeD && key === "axial" && "row-span-2",
+            mpr && !threeD && key === "axial" && (tall ? "col-span-2" : "row-span-2"),
           )}
           // Focusable: the focused view is the current one, which the arrow keys and the other
           // viewer keys (the shell's shortcuts) act on (spec §12).
@@ -1665,6 +1678,33 @@ function VolumeViews({
       )}
     </div>
   );
+}
+
+/** How much taller than wide the three planes' area is before the axial plane goes on top. */
+export const TALL_RATIO = 1.25;
+
+/**
+ * Whether the three planes' area (`element`, while `enabled`) is tall and narrow, kept current as
+ * it resizes: the planes then stack the axial plane above the other two. The layout stays the
+ * one the manifest and the address chose; only its arrangement follows the room.
+ */
+function useTallPlanes(element: RefObject<HTMLElement | null>, enabled: boolean): boolean {
+  const [tall, setTall] = useState(false);
+  useEffect(() => {
+    const node = element.current;
+    if (!enabled || !node || typeof ResizeObserver === "undefined") {
+      setTall(false);
+      return;
+    }
+    const observer = new ResizeObserver(([entry]) => {
+      if (!entry) return;
+      const { width, height } = entry.contentRect;
+      setTall(width > 0 && height > width * TALL_RATIO);
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [element, enabled]);
+  return tall;
 }
 
 /**
