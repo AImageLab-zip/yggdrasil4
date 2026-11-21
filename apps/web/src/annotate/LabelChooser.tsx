@@ -152,7 +152,7 @@ export function LabelChooser<L extends ChooserLabel>({
       <SelectItem id={item.id} textValue={name(item)} data-guide={`${guide}-label-${item.id}`}>
         <span className="flex min-w-0 flex-1 items-center gap-2">
           <Swatch color={item.color} />
-          <span className="truncate">{name(item)}</span>
+          <span className="wrap-break-word">{name(item)}</span>
           {key && (
             <Kbd aria-hidden className="ms-auto">
               {key}
@@ -182,7 +182,7 @@ export function LabelChooser<L extends ChooserLabel>({
             className="size-5 shrink-0 rounded-full border border-line-strong"
             style={{ backgroundColor: shownLabel.color }}
           />
-          <span className="min-w-0 flex-1 truncate text-base font-semibold">
+          <span className="min-w-0 flex-1 wrap-break-word text-base font-semibold">
             {name(shownLabel)}
           </span>
           {active && shownIndex >= 0 && digit(shownIndex) && (
@@ -198,7 +198,7 @@ export function LabelChooser<L extends ChooserLabel>({
   if (isDisabled && !active && labels.length <= MANY_LABELS) {
     return (
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <span className="truncate text-xs font-medium">{label}</span>
+        <span className="wrap-break-word text-xs font-medium">{label}</span>
         <LabelList
           taskId={taskId}
           label={label}
@@ -400,7 +400,7 @@ export function LabelList<L extends ChooserLabel>({
             >
               <span className="flex min-w-0 flex-1 items-center gap-2">
                 <Swatch color={item.color} />
-                <span className="truncate">{name(item)}</span>
+                <span className="wrap-break-word">{name(item)}</span>
               </span>
             </SelectItem>
           )}
@@ -429,7 +429,7 @@ export function LabelList<L extends ChooserLabel>({
                 key={item.id}
                 id={item.id}
                 style={room}
-                className="relative flex h-[max(2rem,var(--ygg-control-height))] w-full cursor-default items-center gap-2.5 ps-3 text-start text-[0.8125rem] whitespace-nowrap text-fg outline-none before:absolute before:inset-y-0 before:start-0 before:w-0.5 data-disabled:opacity-60 data-focus-visible:focus-ring data-hovered:bg-subtle data-selected:bg-ash-600/12 data-selected:before:bg-ash-600"
+                className="relative flex min-h-[max(2rem,var(--ygg-control-height))] w-full cursor-default items-center gap-2.5 ps-3 text-start text-[0.8125rem] text-fg outline-none before:absolute before:inset-y-0 before:start-0 before:w-0.5 data-disabled:opacity-60 data-focus-visible:focus-ring data-hovered:bg-subtle data-selected:bg-ash-600/12 data-selected:before:bg-ash-600"
                 data-guide={`${guide}-label-${item.id}`}
                 data-label={item.id}
                 // A label something is painted or drawn of (what it measures shows).
@@ -445,7 +445,7 @@ export function LabelList<L extends ChooserLabel>({
                   className="size-3 shrink-0 rounded-[3px]"
                   style={{ backgroundColor: item.color }}
                 />
-                <span className="min-w-0 flex-1 truncate" title={name(item)}>
+                <span className="min-w-0 flex-1 wrap-break-word" title={name(item)}>
                   {name(item)}
                 </span>
                 {measured !== undefined && (
@@ -472,7 +472,10 @@ export function LabelList<L extends ChooserLabel>({
         )}
       </div>
       {errorMessage && (
-        <p id={`${taskId}-labels-error`} className="truncate px-3 pt-1 text-xs text-error-fg">
+        <p
+          id={`${taskId}-labels-error`}
+          className="wrap-break-word px-3 pt-1 text-xs text-error-fg"
+        >
           {errorMessage}
         </p>
       )}

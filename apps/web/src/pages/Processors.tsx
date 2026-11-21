@@ -6,7 +6,7 @@
  */
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { Badge, PageHeader, Tab, TabList, TabPanel, Tabs } from "@yggdrasil/ui";
+import { Badge, cn, PageHeader, Tab, TabList, TabPanel, Tabs } from "@yggdrasil/ui";
 import { ListChecks, Plug, Workflow } from "lucide-react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { meQuery } from "../auth/session.ts";
@@ -26,10 +26,6 @@ const route = getRouteApi("/app/keys/projects/$projectId/processors");
 const messages = defineMessages({
   loading: { id: "processorsPage.loading", defaultMessage: "Loading the project…" },
   title: { id: "processorsPage.title", defaultMessage: "Processors" },
-  help: {
-    id: "processorsPage.help",
-    defaultMessage: "Programs that read the data and write proposals, and their jobs.",
-  },
   views: { id: "processorsPage.views", defaultMessage: "Processor views" },
   pipeline: { id: "processorsPage.pipeline", defaultMessage: "Pipeline" },
   jobs: { id: "processorsPage.jobs", defaultMessage: "Jobs" },
@@ -96,9 +92,10 @@ function Page({ projectId }: { projectId: string }) {
         title={<FormattedMessage {...messages.title} />}
         // Processors that decrypt everything stay named here, where they are granted (spec §8).
         status={<FullAccessBadges project={project.data} />}
-        subtitle={<FormattedMessage {...messages.help} />}
       />
       <Tabs
+        // The pipeline fills the window (`frame:`): its canvas and card panel, no page scroll.
+        className="frame:min-h-0 frame:flex-1"
         selectedKey={view}
         onSelectionChange={(key) => {
           const next = PROCESSOR_VIEWS.find((v) => v === key);
@@ -120,7 +117,10 @@ function Page({ projectId }: { projectId: string }) {
             <FormattedMessage {...messages.connections} />
           </Tab>
         </TabList>
-        <TabPanel id="pipeline" className="pt-4">
+        <TabPanel
+          id="pipeline"
+          className="flex flex-col pt-4 frame:min-h-0 frame:flex-1 frame:pb-0"
+        >
           <PipelineView
             project={project.data}
             manifest={manifest}
@@ -144,8 +144,14 @@ function Page({ projectId }: { projectId: string }) {
 export function ProcessorsPage() {
   usePageGuide(TOURS.processors);
   const { projectId } = route.useParams();
+  const pipeline = (route.useSearch().view ?? "pipeline") === "pipeline";
   return (
-    <div className="mx-auto flex w-full max-w-[110rem] flex-col gap-4">
+    <div
+      className={cn(
+        "mx-auto flex w-full max-w-[110rem] flex-col gap-4",
+        pipeline && "frame:h-full",
+      )}
+    >
       <Page projectId={projectId} />
     </div>
   );

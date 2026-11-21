@@ -492,7 +492,7 @@ function CatalogSection({
                 data-guide="wizard-catalog-entry"
               >
                 <span
-                  className="min-w-0 flex-1 truncate font-medium"
+                  className="min-w-0 flex-1 wrap-break-word font-medium"
                   title={descriptor.description}
                 >
                   {intl.formatMessage(describedMessage, {

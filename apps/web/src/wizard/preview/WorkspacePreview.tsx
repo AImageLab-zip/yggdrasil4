@@ -166,7 +166,7 @@ function PreviewWorkspace({ draft }: { draft: Draft }) {
       <WorkspaceShell
         embedded
         header={
-          <span className="truncate text-sm font-medium">
+          <span className="wrap-break-word text-sm font-medium">
             <FormattedMessage {...messages.patient} />
           </span>
         }

@@ -98,8 +98,8 @@ function FileRow({
     >
       <FileText aria-hidden className="size-4 shrink-0 text-fg-muted" />
       <span className="flex min-w-0 flex-col">
-        <span className="truncate font-medium">{file.name}</span>
-        <span className="truncate text-xs text-fg-muted">
+        <span className="wrap-anywhere font-medium">{file.name}</span>
+        <span className="wrap-anywhere text-xs text-fg-muted">
           {intl.formatMessage(fileMessages.details, {
             size: sizeText(intl, file.size),
             type: file.mediaType,

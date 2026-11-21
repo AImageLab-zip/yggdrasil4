@@ -1,5 +1,6 @@
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { type CDPSession, expect, type Locator, type Page } from "@playwright/test";
 import { ok, Session } from "../../../scripts/seed/client.ts";
 import { ADMIN_COMMAND, API_PORT, apiEnv, MAILPIT_API, SITE_URL, WEB_URL } from "./env.ts";
@@ -587,4 +588,87 @@ export async function fillDate(field: Locator, value: string): Promise<void> {
     "aria-valuenow",
     String(Number(year)),
   );
+}
+
+/**
+ * Nothing on the page scrolls sideways: neither the document nor any scroller inside it (the
+ * page's main area, a table's frame). Polled, for layouts that settle after data arrives.
+ */
+export async function expectNoSidewaysScroll(page: Page): Promise<void> {
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const wide = [];
+        if (document.documentElement.scrollWidth > innerWidth) wide.push("document");
+        for (const node of document.querySelectorAll<HTMLElement>("body *")) {
+          const { overflowX } = getComputedStyle(node);
+          if (overflowX !== "auto" && overflowX !== "scroll") continue;
+          if (node.scrollWidth > node.clientWidth + 1)
+            wide.push(node.dataset.guide ?? (node.id || node.tagName));
+        }
+        return wide;
+      }),
+    )
+    .toEqual([]);
+}
+
+/**
+ * The elements that scroll vertically now (the document as "document"): a page that fits shows
+ * none, and one that does not shows exactly one, never a scroller inside another.
+ */
+export async function verticalScrollers(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const tall = [];
+    if (document.documentElement.scrollHeight > innerHeight) tall.push("document");
+    for (const node of document.querySelectorAll<HTMLElement>("body *")) {
+      const { overflowY } = getComputedStyle(node);
+      if (overflowY !== "auto" && overflowY !== "scroll") continue;
+      if (node.scrollHeight > node.clientHeight + 1)
+        tall.push(node.dataset.guide ?? (node.id || node.tagName));
+    }
+    return tall;
+  });
+}
+
+/**
+ * The setup draft's exact JSON, downloaded with the header's "Download settings file" (the app
+ * shows no settings text); a project that encrypts its texts asks first, and is answered yes.
+ */
+export async function downloadSettings(
+  page: Page,
+  format: "YAML" | "JSON (exact)" = "JSON (exact)",
+): Promise<string> {
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download settings file" }).click();
+  await page.getByRole("menuitem", { name: format }).click();
+  const plaintext = page.getByRole("alertdialog", {
+    name: "Export the encrypted text in plaintext?",
+  });
+  const asked = await Promise.race([
+    download.then(() => false),
+    plaintext.waitFor().then(() => true),
+  ]);
+  if (asked) await plaintext.getByRole("button", { name: "Export in plaintext" }).click();
+  return readFileSync(await (await download).path(), "utf8");
+}
+
+/** No element that scrolls vertically now sits inside another that does (the document included). */
+export async function expectNoNestedScroll(page: Page): Promise<void> {
+  const nested = await page.evaluate(() => {
+    const scrolls = (node: HTMLElement) => {
+      const { overflowY } = getComputedStyle(node);
+      return (
+        (overflowY === "auto" || overflowY === "scroll") &&
+        node.scrollHeight > node.clientHeight + 1
+      );
+    };
+    const tall = [...document.querySelectorAll<HTMLElement>("body *")].filter(scrolls);
+    const documentScrolls = document.documentElement.scrollHeight > innerHeight;
+    return tall
+      .filter(
+        (node) => documentScrolls || tall.some((other) => other !== node && other.contains(node)),
+      )
+      .map((node) => node.dataset.guide ?? (node.id || node.tagName));
+  });
+  expect(nested).toEqual([]);
 }

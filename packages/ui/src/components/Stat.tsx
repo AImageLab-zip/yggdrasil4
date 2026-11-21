@@ -25,16 +25,16 @@ const frame =
 export function Stat({ label, value, detail, tone, className, link, ...props }: StatProps) {
   const children = (
     <>
-      <span className="truncate text-xs text-fg-muted">{label}</span>
+      <span className="wrap-break-word text-xs text-fg-muted">{label}</span>
       <span
         className={cn(
-          "truncate text-xl font-semibold tabular-nums",
+          "wrap-break-word text-xl font-semibold tabular-nums",
           tone === "warn" && "text-warn-fg",
         )}
       >
         {value}
       </span>
-      {detail && <span className="truncate text-xs text-fg-muted">{detail}</span>}
+      {detail && <span className="wrap-break-word text-xs text-fg-muted">{detail}</span>}
     </>
   );
   if (link) {

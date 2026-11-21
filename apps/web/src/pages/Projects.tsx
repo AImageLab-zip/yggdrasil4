@@ -18,19 +18,16 @@ import {
   CircleCheck,
   FolderOpen,
   Hourglass,
-  KeyRound,
   Settings2,
 } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { Button as AriaButton } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import type { Schemas } from "../api/client.ts";
-import { meQuery } from "../auth/session.ts";
-import { KEYED, keysQuery, keyWorker } from "../crypto/keys.ts";
+import { KEYED, keyWorker } from "../crypto/keys.ts";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
-import { FullAccessBadges } from "../processors/ProcessorBadges.tsx";
 import {
   invitationLogQuery,
   invitationsQuery,
@@ -51,7 +48,7 @@ import {
 } from "../projects/home.ts";
 import { NeedItem } from "../projects/NeedItem.tsx";
 import { canSetUp, NEEDS_SHOWN, sortNeeds, useNeeds } from "../projects/needs.ts";
-import { EncryptionBadge, RoleName, SiteBadges, StatusBadge } from "../projects/ProjectBadges.tsx";
+import { RoleName, StatusBadge } from "../projects/ProjectBadges.tsx";
 import { ProjectBanner } from "../projects/ProjectBanner.tsx";
 import { progressQuery } from "../projects/progress.ts";
 
@@ -80,8 +77,7 @@ const messages = defineMessages({
   needsList: { id: "projects.need.list", defaultMessage: "Waiting items" },
   columnProject: { id: "projects.column.project", defaultMessage: "Project" },
   columnStatus: { id: "projects.column.status", defaultMessage: "Status" },
-  columnRole: { id: "projects.column.role", defaultMessage: "Your role" },
-  columnProtection: { id: "projects.column.protection", defaultMessage: "Protection" },
+  columnRole: { id: "projects.column.role", defaultMessage: "Role" },
   columnProgress: { id: "projects.column.progress", defaultMessage: "Required tasks" },
   columnAction: { id: "projects.column.action", defaultMessage: "Next step" },
   invited: { id: "projects.invited", defaultMessage: "Invited" },
@@ -101,39 +97,7 @@ const messages = defineMessages({
   },
   verifyByPhone: { id: "projects.verifyByPhone", defaultMessage: "An admin is calling you?" },
   waiting: { id: "projects.waiting", defaultMessage: "Waiting" },
-  secondWay: { id: "projects.need.secondWay", defaultMessage: "Add a second way to sign in" },
-  secondWayAction: { id: "projects.need.secondWayAction", defaultMessage: "Add a passkey" },
 });
-
-/**
- * The account's keys open with a single way in (this browser, or one passkey): losing it loses
- * the data, so Home asks for a second one. Not for demo accounts, which hold nothing worth it.
- */
-function useOneWayIn(): boolean {
-  const { data: me } = useQuery(meQuery);
-  const keys = useQuery({ ...keysQuery(me?.id ?? ""), enabled: !!me && !me.passkeyRequired });
-  return !!me && me.tier !== "demo" && keys.data?.slots.length === 1;
-}
-
-function SecondWayItem() {
-  return (
-    <li
-      className="flex items-center gap-3 border-b border-line py-2.5 last:border-0"
-      data-guide="needs-second-way"
-    >
-      <KeyRound aria-hidden className="size-4 shrink-0 text-warn-fg" />
-      <span className="min-w-0 flex-1 truncate text-sm font-medium">
-        <FormattedMessage {...messages.secondWay} />
-      </span>
-      <Link
-        to="/account/security"
-        className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
-      >
-        <FormattedMessage {...messages.secondWayAction} />
-      </Link>
-    </li>
-  );
-}
 
 const matching = defineMessage<{ count: number; total: number }>({
   id: "projects.matching",
@@ -299,8 +263,7 @@ function NeedsYou({
   // Only what the person can act on counts: an invitation awaiting its key waits for an admin.
   const actionable = listed.filter((invitation) => invitation.state !== "awaiting_key");
   const waiting = listed.filter((invitation) => invitation.state === "awaiting_key");
-  const oneWay = useOneWayIn();
-  const count = actionable.length + needs.length + (oneWay ? 1 : 0);
+  const count = actionable.length + needs.length;
   return (
     <section
       aria-labelledby="needs-you-title"
@@ -347,9 +310,8 @@ function NeedsYou({
               ))}
             </ul>
           )}
-          {(shown.length > 0 || oneWay) && (
+          {shown.length > 0 && (
             <ul aria-label={intl.formatMessage(messages.needsList)} data-guide="needs-list">
-              {oneWay && <SecondWayItem />}
               {shown.map((need) => (
                 <NeedItem key={`${need.kind}:${need.project.id}`} need={need} />
               ))}
@@ -497,7 +459,10 @@ function ProjectProgress({ project }: { project: Project }) {
   const done = counted.reduce((sum, task) => sum + Math.min(task.completed, task.targets ?? 0), 0);
   const label = intl.formatMessage(progressMessage, { done, total });
   return (
-    <span className="flex min-w-32 items-center gap-2" data-guide="project-card-progress">
+    <span
+      className="flex min-w-28 flex-wrap items-center gap-x-2"
+      data-guide="project-card-progress"
+    >
       <Meter
         value={done}
         maxValue={total}
@@ -505,9 +470,9 @@ function ProjectProgress({ project }: { project: Project }) {
         valueLabel={label}
         warnAt={2}
         errorAt={2}
-        className="flex-1"
+        className="min-w-20 flex-1"
       />
-      <span className="text-xs whitespace-nowrap text-fg-muted tabular-nums">{label}</span>
+      <span className="text-xs text-fg-muted tabular-nums">{label}</span>
     </span>
   );
 }
@@ -633,10 +598,7 @@ export function ProjectList({
                 <SortHeader column="role" sort={sort} onSort={onSort} className="max-md:hidden">
                   <FormattedMessage {...messages.columnRole} />
                 </SortHeader>
-                <th scope="col" className="px-3 py-2 text-start font-medium max-2xl:hidden">
-                  <FormattedMessage {...messages.columnProtection} />
-                </th>
-                <th scope="col" className="px-3 py-2 text-start font-medium max-lg:hidden">
+                <th scope="col" className="px-3 py-2 text-start font-medium max-xl:hidden">
                   <FormattedMessage {...messages.columnProgress} />
                 </th>
                 <th scope="col" className="px-3 py-2 text-end font-medium">
@@ -684,10 +646,10 @@ function ProjectRow({ project }: { project: Project }) {
         <div className="flex min-w-0 items-center gap-3">
           <ProjectBanner
             project={project}
-            className="w-16 shrink-0 max-xl:hidden"
+            className="w-16 shrink-0 max-2xl:hidden"
             guide="project-card-banner"
           />
-          <div className="flex min-w-40 flex-col gap-0.5 lg:min-w-52">
+          <div className="flex min-w-32 flex-col gap-0.5 break-words">
             <Link
               to="/projects/$projectId"
               params={{ projectId: project.id }}
@@ -695,9 +657,7 @@ function ProjectRow({ project }: { project: Project }) {
             >
               {project.title}
             </Link>
-            {project.summary && (
-              <span className="line-clamp-1 text-xs text-fg-muted">{project.summary}</span>
-            )}
+            {project.summary && <span className="text-xs text-fg-muted">{project.summary}</span>}
           </div>
         </div>
       </td>
@@ -709,21 +669,12 @@ function ProjectRow({ project }: { project: Project }) {
       </td>
       <td className="px-3 py-2 max-md:hidden">
         {membership && (
-          <div className="flex flex-wrap gap-1">
-            <Badge tone="ash" data-guide="project-role">
-              <RoleName role={membership.role} />
-            </Badge>
-            <SiteBadges project={project} />
-          </div>
+          <Badge tone="ash" data-guide="project-role">
+            <RoleName role={membership.role} />
+          </Badge>
         )}
       </td>
-      <td className="px-3 py-2 max-2xl:hidden">
-        <div className="flex flex-wrap gap-1">
-          <EncryptionBadge project={project} />
-          {membership && <FullAccessBadges project={project} />}
-        </div>
-      </td>
-      <td className="px-3 py-2 max-lg:hidden">
+      <td className="px-3 py-2 max-xl:hidden">
         <ProjectProgress project={project} />
       </td>
       <td className="w-px px-3 py-2 text-end whitespace-nowrap">

@@ -43,7 +43,6 @@ export const roleMessages = defineMessages({
 });
 
 const messages = defineMessages({
-  allSites: { id: "projects.allSites", defaultMessage: "All sites" },
   endToEnd: { id: "projects.endToEnd", defaultMessage: "E2E encrypted" },
   serverEncrypted: { id: "projects.serverEncrypted", defaultMessage: "Server encrypted" },
 });
@@ -84,18 +83,10 @@ function SiteBadge({ projectId, siteId }: { projectId: string; siteId: string })
   );
 }
 
-/** The member's site, or "All sites" for a member of every site. */
-export function SiteBadges({ project }: { project: Project }) {
-  const { membership } = project;
-  if (!membership) return null;
-  return membership.siteId ? (
-    <SiteBadge projectId={project.id} siteId={membership.siteId} />
-  ) : (
-    <Badge data-guide="project-site">
-      <MapPin aria-hidden />
-      <FormattedMessage {...messages.allSites} />
-    </Badge>
-  );
+/** The member's site when they belong to one; nothing for a member of every site. */
+function SiteBadges({ project }: { project: Project }) {
+  const siteId = project.membership?.siteId;
+  return siteId ? <SiteBadge projectId={project.id} siteId={siteId} /> : null;
 }
 
 /**

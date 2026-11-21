@@ -88,7 +88,7 @@ export function OnlineTable({ users, now }: { users: readonly OnlineUser[]; now:
                   <Link
                     to="/admin/users/$userId"
                     params={{ userId: user.userId }}
-                    className="truncate rounded-control font-medium underline-offset-2 outline-none hover:underline focus-visible:focus-ring"
+                    className="wrap-anywhere rounded-control font-medium underline-offset-2 outline-none hover:underline focus-visible:focus-ring"
                     title={user.email}
                   >
                     {user.displayName ?? user.email}
@@ -100,7 +100,7 @@ export function OnlineTable({ users, now }: { users: readonly OnlineUser[]; now:
                   )}
                 </span>
                 {user.displayName && (
-                  <span className="truncate text-xs text-fg-muted">{user.email}</span>
+                  <span className="wrap-anywhere text-xs text-fg-muted">{user.email}</span>
                 )}
               </div>
             </Cell>

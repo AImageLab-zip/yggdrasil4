@@ -224,12 +224,12 @@ export function AdminRequestsPage() {
                         <Link
                           to="/admin/requests/$requestId"
                           params={{ requestId: request.id }}
-                          className="line-clamp-2 rounded-control font-medium break-words underline-offset-2 outline-none hover:underline focus-visible:focus-ring"
+                          className="rounded-control font-medium break-words underline-offset-2 outline-none hover:underline focus-visible:focus-ring"
                           title={request.projectTitle}
                         >
                           {request.projectTitle}
                         </Link>
-                        <span className="line-clamp-1 text-xs break-all text-fg-muted">
+                        <span className="text-xs break-all text-fg-muted">
                           {request.institution}
                         </span>
                         <RequestStatusBadge status={request.status} />
@@ -237,15 +237,15 @@ export function AdminRequestsPage() {
                     </Cell>
                     <Cell>
                       <div className="flex max-w-64 min-w-0 flex-col">
-                        <span className="truncate">{request.requesterName}</span>
-                        <span className="truncate text-xs text-fg-muted" title={request.email}>
+                        <span className="wrap-anywhere">{request.requesterName}</span>
+                        <span className="wrap-anywhere text-xs text-fg-muted" title={request.email}>
                           {request.email}
                         </span>
                       </div>
                     </Cell>
                     <Cell className="max-xl:hidden">
                       <div className="flex max-w-64 flex-col">
-                        <span className="line-clamp-2 break-words">
+                        <span className="break-words">
                           <RequestData request={request} />
                         </span>
                         <span className="text-xs text-fg-muted">

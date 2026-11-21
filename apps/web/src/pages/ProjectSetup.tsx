@@ -6,24 +6,14 @@
  *
  * Before version 1 the steps are grouped in four parts (protection, data, work, publish) with a
  * footer leading from one step to the next. Afterwards the same steps are Settings' sections,
- * shown read-only until the admin edits them, with the manifest text beside the form: the next
+ * shown read-only until the admin edits them (the settings file downloads from the header): the next
  * version's draft starts from the published text (names opened) and is published as version n+1
  * after the orphan checks.
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import {
-  Badge,
-  Button,
-  buttonClasses,
-  cn,
-  PageHeader,
-  Select,
-  SelectItem,
-  ToggleButton,
-  Tooltip,
-} from "@yggdrasil/ui";
-import { ArrowLeft, ArrowRight, Check, FileCode2, Pencil, Send, Undo2, X } from "lucide-react";
+import { Badge, Button, buttonClasses, cn, PageHeader, Select, SelectItem } from "@yggdrasil/ui";
+import { ArrowLeft, ArrowRight, Check, Pencil, Send, Undo2, X } from "lucide-react";
 import { useEffect, useMemo, useReducer, useState } from "react";
 import {
   defineMessage,
@@ -49,7 +39,6 @@ import { manifestDiff } from "../wizard/diff.ts";
 import { deleteDraft, draftQuery, onDraftReplaced, saveDraft } from "../wizard/draft.ts";
 import { GuidesStep } from "../wizard/GuidesStep.tsx";
 import { KeysStep } from "../wizard/KeysStep.tsx";
-import { ManifestPanel } from "../wizard/ManifestPanel.tsx";
 import { MembersStep } from "../wizard/MembersStep.tsx";
 import { ModalitiesStep } from "../wizard/ModalitiesStep.tsx";
 import {
@@ -113,7 +102,6 @@ const messages = defineMessages({
     defaultMessage: "Another admin changed the draft. Showing their version.",
   },
   settings: { id: "projectSetup.settings", defaultMessage: "Settings" },
-  showManifest: { id: "projectSetup.showManifest", defaultMessage: "Show the manifest" },
   protection: { id: "projectSetup.group.protection", defaultMessage: "Protection" },
   protectionSub: {
     id: "projectSetup.group.protectionSub",
@@ -287,7 +275,9 @@ function GroupNav({ wizard, current }: { wizard: WizardState; current: StepId })
                 </span>
                 <span className="flex min-w-0 flex-col">
                   <span className="text-sm font-semibold">{intl.formatMessage(title)}</span>
-                  <span className="truncate text-xs text-fg-muted">{intl.formatMessage(sub)}</span>
+                  <span className="wrap-break-word text-xs text-fg-muted">
+                    {intl.formatMessage(sub)}
+                  </span>
                 </span>
               </div>
               <ol className="flex flex-col gap-0.5 ps-9 pb-1">
@@ -400,7 +390,7 @@ function StepFooter({ projectId, step }: { projectId: string; step: StepId }) {
       ) : (
         <span />
       )}
-      <span className="hidden truncate text-sm text-fg-muted sm:inline">
+      <span className="hidden wrap-break-word text-sm text-fg-muted sm:inline">
         {groupId &&
           intl.formatMessage(partOfMessage, {
             number: group + 1,
@@ -423,28 +413,6 @@ function StepFooter({ projectId, step }: { projectId: string; step: StepId }) {
       )}
     </footer>
   );
-}
-
-/** Where this browser remembers whether Settings shows the manifest: a convenience only. */
-const PANEL_KEY = "ygg.settings.manifest";
-
-/** Shown by default where the form keeps room beside it. */
-function readPanel(): boolean {
-  const wide = window.matchMedia("(min-width: 87.5rem)").matches;
-  try {
-    const stored = localStorage.getItem(PANEL_KEY);
-    return stored === null ? wide : stored === "1";
-  } catch {
-    return wide;
-  }
-}
-
-function writePanel(shown: boolean): void {
-  try {
-    localStorage.setItem(PANEL_KEY, shown ? "1" : "0");
-  } catch {
-    // Without storage the panel follows the window's width next time.
-  }
 }
 
 /** Settings' version state and its actions: edit, discard, publish. */
@@ -556,7 +524,6 @@ function Wizard({ project, step }: { project: Project; step: StepId }) {
   // Problems show at a field once it was edited or left, and everywhere once Review was reached.
   const [touched, setTouched] = useState<Touched>(NOTHING_TOUCHED);
   const [reviewed, setReviewed] = useState(false);
-  const [showPanel, setShowPanel] = useState(readPanel);
   if (step === "review" && !reviewed) setReviewed(true);
   const shown = useMemo(
     () => shownProblems(problems, touched, reviewed || step === "review"),
@@ -627,8 +594,6 @@ function Wizard({ project, step }: { project: Project; step: StepId }) {
 
   const loaded =
     draft.data !== undefined && (!published || (exact !== undefined && !opened.isPending));
-  // Settings shows the manifest beside the form; review has it in the step itself.
-  const panel = published && showPanel && loaded && step !== "review";
   return (
     <div className="-mx-4 -my-5 flex flex-col bg-canvas md:h-[calc(100%+2.5rem)] lg:-mx-6">
       <PageHeader
@@ -657,22 +622,6 @@ function Wizard({ project, step }: { project: Project; step: StepId }) {
           <>
             {loaded && published && <VersionActions wizard={wizard} frozen={frozen} />}
             {loaded && <TemplateActions wizard={wizard} />}
-            {published && (
-              <Tooltip content={intl.formatMessage(messages.showManifest)}>
-                <ToggleButton
-                  isSelected={showPanel}
-                  onChange={(shown) => {
-                    setShowPanel(shown);
-                    writePanel(shown);
-                  }}
-                  aria-label={intl.formatMessage(messages.showManifest)}
-                  className="w-control px-0"
-                  data-guide="manifest-panel-toggle"
-                >
-                  <FileCode2 aria-hidden />
-                </ToggleButton>
-              </Tooltip>
-            )}
             {!published && (
               <Link
                 to="/projects/$projectId"
@@ -720,7 +669,6 @@ function Wizard({ project, step }: { project: Project; step: StepId }) {
             </p>
           )}
         </section>
-        {panel && <ManifestPanel wizard={wizard} />}
       </div>
       {!published && <StepFooter projectId={project.id} step={step} />}
     </div>

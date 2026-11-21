@@ -99,8 +99,10 @@ export function ItemList({
             data-guide={guide(index)}
           >
             <span className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate font-medium">{row.title}</span>
-              {row.summary && <span className="truncate text-xs text-fg-muted">{row.summary}</span>}
+              <span className="wrap-break-word font-medium">{row.title}</span>
+              {row.summary && (
+                <span className="wrap-break-word text-xs text-fg-muted">{row.summary}</span>
+              )}
             </span>
             {row.problems > 0 && (
               <span className="shrink-0 rounded-full bg-error/10 px-1.5 text-xs font-medium text-error-fg">

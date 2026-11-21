@@ -126,7 +126,7 @@ function GuidelineSection({
               open ? "rotate-90" : "rtl:-scale-x-100",
             )}
           />
-          <span className="min-w-0 flex-1 truncate">{name}</span>
+          <span className="min-w-0 flex-1 wrap-break-word">{name}</span>
         </button>
       </h3>
       {open && (

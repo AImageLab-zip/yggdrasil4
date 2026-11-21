@@ -175,7 +175,7 @@ export function PatientCard({
         )}
         {fromFiles && patient.sourceId ? (
           <p
-            className="min-w-40 flex-1 truncate font-mono text-sm lg:min-w-0"
+            className="min-w-40 flex-1 wrap-anywhere font-mono text-sm lg:min-w-0"
             title={intl.formatMessage(messages.realIdHelp)}
             data-guide="upload-real-id"
           >

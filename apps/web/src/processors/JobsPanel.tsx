@@ -414,7 +414,7 @@ function TargetName({
   );
   if (projectId === undefined) {
     return (
-      <span className="min-w-0 truncate" data-guide="job-target" data-target={target.id}>
+      <span className="min-w-0 wrap-anywhere" data-guide="job-target" data-target={target.id}>
         {name}
       </span>
     );
@@ -424,7 +424,7 @@ function TargetName({
       to="/projects/$projectId/workspace"
       params={{ projectId }}
       search={{ item: target.id }}
-      className="min-w-0 truncate rounded-control underline-offset-2 outline-none hover:underline focus-visible:focus-ring"
+      className="min-w-0 wrap-anywhere rounded-control underline-offset-2 outline-none hover:underline focus-visible:focus-ring"
       data-guide="job-target"
       data-target={target.id}
     >

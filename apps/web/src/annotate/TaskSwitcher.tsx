@@ -148,7 +148,7 @@ export function TaskSwitcher({
     return (
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-line px-2.5">
         <h2
-          className="min-w-0 flex-1 truncate text-[0.8125rem] font-semibold"
+          className="min-w-0 flex-1 wrap-anywhere text-[0.8125rem] font-semibold"
           title={current.name}
           data-guide="task-switcher"
         >
@@ -174,12 +174,12 @@ export function TaskSwitcher({
           className="min-w-0 flex-1"
           data-guide="task-switcher"
         >
-          <RACButton className="flex h-7.5 w-full min-w-0 cursor-default items-center gap-2 rounded-control border border-line-strong/50 bg-bark-950/50 px-2 text-start outline-none data-disabled:opacity-100 data-focus-visible:focus-ring data-hovered:border-line-strong">
+          <RACButton className="flex min-h-7.5 w-full min-w-0 cursor-default items-center gap-2 rounded-control border border-line-strong/50 bg-bark-950/50 px-2 text-start outline-none data-disabled:opacity-100 data-focus-visible:focus-ring data-hovered:border-line-strong">
             <span className="shrink-0 font-mono text-[0.6875rem] whitespace-nowrap text-fg-muted tabular-nums">
               {n} / {pages.length}
             </span>
             <span
-              className="min-w-0 flex-1 truncate text-[0.8125rem] font-semibold"
+              className="min-w-0 flex-1 wrap-anywhere text-[0.8125rem] font-semibold"
               title={current.name}
             >
               {current.name}
@@ -201,7 +201,7 @@ export function TaskSwitcher({
                   key={page.id}
                   id={page.id}
                   textValue={page.name}
-                  className="flex h-8.5 cursor-default items-center gap-2.5 rounded-control px-2 text-[0.8125rem] whitespace-nowrap text-fg outline-none data-focused:bg-subtle data-selected:bg-ash-600/12"
+                  className="flex min-h-8.5 cursor-default items-center gap-2.5 rounded-control px-2 text-[0.8125rem] text-fg outline-none data-focused:bg-subtle data-selected:bg-ash-600/12"
                   data-guide="task-page"
                 >
                   <span
@@ -210,7 +210,7 @@ export function TaskSwitcher({
                   >
                     {i + 1}
                   </span>
-                  <span className="min-w-0 flex-1 truncate">{page.name}</span>
+                  <span className="min-w-0 flex-1 wrap-anywhere">{page.name}</span>
                   {page.required && (
                     <span className="shrink-0 text-error-fg">
                       <span aria-hidden>*</span>
@@ -295,7 +295,7 @@ export function TaskFooter({
       className="sticky bottom-0 mt-auto flex shrink-0 flex-col gap-2.5 border-t border-line bg-canvas px-3 pt-2.5 pb-3"
       data-guide="task-footer"
     >
-      <div className="flex h-5 min-w-0 items-center gap-2 text-xs whitespace-nowrap text-fg-muted">
+      <div className="flex min-h-5 min-w-0 items-center gap-2 text-xs text-fg-muted">
         <span className="flex min-w-0 flex-1 items-center gap-2">{status}</span>
         {pages.length > 0 && (
           <ProgressBar

@@ -745,17 +745,17 @@ function History({ windows }: { windows: readonly AdminMaintenanceWindow[] }) {
                       {formatWhen(intl, window.startsAt, never)}
                     </span>
                     {window.reason && (
-                      <span className="line-clamp-1 text-xs text-fg-muted" title={window.reason}>
+                      <span className="text-xs text-fg-muted" title={window.reason}>
                         {window.reason}
                       </span>
                     )}
-                    <span className="truncate text-xs text-fg-muted">
+                    <span className="wrap-break-word text-xs text-fg-muted">
                       {intl.formatMessage(messages.by)}
                       {": "}
                       {window.createdByEmail ?? intl.formatMessage(messages.deploy)}
                     </span>
                     {(window.beganAt || window.endedAt) && (
-                      <span className="text-xs whitespace-nowrap text-fg-muted">
+                      <span className="text-xs text-fg-muted">
                         {intl.formatMessage(ranMessage, {
                           began: formatWhen(intl, window.beganAt, never),
                           ended: formatWhen(intl, window.endedAt, never),

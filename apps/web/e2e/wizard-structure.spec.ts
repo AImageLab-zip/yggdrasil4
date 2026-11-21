@@ -110,7 +110,7 @@ const group = (scope: Locator, name: string) => scope.getByRole("group", { name,
 
 async function exported(page: Page): Promise<unknown> {
   const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Export template" }).click();
+  await page.getByRole("button", { name: "Download settings file" }).click();
   await page.getByRole("menuitem", { name: "JSON (exact)" }).click();
   return JSON.parse(readFileSync(await (await download).path(), "utf8"));
 }

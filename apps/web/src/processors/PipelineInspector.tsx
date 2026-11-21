@@ -11,7 +11,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { Manifest } from "@yggdrasil/specs";
 import { Badge, type BadgeTone, Button, cn } from "@yggdrasil/ui";
-import { ArrowRight, Play, Plug } from "lucide-react";
+import { ArrowRight, ChevronRight, Play, Plug } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import {
   defineMessage,
@@ -184,27 +184,44 @@ const STATE_TONES: Record<ProcessorState, BadgeTone> = {
   silent: "warn",
 };
 
+/**
+ * A part of the panel that folds, so the panel fits beside the canvas without scrolling: one part
+ * is open at a time (the details' shared `name`), what the card reads and writes at first.
+ */
 function Section({
   title,
   aside,
   children,
   guide,
+  closed = false,
 }: {
   title: MessageDescriptor;
   aside?: ReactNode;
   children: ReactNode;
   guide?: string;
+  closed?: boolean;
 }) {
   return (
-    <section className="flex flex-col gap-1.5 border-t border-line pt-3" data-guide={guide}>
-      <div className="flex items-center gap-2">
+    <details
+      name="pipeline-inspector"
+      open={!closed}
+      className="group border-t border-line pt-2"
+      data-guide={guide}
+    >
+      <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-control outline-none select-none focus-visible:focus-ring [&::-webkit-details-marker]:hidden">
+        <ChevronRight
+          aria-hidden
+          className="size-3.5 shrink-0 text-fg-muted transition-transform group-open:rotate-90 motion-reduce:transition-none rtl:-scale-x-100"
+        />
         <h4 className="flex-1 text-xs font-semibold tracking-wide text-fg-muted uppercase">
           <FormattedMessage {...title} />
         </h4>
-        {aside}
+      </summary>
+      <div className="mt-1.5 flex flex-col gap-1.5">
+        {aside && <div className="flex justify-end">{aside}</div>}
+        {children}
       </div>
-      {children}
-    </section>
+    </details>
   );
 }
 
@@ -276,15 +293,15 @@ export function PipelineInspector(props: PipelineInspectorProps) {
   const text = cardText(intl, naming, node);
   return (
     <aside
-      className="flex min-w-0 flex-col gap-3 self-start rounded-panel border border-line bg-surface p-4 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-12rem)] lg:overflow-y-auto"
+      className="flex min-w-0 flex-col gap-2.5 self-start rounded-panel border border-line bg-surface p-3 frame:max-h-full frame:overflow-y-auto"
       aria-labelledby="pipeline-inspector-title"
       data-guide="pipeline-inspector"
     >
-      <header className="flex flex-col gap-1">
+      <header className="flex flex-col gap-0.5">
         <span className="text-xs font-semibold tracking-wide text-fg-muted uppercase">
           {text.kind}
         </span>
-        <h3 id="pipeline-inspector-title" className="text-lg leading-6 font-semibold break-words">
+        <h3 id="pipeline-inspector-title" className="text-base leading-6 font-semibold break-words">
           {text.name}
         </h3>
       </header>
@@ -509,7 +526,7 @@ function ProcessorDetails(
         ) : null,
       )}
 
-      <Section title={messages.runs} guide="pipeline-inspector-trigger">
+      <Section title={messages.runs} guide="pipeline-inspector-trigger" closed>
         <p className="text-sm">{runsText}</p>
         {node.trigger === "manual" && (
           <p className="text-sm text-fg-muted">{intl.formatMessage(messages.runOne)}</p>
@@ -566,7 +583,7 @@ function ProcessorDetails(
       </Section>
 
       {descriptor && form && (
-        <Section title={messages.settings} guide="pipeline-inspector-settings">
+        <Section title={messages.settings} guide="pipeline-inspector-settings" closed>
           {form.kind === "json" ? (
             <p className="text-sm text-fg-muted">
               <FormattedMessage {...messages.jsonSettings} />
@@ -601,7 +618,7 @@ function ProcessorDetails(
       )}
 
       {canManage && registration && (
-        <Section title={messages.readersSee} guide="pipeline-inspector-readers">
+        <Section title={messages.readersSee} guide="pipeline-inspector-readers" closed>
           {runs && runs.runs.length >= 2 ? (
             <ProposalRuns project={project} runs={runs} schema={descriptor?.parameters} />
           ) : runs?.runs.length === 1 ? (
@@ -693,6 +710,7 @@ function RecentJobs({
     <Section
       title={messages.recentJobs}
       guide="pipeline-inspector-jobs"
+      closed
       aside={
         items.length > 0 && (
           <Button
@@ -733,7 +751,7 @@ function RecentJobs({
               )}
             >
               <JobStatusBadge status={job.status} />
-              <span className="min-w-0 flex-1 truncate">
+              <span className="min-w-0 flex-1 wrap-break-word">
                 <JobTargets job={job} index={index.data} />
               </span>
               <span className="shrink-0 text-xs text-fg-muted">

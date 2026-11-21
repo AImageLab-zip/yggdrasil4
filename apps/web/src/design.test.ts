@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 
@@ -44,4 +44,28 @@ test("pages use the shared page header, not a hand-rolled h1", () => {
     "account/Welcome.tsx",
   ];
   expect(strays.filter((file) => !exempt.includes(file))).toEqual([]);
+});
+
+test("text wraps, never cut with an ellipsis (the app, the design system and the plugins)", () => {
+  const cut = /(?<=["'`\s(])(truncate|line-clamp-\d|text-ellipsis)(?=["'`\s)])/;
+  const repository = `${join(root, "../../..")}/`;
+  const trees = [
+    root,
+    join(repository, "packages/ui/src"),
+    ...readdirSync(join(repository, "plugins"), { withFileTypes: true })
+      .map((entry) => join(repository, "plugins", entry.name, "src"))
+      .filter((tree) => existsSync(tree)),
+  ];
+  const strays = trees.flatMap((tree) =>
+    sources(tree).flatMap((file) =>
+      readFileSync(file, "utf8")
+        .split("\n")
+        .flatMap((line, i) =>
+          cut.test(line) ? [`${file.slice(repository.length)}:${i + 1}`] : [],
+        ),
+    ),
+  );
+  // The project's protocol and notes fold to three lines behind "Show all".
+  const exempt = ["apps/web/src/pages/Project.tsx"];
+  expect(strays.filter((place) => !exempt.includes(place.split(":")[0] ?? ""))).toEqual([]);
 });

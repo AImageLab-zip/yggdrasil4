@@ -151,7 +151,7 @@ function TaskLine({ row }: { row: ProgressRow }) {
         data-guide="project-progress-task"
         data-task={row.id}
       >
-        <span className="truncate font-medium">{row.name}</span>
+        <span className="wrap-anywhere font-medium">{row.name}</span>
         <span className="shrink-0 font-mono text-fg-muted">
           {intl.formatMessage(doneOnly, { done: row.done })}
         </span>
@@ -464,7 +464,7 @@ export function ProjectFigures({
   );
 }
 
-const TH = "px-3 py-2 text-start font-medium whitespace-nowrap";
+const TH = "px-3 py-2 text-start font-medium";
 const TD = "px-3 py-2 whitespace-nowrap tabular-nums";
 
 /** A reader's cell for one task: submitted, and drafts when there are any. */
@@ -563,7 +563,7 @@ export function ReadersCard({ project, className }: { project: Project; classNam
                 <th
                   key={task.id}
                   scope="col"
-                  className={cn(TH, "max-w-40 truncate")}
+                  className={cn(TH, "max-w-40 wrap-anywhere")}
                   title={task.name}
                   data-task={task.id}
                 >
@@ -595,7 +595,7 @@ export function ReadersCard({ project, className }: { project: Project; classNam
                 >
                   <th
                     scope="row"
-                    className="max-w-56 truncate px-3 py-2 text-start font-medium"
+                    className="max-w-56 wrap-anywhere px-3 py-2 text-start font-medium"
                     title={member?.email}
                   >
                     {name}

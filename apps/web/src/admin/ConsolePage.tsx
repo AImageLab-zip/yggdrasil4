@@ -42,7 +42,7 @@ export function ConsolePage({
       <PageHeader
         title={title}
         status={badges}
-        subtitle={help && <p className="truncate">{help}</p>}
+        subtitle={help && <p className="wrap-break-word">{help}</p>}
         actions={actions}
         back={
           back && (

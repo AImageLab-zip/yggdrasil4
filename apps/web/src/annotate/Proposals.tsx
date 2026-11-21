@@ -265,14 +265,14 @@ export function Proposals({
                 data-guide="proposal"
                 data-proposal={id}
               >
-                <div className="flex min-w-0 items-center gap-2 text-[0.8125rem] whitespace-nowrap">
+                <div className="flex min-w-0 items-center gap-2 text-[0.8125rem]">
                   {correcting ? (
                     <PencilLine aria-hidden className="size-3.5 shrink-0 text-fg-muted" />
                   ) : (
                     <Cpu aria-hidden className="size-3.5 shrink-0 text-fg-muted" />
                   )}
                   <span
-                    className="min-w-0 flex-1 truncate font-medium"
+                    className="min-w-0 flex-1 wrap-break-word font-medium"
                     title={author}
                     data-guide="proposal-author"
                   >
@@ -282,7 +282,10 @@ export function Proposals({
                   <PublishedBadge item={item} />
                 </div>
                 {unreadable ? (
-                  <p className="truncate text-xs text-error-fg" data-guide="proposal-unverifiable">
+                  <p
+                    className="wrap-break-word text-xs text-error-fg"
+                    data-guide="proposal-unverifiable"
+                  >
                     <FormattedMessage {...messages.unreadable} />
                   </p>
                 ) : (
@@ -301,7 +304,7 @@ export function Proposals({
                 )}
                 {details?.(item)}
                 {taken?.has(id) && (
-                  <p className="truncate text-xs text-fg-muted" data-guide="proposal-taken">
+                  <p className="wrap-break-word text-xs text-fg-muted" data-guide="proposal-taken">
                     <FormattedMessage {...messages.taken} />
                   </p>
                 )}
@@ -348,7 +351,7 @@ export function Proposals({
               data-proposal={id}
             >
               <div className="flex flex-wrap items-center gap-2 text-sm">
-                <span className="min-w-0 flex-1 truncate" data-guide="proposal-author">
+                <span className="min-w-0 flex-1 wrap-break-word" data-guide="proposal-author">
                   {correcting ? intl.formatMessage(readerLabel, { n: index + 1 }) : proposer(item)}
                 </span>
                 {correcting && <AuthorBadge item={item} />}

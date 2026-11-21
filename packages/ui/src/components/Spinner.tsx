@@ -204,7 +204,7 @@ export function Spinner({
       <p
         role="status"
         aria-live="polite"
-        className={cn("max-w-full truncate text-xs text-fg-muted", quips && "sr-only")}
+        className={cn("max-w-full wrap-break-word text-xs text-fg-muted", quips && "sr-only")}
       >
         {label}
       </p>
@@ -212,7 +212,7 @@ export function Spinner({
         <p
           key={reduced ? undefined : index}
           aria-hidden
-          className="max-w-full truncate text-sm text-fg-muted animate-quip motion-reduce:animate-none"
+          className="max-w-full wrap-break-word text-sm text-fg-muted animate-quip motion-reduce:animate-none"
           data-part="quip"
         >
           {quip}

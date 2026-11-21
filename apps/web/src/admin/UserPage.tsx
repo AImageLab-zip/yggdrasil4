@@ -822,7 +822,7 @@ function Sessions({ user }: { user: AdminUserDetail }) {
                   {session.ipPrefix ?? unknown}
                 </Cell>
                 <Cell>
-                  <span className="text-xs whitespace-nowrap" title={session.userAgent ?? ""}>
+                  <span className="text-xs" title={session.userAgent ?? ""}>
                     {session.userAgent ? browserName(session.userAgent) : unknown}
                   </span>
                 </Cell>

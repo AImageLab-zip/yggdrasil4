@@ -134,7 +134,7 @@ function Board({ project }: { project: Project }) {
         title={<FormattedMessage {...messages.title} />}
         subtitle={
           <div className="flex min-w-0 items-center gap-2">
-            <span className="truncate">{project.title}</span>
+            <span className="wrap-break-word">{project.title}</span>
             <StatusBadge status={project.status} />
           </div>
         }

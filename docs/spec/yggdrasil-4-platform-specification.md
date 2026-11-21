@@ -442,7 +442,7 @@ The manifest entry of a processor picks one of the triggers its descriptor suppo
 6. **Processors** (optional, editable later): add an entry from a descriptor file or pick one the installation's catalog offers (section 10), set triggers and access; register it once the manifest is published.
 7. **Members**: invite by email, assign roles, scope to sites; for tasks that split their items, a preview of each annotator's share, of each corrector's share when the split assigns correctors, and of the agreement statistics the design allows.
 8. **Guides**: review auto-generated walkthroughs; add written annotation guidelines per task.
-9. **Review and publish**: a summary plus the manifest JSON, downloadable as a reusable template. A missing site blocks the first version; a missing ethics approval reference or a manifest without annotation tasks are warnings only.
+9. **Review and publish**: a summary of the draft. The manifest itself is never shown as text, in the wizard or in Settings; its header downloads it as a settings file (YAML, or the exact JSON), reusable as a template, and imports one (owner decision, 21 November 2026). A missing site blocks the first version; a missing ethics approval reference or a manifest without annotation tasks are warnings only.
 
 Until the project is active (section 8), it offers only its home, Members and the wizard; any other project page, reached by its address, says to finish the setup first and links to it.
 

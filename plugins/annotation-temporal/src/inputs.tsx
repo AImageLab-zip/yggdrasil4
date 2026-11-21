@@ -268,7 +268,7 @@ export function IntervalInput(props: InputProps<TemporalIntervalBody, Labelled>)
               >
                 <div className="flex min-w-0 items-center gap-2 text-sm">
                   <Dot color={labels.get(interval.label)?.color} />
-                  <span className="truncate font-medium">{name}</span>
+                  <span className="wrap-break-word font-medium">{name}</span>
                 </div>
                 <p className="font-mono text-xs text-fg-muted" data-guide="temporal-interval-span">
                   {intl.formatMessage(span, {
@@ -407,7 +407,7 @@ export function FrameTagInput(props: InputProps<TemporalFrameTagBody, Labelled>)
                 data-guide="temporal-tag-row"
               >
                 <Dot color={labels.get(tag.label)?.color} />
-                <span className="truncate font-medium">{name}</span>
+                <span className="wrap-break-word font-medium">{name}</span>
                 <span className="ms-auto font-mono text-xs text-fg-muted">
                   {intl.formatMessage(at, { frame: tag.frame + 1, time: timecode(tag.time) })}
                 </span>

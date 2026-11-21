@@ -290,7 +290,7 @@ function Header({ project, children }: { project: Project; children?: ReactNode 
       status={<span className="font-mono text-xs text-fg-muted">{project.slug}</span>}
       subtitle={
         <div className="flex flex-col gap-1.5 pt-1">
-          {project.summary && <p className="line-clamp-2 text-fg">{project.summary}</p>}
+          {project.summary && <p className="text-fg">{project.summary}</p>}
           <ProjectBadges project={project} />
         </div>
       }

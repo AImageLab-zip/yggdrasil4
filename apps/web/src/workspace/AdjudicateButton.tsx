@@ -53,7 +53,7 @@ export function AdjudicateButton({
     <>
       <span
         role="status"
-        className="max-w-40 min-w-0 shrink truncate text-xs text-fg-muted"
+        className="max-w-40 min-w-0 shrink wrap-break-word text-xs text-fg-muted"
         data-guide="adjudicate-count"
       >
         {order.length === 0 ? (

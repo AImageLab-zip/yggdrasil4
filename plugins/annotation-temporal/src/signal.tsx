@@ -262,7 +262,7 @@ export function SignalIntervalInput(props: InputProps<SignalIntervalBody, Labell
                 data-guide="signal-interval"
               >
                 <Dot color={labels.color(interval.label)} />
-                <span className="truncate font-medium">{name}</span>
+                <span className="wrap-break-word font-medium">{name}</span>
                 <span className="ms-auto font-mono text-xs text-fg-muted">
                   {intl.formatMessage(spanText, {
                     start: timecode(interval.start),
@@ -363,7 +363,7 @@ export function SignalEventInput(props: InputProps<SignalEventBody, Labelled>) {
                   className="size-3 shrink-0"
                   style={{ color: labels.color(event.label) ?? "#888888" }}
                 />
-                <span className="truncate font-medium">{name}</span>
+                <span className="wrap-break-word font-medium">{name}</span>
                 <span className="ms-auto font-mono text-xs text-fg-muted">
                   {timecode(event.time)}
                 </span>

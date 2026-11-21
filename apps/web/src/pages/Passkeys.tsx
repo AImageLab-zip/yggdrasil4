@@ -337,7 +337,9 @@ export function PasskeysPage() {
                 <KeyRound aria-hidden className="size-4 shrink-0 text-fg-muted" />
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="min-w-0 truncate text-sm font-medium">{label(passkey)}</span>
+                    <span className="min-w-0 wrap-break-word text-sm font-medium">
+                      {label(passkey)}
+                    </span>
                     {passkey.backedUp && (
                       <Badge>
                         <FormattedMessage {...messages.synced} />

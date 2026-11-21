@@ -949,7 +949,7 @@ const pageTours = defineMessages({
   },
   "guide.setup.review.json": {
     id: "guide.setup.review.json",
-    defaultMessage: "The exact manifest JSON. Export it as a template for other projects.",
+    defaultMessage: "Download the settings file to keep it, or to start another project from it.",
   },
   "guide.whatsNew.guides.button": {
     id: "guide.whatsNew.guides.button",

@@ -38,7 +38,7 @@ export function InstitutionName({ className = "" }: { className?: string }) {
   if (!institution) return null;
   return (
     <span
-      className={`min-w-0 truncate text-fg-muted ${/\btext-(xs|sm|base)\b/.test(className) ? "" : "text-sm"} ${className}`}
+      className={`min-w-0 wrap-break-word text-fg-muted ${/\btext-(xs|sm|base)\b/.test(className) ? "" : "text-sm"} ${className}`}
       title={institution}
       data-guide="institution"
     >

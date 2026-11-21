@@ -1542,7 +1542,7 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
             className={cn("flex items-center gap-2 text-sm", !wide && "lg:hidden")}
             data-guide="upload-sources-strip"
           >
-            <span className="min-w-0 flex-1 truncate">
+            <span className="min-w-0 flex-1 wrap-anywhere">
               {intl.formatMessage(stripMessage, {
                 site: sites.find((site) => site.id === siteId)?.name ?? "",
                 files: files.length,
@@ -1735,7 +1735,7 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
                                     data-guide="upload-rejected-file"
                                   >
                                     <span
-                                      className="min-w-0 flex-1 truncate font-mono text-xs"
+                                      className="min-w-0 flex-1 wrap-anywhere font-mono text-xs"
                                       title={path}
                                     >
                                       {path}
