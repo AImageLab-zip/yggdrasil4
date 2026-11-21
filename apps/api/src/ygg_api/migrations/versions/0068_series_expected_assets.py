@@ -5,8 +5,8 @@ series. While fewer are complete, the series is an incomplete upload: marked in 
 left out of the reader's queue. Null for series that state none. Plaintext metadata (spec §4,
 Series row).
 
-Revision ID: 0066
-Revises: 0065
+Revision ID: 0068
+Revises: 0067
 Create Date: 2026-11-21 12:00:00.000000
 """
 
@@ -15,8 +15,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0066"
-down_revision: str | None = "0065"
+revision: str = "0068"
+down_revision: str | None = "0067"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
