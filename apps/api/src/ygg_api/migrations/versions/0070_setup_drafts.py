@@ -5,8 +5,8 @@ small object whose object ID is the project's, for the project's admins only. Pl
 metadata (spec §4, Setup draft row): the project, the key epoch, the revision, who wrote it last
 and when.
 
-Revision ID: 0067
-Revises: 0065 (0066 is another branch's: rebase onto it at integration)
+Revision ID: 0070
+Revises: 0069 (0066 is another branch's: rebase onto it at integration)
 Create Date: 2026-11-21 12:00:00.000000
 """
 
@@ -15,8 +15,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0067"
-down_revision: str | None = "0065"
+revision: str = "0070"
+down_revision: str | None = "0069"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
