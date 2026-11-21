@@ -43,6 +43,25 @@ describe("single choice input", () => {
   });
 });
 
+describe("clearing an optional answer", () => {
+  test("a Clear button empties an optional single choice or ordinal answer", async () => {
+    const user = userEvent.setup();
+    const onChange = renderInput(
+      singleChoice,
+      { options: [...options] },
+      { initial: { choice: "nevus" } },
+    );
+    await user.click(screen.getByRole("button", { name: "Clear Field" }));
+    expect(onChange).toHaveBeenLastCalledWith(undefined);
+    expect(screen.queryByRole("button", { name: "Clear Field" })).toBeNull();
+  });
+
+  test("none for a required or unanswered field", () => {
+    renderInput(ordinalScale, { scale: [...scale] }, { required: true, initial: { level: "2" } });
+    expect(screen.queryByRole("button", { name: "Clear Field" })).toBeNull();
+  });
+});
+
 describe("multiple choice input", () => {
   test("toggles with Space and number keys; an empty selection is unanswered", async () => {
     const user = userEvent.setup();

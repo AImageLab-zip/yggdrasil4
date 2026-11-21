@@ -948,6 +948,7 @@
   "catalog.trust": "Voce di catalogo non verificata. Nessun accesso ai dati finché un amministratore non la registra.",
   "catalog.version": "Versione",
   "classification.addOption": "Aggiungi",
+  "classification.clear": "Cancella {label}",
   "classification.codeDisplay": "Descrizione del codice",
   "classification.levels": "Livelli, dal più basso",
   "classification.maxSelected": "Massimo selezionabile",

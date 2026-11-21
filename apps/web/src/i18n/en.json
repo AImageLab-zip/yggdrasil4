@@ -948,6 +948,7 @@
   "catalog.trust": "Unverified catalog entry. No data access until an admin registers it.",
   "catalog.version": "Version",
   "classification.addOption": "Add",
+  "classification.clear": "Clear {label}",
   "classification.codeDisplay": "Code display",
   "classification.levels": "Levels, lowest first",
   "classification.maxSelected": "Maximum selected",
