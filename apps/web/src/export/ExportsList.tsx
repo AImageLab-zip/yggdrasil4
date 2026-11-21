@@ -20,7 +20,7 @@ import {
   MenuTrigger,
   Modal,
 } from "@yggdrasil/ui";
-import { Ellipsis, Link2, RotateCcw } from "lucide-react";
+import { Download, Ellipsis, Link2, RotateCcw } from "lucide-react";
 import { useState } from "react";
 import {
   defineMessage,
@@ -44,9 +44,11 @@ import {
   exportsQuery,
   exportWorkersQuery,
   linkQuery,
+  releaseDownload,
   revokeExport,
   type SharedLink,
   setLink,
+  titleQuery,
   UNFINISHED,
   workerDescriptorOf,
 } from "./api.ts";
@@ -68,6 +70,8 @@ const messages = defineMessages({
   },
   loading: { id: "export.list.loading", defaultMessage: "Loading the exports…" },
   copyLink: { id: "export.list.copyLink", defaultMessage: "Link…" },
+  download: { id: "export.list.download", defaultMessage: "Download" },
+  downloadFailed: { id: "export.list.downloadFailed", defaultMessage: "Download failed." },
   replaceLink: { id: "export.list.replaceLink", defaultMessage: "Replace link" },
   revoke: { id: "export.list.revoke", defaultMessage: "Revoke" },
   cancel: { id: "export.list.cancel", defaultMessage: "Cancel" },
@@ -375,6 +379,48 @@ function SourceName({ project, snapshot }: { project: Project; snapshot: string 
   return <FrozenName project={project} row={row} />;
 }
 
+/**
+ * The admin's own Download of a ready release, through its link (counted as one of its
+ * downloads): the archive itself, or the link's page when it has several parts.
+ */
+function DownloadButton({ project, row }: { project: Project; row: ExportRow }) {
+  const intl = useIntl();
+  const queryClient = useQueryClient();
+  const start = useMutation({
+    mutationFn: () => releaseDownload(project.id, row),
+    onSuccess: ({ url, page }) => {
+      if (page) window.open(url, "_blank", "noopener,noreferrer");
+      else window.location.assign(url);
+      void queryClient.invalidateQueries({ queryKey: ["projects", project.id, "exports"] });
+    },
+  });
+  return (
+    <>
+      {start.isError && (
+        <span role="alert" className="self-center text-xs text-error-fg">
+          {intl.formatMessage(messages.downloadFailed)}
+        </span>
+      )}
+      <Button
+        variant="primary"
+        onPress={() => start.mutate()}
+        isPending={start.isPending}
+        data-guide="export-download"
+      >
+        <Download aria-hidden />
+        <FormattedMessage {...messages.download} />
+      </Button>
+    </>
+  );
+}
+
+/** A release by its title, else by what it was made from. */
+function ReleaseName({ project, row }: { project: Project; row: ExportRow }) {
+  const title = useQuery({ ...titleQuery(project.id, row), enabled: row.title !== null });
+  if (row.title === null) return <SourceName project={project} snapshot={row.snapshot} />;
+  return <>{title.data ?? "…"}</>;
+}
+
 export function ExportsList({
   project,
   className,
@@ -452,9 +498,14 @@ export function ExportsList({
                 data-status={row.status}
               >
                 <div className="flex min-w-48 flex-1 flex-col gap-0.5">
-                  <span className="font-medium">
-                    <SourceName project={project} snapshot={row.snapshot} />
+                  <span className="font-medium" data-guide="export-row-title">
+                    <ReleaseName project={project} row={row} />
                   </span>
+                  {row.title !== null && (
+                    <span className="text-xs text-fg-muted">
+                      <SourceName project={project} snapshot={row.snapshot} />
+                    </span>
+                  )}
                   <span className="text-xs text-fg-muted">
                     {intl.formatMessage(startedBy, {
                       when: when(row.created),
@@ -517,9 +568,10 @@ export function ExportsList({
                   </span>
                 </div>
                 <div className="ms-auto flex flex-wrap justify-end gap-1.5">
+                  {linkable && <DownloadButton project={project} row={row} />}
                   {linkable && (
                     <Button
-                      variant="primary"
+                      variant="secondary"
                       onPress={() => setShown({ row })}
                       data-guide="export-copy-link"
                     >

@@ -122,27 +122,79 @@ export function isAdded(patient: PlanPatient): boolean {
   return patient.key.startsWith("added:");
 }
 
+/** A series whose files name no patient (a loose file outside any patient folder). */
+export function isLoose(series: Pick<PlanSeries, "scanned">): boolean {
+  return !series.scanned.patient;
+}
+
+/**
+ * The patient key of loose series: those of one batch of picked files that the uploader said are
+ * the same patient share `loose:batch:<n>`, and each one they said is not gets
+ * `loose:series:<series key>`.
+ */
+export function looseKey(group: { readonly batch: number } | { readonly series: string }): string {
+  return "batch" in group ? `loose:batch:${group.batch}` : `loose:series:${group.series}`;
+}
+
+/**
+ * The loose patient `key` as one patient per series: the uploader said its files are not of the
+ * same patient. Each new patient starts without a pseudonym or form, so it gets the next
+ * generated pseudonym.
+ */
+export function splitLoose(patients: readonly PlanPatient[], key: string): PlanPatient[] {
+  return patients.flatMap((patient) =>
+    patient.key !== key
+      ? [patient]
+      : patient.studies.flatMap((study) =>
+          study.series.map(
+            (item): PlanPatient => ({
+              key: looseKey({ series: item.key }),
+              sourceId: "",
+              pseudonym: "",
+              form: {},
+              formEdited: false,
+              studies: [{ ...study, series: [item] }],
+            }),
+          ),
+        ),
+  );
+}
+
 /**
  * Groups scanned series by source patient, then study. A rescan keeps what the uploader
  * entered for patients, studies and series it finds again, and every patient they added by
  * hand. A new study gets the patient's next timepoint in manifest order.
+ *
+ * Loose series (`isLoose`) stay on the loose patient the plan already files them under; a new one
+ * goes where `looseKeyOf` says (`looseKey`), else with the other loose files on one patient.
  */
 export function planFromScan(
   series: readonly PlanSeries[],
   previous: readonly PlanPatient[] = [],
   timepoints: readonly string[] = [],
+  looseKeyOf?: (series: PlanSeries) => string | undefined,
 ): PlanPatient[] {
+  const looseBefore = new Map(
+    previous.flatMap((patient) =>
+      patient.studies.flatMap((study) =>
+        study.series.filter(isLoose).map((item) => [item.key, patient.key] as const),
+      ),
+    ),
+  );
   const byPatient = new Map<string, Map<string, PlanSeries[]>>();
   for (const item of regroup(series, previous)) {
     const sourceId = item.scanned.patient ?? "";
-    const studies = byPatient.get(sourceId) ?? new Map<string, PlanSeries[]>();
-    byPatient.set(sourceId, studies);
+    const key = isLoose(item)
+      ? (looseBefore.get(item.key) ?? looseKeyOf?.(item) ?? fileKey(sourceId))
+      : fileKey(sourceId);
+    const studies = byPatient.get(key) ?? new Map<string, PlanSeries[]>();
+    byPatient.set(key, studies);
     const { study } = item.scanned;
     studies.set(study, [...(studies.get(study) ?? []), item]);
   }
   const before = new Map(previous.map((patient) => [patient.key, patient]));
-  const found = [...byPatient].map(([sourceId, studies]): PlanPatient => {
-    const key = fileKey(sourceId);
+  const found = [...byPatient].map(([key, studies]): PlanPatient => {
+    const sourceId = key.startsWith("file:") ? key.slice("file:".length) : "";
     const kept = before.get(key);
     const keptStudies = new Map(kept?.studies.map((study) => [study.key, study]));
     const keptSeries = new Map(

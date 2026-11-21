@@ -437,6 +437,8 @@ async def count_in_series(db: AsyncSession, row: Asset, sign: int) -> None:
         .where(Series.id == row.series_id)
         .values(
             asset_count=Series.asset_count + sign,
+            # A deleted asset is no longer expected either (null stays null).
+            **({"expected_assets": Series.expected_assets - 1} if sign < 0 else {}),
             total_bytes=Series.total_bytes + sign * row.size,
             updated_at=func.now(),
         )

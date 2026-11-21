@@ -522,6 +522,47 @@ export const linkQuery = (projectId: string, row: ExportRow) =>
     staleTime: Number.POSITIVE_INFINITY,
   });
 
+/**
+ * Where an admin's own Download of a ready release goes, through its link (so it counts as a
+ * download of the link): a one-part archive's fresh storage URL, asked for with the link's code
+ * when it has one; for several parts, the link's page, which lists them.
+ */
+export async function releaseDownload(
+  projectId: string,
+  row: ExportRow,
+): Promise<{ readonly url: string; readonly page: boolean }> {
+  const { url, code } = await openLink(projectId, row);
+  const token = url.slice(url.lastIndexOf("/") + 1);
+  if (row.parts.length > 1) return { url: `/download#${token}`, page: true };
+  const response = await fetch(`/x/${token}/1?format=json`, {
+    headers: { Accept: "application/json", ...(code && { [CODE_HEADER]: code }) },
+    credentials: "omit",
+    cache: "no-store",
+    referrerPolicy: "no-referrer",
+  });
+  if (!response.ok) throw new Error(`the release's link answered ${response.status}`);
+  return { url: ((await response.json()) as { url: string }).url, page: false };
+}
+
+/** The release's title, from the copy sealed for the admins; null when it has none. */
+export const titleQuery = (projectId: string, row: ExportRow) =>
+  queryOptions({
+    queryKey: [...KEYED, projectId, "exports", row.id, "title", row.title?.enc ?? null],
+    queryFn: async ({ client }): Promise<string | null> => {
+      const { title } = row;
+      if (!title) return null;
+      await client.ensureQueryData(projectKeysQuery(projectId));
+      const bytes = await keyWorker().openSmall(
+        projectId,
+        title.epoch,
+        { context: { type: "project-text" }, objectId: title.id },
+        fromBase64(title.enc),
+      );
+      return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    },
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+
 /** Revokes a ready export: the link stops at once and its files are deleted. */
 export async function revokeExport(
   queryClient: QueryClient,

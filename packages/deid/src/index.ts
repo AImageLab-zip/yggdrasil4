@@ -59,7 +59,14 @@ export { deidentifyNrrd, nrrdDataFiles, nrrdEncoding, reviewNrrd } from "./nrrd.
 export { headerLength as dicomHeaderLength } from "./part10.ts";
 export { deidentifyPng } from "./png.ts";
 export { dicomPseudonym } from "./pseudonym.ts";
-export { dicomReceipt, FILE_PROFILES, fileReceipt, PROFILE_VERSION } from "./receipt.ts";
+export {
+  dicomReceipt,
+  FILE_PROFILES,
+  fileReceipt,
+  type PixelCheckClient,
+  PROFILE_VERSION,
+  withPixelCheck,
+} from "./receipt.ts";
 export { deidentifySlide, UnsupportedSlide } from "./slide/index.ts";
 export { TOOL } from "./tool.ts";
 export { importUidKey, remapUid } from "./uid.ts";

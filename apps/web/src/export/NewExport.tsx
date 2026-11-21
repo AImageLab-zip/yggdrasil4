@@ -91,6 +91,7 @@ import { LinkFields } from "./LinkFields.tsx";
 import {
   choose,
   countOf,
+  everything,
   type Filters,
   keptIds,
   resolve,
@@ -106,10 +107,8 @@ const messages = defineMessages({
   what: { id: "export.new.what", defaultMessage: "What" },
   nameAndCard: { id: "export.new.nameAndCard", defaultMessage: "Name and card" },
   source: { id: "export.new.source", defaultMessage: "What to export" },
-  sourceSelection: {
-    id: "export.new.sourceSelection",
-    defaultMessage: "Selection below",
-  },
+  sourceEverything: { id: "export.new.sourceEverything", defaultMessage: "Everything" },
+  sourceSelection: { id: "export.new.sourceChosen", defaultMessage: "A selection" },
   snapshotChecking: {
     id: "export.new.snapshotChecking",
     defaultMessage: "Verifying snapshot…",
@@ -979,8 +978,13 @@ export function NewExport({
   );
   const snapshotVerified = checked.data?.verification.status === "verified";
   const chosen = useMemo(
-    () => (index.data ? keptIds(index.data, form.chosen) : new Set<string>()),
-    [index.data, form.chosen],
+    () =>
+      !index.data
+        ? new Set<string>()
+        : form.scope === "everything"
+          ? everything(index.data)
+          : keptIds(index.data, form.chosen),
+    [index.data, form.chosen, form.scope],
   );
   const tree = useMemo(
     () => (index.data ? selectionTree(index.data, form.filters) : []),
@@ -1288,13 +1292,27 @@ export function NewExport({
       <Group title={<FormattedMessage {...messages.what} />} guide="export-source">
         <Select
           label={intl.formatMessage(messages.source)}
-          selectedKey={snapshotRow?.id ?? ""}
+          selectedKey={snapshotRow?.id ?? form.scope}
           onSelectionChange={(key) =>
-            update({ snapshot: typeof key === "string" && key !== "" ? key : null })
+            key === "everything" || key === "selection"
+              ? update({ snapshot: null, scope: key })
+              : typeof key === "string" && update({ snapshot: key })
           }
+          data-guide="export-scope"
         >
           {[
-            <SelectItem key="" id="" textValue={intl.formatMessage(messages.sourceSelection)}>
+            <SelectItem
+              key="everything"
+              id="everything"
+              textValue={intl.formatMessage(messages.sourceEverything)}
+            >
+              {intl.formatMessage(messages.sourceEverything)}
+            </SelectItem>,
+            <SelectItem
+              key="selection"
+              id="selection"
+              textValue={intl.formatMessage(messages.sourceSelection)}
+            >
               {intl.formatMessage(messages.sourceSelection)}
             </SelectItem>,
             ...sealedSnapshots.map((row) => (
@@ -1326,7 +1344,7 @@ export function NewExport({
         )}
       </Group>
 
-      {!snapshotRow && (
+      {!snapshotRow && form.scope === "selection" && (
         <Group title={<FormattedMessage {...messages.selection} />} guide="export-selection">
           <p className="text-xs text-fg-muted">
             <FormattedMessage {...messages.selectionHelp} />

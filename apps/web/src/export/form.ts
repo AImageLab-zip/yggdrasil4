@@ -60,7 +60,12 @@ export interface ExportForm {
   readonly archived?: boolean;
   /** The readers' process log too (spec §12); absent in forms kept before: not taken. */
   readonly processLog?: boolean;
-  /** Chosen patient, study and series IDs. */
+  /**
+   * What the release takes when no snapshot is chosen: every patient (`everything`, the
+   * default), or the rows of `chosen` (`selection`).
+   */
+  readonly scope: "everything" | "selection";
+  /** Chosen patient, study and series IDs (with `scope` `selection`). */
   readonly chosen: readonly string[];
   readonly filters: Filters;
   /** A draft export whose creation was interrupted. */
@@ -86,6 +91,7 @@ export const EMPTY_FORM: ExportForm = {
   licenceUrl: "",
   tasks: {},
   statuses: null,
+  scope: "everything",
   chosen: [],
   filters: NO_FILTERS,
   pending: null,
@@ -104,6 +110,13 @@ export function decodeForm(text: string | null): ExportForm | null {
       filters: { ...NO_FILTERS, ...(stored.filters ?? {}) },
       pending: pendingOf(stored.pending),
       snapshot: typeof stored.snapshot === "string" ? stored.snapshot : null,
+      // A form kept before the choice existed meant its rows.
+      scope:
+        stored.scope === "everything" || stored.scope === "selection"
+          ? stored.scope
+          : (stored.chosen?.length ?? 0) > 0
+            ? "selection"
+            : "everything",
     };
   } catch {
     return null;

@@ -311,6 +311,9 @@ async def test_series_receipt_validation(data: Data) -> None:
         {**RECEIPT, "profile": {"id": "ps3.15-basic", "version": "2026c"}},
         {key: value for key, value in RECEIPT.items() if key != "riskFlags"},
         {**RECEIPT, "riskFlags": ["x" * 64] * 500},
+        # Receipt 1.1: a pixel confirmation only beside a risk flag, from a known client.
+        {**RECEIPT, "riskFlags": [], "pixelCheck": {"client": "web"}},
+        {**RECEIPT, "riskFlags": ["burned-in-annotation"], "pixelCheck": {"client": "fax"}},
     ):
         created = await data.admin.post(f"{data.url}/series", json={**body, "deidReceipt": receipt})
         assert (created.status_code, problem_type(created)) == (422, "validation"), created.text
@@ -325,6 +328,11 @@ async def test_series_receipt_validation(data: Data) -> None:
     updated = await data.admin.patch(f"{data.url}/series/{series}", json={"deidReceipt": other})
     assert updated.status_code == 200, updated.text
     assert updated.json()["deidReceipt"] == other
+
+    checked = {**RECEIPT, "riskFlags": ["burned-in-annotation"], "pixelCheck": {"client": "cli"}}
+    updated = await data.admin.patch(f"{data.url}/series/{series}", json={"deidReceipt": checked})
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["deidReceipt"] == checked
 
 
 async def test_slot_validation(data: Data) -> None:

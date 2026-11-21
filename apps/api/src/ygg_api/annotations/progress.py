@@ -214,6 +214,21 @@ def targets_of(level: str, modality: str | None, scope: Scope) -> Select[Any] | 
     return None
 
 
+INCOMPLETE_UPLOAD = and_(
+    Series.expected_assets.is_not(None), Series.asset_count < Series.expected_assets
+)
+"""A series whose upload stopped short: fewer complete source assets than it stated."""
+
+
+def queued_targets(level: str, modality: str | None, scope: Scope) -> Select[Any] | None:
+    """`targets_of` as the reader's queue offers them: without the series of an incomplete
+    upload, nor their images (they count in progress all the same)."""
+    targets = targets_of(level, modality, scope)
+    if targets is None or level not in ("series", "asset"):
+        return targets
+    return targets.where(~INCOMPLETE_UPLOAD)
+
+
 def parents_of(task: tasks.Json, scope: Scope) -> Select[Any]:
     """The live annotations a region-level ``task`` annotates (of its `regionOf` task, first
     readings written by members) in the scope: `target` (the annotation's ID), its own target and
@@ -533,7 +548,7 @@ async def _next_repeat(
         options = research.repeat(task)
         if options is None or task["level"] not in QUEUE_LEVELS:
             continue
-        targets = targets_of(task["level"], task.get("modality"), scope)
+        targets = queued_targets(task["level"], task.get("modality"), scope)
         if targets is None:
             continue
         candidates = targets.subquery()
@@ -607,7 +622,7 @@ def _open_query(
     `target` and the queue-order columns, and those columns; None for a task the queue skips."""
     if not task.get("required") or "showIf" in task or task["level"] not in QUEUE_LEVELS:
         return None
-    targets = targets_of(task["level"], task.get("modality"), scope)
+    targets = queued_targets(task["level"], task.get("modality"), scope)
     if targets is None:
         return None
     candidates = targets.subquery()

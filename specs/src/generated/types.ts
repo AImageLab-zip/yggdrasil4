@@ -1259,7 +1259,7 @@ export interface SeriesDerivation {
   job: Uuid;
 }
 /**
- * How a series was de-identified (spec §4, §7). The uploader's client writes it and the server stores it as plaintext with the series; the server cannot check it against the ciphertext.
+ * How a series was de-identified (spec §4, §7). The uploader's client writes it and the server stores it as plaintext with the series; the server cannot check it against the ciphertext. Receipt 1.1 (contracts 1.56.0) adds `pixelCheck`.
  */
 export interface DeidReceipt {
   profile: DeidProfileVersion;
@@ -1277,6 +1277,7 @@ export interface DeidReceipt {
    * @maxItems 32
    */
   riskFlags: string[];
+  pixelCheck?: DeidPixelCheck;
 }
 export interface DeidProfileVersion {
   /**
@@ -1304,6 +1305,15 @@ export interface DeidStandard {
    * The edition, for example `2026c`.
    */
   edition: string;
+}
+/**
+ * Since receipt 1.1: a person confirmed that the pixels of this series, which has risk flags, show no identifying text or face before it was uploaded (spec §7 step 4). Absent on a series without risk flags, and on receipts written before 1.1.
+ */
+export interface DeidPixelCheck {
+  /**
+   * Where the uploader confirmed: `web`, the upload page, after its pixel preview (where text can be found and masked); `cli`, the `ygg` command line's `--include-flagged`, by which the uploader states they checked the pixels in another viewer.
+   */
+  client: "web" | "cli";
 }
 /**
  * `PUT /v1/export-worker/announcement`, with the instance token of the hosting server's export worker: its public keys, the exact bytes of the export-worker descriptor it runs with (destinations `["host"]` only) and its version. Sent on every start. Answered with `urn:ygg:schema:export:api:announcement-response:1`.

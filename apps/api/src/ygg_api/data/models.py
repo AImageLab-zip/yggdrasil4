@@ -172,6 +172,10 @@ class Series(EncryptedRow, Base):
     """The modality plugin and major version (`ygg.volume@1`)."""
     asset_count: Mapped[int] = mapped_column(default=0)
     """Complete source assets that are not deleted."""
+    expected_assets: Mapped[int | None]
+    """The source assets the uploader's client found for it (plaintext, spec §4): fewer complete
+    ones mark an upload that stopped short. Null for a series that states none (derived ones,
+    and those uploaded before it existed). A deleted asset lowers it with `asset_count`."""
     total_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
     """Their ciphertext bytes."""
     deid_receipt: Mapped[dict[str, Any] | None] = mapped_column(JSONB)

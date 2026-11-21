@@ -169,7 +169,12 @@ class Lab:
         return self.data.admin
 
     async def tree(
-        self, site: int = 0, studies: int = 1, modality: str = "ct", plugin: str = "ygg.volume@1"
+        self,
+        site: int = 0,
+        studies: int = 1,
+        modality: str = "ct",
+        plugin: str = "ygg.volume@1",
+        expected: int | None = None,
     ) -> Tree:
         patient = await self.data.patient(site)
         made = Tree(patient, [], [])
@@ -191,6 +196,7 @@ class Lab:
                     "modality": modality,
                     "plugin": plugin,
                     "encMeta": meta(),
+                    **({"expectedAssets": expected} if expected else {}),
                 },
             )
             made.studies.append(study["id"])
@@ -927,6 +933,40 @@ async def test_next_item_queue(lab: Lab) -> None:
     assert all("note" not in entry[2] for entry in seen)
     bad = await http.get(f"{lab.url}/annotations/next", params={"after": "nonsense"})
     assert (bad.status_code, problem_type(bad)) == (422, "invalid-cursor")
+
+
+async def test_next_item_skips_incomplete_uploads(lab: Lab) -> None:
+    """A series whose upload stopped short (fewer complete assets than it expects) is marked
+    and left out of the queue, its images too, until its last asset is complete."""
+    tree = await lab.tree(expected=2)
+    series = tree.series[0]
+    first = await lab.asset(series)
+    stored = (await lab.admin.get(f"{lab.url}/series/{series}")).json()
+    assert (stored["assetCount"], stored["expectedAssets"]) == (1, 2)
+
+    async def queued() -> list[str]:
+        found: list[str] = []
+        after: str | None = None
+        while True:
+            params: dict[str, str] = {"after": after} if after else {}
+            response = await lab.annotator.http.get(f"{lab.url}/annotations/next", params=params)
+            assert response.status_code == 200, response.text
+            if (item := response.json()["item"]) is None:
+                return found
+            found.append(item["target"]["id"])
+            after = item["after"]
+
+    assert {series, first}.isdisjoint(await queued())
+    assert tree.patient in await queued()
+    second = await lab.asset(series)
+    assert {series, first, second} <= set(await queued())
+
+    # Deleting an image lowers what the series expects: it stays complete.
+    deleted = await lab.admin.delete(f"{lab.url}/assets/{second}")
+    assert deleted.status_code in (200, 204), deleted.text
+    stored = (await lab.admin.get(f"{lab.url}/series/{series}")).json()
+    assert (stored["assetCount"], stored["expectedAssets"]) == (1, 1)
+    assert series in await queued()
 
 
 async def test_work_status(lab: Lab) -> None:

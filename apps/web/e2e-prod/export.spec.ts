@@ -10,7 +10,7 @@ import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import { ok } from "../../../scripts/seed/client.ts";
 import { FreshProject } from "../e2e/fresh.ts";
-import { signInWithOtp, unlockWithDeviceKey } from "../e2e/helpers.ts";
+import { chooseExportSelection, signInWithOtp, unlockWithDeviceKey } from "../e2e/helpers.ts";
 import { recordCspViolations, smoke } from "./stack.ts";
 
 const MANIFEST = JSON.stringify({
@@ -98,6 +98,7 @@ test("an admin exports through the UI; the link downloads signed out; revoking s
   await dialog.locator('[data-guide="export-register-done"]').click();
 
   // Choose the patient and start.
+  await chooseExportSelection(page);
   await page
     .locator('[data-guide="export-tree-patient"]')
     .filter({ hasText: "SMOKE-EXP-001" })

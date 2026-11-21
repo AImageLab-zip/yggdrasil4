@@ -207,7 +207,7 @@ A = "YGG1" ‖ u8(len(type)) ‖ type ‖ objectId ‖ u32be(revision)
 | `manifest-text` | an encrypted manifest `Name` or `Text` field (specs/README.md) | the field's `id` |
 | `audit-reason` | the free-text reason of an audit event | the `id` of its `EncryptedText` |
 | `project-secret` | a project secret's value, such as the key of the de-identification UID mapping | the `id` of its `EncryptedText` |
-| `project-text` | a project's encrypted `protocol` or `notes`; since 1.6 a snapshot's name and notes (§6.4, JSON `{"name", "notes"}`) | the `id` of its `EncryptedText`; for a snapshot's, the snapshot's ID |
+| `project-text` | a project's encrypted `protocol` or `notes`; since 1.6 a snapshot's name and notes (§6.4, JSON `{"name", "notes"}`); since contracts 1.56.0 (no layout change) a release's title, sealed for its admins (`specs/export/api-v1.md` §3) | the `id` of its `EncryptedText`; for a snapshot's, the snapshot's ID |
 | `job-parameters` | a processor job's parameters, UTF-8 JSON (`specs/processor/api-v1.md` §2), as written before 1.2 (§4.2) | the `id` of its `GrantedPayload` |
 | `bound-job-parameters` | a processor job's parameters since 1.2, bound to the job (§4.2) | the `id` of its `GrantedPayload` |
 | `job-log` | a job log line or a job's error details (`urn:ygg:schema:processor:api:job-log-entry:1`); also an export's failure details and an export worker's note of where it stored an archive (`specs/export/api-v1.md`) | the line's or the failure's `id` |

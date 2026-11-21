@@ -228,6 +228,11 @@ export function countOf(resolved: Resolved): Counts {
   };
 }
 
+/** Every patient, study and series the index holds: the "Everything" choice. */
+export function everything(index: ProjectIndex): Set<string> {
+  return new Set([...index.patients.keys(), ...index.studies.keys(), ...index.series.keys()]);
+}
+
 /** The chosen set as stored in the device draft: IDs the index still holds. */
 export function keptIds(index: ProjectIndex, ids: readonly string[]): Set<string> {
   return new Set(

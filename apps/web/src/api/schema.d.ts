@@ -6849,6 +6849,11 @@ export interface components {
              */
             statement: components["schemas"]["SignedStatement"];
             /**
+             * @description The release's title, sealed for the project's admins (a `project-text` small object), so
+             *     the Releases list can name it; the server cannot open it.
+             */
+            title?: components["schemas"]["EncryptedText"] | null;
+            /**
              * Worker
              * Format: uuid
              * @description The export worker's registration ID.
@@ -6946,6 +6951,11 @@ export interface components {
              */
             statement: components["schemas"]["SignedStatement"] | null;
             status: components["schemas"]["ExportStatus"];
+            /**
+             * @description The title sealed for the project's admins (a `project-text` small object), when the
+             *     release has one.
+             */
+            title: components["schemas"]["EncryptedText"] | null;
             /** @description The inputs and their ciphertext bytes (fixed once started). */
             totals: components["schemas"]["ygg_api__exports__routes__Counters"];
             /**
@@ -7185,6 +7195,11 @@ export interface components {
             /** Started */
             started: string | null;
             status: components["schemas"]["ExportStatus"];
+            /**
+             * @description The title sealed for the project's admins (a `project-text` small object), when the
+             *     release has one.
+             */
+            title: components["schemas"]["EncryptedText"] | null;
             /** @description The inputs and their ciphertext bytes (fixed once started). */
             totals: components["schemas"]["ygg_api__exports__routes__Counters"];
             /**
@@ -10867,6 +10882,12 @@ export interface components {
             /** @description Description, acquisition parameters, the de-identified header. */
             encMeta: components["schemas"]["EncMeta"];
             /**
+             * Expectedassets
+             * @description The source assets the upload will write: until that many are complete, the series is
+             *     an incomplete upload, marked as such and left out of the reader's queue.
+             */
+            expectedAssets?: number | null;
+            /**
              * Id
              * Format: uuid
              */
@@ -10920,6 +10941,11 @@ export interface components {
              */
             derivedFrom?: string | null;
             encMeta: components["schemas"]["EncMeta"];
+            /**
+             * Expectedassets
+             * @description The source assets its upload stated; more than `assetCount`: an incomplete upload.
+             */
+            expectedAssets?: number | null;
             /**
              * Id
              * Format: uuid

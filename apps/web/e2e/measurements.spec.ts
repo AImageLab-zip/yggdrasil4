@@ -20,6 +20,7 @@ import { WEB_URL } from "./env.ts";
 import { FreshProject } from "./fresh.ts";
 import {
   annotating,
+  chooseExportSelection,
   expectSynced,
   showTask,
   signInWithOtp,
@@ -374,6 +375,7 @@ test("the export's tables hold the measured values", async ({ page }, testInfo) 
   await dialog.locator('[data-guide="export-register-submit"]').click();
   await expect(dialog.getByRole("status")).toContainText("Registered.");
   await dialog.locator('[data-guide="export-register-done"]').click();
+  await chooseExportSelection(page);
   await expect(page.locator('[data-guide="export-tree-patient"]')).toHaveCount(1, {
     timeout: 30_000,
   });

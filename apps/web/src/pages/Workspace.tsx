@@ -117,6 +117,7 @@ import { AccountMenu } from "../shell/Layout.tsx";
 import { AdjudicateButton } from "../workspace/AdjudicateButton.tsx";
 import { DerivedFrom, useDerivedNames } from "../workspace/DerivedFrom.tsx";
 import { fieldTypes, formFilterControls, type UrlFormFilters } from "../workspace/formFilters.ts";
+import { IncompleteBadge, useIncompleteText } from "../workspace/IncompleteUpload.tsx";
 import { loadCounter } from "../workspace/loadProgress.ts";
 import { modalityName, seriesName, studyMessage, studyName } from "../workspace/names.ts";
 import { SeriesThumbnail } from "../workspace/SeriesThumbnail.tsx";
@@ -432,6 +433,7 @@ function PatientOverview({
                   <span className="min-w-0 flex-1 truncate text-[0.8125rem]">
                     {seriesName(entries, series)}
                   </span>
+                  <IncompleteBadge series={series} />
                   <span className="shrink-0 font-mono text-[0.6875rem] text-fg-muted tabular-nums">
                     {intl.formatNumber(series.assetCount)}
                   </span>
@@ -623,6 +625,7 @@ function ItemSummary({
   entries: ReadonlyMap<string, ManifestModality>;
 }) {
   const intl = useIntl();
+  const incompleteText = useIncompleteText();
   // On a desktop the side bar's panel names it.
   const { compact } = useShell();
   const { patient, study, series } = located;
@@ -654,7 +657,11 @@ function ItemSummary({
       modalityName(entries, series.modality),
       false,
     ]);
-    rows.push([intl.formatMessage(messages.images), intl.formatNumber(series.assetCount), true]);
+    rows.push([
+      intl.formatMessage(messages.images),
+      incompleteText(series) ?? intl.formatNumber(series.assetCount),
+      true,
+    ]);
     // What the decrypted metadata says of the images: the volume's matrix and voxel size, and
     // the header values de-identification kept.
     const { geometry, header } = series.meta;

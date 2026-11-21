@@ -37,6 +37,7 @@ import { WEB_URL } from "./env.ts";
 import { FreshProject } from "./fresh.ts";
 import {
   annotate,
+  chooseExportSelection,
   expectSynced,
   openPanel,
   showTask,
@@ -701,6 +702,7 @@ test("the export holds the video without its metadata, and the frames in its tab
   await dialog.locator('[data-guide="export-register-submit"]').click();
   await expect(dialog.getByRole("status")).toContainText("Registered.");
   await dialog.locator('[data-guide="export-register-done"]').click();
+  await chooseExportSelection(page);
   await expect(page.locator('[data-guide="export-tree-patient"]')).toHaveCount(1, {
     timeout: 30_000,
   });

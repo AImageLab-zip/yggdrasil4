@@ -1,0 +1,7 @@
+{
+  "profile": { "id": "strip-metadata", "version": 8 },
+  "options": [],
+  "tool": { "name": "@yggdrasil/deid", "version": "1.0.0" },
+  "riskFlags": ["photo"],
+  "pixelCheck": { "client": "cli" }
+}

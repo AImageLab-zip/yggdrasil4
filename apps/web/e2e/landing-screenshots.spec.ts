@@ -31,6 +31,7 @@ import { writeLabelmap } from "../../../packages/cornerstone/src/labelmapFile.ts
 import { FreshProject } from "./fresh.ts";
 import {
   annotate,
+  chooseExportSelection,
   expectSynced,
   operatorSql,
   signInWithOtp,
@@ -665,6 +666,7 @@ test("the landing page's pictures", async ({ page }, testInfo) => {
     await dialog.locator('[data-guide="export-register-submit"]').click();
     await expect(dialog.getByRole("status")).toContainText("Registered.");
     await dialog.locator('[data-guide="export-register-done"]').click();
+    await chooseExportSelection(page);
     await expect(page.locator('[data-guide="export-tree-patient"]')).toHaveCount(3, {
       timeout: 30_000,
     });
@@ -678,6 +680,7 @@ test("the landing page's pictures", async ({ page }, testInfo) => {
       await noTour(page);
       await picture(page, `processors-${scheme}`, dir, { clip: { ...COLUMN, height: 520 } });
       await page.goto(`/projects/${project.id}/export`);
+      await chooseExportSelection(page);
       await expect(page.locator('[data-guide="export-tree-patient"]')).toHaveCount(3, {
         timeout: 30_000,
       });

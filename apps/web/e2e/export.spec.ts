@@ -31,6 +31,7 @@ import { apiEnv, WEB_URL } from "./env.ts";
 import { Account, FreshProject } from "./fresh.ts";
 import {
   accountMenu,
+  chooseExportSelection,
   signInWithOtp,
   uniqueEmail,
   unlockHere,
@@ -221,6 +222,11 @@ async function toggle(scope: Locator, name: string, checked: boolean): Promise<v
 }
 
 async function choosePatients(page: Page, pseudonyms: readonly string[]): Promise<void> {
+  // A new release starts on "Everything": the patient tree is under "A selection".
+  const scope = page.locator('[data-guide="export-scope"]').getByRole("button");
+  if (!((await scope.textContent()) ?? "").includes("A selection")) {
+    await chooseExportSelection(page);
+  }
   await page.getByRole("button", { name: "Clear the choice" }).click();
   for (const pseudonym of pseudonyms) {
     await page
@@ -299,6 +305,7 @@ test("export: choose, disclose, start, download signed out, revoke and expire", 
   });
 
   await test.step("choose 2 of 4 patients, one task and label, submitted only", async () => {
+    await chooseExportSelection(page);
     await expect(page.locator('[data-guide="export-tree-patient"]')).toHaveCount(4, {
       timeout: 30_000,
     });
@@ -675,6 +682,7 @@ test("export: the readers' process log, when the admin asks for it", async ({
   await expect(register.getByRole("status")).toContainText("Registered.");
   await register.locator('[data-guide="export-register-done"]').click();
 
+  await chooseExportSelection(page);
   await expect(page.locator('[data-guide="export-tree-patient"]')).toHaveCount(2, {
     timeout: 30_000,
   });

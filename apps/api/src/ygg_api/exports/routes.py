@@ -86,6 +86,9 @@ class ExportCreateRequest(ApiModel):
     """A sealed dataset snapshot of the project the export packages: its inputs must then
     be the snapshot's entries, annotations at the snapshot's revisions (which may be older than
     their current ones, and tombstones the retention purge kept)."""
+    title: EncryptedText | None = None
+    """The release's title, sealed for the project's admins (a `project-text` small object), so
+    the Releases list can name it; the server cannot open it."""
     statement: SignedStatement
     """The export statement the admin signed (YGG1 1.3 §6.3; review finding R1-H1): this ID,
     worker, destination, days and parameters. The export worker verifies it against the signed
@@ -163,6 +166,9 @@ class ExportOut(ApiModel):
     set; the server cannot open it."""
     link_protected: bool
     """Whether downloads through the link need its code (`X-Ygg-Link-Code`)."""
+    title: EncryptedText | None
+    """The title sealed for the project's admins (a `project-text` small object), when the
+    release has one."""
     snapshot: uuid.UUID | None
     """The dataset snapshot it packages, while that snapshot exists."""
 
@@ -200,6 +206,7 @@ class ExportOut(ApiModel):
             parts=done,
             link=EncryptedText.model_validate(row.link) if row.link is not None else None,
             link_protected=row.link_code_hash is not None,
+            title=EncryptedText.model_validate(row.title) if row.title is not None else None,
             snapshot=row.snapshot_id,
         )
 
@@ -316,6 +323,8 @@ async def create_export(
             ["/body/destination"],
         )
     epochs.check_current(project, body.parameters.epoch)
+    if body.title is not None:
+        epochs.check_current(project, body.title.epoch)
     await _check_statement(db, project.id, auth.user.id, worker.id, body)
     if body.snapshot is not None:
         snapshot = await db.scalar(
@@ -343,6 +352,7 @@ async def create_export(
         statement=body.statement.statement,
         statement_signature=body.statement.signature,
         snapshot_id=body.snapshot,
+        title=body.title.model_dump(mode="json", by_alias=True) if body.title else None,
     )
     db.add(row)
     await db.flush()
