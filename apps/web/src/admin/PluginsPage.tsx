@@ -18,7 +18,7 @@ import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
 import { DetailsDisclosure } from "../processors/CatalogDetails.tsx";
 import { toasts } from "../toasts.ts";
-import { ConsolePage } from "./ConsolePage.tsx";
+import { ConsolePage, Panel } from "./ConsolePage.tsx";
 import {
   type AdminPluginEntry,
   addPlugin,
@@ -617,12 +617,14 @@ export function AdminPluginsPage() {
       )}
       {plugins.isSuccess &&
         (entries.length === 0 ? (
-          <EmptyState
-            size="compact"
-            title={<FormattedMessage {...messages.none} />}
-            description={<FormattedMessage {...messages.noneNext} />}
-            data-guide="console-plugins-empty"
-          />
+          <Panel bodyClassName="p-4">
+            <EmptyState
+              size="compact"
+              title={<FormattedMessage {...messages.none} />}
+              description={<FormattedMessage {...messages.noneNext} />}
+              data-guide="console-plugins-empty"
+            />
+          </Panel>
         ) : (
           <div className="-me-2 min-h-0 flex-1 overflow-auto pe-2">
             <ul className="flex flex-col gap-2" data-guide="console-plugins">

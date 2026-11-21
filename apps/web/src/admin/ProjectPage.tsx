@@ -21,11 +21,18 @@ import {
 } from "@yggdrasil/ui";
 import { Info, TriangleAlert } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
-import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import {
+  defineMessage,
+  defineMessages,
+  FormattedMessage,
+  type IntlShape,
+  useIntl,
+} from "react-intl";
 import { ApiError } from "../api/client.ts";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
+import { modalityName } from "../pluginText.ts";
 import { AccessBadge } from "../processors/ProcessorBadges.tsx";
 import { DemoBadge } from "../projects/demo.tsx";
 import { EncryptionBadge, RoleName, StatusBadge } from "../projects/ProjectBadges.tsx";
@@ -67,6 +74,24 @@ const operatorsSee = defineMessage({
   defaultMessage: "Operators see usage and membership only, never images, annotations or keys.",
 });
 
+/** The app's plugins, loaded apart from the console (only Storage by modality names them). */
+const pluginsQuery = {
+  queryKey: ["plugins", "registry"],
+  queryFn: async () => (await import("../plugins.ts")).registry,
+  staleTime: Number.POSITIVE_INFINITY,
+};
+
+/** A modality plugin's name from its reference (`ygg.volume@1`); attachments have none. */
+function pluginName(
+  intl: IntlShape,
+  registry: { modality(ref: string): Parameters<typeof modalityName>[1] | undefined } | undefined,
+  ref: string,
+): string {
+  if (!ref) return intl.formatMessage(messages.attachments);
+  const plugin = registry?.modality(ref);
+  return plugin ? modalityName(intl, plugin) : ref;
+}
+
 const messages = defineMessages({
   back: { id: "admin.project.back", defaultMessage: "Projects" },
   loading: { id: "admin.project.loading", defaultMessage: "Loading the project…" },
@@ -102,6 +127,7 @@ const messages = defineMessages({
   tasks: { id: "admin.project.tasks", defaultMessage: "Task completion" },
   noTasks: { id: "admin.project.noTasks", defaultMessage: "No published tasks." },
   derived: { id: "admin.project.derived", defaultMessage: "derived" },
+  attachments: { id: "admin.project.attachments", defaultMessage: "Attachments" },
   source: { id: "admin.project.source", defaultMessage: "source" },
   thumbnail: { id: "admin.project.thumbnail", defaultMessage: "thumbnails" },
   example: { id: "admin.project.example", defaultMessage: "example images" },
@@ -234,14 +260,13 @@ function Usage({
     intl.formatNumber(usage.processors),
     intl.formatNumber(quotas.processors),
   );
+  const plugins = useQuery(pluginsQuery);
   const storage = project.storageByModality.map((share) => ({
     key: `${share.modality}/${share.role}`,
     label: (
       <span>
-        <span className="font-mono">{share.modality}</span>{" "}
-        <span className="text-fg-muted">
-          {share.plugin} · {intl.formatMessage(messages[share.role])}
-        </span>
+        {pluginName(intl, plugins.data, share.plugin)}{" "}
+        <span className="text-fg-muted">· {intl.formatMessage(messages[share.role])}</span>
       </span>
     ),
     value: share.bytes,

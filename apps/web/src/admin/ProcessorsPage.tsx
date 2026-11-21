@@ -30,7 +30,7 @@ import {
 } from "../processors/descriptor.ts";
 import { AccessBadge } from "../processors/ProcessorBadges.tsx";
 import { toasts } from "../toasts.ts";
-import { ConsolePage, Toolbar } from "./ConsolePage.tsx";
+import { ConsolePage, Panel, Toolbar } from "./ConsolePage.tsx";
 import {
   type AdminCatalogEntry,
   addCatalogEntry,
@@ -556,12 +556,14 @@ export function AdminProcessorsPage() {
       )}
       {catalog.isSuccess &&
         (entries.length === 0 ? (
-          <EmptyState
-            size="compact"
-            title={<FormattedMessage {...messages.none} />}
-            description={<FormattedMessage {...messages.noneNext} />}
-            data-guide="console-catalog-empty"
-          />
+          <Panel bodyClassName="p-4">
+            <EmptyState
+              size="compact"
+              title={<FormattedMessage {...messages.none} />}
+              description={<FormattedMessage {...messages.noneNext} />}
+              data-guide="console-catalog-empty"
+            />
+          </Panel>
         ) : (
           <>
             <Toolbar>
