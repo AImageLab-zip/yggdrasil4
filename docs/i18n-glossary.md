@@ -44,7 +44,8 @@ Dates and times follow the interface language: en-GB for English ("19 Nov 2026, 
 | guide, tour, walkthrough | guida, visita guidata, percorso guidato | |
 | hidden repeat item | elemento ripetuto nascosto | an item shown again to the same reader for a second reading (spec §6) |
 | invitation | invito | |
-| job | elaborazione | f. |
+| job | elaborazione | f.; never *job* in Italian text (*per elaborazione*, *elaborazioni in coda*) |
+| failed (a job, a check, a window) | non riuscito/a | never *fallito*; succeeded: *riuscito/a* |
 | keyboard keys | Invio, Maiusc, Canc, Fine, Pag su, Pag giù; Home, Backspace, Tab, Esc, Ctrl, Alt | the space bar is *Spazio* |
 | known answer (gold item) | risposta nota | an admin's reference answer (spec §6) |
 | operator (of the installation) | gestore | a processor's operator: *operatore* |
