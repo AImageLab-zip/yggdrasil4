@@ -27,6 +27,8 @@ export interface SelectProps<T extends object>
   errorMessage?: string | ((validation: ValidationResult) => string);
   items?: Iterable<T>;
   children: ReactNode | ((item: T) => ReactNode);
+  /** The label is for screen readers only (a table row under a column header). */
+  hideLabel?: boolean;
 }
 
 export function Select<T extends object>({
@@ -36,11 +38,12 @@ export function Select<T extends object>({
   items,
   children,
   className,
+  hideLabel = false,
   ...props
 }: SelectProps<T>) {
   return (
     <RACSelect {...props} className={withClassName(className, fieldClasses)}>
-      <FieldLabel label={label} required={props.isRequired} />
+      <FieldLabel label={label} required={props.isRequired} hidden={hideLabel} />
       <Button
         className={cn(
           buttonClasses("secondary"),

@@ -6,11 +6,15 @@ export function FieldLabel({
   label,
   required,
   id,
+  hidden = false,
 }: {
   label: string;
   required?: boolean;
   id?: string;
+  /** Read by screen readers only: a table's column header names the field on screen. */
+  hidden?: boolean;
 }) {
+  const className = hidden ? "sr-only" : labelClasses;
   const content = (
     <>
       {label}
@@ -23,10 +27,10 @@ export function FieldLabel({
   );
   // Outside a React Aria field (a toggle button group) the label is a plain element named by id.
   return id ? (
-    <span id={id} className={labelClasses}>
+    <span id={id} className={className}>
       {content}
     </span>
   ) : (
-    <Label className={labelClasses}>{content}</Label>
+    <Label className={className}>{content}</Label>
   );
 }

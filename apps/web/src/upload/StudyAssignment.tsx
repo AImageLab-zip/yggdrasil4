@@ -6,7 +6,13 @@ import type { ManifestModality, Name, Structure } from "@yggdrasil/specs";
 import { Badge, Button, Menu, MenuItem, MenuTrigger, Select, SelectItem } from "@yggdrasil/ui";
 import { missingSeries } from "@yggdrasil/upload/structure";
 import { Merge, Split } from "lucide-react";
-import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import {
+  defineMessage,
+  defineMessages,
+  FormattedMessage,
+  type IntlShape,
+  useIntl,
+} from "react-intl";
 import { canMerge, mergeInPatient, type SplitBy, splitChoices, splitInStudy } from "./grouping.ts";
 import { included, type PlanPatient, type PlanSeries, type PlanStudy } from "./plan.ts";
 
@@ -38,6 +44,25 @@ const seriesMessage = defineMessage<{ label: string; modality: string; count: nu
   id: "upload.patient.series",
   defaultMessage: "{label} · {modality} · {count, plural, one {# file} other {# files}}",
 });
+/** A series whose own description is its modality's name (or empty): the name once. */
+const plainSeriesMessage = defineMessage<{ modality: string; count: number }>({
+  id: "upload.patient.seriesPlain",
+  defaultMessage: "{modality} · {count, plural, one {# file} other {# files}}",
+});
+
+/** A series as one line: its description, how it is uploaded and its file count. */
+export function seriesText(
+  intl: IntlShape,
+  entries: ReadonlyMap<string, ManifestModality>,
+  series: PlanSeries,
+): string {
+  const modality = assignmentName(entries, series.modality, series.sequence);
+  const label = series.scanned.label.trim();
+  const count = series.scanned.assets.length;
+  return !label || label.toLowerCase() === modality.toLowerCase()
+    ? intl.formatMessage(plainSeriesMessage, { modality, count })
+    : intl.formatMessage(seriesMessage, { label, modality, count });
+}
 const otherStudyMessage = defineMessage<{ n: number; series: string }>({
   id: "upload.study.mergeOtherStudy",
   defaultMessage: "Study {n} · {series}",
@@ -92,6 +117,8 @@ export interface StudyAssignmentProps {
   readonly study: PlanStudy;
   /** The study's position in its patient, from 1. */
   readonly n: number;
+  /** The patient's only study: no "Study 1" heading. */
+  readonly alone?: boolean;
   readonly entries: ReadonlyMap<string, ManifestModality>;
   readonly structure: Structure | undefined;
   readonly onChange: (update: (study: PlanStudy) => PlanStudy) => void;
@@ -147,11 +174,7 @@ function Regroup({
             }
           >
             {targets.map(({ other, study }) => {
-              const text = intl.formatMessage(seriesMessage, {
-                label: other.scanned.label,
-                modality: assignmentName(entries, other.modality, other.sequence),
-                count: other.scanned.assets.length,
-              });
+              const text = seriesText(intl, entries, other);
               return (
                 <MenuItem key={other.key} id={other.key} data-guide="upload-merge-target">
                   {study === undefined
@@ -193,6 +216,7 @@ function Regroup({
 export function StudyAssignment({
   study,
   n,
+  alone = false,
   entries,
   structure,
   onChange,
@@ -208,15 +232,14 @@ export function StudyAssignment({
     }));
 
   return (
-    <div
-      className="flex flex-col gap-2 rounded-control border border-line p-3"
-      data-guide="upload-study"
-    >
+    <div className="flex flex-col gap-1" data-guide="upload-study">
       <div className="flex flex-wrap items-end gap-3">
-        <h3 className="me-auto text-sm font-medium">{intl.formatMessage(studyMessage, { n })}</h3>
+        <h3 className={alone ? "sr-only" : "text-sm font-medium"}>
+          {intl.formatMessage(studyMessage, { n })}
+        </h3>
         {timepoints.length > 0 && (
           <Select
-            className="min-w-40"
+            className="w-48"
             label={intl.formatMessage(messages.timepoint)}
             selectedKey={study.timepoint ?? ""}
             onSelectionChange={(key) =>
@@ -238,22 +261,18 @@ export function StudyAssignment({
           </Select>
         )}
       </div>
-      <ul className="flex flex-col gap-2">
+      <ul className="flex flex-col">
         {study.series.map((series) => {
           const entry = entries.get(series.modality);
           const sequences = entry?.sequences ?? [];
           return (
             <li
               key={series.key}
-              className="flex flex-wrap items-end gap-3 text-sm"
+              className="flex min-h-control flex-wrap items-center gap-x-3 gap-y-1 border-b border-line/60 py-1 text-sm last:border-b-0"
               data-guide="upload-patient-series"
             >
-              <span className="min-w-48 flex-1 self-center">
-                {intl.formatMessage(seriesMessage, {
-                  label: series.scanned.label,
-                  modality: assignmentName(entries, series.modality, series.sequence),
-                  count: series.scanned.assets.length,
-                })}
+              <span className="min-w-48 flex-1">
+                {seriesText(intl, entries, series)}
                 {series.scanned.riskFlags.length > 0 && !series.excluded && (
                   <Badge tone="warn" className="ms-2">
                     <FormattedMessage {...messages.flagged} />
@@ -267,8 +286,9 @@ export function StudyAssignment({
               </span>
               {series.scanned.entries.length > 1 && (
                 <Select
-                  className="min-w-40"
+                  className="w-40"
                   label={intl.formatMessage(messages.modality)}
+                  hideLabel
                   selectedKey={series.modality}
                   onSelectionChange={(key) =>
                     setSeries(series.key, (current) => {
@@ -287,8 +307,9 @@ export function StudyAssignment({
               )}
               {sequences.length > 0 && (
                 <Select
-                  className="min-w-32"
+                  className="w-32"
                   label={intl.formatMessage(messages.sequence)}
+                  hideLabel
                   selectedKey={series.sequence ?? ""}
                   onSelectionChange={(key) =>
                     setSeries(series.key, (current) => {

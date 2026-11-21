@@ -12,6 +12,7 @@ import type { Manifest, ManifestModality } from "@yggdrasil/specs";
 import {
   Button,
   buttonClasses,
+  Checkbox,
   cn,
   Dialog,
   DropZone,
@@ -75,7 +76,7 @@ import {
   savesThroughDialog,
 } from "../upload/mapping.ts";
 import { findText, stopOcr } from "../upload/ocr.ts";
-import { PatientCard } from "../upload/PatientCard.tsx";
+import { flaggedCount, lacksSeries, PatientCard, PLAN_COLUMNS } from "../upload/PatientCard.tsx";
 import { ProgressView, uploadError } from "../upload/ProgressView.tsx";
 import {
   addedPatient,
@@ -261,6 +262,13 @@ const messages = defineMessages({
     defaultMessage: "CSV: real_id, pseudonym. Never uploaded.",
   },
   addPatient: { id: "upload.addPatient", defaultMessage: "Add patient (no files)" },
+  onlyProblems: { id: "upload.onlyProblems", defaultMessage: "Only to check" },
+  nothingToCheck: { id: "upload.nothingToCheck", defaultMessage: "Nothing to check." },
+  columnRealId: { id: "upload.column.realId", defaultMessage: "Real ID" },
+  columnPseudonym: { id: "upload.column.pseudonym", defaultMessage: "Pseudonym" },
+  columnPatient: { id: "upload.column.patient", defaultMessage: "Patient" },
+  columnContents: { id: "upload.column.contents", defaultMessage: "Files" },
+  columnCheck: { id: "upload.column.check", defaultMessage: "To check" },
   noPatients: {
     id: "upload.noPatients",
     defaultMessage: "Add files or a patient.",
@@ -831,6 +839,8 @@ function keptNotice(intl: IntlShape, kept: KeptUpload): string {
 
 /** A bounded panel of the upload page. */
 const PANEL = "flex min-h-0 min-w-0 flex-col rounded-panel border border-line bg-surface p-4";
+/** Plans of up to this many patients show every row open. */
+const OPEN_ROWS = 5;
 
 interface UploaderProps {
   readonly project: Project;
@@ -962,6 +972,9 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
     [planned, index, mapping, pattern, siteName],
   );
   const [showProblems, setShowProblems] = useState(false);
+  // Rows the uploader opened or closed; the rest follow `openByDefault` (SETUP-27).
+  const [openRows, setOpenRows] = useState<ReadonlyMap<string, boolean>>(new Map());
+  const [onlyProblems, setOnlyProblems] = useState(false);
   // Patients whose pseudonym field the uploader left: checked from then on, before Review.
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
   const [phase, setPhase] = useState<Phase>(
@@ -1205,6 +1218,17 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
             (touched.has(key) && p.code.startsWith("pseudonym"))),
       )
       .map((p) => p.code);
+
+  // A short plan shows every row open; a long one opens the rows that need a look (flagged
+  // pixels, a missing series), and any row with a problem shown after an attempt.
+  const needsLook = (patient: PlanPatient) =>
+    flaggedCount(patient) > 0 || lacksSeries(patient, structure);
+  const isOpen = (patient: PlanPatient) =>
+    problemsOf(patient.key).length > 0 ||
+    (openRows.get(patient.key) ?? (patients.length <= OPEN_ROWS || needsLook(patient)));
+  const shownPatients = onlyProblems
+    ? patients.filter((patient) => needsLook(patient) || problemsOf(patient.key).length > 0)
+    : patients;
 
   /** The project's `deid-uid` secret; an admin's first upload creates it. */
   async function loadSecret(): Promise<Uint8Array | undefined> {
@@ -1477,6 +1501,8 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
 
   const fileCount = files.length;
   const folded = !sourcesOpen && files.length > 0 && !!siteId;
+  // The review, the run and its end use the full width (SETUP-27).
+  const wide = phase === "review" || phase === "running" || phase === "done";
   const rejected = scan ? rejections(intl, scan) : [];
   const seriesCount = scan?.series.length ?? 0;
   const editing = phase === "edit";
@@ -1496,13 +1522,24 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
   const uploadedSeries = patients.flatMap((patient) => patient.studies.flatMap(included));
 
   return (
-    // Below lg the page is one column that scrolls as a whole; from lg each pane scrolls.
-    <div className="grid min-h-0 flex-1 gap-4 max-lg:overflow-y-auto lg:grid-cols-[minmax(20rem,26rem)_minmax(0,1fr)]">
-      <aside className={cn(PANEL, "gap-5 lg:overflow-y-auto")} data-guide="upload-sources">
+    // Below lg the page is one column that scrolls as a whole; from lg each pane scrolls. In the
+    // review, while it runs and once done, the sources are one line above the full-width plan.
+    <div
+      className={cn(
+        "grid min-h-0 flex-1 gap-4 max-lg:overflow-y-auto",
+        wide
+          ? "lg:grid-rows-[auto_minmax(0,1fr)]"
+          : "lg:grid-cols-[minmax(20rem,26rem)_minmax(0,1fr)]",
+      )}
+    >
+      <aside
+        className={cn(PANEL, "gap-5 lg:overflow-y-auto", wide && "py-2")}
+        data-guide="upload-sources"
+      >
         {/* Narrow screens: once the files are chosen, the site and pickers fold to one line. */}
-        {folded && (
+        {(folded || wide) && (
           <div
-            className="flex items-center gap-2 text-sm lg:hidden"
+            className={cn("flex items-center gap-2 text-sm", !wide && "lg:hidden")}
             data-guide="upload-sources-strip"
           >
             <span className="min-w-0 flex-1 truncate">
@@ -1511,12 +1548,16 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
                 files: files.length,
               })}
             </span>
-            <Button onPress={() => setSourcesOpen(true)} data-guide="upload-sources-open">
-              <FormattedMessage {...messages.change} />
-            </Button>
+            {!wide && (
+              <Button onPress={() => setSourcesOpen(true)} data-guide="upload-sources-open">
+                <FormattedMessage {...messages.change} />
+              </Button>
+            )}
           </div>
         )}
-        <div className={cn("flex min-h-0 flex-col gap-5", folded && "max-lg:hidden")}>
+        <div
+          className={cn("flex min-h-0 flex-col gap-5", wide ? "hidden" : folded && "max-lg:hidden")}
+        >
           <section className="flex flex-col gap-2" aria-labelledby="upload-site">
             <h2 id="upload-site" className="text-sm font-semibold">
               <FormattedMessage {...messages.site} />
@@ -1726,7 +1767,10 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
 
       <div className={cn(PANEL, "p-0")}>
         <section
-          className="flex min-h-0 flex-1 flex-col gap-3 p-4 lg:overflow-y-auto"
+          className={cn(
+            "flex min-h-0 flex-1 flex-col p-4 lg:overflow-y-auto",
+            editing ? "gap-1" : "gap-3",
+          )}
           aria-labelledby="upload-patients"
         >
           <div className="z-10 -mx-4 -mt-4 flex lg:sticky lg:-top-4 flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-3">
@@ -1742,6 +1786,15 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
                 </span>
               )}
             </h2>
+            {editing && patients.length > 0 && (
+              <Checkbox
+                isSelected={onlyProblems}
+                onChange={setOnlyProblems}
+                data-guide="upload-only-problems"
+              >
+                <FormattedMessage {...messages.onlyProblems} />
+              </Checkbox>
+            )}
             {editing && (
               <FileTrigger acceptedFileTypes={["text/csv", ".csv"]} onSelect={importMapping}>
                 <Button data-guide="upload-import-mapping">
@@ -1758,7 +1811,7 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
               <FormattedMessage {...messages.downloadMapping} />
             </Button>
           </div>
-          <p className="text-xs text-fg-muted">
+          <p className="mb-2 text-xs text-fg-muted">
             <FormattedMessage {...messages.mappingHelp} />
             {!savesThroughDialog() && (
               <>
@@ -1796,7 +1849,40 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
                     <FormattedMessage {...messages.noPatients} />
                   </p>
                 ))}
-              {patients.map((patient) => (
+              {patients.length > 0 && (
+                <div
+                  aria-hidden
+                  className={cn(
+                    "hidden border-b border-line pb-1 text-xs font-medium text-fg-muted",
+                    PLAN_COLUMNS,
+                  )}
+                  data-guide="upload-plan-columns"
+                >
+                  <span />
+                  <span>
+                    <FormattedMessage {...messages.columnRealId} />
+                  </span>
+                  <span>
+                    <FormattedMessage {...messages.columnPseudonym} />
+                  </span>
+                  <span>
+                    <FormattedMessage {...messages.columnPatient} />
+                  </span>
+                  <span>
+                    <FormattedMessage {...messages.columnContents} />
+                  </span>
+                  <span>
+                    <FormattedMessage {...messages.columnCheck} />
+                  </span>
+                  <span />
+                </div>
+              )}
+              {onlyProblems && shownPatients.length === 0 && (
+                <p className="text-sm text-fg-muted" data-guide="upload-nothing-to-check">
+                  <FormattedMessage {...messages.nothingToCheck} />
+                </p>
+              )}
+              {shownPatients.map((patient) => (
                 <PatientCard
                   key={patient.key}
                   patient={patient}
@@ -1805,6 +1891,10 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
                   structure={structure}
                   form={form}
                   problems={problemsOf(patient.key)}
+                  open={isOpen(patient)}
+                  onOpenChange={(open) =>
+                    setOpenRows((previous) => new Map(previous).set(patient.key, open))
+                  }
                   onChange={(update) =>
                     setPatients((previous) =>
                       previous.map((p) => (p.key === patient.key ? update(p) : p)),
@@ -1819,7 +1909,7 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
                 />
               ))}
               <Button
-                className="self-start"
+                className="mt-2 self-start"
                 onPress={() => setPatients((previous) => [...previous, addedPatient(previous)])}
                 data-guide="upload-add-patient"
               >

@@ -102,6 +102,7 @@ export function ExamplePatient({ index, entries, structure, form }: ExamplePatie
         structure={structure}
         form={form}
         problems={[]}
+        open
         onChange={ignore}
         onRemove={ignore}
       />
