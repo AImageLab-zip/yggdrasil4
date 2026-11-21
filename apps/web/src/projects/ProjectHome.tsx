@@ -7,7 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, type LinkProps } from "@tanstack/react-router";
 import { buttonClasses, cn, ProgressBar, Stat } from "@yggdrasil/ui";
 import { PanelsTopLeft, Settings2 } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { meQuery } from "../auth/session.ts";
 import { projectIndexQuery } from "../data/sync.ts";
@@ -27,6 +27,7 @@ import { type ProgressRow, progressQuery, progressRows } from "./progress.ts";
 import { type ReaderProgress, readerProgressQuery } from "./readers.ts";
 
 const messages = defineMessages({
+  progressList: { id: "project.home.progressList", defaultMessage: "Progress by task" },
   workspace: { id: "project.workspace", defaultMessage: "Open the workspace" },
   setUp: { id: "project.setUp", defaultMessage: "Set up the project" },
   setUpText: {
@@ -98,30 +99,42 @@ const bigAction = cn(
   "h-10 gap-2 px-5 hover:border-ash-700 hover:bg-ash-700 focus-visible:focus-ring",
 );
 
-/** A card of the overview: a titled panel whose body may scroll on its own. */
+/**
+ * A card of the overview: a titled panel whose body may scroll on its own. A card that scrolls
+ * as a whole (`scrolls`) is a keyboard stop named by its title, so it scrolls by keyboard too.
+ */
 export function Card({
   title,
   action,
   children,
   className,
   guide,
+  scrolls = false,
 }: {
   title: ReactNode;
   action?: ReactNode;
   children: ReactNode;
   className?: string;
   guide?: string;
+  scrolls?: boolean;
 }) {
+  const titleId = useId();
   return (
     <section
       className={cn(
         "flex min-h-0 min-w-0 flex-col gap-3 rounded-panel border border-line bg-surface p-4",
+        scrolls && "outline-none focus-visible:focus-ring",
         className,
       )}
       data-guide={guide}
+      aria-labelledby={titleId}
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: a card that scrolls scrolls by keyboard too
+      tabIndex={scrolls ? 0 : undefined}
     >
       <header className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold">{title}</h2>
+        <h2 id={titleId} className="text-sm font-semibold">
+          {title}
+        </h2>
         {action}
       </header>
       {children}
@@ -190,7 +203,12 @@ export function ProgressCard({ project, className }: { project: Project; classNa
           <FormattedMessage {...(all.length === 0 ? messages.noTasks : messages.noTargets)} />
         </p>
       ) : (
-        <ul className="-me-2 grid min-h-0 gap-x-8 gap-y-3 overflow-y-auto pe-2 xl:grid-cols-2">
+        <ul
+          className="-me-2 grid min-h-0 gap-x-8 gap-y-3 overflow-y-auto rounded-control pe-2 outline-none focus-visible:focus-ring xl:grid-cols-2"
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: the list scrolls, so it scrolls by keyboard too
+          tabIndex={0}
+          aria-label={intl.formatMessage(messages.progressList)}
+        >
           {rows.map((row) => (
             <li key={row.id} className="min-w-0">
               <TaskLine row={row} />

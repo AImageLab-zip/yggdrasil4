@@ -374,6 +374,7 @@ export function ProjectPage() {
             progress ? (readers ? "lg:row-span-2" : undefined) : "lg:col-span-3",
           )}
           guide="project-about"
+          scrolls
         >
           {data.protocol || data.notes ? (
             <ProjectTexts project={data} />

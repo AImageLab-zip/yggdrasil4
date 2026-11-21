@@ -2535,6 +2535,7 @@
   "project.home.pages": "Project pages",
   "project.home.processor": "Processor",
   "project.home.progressCounting": "Counting annotations…",
+  "project.home.progressList": "Progress by task",
   "project.home.readers": "Progress by reader",
   "project.home.readersLabel": "Progress by reader and task",
   "project.home.readersLoading": "Counting…",
