@@ -1214,6 +1214,13 @@ function StackView({
           magnifier's loupe) the cursor is a crosshair (spec §12). */}
       <div
         ref={element}
+        // Named for screen readers: which image of the stack is on screen.
+        role="img"
+        aria-label={
+          ready && overlay.count > 0
+            ? intl.formatMessage(position, { index: overlay.index + 1, count: overlay.count })
+            : intl.formatMessage(messages.image)
+        }
         className="absolute inset-0 [&_canvas]:cursor-crosshair"
         data-guide="stack-canvas"
       />

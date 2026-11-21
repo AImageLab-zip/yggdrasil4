@@ -1514,6 +1514,16 @@ function VolumeViews({
               if (element) elements.current.set(key, element);
               else elements.current.delete(key);
             }}
+            // Named for screen readers: the slice on screen (the view names the plane).
+            role="img"
+            aria-label={
+              overlays[key]
+                ? intl.formatMessage(position, {
+                    index: (overlays[key]?.index ?? 0) + 1,
+                    count: overlays[key]?.count ?? 0,
+                  })
+                : intl.formatMessage(planeNames[key === "plane" ? plane : (key as Plane)])
+            }
             className="absolute inset-0 [&_canvas]:cursor-crosshair"
             data-guide="volume-canvas"
           />
