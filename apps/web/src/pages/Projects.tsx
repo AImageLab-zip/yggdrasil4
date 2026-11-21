@@ -459,7 +459,10 @@ function ProjectProgress({ project }: { project: Project }) {
   const done = counted.reduce((sum, task) => sum + Math.min(task.completed, task.targets ?? 0), 0);
   const label = intl.formatMessage(progressMessage, { done, total });
   return (
-    <span className="flex min-w-28 flex-wrap items-center gap-x-2" data-guide="project-card-progress">
+    <span
+      className="flex min-w-28 flex-wrap items-center gap-x-2"
+      data-guide="project-card-progress"
+    >
       <Meter
         value={done}
         maxValue={total}
@@ -654,9 +657,7 @@ function ProjectRow({ project }: { project: Project }) {
             >
               {project.title}
             </Link>
-            {project.summary && (
-              <span className="text-xs text-fg-muted">{project.summary}</span>
-            )}
+            {project.summary && <span className="text-xs text-fg-muted">{project.summary}</span>}
           </div>
         </div>
       </td>
