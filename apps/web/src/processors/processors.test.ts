@@ -444,3 +444,13 @@ describe("job targets and proposal names", () => {
     );
   });
 });
+
+describe("run again", () => {
+  it("starts from the job's parameters", async () => {
+    const { parametersOf } = await import("./RunDialog.tsx");
+    expect(parametersOf('{"threshold": 3}')).toEqual({ threshold: 3 });
+    expect(parametersOf("")).toBeUndefined();
+    expect(parametersOf("[1]")).toBeUndefined();
+    expect(parametersOf("{")).toBeUndefined();
+  });
+});
