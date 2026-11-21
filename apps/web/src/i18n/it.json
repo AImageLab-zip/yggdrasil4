@@ -1949,6 +1949,7 @@
   "members.join.asked": "Richiesta",
   "members.join.dismiss": "Ignora",
   "members.join.none": "Nessuna richiesta di partecipazione.",
+  "members.join.noneNext": "Qui compaiono i visitatori della demo che chiedono di unirsi, da invitare o ignorare.",
   "members.join.noProfile": "Profilo non ancora indicato",
   "members.join.person": "Persona",
   "members.join.text": "Utenti demo che chiedono di unirsi.",

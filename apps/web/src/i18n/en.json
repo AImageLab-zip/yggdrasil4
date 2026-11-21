@@ -1949,6 +1949,7 @@
   "members.join.asked": "Asked",
   "members.join.dismiss": "Dismiss",
   "members.join.none": "No requests to join.",
+  "members.join.noneNext": "Demo visitors who ask to join appear here, to invite or dismiss.",
   "members.join.noProfile": "No profile yet",
   "members.join.person": "Person",
   "members.join.text": "Demo users asking to join.",

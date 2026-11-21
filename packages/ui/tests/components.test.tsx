@@ -312,6 +312,8 @@ describe("Table", () => {
       </Table>,
     );
     expect(screen.getByText("No events")).toBeDefined();
+    // Text becomes the shared empty state (announced politely).
+    expect(screen.getByRole("status").textContent).toBe("No events");
   });
 });
 
