@@ -111,4 +111,13 @@ describe("the projects list", () => {
       "none",
     );
   });
+
+  test("columns: project, status, role and required tasks; no site, no protection", async () => {
+    renderList(projects(1));
+    await cards();
+    const headers = screen.getAllByRole("columnheader").map((header) => header.textContent);
+    expect(headers).toEqual(["Project", "Status", "Role", "Required tasks", "Next step"]);
+    expect(screen.queryByText("All sites")).toBeNull();
+    expect(screen.queryByText("Protection")).toBeNull();
+  });
 });

@@ -6,6 +6,7 @@ import { expectNoViolations } from "./axe.ts";
 import { type E2eDescriptor, FreshProject } from "./fresh.ts";
 import {
   annotate,
+  expectNoSidewaysScroll,
   expectSynced,
   openPanel,
   operatorSql,
@@ -52,13 +53,20 @@ test("a seeded member opens the project and sees its decrypted texts and secret"
   // Six axe passes (two themes each): slow when the whole suite runs in parallel.
   test.setTimeout(60_000);
   await signInSeeded(page, CHIARA);
-  // The table's row: status, role and site, and the protection.
+  // The table's row: status and role; no site, no protection.
   const badges = card(page);
   await expect(badges).toContainText("Active");
   await expect(badges).toContainText("Annotator");
-  await expect(badges).toContainText("Site: Bologna");
-  await expect(badges).not.toContainText("Recovery");
-  await expect(badges.locator('[data-guide="project-encryption"]')).toHaveText("E2E encrypted");
+  await expect(badges).not.toContainText("Site: Bologna");
+  await expect(badges.locator('[data-guide="project-encryption"]')).toHaveCount(0);
+  await expect(page.getByRole("columnheader", { name: "Role" })).toBeVisible();
+  // The page never scrolls sideways.
+  for (const width of [1280, 1440, 1920, 375]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(card(page).first()).toBeVisible();
+    await expectNoSidewaysScroll(page);
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
   // Annotators do not set projects up.
   await expect(card(page).locator('[data-guide="project-setup"]')).toHaveCount(0);
 

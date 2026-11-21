@@ -28,7 +28,6 @@ import { KEYED, keyWorker } from "../crypto/keys.ts";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
-import { FullAccessBadges } from "../processors/ProcessorBadges.tsx";
 import {
   invitationLogQuery,
   invitationsQuery,
@@ -49,7 +48,7 @@ import {
 } from "../projects/home.ts";
 import { NeedItem } from "../projects/NeedItem.tsx";
 import { canSetUp, NEEDS_SHOWN, sortNeeds, useNeeds } from "../projects/needs.ts";
-import { EncryptionBadge, RoleName, SiteBadges, StatusBadge } from "../projects/ProjectBadges.tsx";
+import { RoleName, StatusBadge } from "../projects/ProjectBadges.tsx";
 import { ProjectBanner } from "../projects/ProjectBanner.tsx";
 import { progressQuery } from "../projects/progress.ts";
 
@@ -78,8 +77,7 @@ const messages = defineMessages({
   needsList: { id: "projects.need.list", defaultMessage: "Waiting items" },
   columnProject: { id: "projects.column.project", defaultMessage: "Project" },
   columnStatus: { id: "projects.column.status", defaultMessage: "Status" },
-  columnRole: { id: "projects.column.role", defaultMessage: "Your role" },
-  columnProtection: { id: "projects.column.protection", defaultMessage: "Protection" },
+  columnRole: { id: "projects.column.role", defaultMessage: "Role" },
   columnProgress: { id: "projects.column.progress", defaultMessage: "Required tasks" },
   columnAction: { id: "projects.column.action", defaultMessage: "Next step" },
   invited: { id: "projects.invited", defaultMessage: "Invited" },
@@ -461,7 +459,7 @@ function ProjectProgress({ project }: { project: Project }) {
   const done = counted.reduce((sum, task) => sum + Math.min(task.completed, task.targets ?? 0), 0);
   const label = intl.formatMessage(progressMessage, { done, total });
   return (
-    <span className="flex min-w-32 items-center gap-2" data-guide="project-card-progress">
+    <span className="flex min-w-28 flex-wrap items-center gap-x-2" data-guide="project-card-progress">
       <Meter
         value={done}
         maxValue={total}
@@ -469,9 +467,9 @@ function ProjectProgress({ project }: { project: Project }) {
         valueLabel={label}
         warnAt={2}
         errorAt={2}
-        className="flex-1"
+        className="min-w-20 flex-1"
       />
-      <span className="text-xs whitespace-nowrap text-fg-muted tabular-nums">{label}</span>
+      <span className="text-xs text-fg-muted tabular-nums">{label}</span>
     </span>
   );
 }
@@ -597,10 +595,7 @@ export function ProjectList({
                 <SortHeader column="role" sort={sort} onSort={onSort} className="max-md:hidden">
                   <FormattedMessage {...messages.columnRole} />
                 </SortHeader>
-                <th scope="col" className="px-3 py-2 text-start font-medium max-2xl:hidden">
-                  <FormattedMessage {...messages.columnProtection} />
-                </th>
-                <th scope="col" className="px-3 py-2 text-start font-medium max-lg:hidden">
+                <th scope="col" className="px-3 py-2 text-start font-medium max-xl:hidden">
                   <FormattedMessage {...messages.columnProgress} />
                 </th>
                 <th scope="col" className="px-3 py-2 text-end font-medium">
@@ -648,10 +643,10 @@ function ProjectRow({ project }: { project: Project }) {
         <div className="flex min-w-0 items-center gap-3">
           <ProjectBanner
             project={project}
-            className="w-16 shrink-0 max-xl:hidden"
+            className="w-16 shrink-0 max-2xl:hidden"
             guide="project-card-banner"
           />
-          <div className="flex min-w-40 flex-col gap-0.5 lg:min-w-52">
+          <div className="flex min-w-32 flex-col gap-0.5 break-words">
             <Link
               to="/projects/$projectId"
               params={{ projectId: project.id }}
@@ -660,7 +655,7 @@ function ProjectRow({ project }: { project: Project }) {
               {project.title}
             </Link>
             {project.summary && (
-              <span className="line-clamp-1 text-xs text-fg-muted">{project.summary}</span>
+              <span className="text-xs text-fg-muted">{project.summary}</span>
             )}
           </div>
         </div>
@@ -673,21 +668,12 @@ function ProjectRow({ project }: { project: Project }) {
       </td>
       <td className="px-3 py-2 max-md:hidden">
         {membership && (
-          <div className="flex flex-wrap gap-1">
-            <Badge tone="ash" data-guide="project-role">
-              <RoleName role={membership.role} />
-            </Badge>
-            <SiteBadges project={project} />
-          </div>
+          <Badge tone="ash" data-guide="project-role">
+            <RoleName role={membership.role} />
+          </Badge>
         )}
       </td>
-      <td className="px-3 py-2 max-2xl:hidden">
-        <div className="flex flex-wrap gap-1">
-          <EncryptionBadge project={project} />
-          {membership && <FullAccessBadges project={project} />}
-        </div>
-      </td>
-      <td className="px-3 py-2 max-lg:hidden">
+      <td className="px-3 py-2 max-xl:hidden">
         <ProjectProgress project={project} />
       </td>
       <td className="w-px px-3 py-2 text-end whitespace-nowrap">
