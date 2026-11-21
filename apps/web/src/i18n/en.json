@@ -1354,6 +1354,7 @@
   "export.new.nothingChosen": "Select at least one item.",
   "export.new.noWorker": "Register an export worker first.",
   "export.new.options": "Format and delivery",
+  "export.new.optionsSummary": "{worker} · {formats} · {days, plural, one {# day} other {# days}}",
   "export.new.processLog": "Include process log (annotation_log.jsonl)",
   "export.new.protectLink": "Require a code",
   "export.new.protectLinkHelp": "Send the code separately.",

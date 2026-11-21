@@ -1354,6 +1354,7 @@
   "export.new.nothingChosen": "Seleziona almeno un elemento.",
   "export.new.noWorker": "Registra prima un esecutore di esportazione.",
   "export.new.options": "Formato e consegna",
+  "export.new.optionsSummary": "{worker} · {formats} · {days, plural, one {# giorno} other {# giorni}}",
   "export.new.processLog": "Includi registro di processo (annotation_log.jsonl)",
   "export.new.protectLink": "Richiedi un codice",
   "export.new.protectLinkHelp": "Invia il codice separatamente.",
