@@ -705,6 +705,7 @@ function StackView({
               frame: pixelFrame(data.origin, data.direction, data.spacing),
               at: (column, row) => pixelValue(viewport.getCornerstoneImage(), [column, row]),
             },
+            span: pixelSpan(viewport.getCornerstoneImage()),
           };
         },
       });
@@ -1213,6 +1214,13 @@ function StackView({
           magnifier's loupe) the cursor is a crosshair (spec §12). */}
       <div
         ref={element}
+        // Named for screen readers: which image of the stack is on screen.
+        role="img"
+        aria-label={
+          ready && overlay.count > 0
+            ? intl.formatMessage(position, { index: overlay.index + 1, count: overlay.count })
+            : intl.formatMessage(messages.image)
+        }
         className="absolute inset-0 [&_canvas]:cursor-crosshair"
         data-guide="stack-canvas"
       />
@@ -1329,6 +1337,20 @@ export function pixelValue(
   const stored = data[at];
   if (stored === undefined) return undefined;
   return image.preScale?.scaled ? stored : stored * (image.slope ?? 1) + (image.intercept ?? 0);
+}
+
+/**
+ * The value range of `image`, its highest value less its lowest, in the values `pixelValue` reads
+ * (a colour picture's: 0 to 255); undefined when the image does not record it.
+ */
+export function pixelSpan(image: Types.IImage | undefined): number | undefined {
+  if (!image) return undefined;
+  const samples = image.numberOfComponents || (image.color ? 3 : 1);
+  if (samples >= 3) return 255;
+  const { minPixelValue: lower, maxPixelValue: upper } = image;
+  if (!Number.isFinite(lower) || !Number.isFinite(upper)) return undefined;
+  const scale = image.preScale?.scaled ? 1 : Math.abs(image.slope ?? 1);
+  return (upper - lower) * scale;
 }
 
 /** Whether a window is an 8-bit picture's whole range, 0 to 255, as it opens. */

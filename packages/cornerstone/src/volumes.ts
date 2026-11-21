@@ -39,6 +39,11 @@ export interface Volume {
    * the 1st to 99th percentile of its values.
    */
   readonly range?: Types.VOIRange;
+  /**
+   * The volume's value range, its highest value less its lowest (undefined: not known yet, as
+   * while DICOM slices stream in): region grow's tolerance follows it on images that are not a CT.
+   */
+  readonly span: () => number | undefined;
   /** How many volumes the file holds (a 4D NIfTI file's, volume-v1.md §7); 1 for DICOM. */
   readonly volumes: number;
   /** Settles once every slice is in (DICOM slices stream in after the views appear). */
@@ -197,6 +202,11 @@ async function dicom(assets: readonly ViewerAsset[], read: ViewerData["read"]): 
       geometry: layout.geometry,
       modality,
       hounsfield: modality === "CT",
+      span: () => {
+        // The lowest and highest values of the slices in so far.
+        const [lower, upper] = cache.getVolume(volumeId)?.voxelManager?.getRange?.() ?? [];
+        return lower !== undefined && upper !== undefined ? upper - lower : undefined;
+      },
       volumes: 1,
       loaded,
       release: releaseVolume,
@@ -294,6 +304,7 @@ async function local(asset: ViewerAsset, read: ViewerData["read"], index: number
     geometry,
     range: { lower, upper: Math.max(upper, lower + 1) },
     hounsfield: reply.hounsfield,
+    span: () => reply.range[1] - reply.range[0],
     volumes: reply.volume.volumes,
     loaded: Promise.resolve(),
     release: releaseVolume,

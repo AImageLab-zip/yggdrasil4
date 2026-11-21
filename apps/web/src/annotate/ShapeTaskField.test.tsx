@@ -6,7 +6,7 @@ import { uuidv7 } from "@yggdrasil/crypto";
 import { PluginRegistry } from "@yggdrasil/plugin-api";
 import type { Selector, Task } from "@yggdrasil/specs";
 import { expectNoAxeViolations } from "@yggdrasil/ui/testing";
-import { PointerValue, type ShapeLayer, UndoStack } from "@yggdrasil/viewer-shell";
+import { PointerValue, type ShapeLayer, ShownValues, UndoStack } from "@yggdrasil/viewer-shell";
 import { IntlProvider } from "react-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { messages } from "../i18n/index.ts";
@@ -65,6 +65,7 @@ const noLabelmaps = (session: AnnotationSession): WorkspaceLabelmaps => ({
     ranged: false,
     range: {},
     tolerance: 100,
+    toleranceShare: 0.08,
     grow3d: false,
     reach: 30,
     follow: true,
@@ -72,6 +73,7 @@ const noLabelmaps = (session: AnnotationSession): WorkspaceLabelmaps => ({
   picking: null,
   setPicking: () => {},
   pointer: new PointerValue(),
+  values: new ShownValues(),
   geometry: undefined,
   geometryOf: () => undefined,
   millimetres: () => true,

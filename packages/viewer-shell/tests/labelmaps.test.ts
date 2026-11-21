@@ -7,6 +7,7 @@ import {
   fillShape,
   GROW_LIMIT,
   growRange,
+  growTolerance,
   interpolateMasks,
   interpolateSlices,
   isFillMode,
@@ -14,6 +15,8 @@ import {
   LabelmapEdit,
   PointerValue,
   regionGrow,
+  ShownValues,
+  scaledTolerance,
 } from "../src/labelmaps.ts";
 
 const geometry = (dimensions: [number, number, number], spacing: [number, number, number]) =>
@@ -142,6 +145,43 @@ describe("the axis a label is painted across", () => {
     expect(map.axisOf(1)).toBe(0);
     expect(map.axisOf(2)).toBe(1);
     expect(map.axisOf(3)).toBe(2);
+  });
+});
+
+describe("growTolerance", () => {
+  it("is in Hounsfield units on a CT, 100 until set", () => {
+    const ct = { hounsfield: true, span: 4095 };
+    expect(growTolerance({}, ct)).toBe(DEFAULT_TOLERANCE);
+    expect(growTolerance({ tolerance: 40, toleranceShare: 0.5 }, ct)).toBe(40);
+    expect(scaledTolerance(ct)).toBe(false);
+  });
+
+  it("follows the value range of other images, 8 % of it until set", () => {
+    // An 8-bit picture: about 20, not 100, which would flood the frame.
+    expect(growTolerance({}, { hounsfield: false, span: 255 })).toBe(20);
+    expect(
+      growTolerance({ tolerance: 300, toleranceShare: 0.1 }, { hounsfield: false, span: 3000 }),
+    ).toBe(300);
+    // A small range (values 0 to 1) steps by hundredths of it.
+    expect(growTolerance({}, { hounsfield: false, span: 1 })).toBeCloseTo(0.08);
+    expect(growTolerance({ toleranceShare: 2 }, { hounsfield: false, span: 255 })).toBe(255);
+  });
+
+  it("keeps the tolerance in values where the range is not known", () => {
+    expect(growTolerance({ tolerance: 7 }, { hounsfield: false })).toBe(7);
+    expect(growTolerance({ tolerance: 7 }, { hounsfield: false, span: 0 })).toBe(7);
+    expect(growTolerance({}, null)).toBe(DEFAULT_TOLERANCE);
+  });
+
+  it("reports the values shown once per change", () => {
+    const values = new ShownValues();
+    let calls = 0;
+    values.subscribe(() => calls++);
+    values.set({ hounsfield: false, span: 255 });
+    values.set({ hounsfield: false, span: 255 });
+    values.set({ hounsfield: true, span: 255 });
+    expect(calls).toBe(2);
+    expect(values.get()).toEqual({ hounsfield: true, span: 255 });
   });
 });
 
