@@ -1,7 +1,7 @@
 /**
  * The workspace's side panels (spec §12): dragged wider or narrower from their inner edge, the
- * viewer gives or takes the width; closed, they give their space back to the viewer, and the image
- * keeps its zoom and its centre. Whatever changes the viewer's size (a panel, focus mode, the window), every viewport's
+ * viewer gives or takes the width; closed, they give their space back to the viewer, and a fitted
+ * image is fitted again to the viewer's new size, centred. Whatever changes the viewer's size (a panel, focus mode, the window), every viewport's
  * canvas follows it, so an image is never stretched: its pixels are as wide as they are tall.
  */
 import { gzipSync } from "node:zlib";
@@ -93,7 +93,7 @@ const widthOf = async (locator: Locator) => (await locator.boundingBox())?.width
  */
 async function placement(
   page: Page,
-): Promise<{ size: [number, number]; offset: [number, number] }> {
+): Promise<{ size: [number, number]; offset: [number, number]; fill: number }> {
   const hook = viewerHook(page, photo);
   await hook.render();
   const { width, height } = ORIENTATION_PNG;
@@ -107,24 +107,28 @@ async function placement(
   return {
     size: [x1 - x0, y1 - y0],
     offset: [(x0 + x1) / 2 - (box.x + box.width / 2), (y0 + y1) / 2 - (box.y + box.height / 2)],
+    // How much of the viewport the picture fills along its limiting side.
+    fill: Math.max((x1 - x0) / box.width, (y1 - y0) / box.height),
   };
 }
 
-/** Waits until the picture is where `expected` says, within a pixel. */
-const placedAs = (page: Page, expected: Awaited<ReturnType<typeof placement>>) => {
-  const want = [...expected.size, ...expected.offset];
-  return expect
+/**
+ * Waits until the picture is fitted as `expected` was: the same share of the viewport along its
+ * limiting side, centred (within a pixel).
+ */
+const fittedAs = (page: Page, expected: Awaited<ReturnType<typeof placement>>) =>
+  expect
     .poll(
       async () => {
         const now = await placement(page);
         return Math.max(
-          ...[...now.size, ...now.offset].map((v, i) => Math.abs(v - (want[i] ?? 0))),
+          Math.abs(now.fill - expected.fill) * 100,
+          ...now.offset.map((v, i) => Math.abs(v - (expected.offset[i] ?? 0))),
         );
       },
       { timeout: 5_000 },
     )
     .toBeLessThanOrEqual(1);
-};
 
 async function open(page: Page, series: string, guide: string): Promise<void> {
   await page.goto(`/projects/${project.id}/workspace?item=${series}`);
@@ -174,17 +178,17 @@ test("panels resize, close giving the viewer their space, and never stretch the 
     await expect(page.locator('[data-guide="rail-panel"]')).toHaveCount(0);
     await expect.poll(() => widthOf(viewer)).toBeCloseTo(before + tasks, 0);
     await notStretched(page);
-    // Same zoom, same centre: neither stretched nor fitted again.
-    await placedAs(page, shown);
+    // Neither stretched nor cropped: fitted again to the wider viewer, centred.
+    await fittedAs(page, shown);
     await page.getByRole("button", { name: "Hide the worklist" }).click();
     await expect.poll(() => widthOf(viewer)).toBeCloseTo(before + tasks + worklist, 0);
     await notStretched(page);
-    await placedAs(page, shown);
+    await fittedAs(page, shown);
     await openPanel(page, "info");
     await page.getByRole("button", { name: "Show the worklist" }).click();
     await expect.poll(() => widthOf(viewer)).toBeCloseTo(before, 0);
     await notStretched(page);
-    await placedAs(page, shown);
+    await fittedAs(page, shown);
   });
 
   await test.step("dragging an edge gives the viewer's width to the panel, and back", async () => {

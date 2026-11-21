@@ -199,12 +199,21 @@ export default function StackViewer(props: ViewerProps) {
   return <StackView key={attempt} {...props} onRetry={() => setAttempt((n) => n + 1)} />;
 }
 
-function StackView({ target, assets, read, onRetry }: ViewerProps & { onRetry: () => void }) {
+function StackView({
+  target,
+  assets,
+  read,
+  view,
+  onView,
+  onRetry,
+}: ViewerProps & { onRetry: () => void }) {
   const intl = useIntl();
   const { stack: undo } = useUndo();
   const { active, link } = useViewerCell();
   const element = useRef<HTMLDivElement>(null);
-  const root = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLElement>(null);
+  /** The view to open on (the address'), read once when the stack is shown. */
+  const openingView = useRef(view);
   useCtrlWheel(root);
   const viewportRef = useRef<StackViewport | null>(null);
   const toolGroupRef = useRef<string | null>(null);
@@ -546,10 +555,22 @@ function StackView({ target, assets, read, onRetry }: ViewerProps & { onRetry: (
       // at its first frame, other stacks in their middle.
       const wanted = layerRef.current?.image;
       const asked = wanted === undefined ? -1 : images.findIndex((i) => i.assetId === wanted);
-      const opening = loop ? 0 : Math.floor((imageIds.length - 1) / 2);
+      // Else the address' slice, else a video or cine loop starts at its first frame, other stacks
+      // in their middle.
+      const kept = openingView.current;
+      const slice =
+        !loop && kept?.slice !== undefined && kept.slice <= imageIds.length ? kept.slice - 1 : -1;
+      const opening = loop ? 0 : slice >= 0 ? slice : Math.floor((imageIds.length - 1) / 2);
       const first = asked < 0 || (!loop && images[opening]?.assetId === wanted) ? opening : asked;
       await viewport.setStack(imageIds, first);
       if (closed) return;
+      // The address' window, on a grey-scale image.
+      if (kept?.window && viewport.getCornerstoneImage()?.color !== true) {
+        const { width, center } = kept.window;
+        viewport.setProperties({
+          voiRange: utilities.windowLevel.toLowHighRange(width, center),
+        });
+      }
       present(true);
       viewport.render();
       const modality = metaData.get(
@@ -728,6 +749,20 @@ function StackView({ target, assets, read, onRetry }: ViewerProps & { onRetry: (
   // start in the stack.
   const cine = onScreen && cines?.get(onScreen.assetId);
   const loop = cine?.timed && cine.times.length > 1 ? cine : null;
+  // The view as the reader moves (the address keeps it): the image and, on grey scale, the window.
+  const reportView = useRef(onView);
+  reportView.current = onView;
+  const shownWidth = overlay.voi?.width;
+  const shownCenter = overlay.voi?.center;
+  const looping = loop !== null;
+  useEffect(() => {
+    if (!ready || overlay.count < 1 || looping) return;
+    reportView.current?.({
+      ...(overlay.count > 1 && { slice: overlay.index + 1 }),
+      ...(shownWidth !== undefined &&
+        shownCenter !== undefined && { window: { width: shownWidth, center: shownCenter } }),
+    });
+  }, [ready, overlay.index, overlay.count, shownWidth, shownCenter, looping]);
   const start = onScreen ? firstImageOf(assets, onScreen.assetId) : 0;
   const cineRef = useRef({ cine, start });
   cineRef.current = { cine, start };
@@ -967,7 +1002,17 @@ function StackView({ target, assets, read, onRetry }: ViewerProps & { onRetry: (
   ];
 
   return (
-    <div ref={root} className="absolute inset-0" data-guide="stack-viewer" data-state={status.kind}>
+    // Focusable, so a keyboard reaches the image: the arrow keys and the other viewer keys are the
+    // shell's shortcuts, typed here rather than into Cornerstone's element (which cancels them).
+    <section
+      ref={root}
+      aria-label={intl.formatMessage(messages.group)}
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: the viewport takes the keyboard focus (spec §12)
+      tabIndex={0}
+      className="absolute inset-0 outline-none focus-visible:focus-ring focus-visible:outline-offset-[-2px]"
+      data-guide="stack-viewer"
+      data-state={status.kind}
+    >
       {controls && (
         <ToolbarGroup
           label={intl.formatMessage(messages.tools)}
@@ -1135,7 +1180,7 @@ function StackView({ target, assets, read, onRetry }: ViewerProps & { onRetry: (
       {status.kind === "codec" && (
         <Note alert>{intl.formatMessage(codecMessage, { codec: status.codec })}</Note>
       )}
-    </div>
+    </section>
   );
 }
 
