@@ -734,7 +734,10 @@ function ProjectUpload({ project }: { project: Project }) {
     );
   }
   return (
-    <div className="mx-auto flex w-full frame:h-full max-w-[120rem] flex-col gap-3" data-guide="upload">
+    <div
+      className="mx-auto flex w-full frame:h-full max-w-[120rem] flex-col gap-3"
+      data-guide="upload"
+    >
       {header}
       {body}
     </div>

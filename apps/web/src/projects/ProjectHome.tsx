@@ -128,7 +128,6 @@ export function Card({
       )}
       data-guide={guide}
       aria-labelledby={titleId}
-      // biome-ignore lint/a11y/noNoninteractiveTabindex: a card that scrolls scrolls by keyboard too
       tabIndex={scrolls ? 0 : undefined}
     >
       <header className="flex flex-wrap items-center justify-between gap-2">
