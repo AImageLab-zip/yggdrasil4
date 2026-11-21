@@ -8,10 +8,47 @@ import { api, type Me, unwrap } from "../api/client.ts";
 import { forgetSharedBrowser, lockKeys } from "../crypto/keys.ts";
 import { handOverPrfOutput, prfExtension, takePrfOutput, wipe } from "../crypto/passkeys.ts";
 
+/**
+ * Whether this browser last had a session (`in`) or none (`out`), so a signed-out page does not
+ * probe `/v1/me` and log a 401 each time (audit CON-32). Unknown (a first visit) probes once. The
+ * hint follows the `me` query (`followSessionHint`), whatever signed in or out; it is not a
+ * credential, only a reason to ask the server.
+ */
+export const SESSION_HINT = "ygg.session";
+
+function readHint(): string | null {
+  try {
+    return localStorage.getItem(SESSION_HINT);
+  } catch {
+    return null;
+  }
+}
+
+function writeHint(value: "in" | "out"): void {
+  try {
+    localStorage.setItem(SESSION_HINT, value);
+  } catch {
+    // Storage blocked: every page probes, as before.
+  }
+}
+
+/** Keeps the session hint in step with the `me` query; returns the unsubscribe. */
+export function followSessionHint(queryClient: QueryClient): () => void {
+  return queryClient.getQueryCache().subscribe((event) => {
+    if (event.type !== "updated" || event.query.queryKey[0] !== "me") return;
+    if (event.query.queryKey.length !== 1) return;
+    const data = event.query.state.data as Me | null | undefined;
+    if (data === undefined) return;
+    writeHint(data ? "in" : "out");
+  });
+}
+
 /** The signed-in account, or null when there is no session. */
 export const meQuery = queryOptions({
   queryKey: ["me"],
   queryFn: async (): Promise<Me | null> => {
+    // Signed out last time here: no session cookie to send, nothing to ask.
+    if (readHint() === "out") return null;
     const result = await api.GET("/v1/me");
     if (result.response.status === 401) return null;
     return unwrap(result);
