@@ -613,8 +613,9 @@ test("upload a video, step through its frames, draw at one frame per second, mar
     await page.reload();
     await unlockHere(page);
     await viewerReady(page);
-    await expectFrame(page, 0);
-    expect((await drawnShapes(page, "stack")).shapes).toEqual([]);
+    // The address kept the frame the player showed (from 1), so the reload opens on it.
+    expect(new URL(page.url()).searchParams.get("frame")).toBe("11");
+    await expectFrame(page, 10);
     await showTask(page, "Questions");
     const field = page.locator('[data-guide="task-phases"]');
     await expect(field.locator('[data-guide="temporal-interval-span"]')).toHaveText(
