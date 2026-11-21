@@ -412,14 +412,14 @@ test("a Lock during an upload ends its ingest workers; after unlocking the files
   expect(ingestWorkers().length).toBeGreaterThan(0);
 
   await accountMenu(page, email, "Lock");
-  await expect(page.getByRole("heading", { name: "Unlock your keys" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Confirm it's you" })).toBeVisible();
   // Every ingest worker, and the de-identified data it held, is gone.
   await expect.poll(() => ingestWorkers().length).toBe(0);
   holdPart = false;
   releaseHeld();
 
   await unlockHere(page);
-  await expect(page.locator('[data-guide="upload-notice"]')).toContainText("Stopped by key lock.");
+  await expect(page.locator('[data-guide="upload-notice"]')).toContainText("Stopped by Lock.");
   await expect(status).toHaveAttribute("data-phase", "stopped");
   const resume = page.locator('[data-guide="upload-resume"]');
   await expect(resume).toBeEnabled();

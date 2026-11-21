@@ -560,7 +560,7 @@ test("wizard: an entry and a task from the descriptor, registered without choosi
   // device: the dialog offers it, hash-checked, and asks only for the keys.
   await page.locator('[data-guide="manifest-publish"]').click();
   await expect(page.locator('[data-guide="manifest-published"]')).toContainText(
-    "Version 2 is live, published and signed.",
+    "Version 2 is live and published.",
   );
   const keysFile = testInfo.outputPath("processor-keys.json");
   yggProcessor(["keygen", "--keys", keysFile]);
@@ -846,7 +846,7 @@ test("catalog: a superadmin offers a processor; a project adds, registers and ru
   await page.locator('[data-guide="wizard-step-review"]').click();
   await page.locator('[data-guide="manifest-publish"]').click();
   await expect(page.locator('[data-guide="manifest-published"]')).toContainText(
-    "Version 2 is live, published and signed.",
+    "Version 2 is live and published.",
   );
 
   // Registered as any processor: the catalog's exact bytes (kept on this device when picked)
@@ -960,7 +960,7 @@ test("catalog: a processor the installation runs is registered by publishing and
   await page.locator('[data-guide="wizard-step-review"]').click();
   await page.locator('[data-guide="manifest-publish"]').click();
   await expect(page.locator('[data-guide="manifest-published"]')).toContainText(
-    "Version 2 is live, published and signed.",
+    "Version 2 is live and published.",
   );
   // Publishing registered it: nothing waits for the register dialog.
   await expect(page.locator('[data-guide="processors-unregistered"]')).toHaveCount(0);

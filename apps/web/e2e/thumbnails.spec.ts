@@ -168,7 +168,7 @@ test("uploads make thumbnails, and guideline cards show example images", async (
     await goToStep(page, "review", "Review and publish");
     await page.locator('[data-guide="manifest-publish"]').click();
     await expect(page.locator('[data-guide="manifest-published"]')).toContainText(
-      "Version 2 is live, published and signed.",
+      "Version 2 is live and published.",
     );
   });
 

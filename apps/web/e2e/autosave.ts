@@ -144,7 +144,7 @@ export async function interrupt(
       await unlockWithDeviceKey(second, place.account.device);
       await change(page);
       await accountMenu(second, place.account.email, "Lock");
-      await expect(page.getByRole("button", { name: "Unlock with this device" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Continue on this browser" })).toBeVisible();
       await second.close();
       await unlockInPlace(page, place);
       return page;

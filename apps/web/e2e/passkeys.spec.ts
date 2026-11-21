@@ -109,7 +109,7 @@ test("a passkey added on the Passkeys page unlocks the keys after a Lock", async
   await expect(page.locator('[data-guide="passkeys-locked"]')).toHaveCount(0);
   await page.getByLabel("Name (optional)").fill("Laptop");
   await page.getByRole("button", { name: "Add passkey" }).click();
-  await expect(page.getByText("Passkey added. It signs in and unlocks.")).toBeVisible();
+  await expect(page.getByText("Passkey added. It signs in and opens your data.")).toBeVisible();
   await accountMenu(page, email, "Security");
   await expect(passkeySlots(page)).toHaveCount(1);
   await expect(passkeySlots(page)).toContainText("Passkey · Laptop");
@@ -120,8 +120,8 @@ test("a passkey added on the Passkeys page unlocks the keys after a Lock", async
 
   await accountMenu(page, email, "Lock");
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Unlock your keys" })).toBeVisible();
-  await page.getByRole("button", { name: "Unlock with passkey" }).click();
+  await expect(page.getByRole("heading", { name: "Confirm it's you" })).toBeVisible();
+  await page.getByRole("button", { name: "Continue with a passkey" }).click();
   await page.getByRole("button", { name: "Not now" }).click();
   await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
 });
@@ -159,17 +159,17 @@ test("with the keys locked, the Passkeys page says a new passkey will not unlock
   const notice = page.locator('[data-guide="passkeys-locked"]');
   await expect(notice).toContainText("will only sign in");
   await page.getByRole("button", { name: "Add passkey" }).click();
-  await expect(page.getByText("keys were locked", { exact: false })).toBeVisible();
-  await notice.getByRole("link", { name: "Unlock your keys" }).click();
-  await expect(page.getByRole("heading", { name: "Unlock your keys" })).toBeVisible();
+  await expect(page.getByText("your data was locked", { exact: false })).toBeVisible();
+  await notice.getByRole("link", { name: "Unlock" }).click();
+  await expect(page.getByRole("heading", { name: "Confirm it's you" })).toBeVisible();
 
   // Once the keys are unlocked, that passkey gains its key slot from the Passkeys page.
-  await page.getByRole("button", { name: "Unlock with this device" }).click();
+  await page.getByRole("button", { name: "Continue on this browser" }).click();
   await accountMenu(page, email, "Passkeys");
   const passkey = page.locator('[data-guide="passkey"]');
   await expect(passkey).toContainText("Signs in only");
-  await passkey.getByRole("button", { name: "Unlock keys with it" }).click();
-  await expect(page.getByText("This passkey now unlocks.")).toBeVisible();
+  await passkey.getByRole("button", { name: "Open my data with it" }).click();
+  await expect(page.getByText("This passkey now opens your data.")).toBeVisible();
   await expect(passkey).toContainText("Signs in and opens data");
   await accountMenu(page, email, "Security");
   await expect(passkeySlots(page)).toHaveCount(1);

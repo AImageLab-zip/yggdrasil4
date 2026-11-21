@@ -267,15 +267,13 @@ test("golden path: request, approve, set up, invite, upload, annotate, process",
     await requester.getByRole("button", { name: "Add site" }).click();
     await expect(requester.locator('[data-guide="wizard-site"]')).toHaveText("Modena");
 
-    await goToStep(requester, "keys", "Declarations and keys");
+    await goToStep(requester, "keys", "Declarations and encryption");
     for (const name of [/only properly anonymized data/, /nobody can recover the data/]) {
       await requester.getByText(name).click();
     }
     await requester.getByRole("button", { name: "Record declarations" }).click();
     await requester.locator('[data-guide="project-key-create"]').click();
-    await expect(requester.locator('[data-guide="project-keyed"]')).toHaveText(
-      "The project key exists.",
-    );
+    await expect(requester.locator('[data-guide="project-keyed"]')).toHaveText("Encryption is on.");
   });
 
   await test.step("invites a second admin, who joins; the project becomes active", async () => {
@@ -294,7 +292,7 @@ test("golden path: request, approve, set up, invite, upload, annotate, process",
     await setUpKeys(second);
     await expect(
       second.locator('[data-guide="invitation"]').filter({ hasText: title }),
-    ).toContainText("Awaiting key");
+    ).toContainText("Waiting for access");
     await second.context().close();
 
     // The first admin's app admits the new admin (a signed invitation, keys never seen).
@@ -310,7 +308,7 @@ test("golden path: request, approve, set up, invite, upload, annotate, process",
     await expect(requester.locator('[data-guide="manifest-json"]')).toHaveText(MANIFEST);
     await requester.getByRole("button", { name: "Publish version 1" }).click();
     await expect(requester.locator('[data-guide="manifest-published"]')).toHaveText(
-      "Version 1 is live, published and signed.",
+      "Version 1 is live and published.",
     );
   });
 

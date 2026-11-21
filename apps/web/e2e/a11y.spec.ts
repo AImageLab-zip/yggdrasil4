@@ -77,14 +77,14 @@ test("key setup, unlock and security pages have no axe violations", async ({ pag
   await expectNoViolations(page);
 
   await accountMenu(page, email, "Lock");
-  await expect(page.getByRole("heading", { name: "Unlock your keys" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Confirm it's you" })).toBeVisible();
   await expectNoViolations(page);
   // The new device's side of an approval: its QR code and code.
   await page.getByRole("button", { name: "Approve from another device" }).click();
   await expect(page.locator('[data-guide="approval-code"]')).toBeVisible();
   await expectNoViolations(page);
   await page.getByRole("button", { name: "Cancel" }).click();
-  await page.getByRole("button", { name: "I lost my keys: start over" }).click();
-  await expect(page.getByRole("alertdialog", { name: "Start over with new keys?" })).toBeVisible();
+  await page.getByRole("button", { name: "I lost them: start over" }).click();
+  await expect(page.getByRole("alertdialog", { name: "Start over?" })).toBeVisible();
   await expectNoViolations(page);
 });

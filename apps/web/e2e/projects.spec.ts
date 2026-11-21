@@ -110,7 +110,7 @@ test("a pending invitee sees the invitation and no project data", async ({ page 
   await setUpKeys(page);
 
   const invitation = page.locator('[data-guide="invitation"]').filter({ hasText: SEED_TITLE });
-  await expect(invitation).toContainText("Awaiting key");
+  await expect(invitation).toContainText("Waiting for access");
   await expect(invitation).toContainText("Viewer");
   // With no project yet, the invitation is the page's main content, not "No projects yet".
   await expect(page.getByText("No projects yet")).toHaveCount(0);

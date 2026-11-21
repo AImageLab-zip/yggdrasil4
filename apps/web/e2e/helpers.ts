@@ -213,7 +213,11 @@ export async function addVirtualAuthenticator(
 }
 
 /** Signs in through the email-code form and waits until the app has left the sign-in page. */
-export async function signInWithOtp(page: Page, email: string): Promise<void> {
+export async function signInWithOtp(
+  page: Page,
+  email: string,
+  { sharedComputer = false } = {},
+): Promise<void> {
   await keepLooseFilesTogether(page);
   await page.goto("/sign-in");
   const requested = new Date(Date.now() - 1000);
@@ -222,7 +226,7 @@ export async function signInWithOtp(page: Page, email: string): Promise<void> {
   await expect(page.getByLabel("Code")).toBeVisible();
   await page.getByLabel("Code").fill(await readOtp(email, requested));
   await expect(page).not.toHaveURL(/\/sign-in/);
-  await completeWelcome(page);
+  await completeWelcome(page, { sharedComputer });
 }
 
 /**
@@ -252,7 +256,7 @@ export const PROFILE = {
  * Answers the welcome form (spec §9) when the signed-in account still needs it: a profile and the
  * research-use terms in force. Works in any interface language. Does nothing otherwise.
  */
-export async function completeWelcome(page: Page): Promise<void> {
+export async function completeWelcome(page: Page, { sharedComputer = false } = {}): Promise<void> {
   const needed = await page.evaluate(async () => {
     const response = await fetch("/v1/me", { credentials: "same-origin" });
     if (!response.ok) return false;
@@ -271,6 +275,7 @@ export async function completeWelcome(page: Page): Promise<void> {
   await form.locator('[data-guide="profile-affiliation"] label').first().click();
   await form.locator('input[autocomplete="organization"]').fill(PROFILE.institution);
   await form.locator('[data-guide="terms-accept"]').click();
+  if (sharedComputer) await form.locator('[data-guide="welcome-shared-computer"]').click();
   await form.locator('button[type="submit"]').click();
   await expect(form).toHaveCount(0);
 }
@@ -350,17 +355,17 @@ export async function clickClosing(window: Page, button: Locator): Promise<void>
 
 /** After a manual lock, unlocks again with this browser's device key. */
 export async function unlockAgain(page: Page): Promise<void> {
-  await page.getByRole("button", { name: "Unlock with this device" }).click();
+  await page.getByRole("button", { name: "Continue on this browser" }).click();
 }
 
 /**
  * Unlocks this page if it asks: a page load unlocks by itself with the held device key, while a
- * tab locked by hand (Lock, here or in another tab) waits for "Unlock with this device".
+ * tab locked by hand (Lock, here or in another tab) waits for "Continue on this browser".
  */
 export async function unlockHere(page: Page): Promise<void> {
-  const ask = page.getByRole("button", { name: "Unlock with this device" });
-  const screen = page.getByRole("heading", { name: "Unlock your keys" });
-  const unlocking = page.getByText("Unlocking…");
+  const ask = page.getByRole("button", { name: "Continue on this browser" });
+  const screen = page.getByRole("heading", { name: "Confirm it's you" });
+  const unlocking = page.getByText("Opening…");
   await expect
     .poll(
       async () =>
@@ -408,11 +413,11 @@ export async function setUpKeys(page: Page): Promise<void> {
   await closeOneWayToast(page);
 }
 
-/** Closes the "Only this browser opens your data" toast of a first key setup, if shown. */
+/** Closes the "Add a second way to sign in" toast of a first key setup, if shown. */
 export async function closeOneWayToast(page: Page): Promise<void> {
   const toast = page
     .getByRole("alertdialog")
-    .filter({ hasText: /Only this browser opens your data|Solo questo browser apre i tuoi dati/ });
+    .filter({ hasText: /Add a second way to sign in|Aggiungi un secondo modo per accedere/ });
   // It is added as the setup ends, a moment after the start page may show.
   const shown = await toast
     .waitFor({ timeout: 2000 })

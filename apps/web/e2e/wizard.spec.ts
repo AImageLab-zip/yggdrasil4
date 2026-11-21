@@ -73,13 +73,11 @@ test("a shell becomes an active project with a signed first manifest", async ({ 
   await pattern.fill("STUDY-{site}-{n:3}");
   await expect(preview).toHaveText("First pseudonym at Bologna: STUDY-BOLOGNA-001");
   // The protocol is encrypted: it waits for the project key.
-  await expect(page.locator('[data-guide="wizard-private"]')).toContainText(
-    "Needs the project key",
-  );
+  await expect(page.locator('[data-guide="wizard-private"]')).toContainText("Needs encryption on");
   await expectNoViolations(page);
 
   // Declarations, then the key.
-  await goToStep(page, "keys", "Declarations and keys");
+  await goToStep(page, "keys", "Declarations and encryption");
   const create = page.locator('[data-guide="project-key-create"]');
   await expect(create).toBeDisabled();
   // React Aria checkboxes: the label takes the click for the visually hidden input.
@@ -93,7 +91,7 @@ test("a shell becomes an active project with a signed first manifest", async ({ 
     "Declarations recorded by you",
   );
   await create.click();
-  await expect(page.locator('[data-guide="project-keyed"]')).toHaveText("The project key exists.");
+  await expect(page.locator('[data-guide="project-keyed"]')).toHaveText("Encryption is on.");
   await expect(page.locator('[data-guide="project-status"]')).toHaveText("Setting up");
 
   // Now the protocol can be written, encrypted under epoch 1.
@@ -125,7 +123,7 @@ test("a shell becomes an active project with a signed first manifest", async ({ 
   await setUpKeys(second);
   await expect(
     second.locator('[data-guide="invitation"]').filter({ hasText: project.title }),
-  ).toContainText("Awaiting key");
+  ).toContainText("Waiting for access");
 
   await page.reload();
   await expect(memberRow(page, email)).toContainText("Has access");
@@ -156,7 +154,7 @@ test("a shell becomes an active project with a signed first manifest", async ({ 
   await expectNoViolations(page);
   await page.getByRole("button", { name: "Publish version 1" }).click();
   await expect(page.locator('[data-guide="manifest-published"]')).toHaveText(
-    "Version 1 is live, published and signed.",
+    "Version 1 is live and published.",
   );
   await expect(page.locator('[data-guide="manifest-next"]')).toBeVisible();
   const published = await page.request.get(`/v1/projects/${project.id}/manifests/1`);
@@ -173,7 +171,7 @@ test("a shell becomes an active project with a signed first manifest", async ({ 
 test("a project made open before its key is open for good, and says so", async ({ browser }) => {
   const project = await FreshProject.createShell("open");
   const page = await openWizard(browser, project);
-  await goToStep(page, "keys", "Declarations and keys");
+  await goToStep(page, "keys", "Declarations and encryption");
   for (const name of [/only properly anonymized data/, /nobody can recover the data/]) {
     await page.getByText(name).click();
   }
@@ -182,14 +180,14 @@ test("a project made open before its key is open for good, and says so", async (
   const open = /Server encrypted/;
   await expect(page.getByRole("radio", { name: /End-to-end encrypted/ })).toBeChecked();
   await expect(page.getByRole("radio", { name: open })).not.toBeChecked();
-  await page.getByText(/Public data only: the server holds the key/).click();
+  await page.getByText(/Public data only: the server can read everything/).click();
   await expect(page.getByRole("radio", { name: open })).toBeChecked();
   await expectNoViolations(page);
   // The button names the outcome, and the server-held key is confirmed first.
-  await page.getByRole("button", { name: "Create a server-held key" }).click();
+  await page.getByRole("button", { name: "Turn on server encryption" }).click();
   const confirm = page.getByRole("alertdialog", { name: "Server encrypted, for good?" });
   await expectNoViolations(page);
-  await confirm.getByRole("button", { name: "Create a server-held key" }).click();
+  await confirm.getByRole("button", { name: "Turn on server encryption" }).click();
   await expect(page.locator('[data-guide="project-keyed"]')).toBeVisible();
   await expect(page.locator('[data-guide="project-open"]')).toContainText(
     "Not end-to-end encrypted",
@@ -235,7 +233,7 @@ test("the first version needs a site; ethics and tasks are warnings; upload expl
   await page.getByRole("menuitem", { name: "Clinical forms only" }).click();
   // Basics counts the missing site.
   await expect(page.locator('[data-guide="wizard-step-basics"]')).toContainText(/Basics1 /);
-  await goToStep(page, "keys", "Declarations and keys");
+  await goToStep(page, "keys", "Declarations and encryption");
   for (const name of [/only properly anonymized data/, /nobody can recover the data/]) {
     await page.getByText(name).click();
   }
