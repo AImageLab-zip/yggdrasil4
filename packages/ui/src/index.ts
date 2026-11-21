@@ -75,9 +75,13 @@ export {
 export { Sheet, type SheetProps } from "./components/Sheet.tsx";
 export { Slider, type SliderProps } from "./components/Slider.tsx";
 export {
+  createQuipDeck,
   type LoadProgress,
   LoadProgressContext,
   type LoadProgressSource,
+  QUIP_MS,
+  QUIP_REDUCED_MS,
+  type QuipDeck,
   Spinner,
   type SpinnerProps,
 } from "./components/Spinner.tsx";

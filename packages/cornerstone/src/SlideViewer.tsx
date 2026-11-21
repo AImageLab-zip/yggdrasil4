@@ -17,8 +17,9 @@
 import { Enums, getWebWorkerManager, type Types } from "@cornerstonejs/core";
 import type { ViewerProps } from "@yggdrasil/plugin-api";
 import type { Selector, SlideAssetStructure, Target } from "@yggdrasil/specs";
-import { Spinner } from "@yggdrasil/ui";
+import { cn } from "@yggdrasil/ui";
 import {
+  LOADING_ONLY,
   type ShapeLayer,
   ShapeLayerContext,
   ToolAction,
@@ -26,6 +27,7 @@ import {
   useShapeLayer,
   useShortcut,
   useViewerCell,
+  ViewerSpinner,
 } from "@yggdrasil/viewer-shell";
 import { ChevronDown, ChevronUp, Maximize, ZoomIn, ZoomOut } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -682,7 +684,11 @@ export default function SlideViewer({ target, assets, read }: ViewerProps) {
   const text =
     "pointer-events-none absolute font-mono text-xs text-white/85 [text-shadow:0_0_2px_black]";
   return (
-    <div className="absolute inset-0" data-guide="slide-viewer" data-state={status.kind}>
+    <div
+      className={cn("absolute inset-0", status.kind === "loading" && LOADING_ONLY)}
+      data-guide="slide-viewer"
+      data-state={status.kind}
+    >
       {controls && (
         <ToolbarGroup label={intl.formatMessage(messages.tools)} data-guide="slide-tools">
           <ToolAction
@@ -779,7 +785,7 @@ export default function SlideViewer({ target, assets, read }: ViewerProps) {
         </>
       )}
       {status.kind === "loading" && (
-        <Spinner
+        <ViewerSpinner
           label={intl.formatMessage(messages.loading)}
           className="pointer-events-none absolute inset-0"
           // A slide reads the tiles it shows, never the whole file: no byte bar.

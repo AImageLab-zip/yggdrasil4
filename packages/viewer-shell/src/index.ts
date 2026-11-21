@@ -72,6 +72,7 @@ export {
   type WriteRule,
   writable,
 } from "./labelmaps.ts";
+export { LOADING_ONLY, quipMessages, ViewerSpinner, type ViewerSpinnerProps } from "./loading.tsx";
 export { measurementText, quantityText } from "./measurements.ts";
 export { COMPACT_QUERY, CROWDED_QUERY, useMediaQuery } from "./media.ts";
 export { canPopOut, closePopOut, usePopOutWindow } from "./popout.tsx";

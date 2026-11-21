@@ -15,8 +15,9 @@
  */
 import { openSignal, type SignalSource, type SignalWindow } from "@yggdrasil/deid/signal";
 import { timecode, type ViewerProps } from "@yggdrasil/plugin-api";
-import { Menu, MenuItem, MenuTrigger, Spinner } from "@yggdrasil/ui";
+import { cn, Menu, MenuItem, MenuTrigger } from "@yggdrasil/ui";
 import {
+  LOADING_ONLY,
   type SignalMark,
   type SignalTaskLayer,
   ToolAction,
@@ -24,6 +25,7 @@ import {
   useShortcut,
   useSignalLayer,
   useViewerCell,
+  ViewerSpinner,
 } from "@yggdrasil/viewer-shell";
 import { Filter, Gauge, Grid3x3, MoveHorizontal, Pencil, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -745,7 +747,7 @@ export default function SignalViewer({ target, assets, read }: ViewerProps) {
   );
   return (
     <div
-      className="absolute inset-0 flex flex-col"
+      className={cn("absolute inset-0 flex flex-col", status.kind === "loading" && LOADING_ONLY)}
       data-guide="signal-viewer"
       data-state={status.kind}
     >
@@ -922,12 +924,6 @@ export default function SignalViewer({ target, assets, read }: ViewerProps) {
           onPointerCancel={() => setDrag(null)}
           onWheel={onWheel}
         />
-        {status.kind === "loading" && (
-          <Spinner
-            label={intl.formatMessage(messages.loading)}
-            className="pointer-events-none absolute inset-0"
-          />
-        )}
         {status.kind === "error" && (
           <Note alert>{intl.formatMessage(messages[status.message])}</Note>
         )}
@@ -1008,6 +1004,13 @@ export default function SignalViewer({ target, assets, read }: ViewerProps) {
           </li>
         ))}
       </ul>
+      {/* A child of the root, which shows nothing else until the recording is ready. */}
+      {status.kind === "loading" && (
+        <ViewerSpinner
+          label={intl.formatMessage(messages.loading)}
+          className="pointer-events-none absolute inset-0"
+        />
+      )}
     </div>
   );
 }

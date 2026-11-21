@@ -23,8 +23,9 @@ import vtkOpenGLRenderWindow from "@kitware/vtk.js/Rendering/OpenGL/RenderWindow
 import { type Mesh, type MeshFormat, readMesh } from "@yggdrasil/deid/mesh";
 import type { ViewerProps } from "@yggdrasil/plugin-api";
 import type { MeshAssetStructure, Selector, Target } from "@yggdrasil/specs";
-import { Spinner, ToggleButton } from "@yggdrasil/ui";
+import { cn, ToggleButton } from "@yggdrasil/ui";
 import {
+  LOADING_ONLY,
   type Shape,
   ShapeLayerContext,
   ToolAction,
@@ -32,6 +33,7 @@ import {
   useShapeLayer,
   useShortcut,
   useViewerCell,
+  ViewerSpinner,
 } from "@yggdrasil/viewer-shell";
 import { Eraser, Maximize, Minus, Plus, ZoomIn, ZoomOut } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -935,7 +937,11 @@ export default function MeshViewer({ target, assets, read }: ViewerProps) {
   const number = (value: number) => intl.formatNumber(value, { maximumFractionDigits: 2 });
   const outer = layer;
   return (
-    <div className="absolute inset-0" data-guide="mesh-viewer" data-state={status.kind}>
+    <div
+      className={cn("absolute inset-0", status.kind === "loading" && LOADING_ONLY)}
+      data-guide="mesh-viewer"
+      data-state={status.kind}
+    >
       {controls && (
         <ToolbarGroup label={intl.formatMessage(messages.tools)} data-guide="mesh-tools">
           <ToolAction
@@ -1055,7 +1061,7 @@ export default function MeshViewer({ target, assets, read }: ViewerProps) {
         </>
       )}
       {status.kind === "loading" && (
-        <Spinner
+        <ViewerSpinner
           label={intl.formatMessage(messages.loading)}
           className="pointer-events-none absolute inset-0"
         />
