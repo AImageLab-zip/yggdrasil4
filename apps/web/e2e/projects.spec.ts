@@ -67,6 +67,14 @@ test("a seeded member opens the project and sees its decrypted texts and secret"
     await expectNoSidewaysScroll(page);
   }
   await page.setViewportSize({ width: 1280, height: 720 });
+  // The slim footer: the version and the links, under every page but the workspace.
+  const footer = page.locator('[data-guide="footer"]:visible');
+  await expect(footer).toHaveCount(1);
+  await expect(footer.locator('[data-guide="footer-security"]')).toHaveAttribute(
+    "href",
+    /\/security\/advisories\/new$/,
+  );
+  await expect(footer.locator('[data-guide="footer-source"]')).toBeVisible();
   // Annotators do not set projects up.
   await expect(card(page).locator('[data-guide="project-setup"]')).toHaveCount(0);
 
@@ -391,6 +399,7 @@ test("Ada browses the seed project in the workspace: worklist, viewer, focus mod
   await expect(page.locator('[data-guide="rail"]')).toBeVisible();
   // The workspace is a dark reading room whatever the app theme.
   await expect(page.locator('[data-guide="workspace"]')).toHaveAttribute("data-theme", "dark");
+  await expect(page.locator('[data-guide="footer"]')).toHaveCount(0);
   await expectNoViolations(page);
 
   // Site filter: Ada belongs to no single site.

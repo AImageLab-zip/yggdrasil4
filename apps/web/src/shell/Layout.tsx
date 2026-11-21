@@ -11,6 +11,7 @@ import { meQuery } from "../auth/session.ts";
 import { keyStatusQuery } from "../crypto/keys.ts";
 import { GuideOffer } from "../guides/GuideContext.tsx";
 import { KeysReplacedNotice, useKeysReplaced } from "../keys/KeysReplaced.tsx";
+import { Footer } from "./Footer.tsx";
 import { usePhone, usePhoneScope, WiderScreen } from "./phone.tsx";
 import { Rail } from "./Rail.tsx";
 import { InLayout } from "./RouteStates.tsx";
@@ -100,7 +101,7 @@ function Drawer() {
 
 /**
  * The signed-in app: the navigation rail and the page, filling the window below the maintenance
- * banner; the page scrolls inside its own area. On a phone the rail is a drawer behind a top bar.
+ * banner, with the slim footer under it; the page scrolls inside its own area. On a phone the rail is a drawer behind a top bar.
  * Immersive pages (the workspace) bring their own chrome once the keys are unlocked; until then
  * they get the usual one, around the unlock screen.
  */
@@ -153,24 +154,29 @@ export function Layout() {
       {/* `relative`: absolutely positioned descendants (sr-only text) are contained by the
           page's scroller instead of stretching the document. `tabIndex={-1}`: the skip link and
           route changes move focus here. */}
-      <main
-        id="content"
-        tabIndex={-1}
-        className="relative min-h-0 min-w-0 flex-1 overflow-auto px-4 py-5 outline-none lg:px-6"
-      >
-        <InLayout value={true}>
-          {keysReplaced && <KeysReplacedNotice key={keysReplaced} at={keysReplaced} />}
-          {welcome ? (
-            <Suspense fallback={null}>
-              <Welcome />
-            </Suspense>
-          ) : small && !scope ? (
-            <WiderScreen />
-          ) : (
-            <Outlet />
-          )}
-        </InLayout>
-      </main>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <main
+          id="content"
+          tabIndex={-1}
+          className="relative min-h-0 min-w-0 flex-1 overflow-auto px-4 py-5 outline-none lg:px-6"
+        >
+          <InLayout value={true}>
+            {keysReplaced && <KeysReplacedNotice key={keysReplaced} at={keysReplaced} />}
+            {welcome ? (
+              <Suspense fallback={null}>
+                <Welcome />
+              </Suspense>
+            ) : small && !scope ? (
+              <WiderScreen />
+            ) : (
+              <Outlet />
+            )}
+            {/* On a phone the footer ends the page's scroll instead of taking a row of the screen. */}
+            <Footer className="mt-8 border-t border-line pt-3 md:hidden" />
+          </InLayout>
+        </main>
+        <Footer className="shrink-0 border-t border-line bg-surface px-4 py-1 max-md:hidden lg:px-6" />
+      </div>
     </div>
   );
 }
