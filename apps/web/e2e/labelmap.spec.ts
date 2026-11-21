@@ -324,6 +324,13 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
       return mine?.payload.body as { segments: unknown } | undefined;
     };
     const paintOver = page.locator('[data-guide="palette-paint-over"]');
+    // The colour picker of the step before may still be open: put it away.
+    const picker = page.getByRole("dialog", { name: "Label colours" });
+    if (await picker.isVisible()) {
+      await picker.getByRole("radio").first().focus();
+      await page.keyboard.press("Escape");
+    }
+    await expect(picker).toHaveCount(0);
     // Off by default (the task's config says nothing): the edema brush leaves the core alone.
     await expect(paintOver).toHaveAttribute("aria-pressed", "false");
     await tumour.locator('[data-guide="labelmap-label-edema"]').click();
