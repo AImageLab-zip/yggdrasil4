@@ -4,7 +4,7 @@
  * who must register a passkey first sees that tab alone.
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, type LinkProps, Outlet } from "@tanstack/react-router";
+import { type LinkProps, Outlet } from "@tanstack/react-router";
 import { Button, PageHeader } from "@yggdrasil/ui";
 import {
   IdCard,
@@ -21,6 +21,7 @@ import { keyStatusQuery, lockKeys } from "../crypto/keys.ts";
 import { useAutoUnlock } from "../keys/autoUnlock.ts";
 import { useSignOut } from "../keys/SignOut.tsx";
 import { displayName } from "../shell/AccountMenu.tsx";
+import { RouteTabs } from "../shell/RouteTabs.tsx";
 
 const messages = defineMessages({
   title: { id: "account.title", defaultMessage: "Account" },
@@ -34,7 +35,7 @@ const messages = defineMessages({
 });
 
 const TABS: readonly {
-  to: LinkProps["to"];
+  to: NonNullable<LinkProps["to"]>;
   icon: LucideIcon;
   label: MessageDescriptor;
   guide: string;
@@ -63,9 +64,6 @@ const TABS: readonly {
   },
 ];
 
-const tabClasses =
-  "-mb-px flex h-control items-center gap-1.5 border-b-2 border-transparent px-control-x text-sm font-medium whitespace-nowrap text-fg-muted outline-none hover:text-fg focus-visible:focus-ring aria-[current=page]:border-ash-600 aria-[current=page]:text-fg [&_svg]:size-4";
-
 export function AccountLayout() {
   const intl = useIntl();
   const queryClient = useQueryClient();
@@ -79,7 +77,7 @@ export function AccountLayout() {
   const name = displayName(me);
   const tabs = me.passkeyRequired ? TABS.filter((tab) => tab.restricted) : TABS;
   return (
-    <div className="mx-auto grid h-full w-full max-w-[110rem] grid-rows-[auto_auto_minmax(0,1fr)] gap-4">
+    <div className="mx-auto grid h-full w-full max-w-[110rem] grid-rows-[auto_minmax(0,1fr)] gap-4">
       <PageHeader
         title={<FormattedMessage {...messages.title} />}
         subtitle={
@@ -105,21 +103,14 @@ export function AccountLayout() {
           </>
         }
       />
-      <nav
-        aria-label={intl.formatMessage(messages.sections)}
-        className="flex shrink-0 flex-wrap gap-x-1 border-b border-line"
-        data-guide="account-tabs"
+      <RouteTabs
+        tabs={tabs.map(({ label, ...tab }) => ({ ...tab, label: <FormattedMessage {...label} /> }))}
+        label={intl.formatMessage(messages.sections)}
+        guide="account-tabs"
+        className="min-h-0"
       >
-        {tabs.map(({ to, icon: Icon, label, guide }) => (
-          <Link key={guide} to={to} className={tabClasses} data-guide={guide}>
-            <Icon aria-hidden />
-            <FormattedMessage {...label} />
-          </Link>
-        ))}
-      </nav>
-      <div className="min-h-0">
         <Outlet />
-      </div>
+      </RouteTabs>
       {signOutDialog}
     </div>
   );
