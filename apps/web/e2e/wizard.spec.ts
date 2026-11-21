@@ -354,13 +354,26 @@ test("modalities: a list beside the selected one, the catalog behind Add modalit
   await expect(entries.locator('[data-guide="modality-entry-0"]')).toBeVisible();
   await expectNoViolations(page);
 
-  // On a phone they stack, the list first.
-  await page.setViewportSize({ width: 390, height: 844 });
+  // On a tablet they stack, the list first.
+  await page.setViewportSize({ width: 700, height: 900 });
   const [narrow, stacked] = [
     await rows.last().boundingBox(),
     await entries.locator('[data-guide="modality-entry-0"]').boundingBox(),
   ];
   expect((stacked?.y ?? 0) >= (narrow?.y ?? 0) + (narrow?.height ?? 0)).toBe(true);
+
+  // On a phone, Settings is for a wider screen: one plain line instead of the editor.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('[data-guide="wider-screen"]')).toHaveText("Open on a wider screen");
+  await expect(entries).toHaveCount(0);
+  await expectNoViolations(page);
+  // The overview reads on a phone, without the setup it would start.
+  await page.locator('[data-guide="nav-menu"]').click();
+  await page.getByRole("dialog").getByRole("link", { name: "Overview" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(page.locator('[data-guide="wider-screen"]')).toHaveCount(0);
+  await expect(page.locator('[data-guide="project-setup"]')).toHaveCount(0);
+  await expect(page.locator('[data-guide="activation-checklist"]')).toHaveCount(0);
 });
 
 test("tasks: each type says what it records, and example tasks start from the templates", async ({

@@ -38,6 +38,7 @@ import {
 } from "../projects/ProjectHome.tsx";
 import { ProjectUnavailable, projectUnavailable } from "../projects/ProjectState.tsx";
 import { StatusNotice } from "../projects/StatusNotice.tsx";
+import { usePhoneReadOnly } from "../shell/phone.tsx";
 
 const route = getRouteApi("/app/keys/projects/$projectId");
 
@@ -325,6 +326,7 @@ export function ProjectPage() {
     [role],
   );
   usePageGuide(tour, role && `project.${role}`);
+  const readOnly = usePhoneReadOnly();
 
   if (projectUnavailable(project.error)) {
     return <ProjectUnavailable projectId={projectId} error={project.error} />;
@@ -348,7 +350,8 @@ export function ProjectPage() {
       </Header>
       <StatusNotice project={data} />
       <SetUpNote project={data} />
-      <ActivationChecklist project={data} />
+      {/* On a phone the overview is read-only: setting up waits for a wider screen. */}
+      {!readOnly && <ActivationChecklist project={data} />}
       <KeyNotice projectId={projectId} keys={keys.data} />
       <ProjectFigures project={data} pages={projectPages(data)} />
       <ProjectNeeds project={data} />

@@ -26,6 +26,7 @@ import { usePublishedManifest } from "../projects/manifest.ts";
 import { ProjectForgotten } from "../projects/ProjectForgotten.tsx";
 import { ArchiveView } from "../releases/ArchiveView.tsx";
 import { RELEASE_VIEWS, type ReleaseView } from "../releases/search.ts";
+import { usePhoneReadOnly } from "../shell/phone.tsx";
 import { NotFoundInLayout } from "../shell/RouteStates.tsx";
 import { CompareSnapshots } from "../snapshots/CompareSnapshots.tsx";
 import { NewSnapshot } from "../snapshots/NewSnapshot.tsx";
@@ -132,6 +133,8 @@ function Page({
   const navigate = route.useNavigate();
   const manifest = usePublishedManifest(project);
   const views = allowedViews(project, view);
+  // On a phone Releases are read-only: the lists, without the forms and the workers.
+  const readOnly = usePhoneReadOnly();
   const [again, setAgain] = useState<{ snapshot: string | null; at: number }>();
   if (!views.includes(view)) {
     // Releases and snapshots exist for every project: say who makes them, and offer what this
@@ -200,28 +203,35 @@ function Page({
               <div className="grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)_auto] gap-4 lg:col-start-2 lg:row-start-1">
                 <ExportsList
                   project={project}
-                  onAgain={(row) => setAgain({ snapshot: row.snapshot, at: Date.now() })}
+                  readOnly={readOnly}
+                  onAgain={
+                    readOnly
+                      ? undefined
+                      : (row) => setAgain({ snapshot: row.snapshot, at: Date.now() })
+                  }
                 />
-                <WorkersPanel project={project} className="max-h-72 lg:h-72" />
+                {!readOnly && <WorkersPanel project={project} className="max-h-72 lg:h-72" />}
               </div>
-              <div className="grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)] lg:col-start-1 lg:row-start-1">
-                <NewExport
-                  project={project}
-                  manifest={manifest}
-                  snapshot={snapshot}
-                  again={again}
-                />
-              </div>
+              {!readOnly && (
+                <div className="grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)] lg:col-start-1 lg:row-start-1">
+                  <NewExport
+                    project={project}
+                    manifest={manifest}
+                    snapshot={snapshot}
+                    again={again}
+                  />
+                </div>
+              )}
             </div>
           </TabPanel>
         )}
         {views.includes("snapshots") && (
           <TabPanel id="snapshots" className={PANEL} data-guide="snapshots-page">
             <div className="grid min-h-0 flex-1 gap-4 max-lg:flex-none lg:grid-cols-[minmax(18rem,22rem)_minmax(0,1fr)]">
-              <NewSnapshot project={project} />
+              {!readOnly && <NewSnapshot project={project} />}
               <div className="grid min-h-0 min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
-                <SnapshotsList project={project} />
-                <CompareSnapshots project={project} manifest={manifest} />
+                <SnapshotsList project={project} readOnly={readOnly} />
+                {!readOnly && <CompareSnapshots project={project} manifest={manifest} />}
               </div>
             </div>
           </TabPanel>

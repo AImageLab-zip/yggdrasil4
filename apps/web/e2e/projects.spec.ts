@@ -642,6 +642,8 @@ test("Chiara's worklist is Bologna's only, her photo displays; on a phone the pa
   await expect(page.locator('[data-guide="workspace"]')).toHaveAttribute("data-layout", "phone");
   await expect(page.locator('[data-guide="workspace-worklist"]')).toHaveCount(0);
   await expect(page.locator('[data-guide="workspace-viewer"]')).toBeVisible();
+  // A phone views: no annotation mode.
+  await expect(page.locator('[data-guide="mode-switch"]')).toHaveCount(0);
   await expectNoViolations(page);
   await page.locator('[data-guide="open-worklist"]').click();
   const worklist = page.getByRole("dialog", { name: "Worklist" });

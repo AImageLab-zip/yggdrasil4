@@ -15,6 +15,7 @@ import { errorMessage } from "../errors.ts";
 import { exportsQuery } from "../export/api.ts";
 import { DateTime } from "../i18n/DateTime.tsx";
 import { processorsQuery } from "../processors/api.ts";
+import { usePhoneReadOnly } from "../shell/phone.tsx";
 import { snapshotsQuery } from "../snapshots/api.ts";
 import { nameOf } from "../upload/StudyAssignment.tsx";
 import type { Project } from "./data.ts";
@@ -237,11 +238,15 @@ export function WorkspaceLink({ projectId }: { projectId: string }) {
   );
 }
 
-/** The project's main action for the header: the workspace, or the setup wizard before data. */
+/**
+ * The project's main action for the header: the workspace, or the setup wizard before data
+ * (not on a phone, where the overview is read-only).
+ */
 export function ProjectAction({ project }: { project: Project }) {
   const action = primaryAction(project);
+  const readOnly = usePhoneReadOnly();
   if (action === "workspace") return <WorkspaceLink projectId={project.id} />;
-  if (action === "setup") {
+  if (action === "setup" && !readOnly) {
     return (
       <Link
         to="/projects/$projectId/setup"
@@ -259,7 +264,8 @@ export function ProjectAction({ project }: { project: Project }) {
 
 /** What the setup wizard is for, while the project has none of its data yet. */
 export function SetUpNote({ project }: { project: Project }) {
-  if (primaryAction(project) !== "setup") return null;
+  const readOnly = usePhoneReadOnly();
+  if (primaryAction(project) !== "setup" || readOnly) return null;
   return (
     <p className="text-sm text-fg-muted" data-guide="project-setup-note">
       <FormattedMessage {...messages.setUpText} />
