@@ -450,6 +450,7 @@ async def _download(
     url = storage.presign_get(
         part.object_key,
         expires_in=min(settings.export_download_url_ttl_seconds, remaining),
+        filename=file_name(export, part),
     )
     await db.commit()
     if as_json:

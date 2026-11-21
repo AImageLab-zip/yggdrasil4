@@ -379,7 +379,9 @@ async def test_link_downloads_signed_out(
         whole = await http.get(url)
         assert whole.status_code == 200
         assert whole.headers["content-type"] == "application/octet-stream"
-        assert whole.headers["content-disposition"] == "attachment"
+        assert whole.headers["content-disposition"] == (
+            f'attachment; filename="export-{export_id}-part-0001.zip"'
+        )
         assert whole.content == content
 
         ranged = await http.get(url, headers={"Range": "bytes=100-199"})
