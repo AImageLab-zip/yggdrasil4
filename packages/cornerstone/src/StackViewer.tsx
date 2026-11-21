@@ -147,6 +147,9 @@ const windowChange = defineMessage<{ preset: string }>({
   defaultMessage: "Window: {preset}",
 });
 
+/** The corner texts a viewer narrower than 16rem leaves out: the window and the scale. */
+const NARROW_HIDDEN = "@max-[16rem]:hidden";
+
 const SUPPORTED = new Set([
   "application/dicom",
   "image/png",
@@ -1030,7 +1033,8 @@ function StackView({
       aria-label={intl.formatMessage(messages.group)}
       // biome-ignore lint/a11y/noNoninteractiveTabindex: the viewport takes the keyboard focus (spec §12)
       tabIndex={0}
-      className="absolute inset-0 outline-none focus-visible:focus-ring focus-visible:outline-offset-[-2px]"
+      // A size container: a narrow viewer drops its window and scale texts (`NARROW_HIDDEN`).
+      className="@container absolute inset-0 outline-none focus-visible:focus-ring focus-visible:outline-offset-[-2px]"
       data-guide="stack-viewer"
       data-state={status.kind}
     >
@@ -1259,7 +1263,7 @@ function Overlays({ overlay, video }: { overlay: Overlay; video: boolean }) {
       </p>
       {voi && (
         <p
-          className={`${text} end-2 bottom-2 max-w-[calc(50%-0.75rem)] truncate`}
+          className={`${text} ${NARROW_HIDDEN} end-2 bottom-2 max-w-[calc(50%-0.75rem)] truncate`}
           data-guide="stack-voi"
         >
           {intl.formatMessage(windowValue, voi)}
@@ -1267,7 +1271,7 @@ function Overlays({ overlay, video }: { overlay: Overlay; video: boolean }) {
       )}
       {scale && (
         <div
-          className={`${text} bottom-8 end-2 flex flex-col items-end gap-0.5`}
+          className={`${text} ${NARROW_HIDDEN} bottom-8 end-2 flex flex-col items-end gap-0.5`}
           data-guide="stack-scale"
         >
           <span>{intl.formatMessage(scaleValue, { mm: scale.mm })}</span>

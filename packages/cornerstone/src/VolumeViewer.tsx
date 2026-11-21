@@ -1477,7 +1477,8 @@ function VolumeViews({
             planeNames[overlays[key]?.plane ?? (key === "plane" ? plane : (key as Plane))],
           )}
           className={cn(
-            "relative min-h-0 min-w-0 bg-black outline-none focus-visible:focus-ring focus-visible:outline-offset-[-2px]",
+            // A size container: a narrow view drops its window and scale texts (`Overlays`).
+            "@container relative min-h-0 min-w-0 bg-black outline-none focus-visible:focus-ring focus-visible:outline-offset-[-2px]",
             mpr && !threeD && key === "axial" && "row-span-2",
           )}
           // Focusable: the focused view is the current one, which the arrow keys and the other
@@ -1575,6 +1576,12 @@ function VolumeViews({
   );
 }
 
+/**
+ * The corner texts a view narrower than 16rem leaves out (its container's width): the window and
+ * the scale, which would run into the slice counter. The plane, the slice and the orientation stay.
+ */
+const NARROW_HIDDEN = "@max-[16rem]:hidden";
+
 function Overlays({ overlay }: { overlay: Overlay }) {
   const intl = useIntl();
   const { plane, index, count, voi, scale, edges } = overlay;
@@ -1597,7 +1604,7 @@ function Overlays({ overlay }: { overlay: Overlay }) {
       </p>
       {voi && (
         <p
-          className={`${text} end-2 bottom-2 max-w-[calc(50%-0.75rem)] truncate`}
+          className={`${text} ${NARROW_HIDDEN} end-2 bottom-2 max-w-[calc(50%-0.75rem)] truncate`}
           data-guide="volume-voi"
         >
           {intl.formatMessage(windowValue, voi)}
@@ -1605,7 +1612,7 @@ function Overlays({ overlay }: { overlay: Overlay }) {
       )}
       {scale && (
         <div
-          className={`${text} bottom-8 end-2 flex flex-col items-end gap-0.5`}
+          className={`${text} ${NARROW_HIDDEN} bottom-8 end-2 flex flex-col items-end gap-0.5`}
           data-guide="volume-scale"
         >
           <span>{intl.formatMessage(scaleValue, { mm: scale.mm })}</span>
