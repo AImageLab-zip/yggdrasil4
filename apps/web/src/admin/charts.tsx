@@ -72,6 +72,7 @@ export function niceMax(max: number): number {
 }
 
 function formatDay(intl: ReturnType<typeof useIntl>, date: string): string {
+  // date: own format (a chart axis: the day only, of a UTC day key)
   return intl.formatDate(`${date}T00:00:00Z`, { day: "numeric", month: "short", timeZone: "UTC" });
 }
 
@@ -259,6 +260,7 @@ function DaysTable({ title, series }: { title: string; series: readonly DayValue
           {(day) => (
             <Row id={day.date}>
               <Cell className="whitespace-nowrap">
+                {/* date: own format (a UTC day key, never shifted to the local zone) */}
                 {intl.formatDate(`${day.date}T00:00:00Z`, { dateStyle: "medium", timeZone: "UTC" })}
               </Cell>
               <Cell className="text-end font-mono tabular-nums">

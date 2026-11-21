@@ -12,6 +12,7 @@ import { PackageOpen } from "lucide-react";
 import { useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { errorMessage } from "../errors.ts";
+import { formatDateTime } from "../i18n/DateTime.tsx";
 import type { Project } from "../projects/data.ts";
 import { membersQuery } from "../projects/members.ts";
 import {
@@ -131,8 +132,7 @@ export function SnapshotsList({
     onSuccess: () => setDeleting(null),
   });
   const emails = new Map(members.data?.map((m) => [m.userId, m.email]));
-  const when = (value: string) =>
-    intl.formatDate(value, { dateStyle: "medium", timeStyle: "short" });
+  const when = (value: string) => formatDateTime(intl, value);
   const rows = snapshots.data ?? [];
   return (
     <section

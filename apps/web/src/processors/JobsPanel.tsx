@@ -310,6 +310,7 @@ function JobDetails({ project, job, userId }: { project: Project; job: Job; user
             {log.data.lines.map(({ seq, time, opened }) => (
               <li key={seq} className="flex gap-2" data-guide="job-log-line">
                 <span className="shrink-0 text-fg-muted">
+                  {/* date: own format (log lines to the second) */}
                   <FormattedDate value={time} timeStyle="medium" />
                 </span>
                 <span className="min-w-0 break-words">

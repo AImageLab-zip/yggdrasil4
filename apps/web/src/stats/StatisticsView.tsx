@@ -869,7 +869,7 @@ export function StatisticsView({ project, manifest, userId, tab, onTab }: ViewPr
           label={intl.formatMessage(messages.site)}
           value={site}
           onChange={(key) => key !== null && setSite(String(key))}
-          className="w-36"
+          className="min-w-36 max-w-64"
         >
           {[
             <SelectItem key="all" id="all">
@@ -886,7 +886,7 @@ export function StatisticsView({ project, manifest, userId, tab, onTab }: ViewPr
           label={intl.formatMessage(messages.modality)}
           value={modality}
           onChange={(key) => key !== null && setModality(String(key))}
-          className="w-36"
+          className="min-w-36 max-w-64"
         >
           {[
             <SelectItem key="all" id="all">
@@ -903,7 +903,7 @@ export function StatisticsView({ project, manifest, userId, tab, onTab }: ViewPr
           label={intl.formatMessage(messages.task)}
           value={taskFilter}
           onChange={(key) => key !== null && setTaskFilter(String(key))}
-          className="w-36"
+          className="min-w-36 max-w-64"
         >
           {[
             <SelectItem key="all" id="all">
@@ -920,7 +920,7 @@ export function StatisticsView({ project, manifest, userId, tab, onTab }: ViewPr
           label={intl.formatMessage(messages.reader)}
           value={reader}
           onChange={(key) => key !== null && setReader(String(key))}
-          className="w-36"
+          className="min-w-36 max-w-64"
         >
           {[
             <SelectItem key="all" id="all">

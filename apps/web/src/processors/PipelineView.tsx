@@ -40,6 +40,7 @@ import {
   type IntlShape,
   useIntl,
 } from "react-intl";
+import { formatDateTime } from "../i18n/DateTime.tsx";
 import { isVisitor, type Project } from "../projects/data.ts";
 import { descriptorCheckQuery, type Job, jobsQuery, OPEN_JOBS, processorsQuery } from "./api.ts";
 import { PipelineInspector } from "./PipelineInspector.tsx";
@@ -579,10 +580,7 @@ export function PipelineView({
         text: registration.lastSeenAt
           ? intl.formatMessage(silentAttention, {
               name,
-              when: intl.formatDate(registration.lastSeenAt, {
-                dateStyle: "medium",
-                timeStyle: "short",
-              }),
+              when: formatDateTime(intl, registration.lastSeenAt),
               count: waiting,
             })
           : intl.formatMessage(neverSeenAttention, { name, count: waiting }),

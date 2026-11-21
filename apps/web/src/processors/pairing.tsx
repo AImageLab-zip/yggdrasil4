@@ -15,6 +15,7 @@ import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-
 import { api, type Schemas, unwrap } from "../api/client.ts";
 import { toBase64 } from "../crypto/keys.ts";
 import { errorMessage } from "../errors.ts";
+import { formatDateTime } from "../i18n/DateTime.tsx";
 import type { PublicKeys } from "./descriptor.ts";
 
 export type Pairing = Schemas["PairingOut"];
@@ -246,7 +247,7 @@ export function PairingCode({
         <>
           <p className="text-sm text-fg-muted">
             {intl.formatMessage(expiresMessage, {
-              time: intl.formatTime(made.pairing.expiresAt, { timeStyle: "short" }),
+              time: formatDateTime(intl, made.pairing.expiresAt, "time"),
             })}
           </p>
           <p role="status" className="text-sm" data-guide="pairing-waiting">

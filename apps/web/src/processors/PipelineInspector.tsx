@@ -22,6 +22,7 @@ import {
   useIntl,
 } from "react-intl";
 import { projectIndexQuery } from "../data/sync.ts";
+import { DateTime } from "../i18n/DateTime.tsx";
 import type { Project } from "../projects/data.ts";
 import { jobsQuery, processorsQuery, proposalRunsQuery } from "./api.ts";
 import { entryProblems, isSeriesOutput } from "./descriptor.ts";
@@ -737,7 +738,7 @@ function RecentJobs({
                 <JobTargets job={job} index={index.data} />
               </span>
               <span className="shrink-0 text-xs text-fg-muted">
-                <FormattedDate value={job.created} dateStyle="short" timeStyle="short" />
+                <DateTime value={job.created} />
               </span>
             </li>
           ))}

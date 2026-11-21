@@ -18,6 +18,7 @@ import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
+import { formatDateTime } from "../i18n/DateTime.tsx";
 import { StatusBadge, statusMessages } from "../projects/ProjectBadges.tsx";
 import { ConsolePage, Panel, STICKY_HEADER, Toolbar } from "./ConsolePage.tsx";
 import {
@@ -297,10 +298,7 @@ export function AdminProjectsPage() {
                   </Cell>
                   <Cell className="whitespace-nowrap">
                     {project.usage.lastActivityAt
-                      ? intl.formatDate(project.usage.lastActivityAt, {
-                          dateStyle: "medium",
-                          timeStyle: "short",
-                        })
+                      ? formatDateTime(intl, project.usage.lastActivityAt)
                       : intl.formatMessage(messages.never)}
                   </Cell>
                 </Row>

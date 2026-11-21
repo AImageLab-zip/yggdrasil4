@@ -37,6 +37,7 @@ import {
 import { feedbackKindMessages } from "../feedback/FeedbackDialog.tsx";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
+import { formatDateTime } from "../i18n/DateTime.tsx";
 import { ConsolePage, Toolbar } from "./ConsolePage.tsx";
 import { consoleSettingsQuery, setFeedbackNotices } from "./data.ts";
 import { Pager, usePageSize } from "./Pager.tsx";
@@ -196,9 +197,7 @@ function FeedbackPanel({
           <h3 id="feedback-panel-title" className="truncate text-base font-semibold">
             {senderName(item) || intl.formatMessage(messages.deletedAccount)}
           </h3>
-          <span className="text-xs text-fg-muted">
-            {intl.formatDate(item.createdAt, { dateStyle: "medium", timeStyle: "short" })}
-          </span>
+          <span className="text-xs text-fg-muted">{formatDateTime(intl, item.createdAt)}</span>
         </div>
         <IconButton label={f(messages.closePanel)} icon={X} variant="ghost" onPress={onClose} />
       </header>
@@ -462,10 +461,7 @@ export function AdminFeedbackPage() {
                   {(item) => (
                     <Row id={item.id} data-guide="console-feedback-row">
                       <Cell className="whitespace-nowrap">
-                        {intl.formatDate(item.createdAt, {
-                          dateStyle: "medium",
-                          timeStyle: "short",
-                        })}
+                        {formatDateTime(intl, item.createdAt)}
                       </Cell>
                       <Cell>
                         <span className="block max-w-40 truncate">

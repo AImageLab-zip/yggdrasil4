@@ -32,6 +32,7 @@ import {
 import { formatBytes } from "../admin/format.ts";
 import { projectIndexQuery } from "../data/sync.ts";
 import { errorMessage } from "../errors.ts";
+import { formatDateTime } from "../i18n/DateTime.tsx";
 import type { Project } from "../projects/data.ts";
 import { membersQuery } from "../projects/members.ts";
 import { notesQuery, type SnapshotRow, snapshotsQuery } from "../snapshots/api.ts";
@@ -446,8 +447,7 @@ export function ExportsList({
   const emails = new Map(members.data?.map((m) => [m.userId, m.email]));
   const names = new Map(workers.data?.map((w) => [w.id, workerDescriptorOf(w).name]));
   const rows = exports.data?.items ?? [];
-  const when = (value: string | null) =>
-    value ? intl.formatDate(value, { dateStyle: "medium", timeStyle: "short" }) : "";
+  const when = (value: string | null) => (value ? formatDateTime(intl, value) : "");
   return (
     <section
       className={cn(

@@ -17,6 +17,7 @@ import {
   type IntlShape,
   useIntl,
 } from "react-intl";
+import { formatDateTime } from "../i18n/DateTime.tsx";
 import { StatTile } from "./charts.tsx";
 import type { Activity, OnlineUser } from "./data.ts";
 
@@ -114,13 +115,7 @@ export function OnlineTable({ users, now }: { users: readonly OnlineUser[]; now:
               </div>
             </Cell>
             <Cell className="whitespace-nowrap">
-              <time
-                dateTime={user.lastSeenAt}
-                title={intl.formatDate(user.lastSeenAt, {
-                  dateStyle: "medium",
-                  timeStyle: "medium",
-                })}
-              >
+              <time dateTime={user.lastSeenAt} title={formatDateTime(intl, user.lastSeenAt)}>
                 {lastSeen(intl, user.lastSeenAt, now)}
               </time>
             </Cell>

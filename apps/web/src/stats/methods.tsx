@@ -19,6 +19,7 @@ import {
   useIntl,
 } from "react-intl";
 import { saveToDevice } from "../data/save.ts";
+import { formatDateTime } from "../i18n/DateTime.tsx";
 import { selectKey } from "../i18n/index.ts";
 import type { Project } from "../projects/data.ts";
 import type { Count, DatasetStats, Figure, Measure, TaskStats } from "./compute.ts";
@@ -385,12 +386,12 @@ export function taskSentences(intl: IntlShape, facts: MethodsFacts, entry: Metho
 function sourceSentence(intl: IntlShape, source: MethodsSource): string {
   if (source.kind === "current") {
     return intl.formatMessage(sourceCurrent, {
-      date: intl.formatDate(source.at, { dateStyle: "long" }),
+      date: formatDateTime(intl, source.at, "long"),
     });
   }
   return intl.formatMessage(sourceSnapshot, {
     name: source.name,
-    date: intl.formatDate(source.sealed, { dateStyle: "long" }),
+    date: formatDateTime(intl, source.sealed, "long"),
     consensus: source.consensus ? "yes" : "no",
   });
 }
@@ -581,7 +582,7 @@ export function datasetCard(intl: IntlShape, facts: MethodsFacts, now: number): 
     "",
     "---",
     "",
-    md(intl.formatMessage(cardFooter, { date: intl.formatDate(now, { dateStyle: "long" }) })),
+    md(intl.formatMessage(cardFooter, { date: formatDateTime(intl, now, "long") })),
     "",
   );
   return lines.join("\n");

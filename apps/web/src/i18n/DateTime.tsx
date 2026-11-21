@@ -1,18 +1,21 @@
 /**
  * Dates and times, in one set of formats for the whole app: `date` ("19 Nov 2026"), `dateTime`
- * ("19 Nov 2026, 12:25") and `relative` ("5 minutes ago" within a day, the date after), in the
+ * ("19 Nov 2026, 12:25"), `long` ("19 November 2026", for prose such as a methods paragraph),
+ * `time` ("12:25") and `relative` ("5 minutes ago" within a day, the date after), in the
  * interface language's locale (`FORMAT_LOCALES`: en-GB, it-IT). Use these instead of ad hoc
  * `Intl` or `formatDate` options.
  */
 import { type IntlShape, useIntl } from "react-intl";
 
-export type DateTimeMode = "date" | "dateTime" | "relative";
+export type DateTimeMode = "date" | "dateTime" | "long" | "time" | "relative";
 
 const DAY = 24 * 60 * 60 * 1000;
 
 const OPTIONS = {
   date: { dateStyle: "medium" },
   dateTime: { dateStyle: "medium", timeStyle: "short" },
+  long: { dateStyle: "long" },
+  time: { timeStyle: "short" },
   full: { dateStyle: "long", timeStyle: "short" },
 } as const satisfies Record<string, Intl.DateTimeFormatOptions>;
 

@@ -33,6 +33,7 @@ import { ApiError } from "../api/client.ts";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
+import { formatDateTime } from "../i18n/DateTime.tsx";
 import { modalityName } from "../pluginText.ts";
 import { AccessBadge } from "../processors/ProcessorBadges.tsx";
 import { DemoBadge } from "../projects/demo.tsx";
@@ -786,7 +787,7 @@ export function AdminProjectPage() {
       }
       help={intl.formatMessage(facts, {
         slug: project.slug,
-        created: intl.formatDate(project.createdAt, { dateStyle: "medium" }),
+        created: formatDateTime(intl, project.createdAt, "date"),
         version:
           project.manifestVersion === null
             ? intl.formatMessage(unpublished)

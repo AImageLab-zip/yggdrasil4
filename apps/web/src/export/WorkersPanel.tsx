@@ -13,6 +13,7 @@ import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { FileTrigger } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { errorMessage } from "../errors.ts";
+import { formatDateTime } from "../i18n/DateTime.tsx";
 import { removeProcessor } from "../processors/api.ts";
 import { isProblem, parsePublicKeys } from "../processors/descriptor.ts";
 import {
@@ -693,10 +694,7 @@ function DeploymentBadge({ project, worker }: { project: Project; worker: Export
         <Badge tone="error" data-guide="export-worker-not-seen">
           {bundled.data.seen
             ? intl.formatMessage(notSeenSince, {
-                when: intl.formatDate(bundled.data.seen, {
-                  dateStyle: "medium",
-                  timeStyle: "short",
-                }),
+                when: formatDateTime(intl, bundled.data.seen),
               })
             : intl.formatMessage(neverSeen)}
         </Badge>
@@ -780,7 +778,7 @@ export function WorkersPanel({ project, className }: { project: Project; classNa
             ? intl.formatMessage(messages.active)
             : worker.revokedAt
               ? intl.formatMessage(revokedOn, {
-                  date: intl.formatDate(worker.revokedAt, { dateStyle: "medium" }),
+                  date: formatDateTime(intl, worker.revokedAt, "date"),
                 })
               : intl.formatMessage(messages.revoked)}
         </Badge>

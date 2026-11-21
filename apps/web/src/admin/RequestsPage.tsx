@@ -17,6 +17,7 @@ import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
+import { formatDateTime } from "../i18n/DateTime.tsx";
 import { ConsolePage, Panel, STICKY_HEADER, Toolbar } from "./ConsolePage.tsx";
 import {
   adminRequestsQuery,
@@ -258,10 +259,7 @@ export function AdminRequestsPage() {
                       {intl.formatNumber(request.annotators)}
                     </Cell>
                     <Cell className="whitespace-nowrap max-md:hidden">
-                      {intl.formatDate(request.createdAt, {
-                        dateStyle: "medium",
-                        timeStyle: "short",
-                      })}
+                      {formatDateTime(intl, request.createdAt)}
                     </Cell>
                     <Cell className="sticky end-0 bg-surface text-end">
                       {isOpen(request) && <RequestActions request={request} compact />}

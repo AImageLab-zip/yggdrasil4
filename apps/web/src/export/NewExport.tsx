@@ -36,6 +36,7 @@ import { KEYED } from "../crypto/keys.ts";
 import type { ProjectIndex } from "../data/projectIndex.ts";
 import { projectIndexQuery } from "../data/sync.ts";
 import { errorMessage } from "../errors.ts";
+import { formatDateTime } from "../i18n/DateTime.tsx";
 import { registry } from "../plugins.ts";
 import {
   asText,
@@ -801,7 +802,7 @@ export function Disclosure({
   protectLink?: boolean;
 }) {
   const intl = useIntl();
-  const date = intl.formatDate(addDays(days), { dateStyle: "long" });
+  const date = formatDateTime(intl, addDays(days), "long");
   const name =
     check?.status === "verified" ? check.descriptor.name : workerDescriptorOf(worker).name;
   const bundled = operatorRuns(worker, check);
@@ -1455,7 +1456,7 @@ export function NewExport({
             const label = twin
               ? intl.formatMessage(registeredOnMessage, {
                   name,
-                  date: intl.formatDate(w.created, { dateStyle: "medium", timeStyle: "short" }),
+                  date: formatDateTime(intl, w.created),
                 })
               : name;
             return (

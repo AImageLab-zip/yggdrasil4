@@ -298,7 +298,7 @@ export function Services({ compact = false }: { compact?: boolean }) {
         <p className="text-xs text-fg-muted">
           <FormattedMessage
             {...checkedAt}
-            values={{ time: intl.formatTime(data.checkedAt, { timeStyle: "medium" }) }}
+            values={{ time: formatDateTime(intl, data.checkedAt, "time") }}
           />
         </p>
       )}

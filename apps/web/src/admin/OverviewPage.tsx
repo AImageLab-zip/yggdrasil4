@@ -22,6 +22,7 @@ import { api, unwrap } from "../api/client.ts";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
+import { formatDateTime } from "../i18n/DateTime.tsx";
 import { ConsolePage, Panel, STICKY_HEADER } from "./ConsolePage.tsx";
 import {
   type AdminProject,
@@ -464,7 +465,7 @@ function Requests() {
                   {intl.formatNumber(request.annotators)}
                 </Cell>
                 <Cell className="whitespace-nowrap max-md:hidden">
-                  {intl.formatDate(request.createdAt, { dateStyle: "medium" })}
+                  {formatDateTime(intl, request.createdAt, "date")}
                 </Cell>
                 <Cell className="sticky end-0 bg-surface text-end">
                   <RequestActions request={request} compact />
