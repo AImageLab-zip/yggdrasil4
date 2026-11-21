@@ -16,13 +16,14 @@
 import type { PluginRegistry } from "@yggdrasil/plugin-api";
 import type { Task } from "@yggdrasil/specs";
 import { Button } from "@yggdrasil/ui";
-import { Cpu, Crosshair, PencilLine, Sparkles } from "lucide-react";
-import type { ReactNode } from "react";
+import { Cpu, Crosshair, PencilLine, Sparkles, Undo2, X } from "lucide-react";
+import { type ReactNode, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { FieldRenderer } from "../fields/FieldRenderer.tsx";
 import { useProposerName } from "../processors/names.tsx";
 import { AuthorBadge, PublishedBadge } from "./Authorship.tsx";
 import { authorUnverified, type ItemStage, type OpenedAnnotation } from "./api.ts";
+import { setDismissed, useDismissedProposals } from "./dismissed.ts";
 import { PanelSection } from "./PanelSection.tsx";
 
 const messages = defineMessages({
@@ -39,10 +40,22 @@ const messages = defineMessages({
   adopt: { id: "proposals.adopt", defaultMessage: "Use" },
   show: { id: "proposals.show", defaultMessage: "Show" },
   taken: { id: "proposals.taken", defaultMessage: "Added to your shapes." },
+  dismiss: { id: "proposals.dismiss", defaultMessage: "Dismiss" },
+  restore: { id: "proposals.restore", defaultMessage: "Bring back" },
   unreadable: {
     id: "proposals.unreadable",
     defaultMessage: "Cannot be verified: not usable.",
   },
+});
+
+const dismissedMessage = defineMessage<{ count: number }>({
+  id: "proposals.dismissed",
+  defaultMessage: "{count, plural, one {# dismissed} other {# dismissed}}: show",
+});
+
+const hideDismissedMessage = defineMessage<{ count: number }>({
+  id: "proposals.hideDismissed",
+  defaultMessage: "{count, plural, one {Hide the dismissed one} other {Hide the # dismissed}}",
 });
 
 const readerLabel = defineMessage<{ n: number }>({
@@ -156,7 +169,7 @@ export function correctable(
 
 export function Proposals({
   task,
-  proposals,
+  proposals: all,
   registry,
   withBodies,
   canWrite,
@@ -170,7 +183,46 @@ export function Proposals({
 }: ProposalsProps) {
   const intl = useIntl();
   const proposer = useProposerName();
-  if (proposals.length === 0) return null;
+  const dismissed = useDismissedProposals();
+  const [showDismissed, setShowDismissed] = useState(false);
+  // A reader's corrections are never dismissed: only processors' proposals.
+  const hidden = correcting ? [] : all.filter(({ row }) => dismissed.has(row.id));
+  const proposals = showDismissed ? all : all.filter((item) => !hidden.includes(item));
+  if (all.length === 0) return null;
+  /** Dismiss (or bring back) a processor's proposal, on this device. */
+  const dismiss = (item: OpenedAnnotation) =>
+    correcting ? null : dismissed.has(item.row.id) ? (
+      <Button
+        variant="ghost"
+        onPress={() => setDismissed(item.row.id, false)}
+        data-guide="proposal-restore"
+      >
+        <Undo2 aria-hidden />
+        <FormattedMessage {...messages.restore} />
+      </Button>
+    ) : (
+      <Button
+        variant="ghost"
+        onPress={() => setDismissed(item.row.id, true)}
+        data-guide="proposal-dismiss"
+      >
+        <X aria-hidden />
+        <FormattedMessage {...messages.dismiss} />
+      </Button>
+    );
+  const dismissedLine = hidden.length > 0 && (
+    <button
+      type="button"
+      onClick={() => setShowDismissed((shown) => !shown)}
+      aria-expanded={showDismissed}
+      className="self-start rounded-control text-xs text-fg-muted underline underline-offset-2 outline-none hover:text-fg focus-visible:focus-ring"
+      data-guide="proposals-dismissed"
+    >
+      {intl.formatMessage(showDismissed ? hideDismissedMessage : dismissedMessage, {
+        count: hidden.length,
+      })}
+    </button>
+  );
   if (compact) {
     return (
       <PanelSection
@@ -220,7 +272,9 @@ export function Proposals({
                       values={{ [task.id]: item.body }}
                       onChange={() => {}}
                       registry={registry}
-                      disabled
+                      // One line: the proposed answer as text, not a second copy of the question.
+                      asText
+                      hiddenLabels
                       density="compact"
                     />
                   )
@@ -239,6 +293,7 @@ export function Proposals({
                     </Button>
                   )}
                   {actions?.(item)}
+                  {dismiss(item)}
                   {withBodies && canWrite && (
                     <Button
                       variant="primary"
@@ -254,6 +309,7 @@ export function Proposals({
             );
           })}
         </ul>
+        {dismissedLine && <div className="flex px-3 pt-2">{dismissedLine}</div>}
       </PanelSection>
     );
   }
@@ -303,7 +359,8 @@ export function Proposals({
                     values={{ [task.id]: item.body }}
                     onChange={() => {}}
                     registry={registry}
-                    disabled
+                    asText
+                    hiddenLabels
                     density="compact"
                   />
                 )
@@ -322,6 +379,7 @@ export function Proposals({
                   </Button>
                 )}
                 {actions?.(item)}
+                {dismiss(item)}
                 {withBodies && canWrite && (
                   <Button
                     isDisabled={
@@ -340,6 +398,7 @@ export function Proposals({
           );
         })}
       </ul>
+      {dismissedLine}
     </section>
   );
 }

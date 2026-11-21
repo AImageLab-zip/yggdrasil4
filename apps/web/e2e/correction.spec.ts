@@ -136,7 +136,8 @@ test("another annotator corrects the reader's answer", async ({ browser }) => {
   const item = corrections(page).locator('[data-guide="proposal"]');
   await expect(item).toHaveCount(1, { timeout: 30_000 });
   await expect(item).toContainText("Reader 1");
-  await expect(item.getByRole("radio", { name: "High" })).toBeChecked();
+  // The reading as one line of text, not a second copy of the question.
+  await expect(item.locator('[data-guide="field-answer"]')).toHaveText("High");
   await expectNoViolations(page);
   await item.getByRole("button", { name: "Use" }).click();
   // The corrector's own answer starts as the reading, and is then corrected.
@@ -249,7 +250,7 @@ async function onlyTheCorrector(browser: Browser, manifest: string, slug: string
   const mine = await open(itemCorrector);
   const item = corrections(mine).locator('[data-guide="proposal"]');
   await expect(item).toHaveCount(1, { timeout: 30_000 });
-  await expect(item.getByRole("radio", { name: "High" })).toBeChecked();
+  await expect(item.locator('[data-guide="field-answer"]')).toHaveText("High");
   await mine.context().close();
 }
 
