@@ -1151,6 +1151,7 @@
   "errors.unexpected": "Si è verificato un errore ({detail}).",
   "errors.verification": "Verifica non riuscita: i dati non corrispondono alla cronologia del progetto.",
   "errors.verificationInvalid": "Verifica scaduta o già usata. Verifica di nuovo.",
+  "errors.workerFailed": "L'app non ha finito di caricarsi. Controlla la connessione.",
   "export.cancel.text": "Interrompe ed elimina le parti create finora.",
   "export.cancel.title": "Annullare questo rilascio?",
   "export.delete.text": "Interrotta prima di iniziare. Elimina per riprovare.",
@@ -1768,6 +1769,7 @@
   "history.you": "Tu",
   "keys.loading": "Caricamento…",
   "keys.openConsole": "Apri la Console",
+  "keys.retry": "Riprova",
   "keys.superadminConsole": "La Console si apre senza questo passaggio.",
   "keysReplaced.devices": "Vedi i browser connessi",
   "keysReplaced.dismiss": "Ignora",
@@ -3108,7 +3110,7 @@
   "snapshots.list.started": "Avviato {when} da {who}; non sigillato",
   "snapshots.list.title": "Istantanee",
   "snapshots.list.unnamed": "Nome illeggibile",
-  "snapshots.list.unverified": "Alterato o danneggiato: non usarlo",
+  "snapshots.list.unverified": "Alterata o danneggiata: non usarla",
   "snapshots.new.consensus": "Applica consenso e correzioni",
   "snapshots.new.empty": "Ancora nulla da congelare.",
   "snapshots.new.leftOut": "{count, plural, one {# oggetto non verificato è stato escluso.} other {# oggetti non verificati sono stati esclusi.}}",
@@ -4679,8 +4681,5 @@
   "workspace.worklist.study": "Studio {number}",
   "workspace.worklist.to": "{field} a",
   "workspace.worklist.unreadable": "{count, plural, one {# record nascosto} other {# record nascosti}} (non verificati).",
-  "workspace.worklist.yes": "Sì",
-  "errors.workerFailed": "L'app non ha finito di caricarsi. Controlla la connessione.",
-  "keys.retry": "Riprova",
-  "projectSetup.draftChipText": "La bozza è conservata cifrata solo in questo browser: il server, gli altri amministratori e i tuoi altri dispositivi non la hanno finché non pubblichi. Esportala (il pulsante di scaricamento) per spostarla."
+  "workspace.worklist.yes": "Sì"
 }

@@ -1151,6 +1151,7 @@
   "errors.unexpected": "Something went wrong ({detail}).",
   "errors.verification": "Verification failed: data doesn't match the project's history.",
   "errors.verificationInvalid": "Verification expired or used. Verify again.",
+  "errors.workerFailed": "The app didn't finish loading. Check the connection.",
   "export.cancel.text": "Stops and deletes the parts so far.",
   "export.cancel.title": "Cancel this release?",
   "export.delete.text": "Interrupted before starting. Delete to retry.",
@@ -1768,6 +1769,7 @@
   "history.you": "You",
   "keys.loading": "Loading…",
   "keys.openConsole": "Open the Console",
+  "keys.retry": "Try again",
   "keys.superadminConsole": "The Console opens without this step.",
   "keysReplaced.devices": "See signed-in browsers",
   "keysReplaced.dismiss": "Dismiss",
@@ -4679,7 +4681,5 @@
   "workspace.worklist.study": "Study {number}",
   "workspace.worklist.to": "{field} to",
   "workspace.worklist.unreadable": "{count, plural, one {# record} other {# records}} hidden (unverified).",
-  "workspace.worklist.yes": "Yes",
-  "errors.workerFailed": "The app didn't finish loading. Check the connection.",
-  "keys.retry": "Try again"
+  "workspace.worklist.yes": "Yes"
 }
