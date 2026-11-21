@@ -1554,7 +1554,7 @@
   "guide.console.requests.digest": "Many requests? Get one email a day listing those that arrived since the last one, instead of one each.",
   "guide.console.requests.filter": "Show requests by status.",
   "guide.console.requests.notices": "Emails about new requests, for your account only. The count beside Requests shows those you have not seen.",
-  "guide.console.requests.table": "Requests for new projects. Open ones are shown first.",
+  "guide.console.requests.table": "Requests for new projects. Open ones are shown first. On a row, Enter opens the request; A, D and Q approve, decline or ask for details.",
   "guide.console.user.actions": "Suspend or reinstate the account, reset its identity, sign out all its sessions without suspending it, or make it a superadmin (or stop it being one). Reset an identity only for someone who lost every passkey and trusted device, after verifying who they are outside this app; nothing they could read is removed, and admins share each project key again.",
   "guide.console.user.facts": "The account's status, keys and sign-ins.",
   "guide.console.users.search": "Find accounts by email.",

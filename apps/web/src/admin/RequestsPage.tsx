@@ -30,7 +30,7 @@ import {
   setRequestDigest,
   setRequestNotices,
 } from "./data.ts";
-import { RequestActions } from "./RequestPage.tsx";
+import { RequestActions, rowActionKey } from "./RequestPage.tsx";
 import { RequestStatusBadge, requestStatusMessages, supportMessages } from "./requestStatus.tsx";
 
 const messages = defineMessages({
@@ -190,84 +190,87 @@ export function AdminRequestsPage() {
       )}
       {requests.data && (
         <Panel className="flex-1" bodyClassName="px-3 pb-2">
-          <Table
-            aria-label={intl.formatMessage(messages.tableLabel)}
-            data-guide="console-requests"
-            // Enter (or a click) on a row opens the request, where every action is a Tab stop.
-            onRowAction={(key) =>
-              void navigate({
-                to: "/admin/requests/$requestId",
-                params: { requestId: String(key) },
-              })
-            }
-          >
-            <TableHeader className={STICKY_HEADER}>
-              <Column isRowHeader>{intl.formatMessage(messages.project)}</Column>
-              <Column>{intl.formatMessage(messages.requester)}</Column>
-              <Column className="max-xl:hidden">{intl.formatMessage(messages.data)}</Column>
-              <Column className="text-end max-lg:hidden">
-                {intl.formatMessage(messages.annotators)}
-              </Column>
-              <Column className="max-md:hidden">{intl.formatMessage(messages.received)}</Column>
-              <Column className="sticky end-0 bg-surface">
-                <span className="sr-only">{intl.formatMessage(messages.actions)}</span>
-              </Column>
-            </TableHeader>
-            <TableBody items={rows} renderEmptyState={() => intl.formatMessage(messages.none)}>
-              {(request) => (
-                <Row id={request.id} data-guide="console-request-row">
-                  <Cell>
-                    <div className="flex max-w-96 min-w-44 flex-col items-start gap-0.5">
-                      <Link
-                        to="/admin/requests/$requestId"
-                        params={{ requestId: request.id }}
-                        className="line-clamp-2 rounded-control font-medium break-words underline-offset-2 outline-none hover:underline focus-visible:focus-ring"
-                        title={request.projectTitle}
-                      >
-                        {request.projectTitle}
-                      </Link>
-                      <span className="line-clamp-1 text-xs break-all text-fg-muted">
-                        {request.institution}
-                      </span>
-                      <RequestStatusBadge status={request.status} />
-                    </div>
-                  </Cell>
-                  <Cell>
-                    <div className="flex max-w-64 min-w-0 flex-col">
-                      <span className="truncate">{request.requesterName}</span>
-                      <span className="truncate text-xs text-fg-muted" title={request.email}>
-                        {request.email}
-                      </span>
-                    </div>
-                  </Cell>
-                  <Cell className="max-xl:hidden">
-                    <div className="flex max-w-64 flex-col">
-                      <span className="line-clamp-2 break-words">
-                        <RequestData request={request} />
-                      </span>
-                      <span className="text-xs text-fg-muted">
-                        {intl.formatMessage(messages.support)}
-                        {": "}
-                        {intl.formatMessage(supportMessages[request.support])}
-                      </span>
-                    </div>
-                  </Cell>
-                  <Cell className="text-end tabular-nums max-lg:hidden">
-                    {intl.formatNumber(request.annotators)}
-                  </Cell>
-                  <Cell className="whitespace-nowrap max-md:hidden">
-                    {intl.formatDate(request.createdAt, {
-                      dateStyle: "medium",
-                      timeStyle: "short",
-                    })}
-                  </Cell>
-                  <Cell className="sticky end-0 bg-surface text-end">
-                    {isOpen(request) && <RequestActions request={request} compact />}
-                  </Cell>
-                </Row>
-              )}
-            </TableBody>
-          </Table>
+          {/* Keys of the grid's rows, captured before its type-to-select (rowActionKey). */}
+          <div onKeyDownCapture={rowActionKey}>
+            <Table
+              aria-label={intl.formatMessage(messages.tableLabel)}
+              data-guide="console-requests"
+              // Enter (or a click) on a row opens the request, where every action is a Tab stop.
+              onRowAction={(key) =>
+                void navigate({
+                  to: "/admin/requests/$requestId",
+                  params: { requestId: String(key) },
+                })
+              }
+            >
+              <TableHeader className={STICKY_HEADER}>
+                <Column isRowHeader>{intl.formatMessage(messages.project)}</Column>
+                <Column>{intl.formatMessage(messages.requester)}</Column>
+                <Column className="max-xl:hidden">{intl.formatMessage(messages.data)}</Column>
+                <Column className="text-end max-lg:hidden">
+                  {intl.formatMessage(messages.annotators)}
+                </Column>
+                <Column className="max-md:hidden">{intl.formatMessage(messages.received)}</Column>
+                <Column className="sticky end-0 bg-surface">
+                  <span className="sr-only">{intl.formatMessage(messages.actions)}</span>
+                </Column>
+              </TableHeader>
+              <TableBody items={rows} renderEmptyState={() => intl.formatMessage(messages.none)}>
+                {(request) => (
+                  <Row id={request.id} data-guide="console-request-row">
+                    <Cell>
+                      <div className="flex max-w-96 min-w-44 flex-col items-start gap-0.5">
+                        <Link
+                          to="/admin/requests/$requestId"
+                          params={{ requestId: request.id }}
+                          className="line-clamp-2 rounded-control font-medium break-words underline-offset-2 outline-none hover:underline focus-visible:focus-ring"
+                          title={request.projectTitle}
+                        >
+                          {request.projectTitle}
+                        </Link>
+                        <span className="line-clamp-1 text-xs break-all text-fg-muted">
+                          {request.institution}
+                        </span>
+                        <RequestStatusBadge status={request.status} />
+                      </div>
+                    </Cell>
+                    <Cell>
+                      <div className="flex max-w-64 min-w-0 flex-col">
+                        <span className="truncate">{request.requesterName}</span>
+                        <span className="truncate text-xs text-fg-muted" title={request.email}>
+                          {request.email}
+                        </span>
+                      </div>
+                    </Cell>
+                    <Cell className="max-xl:hidden">
+                      <div className="flex max-w-64 flex-col">
+                        <span className="line-clamp-2 break-words">
+                          <RequestData request={request} />
+                        </span>
+                        <span className="text-xs text-fg-muted">
+                          {intl.formatMessage(messages.support)}
+                          {": "}
+                          {intl.formatMessage(supportMessages[request.support])}
+                        </span>
+                      </div>
+                    </Cell>
+                    <Cell className="text-end tabular-nums max-lg:hidden">
+                      {intl.formatNumber(request.annotators)}
+                    </Cell>
+                    <Cell className="whitespace-nowrap max-md:hidden">
+                      {intl.formatDate(request.createdAt, {
+                        dateStyle: "medium",
+                        timeStyle: "short",
+                      })}
+                    </Cell>
+                    <Cell className="sticky end-0 bg-surface text-end">
+                      {isOpen(request) && <RequestActions request={request} compact />}
+                    </Cell>
+                  </Row>
+                )}
+              </TableBody>
+            </Table>
+          </div>
         </Panel>
       )}
     </ConsolePage>

@@ -1554,7 +1554,7 @@
   "guide.console.requests.digest": "Molte richieste? Ricevi un’email al giorno con quelle arrivate dall’ultima, invece di una per ciascuna.",
   "guide.console.requests.filter": "Mostra le richieste per stato.",
   "guide.console.requests.notices": "Email sulle nuove richieste, solo per il tuo account. Il numero accanto a Richieste indica quelle che non hai visto.",
-  "guide.console.requests.table": "Richieste di nuovi progetti. Quelle aperte sono mostrate per prime.",
+  "guide.console.requests.table": "Richieste di nuovi progetti. Quelle aperte sono mostrate per prime. Su una riga, Invio apre la richiesta; A, D e Q approvano, rifiutano o chiedono dettagli.",
   "guide.console.user.actions": "Sospendi o riattiva l’account, reimpostane l’identità, chiudi tutte le sue sessioni senza sospenderlo, o rendilo superamministratore (o togligli il ruolo). Reimposta un’identità solo per chi ha perso ogni passkey e dispositivo fidato, dopo averne verificato l’identità fuori da questa app; nulla di ciò che poteva leggere viene rimosso, e gli amministratori condividono di nuovo ogni chiave del progetto.",
   "guide.console.user.facts": "Stato, chiavi e accessi dell’account.",
   "guide.console.users.search": "Trova account per email.",

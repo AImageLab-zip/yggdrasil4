@@ -652,7 +652,8 @@ const pageTours = defineMessages({
   },
   "guide.console.requests.table": {
     id: "guide.console.requests.table",
-    defaultMessage: "Requests for new projects. Open ones are shown first.",
+    defaultMessage:
+      "Requests for new projects. Open ones are shown first. On a row, Enter opens the request; A, D and Q approve, decline or ask for details.",
   },
   "guide.console.requests.filter": {
     id: "guide.console.requests.filter",

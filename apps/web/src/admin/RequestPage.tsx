@@ -7,7 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { Button, NumberField, TextArea, TextField } from "@yggdrasil/ui";
 import { Check, MessageSquare, Plus, X } from "lucide-react";
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type KeyboardEvent, type ReactNode, useRef, useState } from "react";
 import { Form } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../api/client.ts";
@@ -450,7 +450,20 @@ export function RequestActions({
   compact?: boolean;
 }) {
   const [open, setOpen] = useState<"approve" | "ask" | "decline" | null>(null);
-  const close = () => setOpen(null);
+  const actions = useRef<HTMLDivElement>(null);
+  const close = () => {
+    const pressed = open;
+    setOpen(null);
+    // In a table row the grid would move focus to the cell's first button; put it back on the
+    // one pressed, once the dialog has given focus back.
+    if (compact && pressed) {
+      setTimeout(() =>
+        actions.current
+          ?.querySelector<HTMLElement>(`[data-guide="console-row-${pressed}"]`)
+          ?.focus(),
+      );
+    }
+  };
   const intl = useIntl();
   // In a table row the buttons name the request in their accessible name (not an sr-only span,
   // which a long title would let widen the page).
@@ -458,6 +471,7 @@ export function RequestActions({
     compact ? intl.formatMessage(actionNamed, { action, title: request.projectTitle }) : undefined;
   return (
     <div
+      ref={actions}
       className={compact ? "flex justify-end gap-1" : "flex flex-wrap gap-2"}
       data-guide={compact ? "console-request-row-actions" : "console-request-actions"}
     >
@@ -467,6 +481,7 @@ export function RequestActions({
             variant="ghost"
             onPress={() => setOpen("ask")}
             aria-label={named(intl.formatMessage(messages.askShort))}
+            aria-keyshortcuts="Q"
             data-guide="console-row-ask"
           >
             <MessageSquare aria-hidden />
@@ -476,6 +491,7 @@ export function RequestActions({
             variant="ghost"
             onPress={() => setOpen("decline")}
             aria-label={named(intl.formatMessage(messages.decline))}
+            aria-keyshortcuts="D"
             data-guide="console-row-decline"
           >
             <X aria-hidden />
@@ -485,6 +501,7 @@ export function RequestActions({
             variant="primary"
             onPress={() => setOpen("approve")}
             aria-label={named(intl.formatMessage(messages.approve))}
+            aria-keyshortcuts="A"
             data-guide="console-row-approve"
           >
             <Check aria-hidden />
@@ -513,6 +530,25 @@ export function RequestActions({
       )}
     </div>
   );
+}
+
+const ROW_KEYS: Readonly<Record<string, string>> = { a: "approve", d: "decline", q: "ask" };
+
+/**
+ * A, D and Q on a focused request row press its Approve, Decline and Ask (the row's own buttons
+ * are many arrow presses away in the grid). For a wrapper's `onKeyDownCapture`: the grid's
+ * type-to-select would take the letters otherwise.
+ */
+export function rowActionKey(event: KeyboardEvent<HTMLElement>): void {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const action = ROW_KEYS[event.key.toLowerCase()];
+  const target = event.target as HTMLElement;
+  if (!action || target.getAttribute("role") !== "row") return;
+  const button = target.querySelector<HTMLElement>(`[data-guide="console-row-${action}"]`);
+  if (!button) return;
+  event.preventDefault();
+  event.stopPropagation();
+  button.click();
 }
 
 /** "New project": a project for a first admin the superadmin names, without a request. */
