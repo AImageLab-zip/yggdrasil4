@@ -173,6 +173,6 @@ test("with the keys locked, the Passkeys page says a new passkey will not unlock
   await passkey.getByRole("button", { name: "Open my data with it" }).click();
   await expect(page.getByText("This passkey now opens your data.")).toBeVisible();
   await expect(passkey).toContainText("Signs in and opens data");
-  await accountMenu(page, email, "Security");
+  await accountMenu(page, email, "Devices");
   await expect(passkeySlots(page)).toHaveCount(1);
 });
