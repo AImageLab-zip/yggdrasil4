@@ -1,10 +1,13 @@
 import { readFileSync } from "node:fs";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { parse, stringify } from "yaml";
+import { STEPS } from "../src/wizard/steps.ts";
 import { expectNoViolations } from "./axe.ts";
 import { FreshProject } from "./fresh.ts";
 import {
   downloadSettings,
+  expectNoNestedScroll,
+  expectNoSidewaysScroll,
   setUpKeys,
   signInWithOtp,
   uniqueEmail,
@@ -127,6 +130,23 @@ test("a shell becomes an active project with a signed first manifest", async ({ 
   await expect(memberRow(page, email)).toContainText("Has access");
   await expect(page.locator('[data-guide="wizard-active"]')).toBeVisible();
   await expect(page.locator('[data-guide="project-status"]')).toHaveText("Active");
+
+  // Every step fits the window: nothing scrolls sideways, and no scroller sits in another.
+  for (const [width, height] of [
+    [1280, 800],
+    [1440, 900],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    for (const step of STEPS) {
+      await page.locator(`[data-guide="wizard-step-${step}"]`).click();
+      await expect(
+        page.locator(`section[aria-labelledby="wizard-step-title"][data-guide="wizard-${step}"]`),
+      ).toBeVisible();
+      await expectNoSidewaysScroll(page);
+      await expectNoNestedScroll(page);
+    }
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
 
   // Review and publish: the draft's exact bytes become version 1.
   await goToStep(page, "review", "Review and publish");

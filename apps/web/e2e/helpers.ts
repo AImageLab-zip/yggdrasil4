@@ -651,3 +651,24 @@ export async function downloadSettings(
   if (asked) await plaintext.getByRole("button", { name: "Export in plaintext" }).click();
   return readFileSync(await (await download).path(), "utf8");
 }
+
+/** No element that scrolls vertically now sits inside another that does (the document included). */
+export async function expectNoNestedScroll(page: Page): Promise<void> {
+  const nested = await page.evaluate(() => {
+    const scrolls = (node: HTMLElement) => {
+      const { overflowY } = getComputedStyle(node);
+      return (
+        (overflowY === "auto" || overflowY === "scroll") &&
+        node.scrollHeight > node.clientHeight + 1
+      );
+    };
+    const tall = [...document.querySelectorAll<HTMLElement>("body *")].filter(scrolls);
+    const documentScrolls = document.documentElement.scrollHeight > innerHeight;
+    return tall
+      .filter(
+        (node) => documentScrolls || tall.some((other) => other !== node && other.contains(node)),
+      )
+      .map((node) => node.dataset.guide ?? (node.id || node.tagName));
+  });
+  expect(nested).toEqual([]);
+}

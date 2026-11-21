@@ -2722,7 +2722,6 @@
   "processors.unverifiedName": "Processore {entry} (non verificato)",
   "processorsPage.connections": "Connessioni",
   "processorsPage.failed": "{count, plural, one {# non riuscito} other {# non riusciti}} in 7 giorni",
-  "processorsPage.help": "Programmi che leggono i dati e scrivono proposte, con le loro elaborazioni.",
   "processorsPage.jobs": "Elaborazioni",
   "processorsPage.loading": "Caricamento del progetto…",
   "processorsPage.pipeline": "Flusso",

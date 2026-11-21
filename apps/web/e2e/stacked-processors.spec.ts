@@ -198,7 +198,13 @@ test("stacked processors: a confirmed segmentation starts the classifier that re
       await page.setViewportSize({ width, height });
       await expect(inspector.locator("h3")).toHaveText("Segmentation burden");
       await expectNoSidewaysScroll(page);
-      await expect.poll(() => verticalScrollers(page)).toEqual([]);
+      await expect
+        .poll(() => verticalScrollers(page), {
+          message: await inspector.evaluate(
+            (node) => `inspector ${node.scrollHeight}/${node.clientHeight}, window ${innerHeight}`,
+          ),
+        })
+        .toEqual([]);
     }
     await page.setViewportSize({ width: 1280, height: 720 });
   });

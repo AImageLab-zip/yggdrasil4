@@ -26,10 +26,6 @@ const route = getRouteApi("/app/keys/projects/$projectId/processors");
 const messages = defineMessages({
   loading: { id: "processorsPage.loading", defaultMessage: "Loading the project…" },
   title: { id: "processorsPage.title", defaultMessage: "Processors" },
-  help: {
-    id: "processorsPage.help",
-    defaultMessage: "Programs that read the data and write proposals, and their jobs.",
-  },
   views: { id: "processorsPage.views", defaultMessage: "Processor views" },
   pipeline: { id: "processorsPage.pipeline", defaultMessage: "Pipeline" },
   jobs: { id: "processorsPage.jobs", defaultMessage: "Jobs" },
@@ -96,7 +92,6 @@ function Page({ projectId }: { projectId: string }) {
         title={<FormattedMessage {...messages.title} />}
         // Processors that decrypt everything stay named here, where they are granted (spec §8).
         status={<FullAccessBadges project={project.data} />}
-        subtitle={<FormattedMessage {...messages.help} />}
       />
       <Tabs
         // The pipeline fills the window (`frame:`): its canvas and card panel, no page scroll.

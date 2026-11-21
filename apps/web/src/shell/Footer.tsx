@@ -37,7 +37,7 @@ function FooterLink({
         href={href}
         target="_blank"
         rel="noreferrer"
-        className="rounded-control underline-offset-2 outline-none hover:text-fg hover:underline focus-visible:focus-ring"
+        className="inline-flex min-h-6 items-center rounded-control underline-offset-2 outline-none hover:text-fg hover:underline focus-visible:focus-ring"
         data-guide={guide}
       >
         {children}

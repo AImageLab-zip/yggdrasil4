@@ -185,8 +185,8 @@ const STATE_TONES: Record<ProcessorState, BadgeTone> = {
 };
 
 /**
- * A part of the panel that folds, so the panel fits beside the canvas without scrolling: what
- * starts the card and what it connects to are open, the rest (`closed`) opens on demand.
+ * A part of the panel that folds, so the panel fits beside the canvas without scrolling: one part
+ * is open at a time (the details' shared `name`), what the card reads and writes at first.
  */
 function Section({
   title,
@@ -202,7 +202,12 @@ function Section({
   closed?: boolean;
 }) {
   return (
-    <details open={!closed} className="group border-t border-line pt-3" data-guide={guide}>
+    <details
+      name="pipeline-inspector"
+      open={!closed}
+      className="group border-t border-line pt-2"
+      data-guide={guide}
+    >
       <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-control outline-none select-none focus-visible:focus-ring [&::-webkit-details-marker]:hidden">
         <ChevronRight
           aria-hidden
@@ -288,15 +293,15 @@ export function PipelineInspector(props: PipelineInspectorProps) {
   const text = cardText(intl, naming, node);
   return (
     <aside
-      className="flex min-w-0 flex-col gap-3 self-start rounded-panel border border-line bg-surface p-4 frame:max-h-full frame:overflow-y-auto"
+      className="flex min-w-0 flex-col gap-2.5 self-start rounded-panel border border-line bg-surface p-3 frame:max-h-full frame:overflow-y-auto"
       aria-labelledby="pipeline-inspector-title"
       data-guide="pipeline-inspector"
     >
-      <header className="flex flex-col gap-1">
+      <header className="flex flex-col gap-0.5">
         <span className="text-xs font-semibold tracking-wide text-fg-muted uppercase">
           {text.kind}
         </span>
-        <h3 id="pipeline-inspector-title" className="text-lg leading-6 font-semibold break-words">
+        <h3 id="pipeline-inspector-title" className="text-base leading-6 font-semibold break-words">
           {text.name}
         </h3>
       </header>
@@ -521,7 +526,7 @@ function ProcessorDetails(
         ) : null,
       )}
 
-      <Section title={messages.runs} guide="pipeline-inspector-trigger">
+      <Section title={messages.runs} guide="pipeline-inspector-trigger" closed>
         <p className="text-sm">{runsText}</p>
         {node.trigger === "manual" && (
           <p className="text-sm text-fg-muted">{intl.formatMessage(messages.runOne)}</p>
@@ -705,7 +710,7 @@ function RecentJobs({
     <Section
       title={messages.recentJobs}
       guide="pipeline-inspector-jobs"
-      closed={failed === 0}
+      closed
       aside={
         items.length > 0 && (
           <Button
