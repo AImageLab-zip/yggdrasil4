@@ -75,6 +75,7 @@ import { type LabelmapIo, labelmapSelector, useWorkspaceLabelmaps } from "../ann
 import { LeaveHooks } from "../annotate/leave.ts";
 import { useAutosaveLifecycle } from "../annotate/lifecycle.ts";
 import { NextItemButton } from "../annotate/NextItemButton.tsx";
+import { OverlaysControl } from "../annotate/Overlays.tsx";
 import { useWorkspacePhases } from "../annotate/phases.ts";
 import { annotationFrameRate, PlayerPosition, timeAxisServices } from "../annotate/player.ts";
 import {
@@ -1481,13 +1482,26 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   useEffect(() => {
     if (armedKey) logProcess({ type: "tool", ...(armedRef.current ?? { tool: "none" }) });
   }, [armedKey]);
-  const labelmapLayer =
-    assist.shownLabelmaps.length > 0
-      ? { ...labelmaps.layer, labelmaps: [...labelmaps.layer.labelmaps, ...assist.shownLabelmaps] }
+  // The toolbar's Overlays switch: every mask and shape drawn over the image, or none.
+  const [overlaysShown, setOverlaysShown] = useState(true);
+  const shownMasks = [...labelmaps.layer.labelmaps, ...assist.shownLabelmaps];
+  const shownShapes = assist.shownShape
+    ? [...shapes.layer.shapes, assist.shownShape]
+    : shapes.layer.shapes;
+  // Shown while the open series has something to overlay (layers hold the open series' shapes).
+  const seriesOverlays =
+    series !== undefined &&
+    (shownMasks.some(({ seriesId }) => seriesId === series.id) || shownShapes.length > 0);
+  const labelmapLayer = !overlaysShown
+    ? { ...labelmaps.layer, labelmaps: [] }
+    : assist.shownLabelmaps.length > 0
+      ? { ...labelmaps.layer, labelmaps: shownMasks }
       : labelmaps.layer;
-  const shapeLayer = assist.shownShape
-    ? { ...shapes.layer, shapes: [...shapes.layer.shapes, assist.shownShape] }
-    : shapes.layer;
+  const shapeLayer = !overlaysShown
+    ? { ...shapes.layer, shapes: [] }
+    : assist.shownShape
+      ? { ...shapes.layer, shapes: shownShapes }
+      : shapes.layer;
   // Recordings: the signal tasks' marks in the waveform viewer, its cursor for the panel.
   const signals = useWorkspaceSignals({
     session,
@@ -1979,6 +1993,15 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                           },
                         })}
                     >
+                      {seriesOverlays && (
+                        <OverlaysControl
+                          shown={overlaysShown}
+                          onShown={setOverlaysShown}
+                          opacity={labelmaps.opacity}
+                          onOpacity={labelmaps.setOpacity}
+                          masks={shownMasks.length > 0}
+                        />
+                      )}
                       <ViewerArea
                         projectId={project.id}
                         canUpload={
