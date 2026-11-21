@@ -7,6 +7,7 @@ import {
   accountMenu,
   addVirtualAuthenticator,
   createUser,
+  fillDate,
   letters,
   NOTICE_SUBJECT,
   readMail,
@@ -231,7 +232,7 @@ test("a project's end and a terms change are announced to admins by email", asyn
   await page.getByRole("button", { name: "Announce the end" }).click();
   const dialog = page.getByRole("dialog", { name: "Announce end" });
   const ends = new Date(Date.now() + 60 * 86_400_000).toISOString().slice(0, 10);
-  await dialog.getByLabel("The project ends on").fill(ends);
+  await fillDate(dialog.getByRole("group", { name: "The project ends on" }), ends);
   await expectNoViolations(page);
   await dialog.getByRole("button", { name: "Email the admins" }).click();
   await expect(page.getByText("1 admin will get the notice.")).toBeVisible();
@@ -476,7 +477,7 @@ test("a scheduled maintenance window shows every user a banner until it is cance
   const at = new Date(Date.now() + 23 * 3_600_000);
   const pad = (n: number) => String(n).padStart(2, "0");
   const local = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:00`;
-  await form.getByLabel("Start").fill(local);
+  await fillDate(form.locator('[data-guide="console-maintenance-start"]'), local);
   await form.getByLabel("Reason").fill("E2E rehearsal");
   await form.getByLabel("Note for users").fill("Uploads pause.");
   await form.getByRole("button", { name: "Schedule", exact: true }).click();

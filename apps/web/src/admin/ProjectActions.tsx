@@ -4,7 +4,7 @@
  */
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Button, Dialog, Modal, NumberField, TextField } from "@yggdrasil/ui";
+import { Button, DateField, Dialog, Modal, NumberField, TextField } from "@yggdrasil/ui";
 import { Archive, Ban, CalendarClock, Gauge, Lock, Play, Trash2, Unlock } from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { Form } from "react-aria-components";
@@ -470,8 +470,7 @@ function EndNoticeDialog({ project, close }: { project: AdminProject; close: () 
         <p className="text-sm text-fg-muted">
           <FormattedMessage {...endMessages.text} />
         </p>
-        <TextField
-          type="date"
+        <DateField
           label={intl.formatMessage(endMessages.date)}
           value={day}
           onChange={setDay}

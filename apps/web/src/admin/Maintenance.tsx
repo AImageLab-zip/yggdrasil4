@@ -5,6 +5,7 @@ import {
   Button,
   Cell,
   Column,
+  DateField,
   NumberField,
   Row,
   Table,
@@ -341,8 +342,8 @@ function WhenFields({
   const intl = useIntl();
   return (
     <>
-      <TextField
-        type="datetime-local"
+      <DateField
+        granularity="minute"
         label={intl.formatMessage(messages.start)}
         value={start}
         onChange={onStart}

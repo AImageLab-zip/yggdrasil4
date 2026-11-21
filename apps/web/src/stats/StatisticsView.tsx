@@ -16,6 +16,7 @@ import {
   Cell,
   Column,
   cn,
+  DateField,
   EmptyState,
   ProgressBar,
   Row,
@@ -28,7 +29,6 @@ import {
   TableHeader,
   TabPanel,
   Tabs,
-  TextField,
 } from "@yggdrasil/ui";
 import { BarChart3 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -933,15 +933,13 @@ export function StatisticsView({ project, manifest, userId, tab, onTab }: ViewPr
             )),
           ]}
         </Select>
-        <TextField
-          type="date"
+        <DateField
           className="w-36"
           label={intl.formatMessage(messages.from)}
           value={from}
           onChange={setFrom}
         />
-        <TextField
-          type="date"
+        <DateField
           className="w-36"
           label={intl.formatMessage(messages.to)}
           value={to}

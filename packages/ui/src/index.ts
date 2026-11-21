@@ -12,6 +12,7 @@ export { Checkbox, type CheckboxProps } from "./components/Checkbox.tsx";
 export { CheckboxGroup, type CheckboxGroupProps } from "./components/CheckboxGroup.tsx";
 export { ColorPicker, type ColorPickerProps } from "./components/ColorPicker.tsx";
 export { ComboBox, type ComboBoxProps } from "./components/ComboBox.tsx";
+export { DateField, type DateFieldProps } from "./components/DateField.tsx";
 export {
   Dialog,
   type DialogProps,

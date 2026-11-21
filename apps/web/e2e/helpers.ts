@@ -556,3 +556,30 @@ export async function chooseExportSelection(page: Page): Promise<void> {
   await page.getByRole("option", { name: "A selection", exact: true }).click();
   await expect(scope.getByRole("button")).toContainText("A selection");
 }
+
+/**
+ * Types `value` (`2026-11-21`, or `2026-11-21T18:30`) into a design-system DateField (`field`: its
+ * root or its group), segment by segment, whatever order the interface language shows them in.
+ */
+export async function fillDate(field: Locator, value: string): Promise<void> {
+  const match = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?$/.exec(value);
+  if (!match) throw new Error(`not a date: ${value}`);
+  const [, year, month, day, hour, minute] = match;
+  // Year and month first, so the day is never clamped to a shorter month.
+  for (const [type, digits] of [
+    ["year", year],
+    ["month", month],
+    ["day", day],
+    ["hour", hour],
+    ["minute", minute],
+  ] as const) {
+    if (digits === undefined) continue;
+    const segment = field.locator(`[data-type="${type}"]`);
+    await segment.focus();
+    await segment.pressSequentially(digits);
+  }
+  await expect(field.locator('[data-type="year"]')).toHaveAttribute(
+    "aria-valuenow",
+    String(Number(year)),
+  );
+}

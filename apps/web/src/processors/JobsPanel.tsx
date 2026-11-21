@@ -9,11 +9,11 @@ import {
   Badge,
   type BadgeTone,
   Button,
+  DateField,
   EmptyState,
   ProgressBar,
   Select,
   SelectItem,
-  TextField,
 } from "@yggdrasil/ui";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import {
@@ -530,15 +530,13 @@ export function JobsPanel({ project, userId }: { project: Project; userId: strin
             )),
           ]}
         </Select>
-        <TextField
-          type="date"
+        <DateField
           label={intl.formatMessage(messages.filterFrom)}
           value={from}
           onChange={setFrom}
           data-guide="jobs-filter-from"
         />
-        <TextField
-          type="date"
+        <DateField
           label={intl.formatMessage(messages.filterTo)}
           value={to}
           onChange={setTo}

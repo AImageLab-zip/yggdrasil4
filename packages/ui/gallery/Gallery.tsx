@@ -11,6 +11,7 @@ import {
   ColorPicker,
   Column,
   ComboBox,
+  DateField,
   Dialog,
   DialogTrigger,
   DropZone,
@@ -301,6 +302,10 @@ function Showcase() {
           className="w-48"
         />
         <TextArea label="Findings" placeholder="Describe the lesion" className="w-72" />
+      </Section>
+
+      <Section title="DateField">
+        <GalleryDates />
       </Section>
 
       <Section title="Select">
@@ -598,6 +603,25 @@ export function Gallery() {
       </div>
       <ToastRegion queue={toasts} />
     </main>
+  );
+}
+
+/** A day and a start time, in the browser's language. */
+function GalleryDates() {
+  const [day, setDay] = useState("2026-11-21");
+  const [start, setStart] = useState("2026-11-21T18:30");
+  return (
+    <>
+      <DateField label="From" value={day} onChange={setDay} className="w-40" />
+      <DateField
+        label="Start"
+        granularity="minute"
+        value={start}
+        onChange={setStart}
+        isRequired
+        className="w-48"
+      />
+    </>
   );
 }
 

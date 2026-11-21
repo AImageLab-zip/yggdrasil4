@@ -4,7 +4,7 @@
  * when the law requires it). The summary is instance text, never patient data.
  */
 import { useMutation } from "@tanstack/react-query";
-import { Button, Checkbox, TextArea, TextField } from "@yggdrasil/ui";
+import { Button, Checkbox, DateField, TextArea } from "@yggdrasil/ui";
 import { ScrollText } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { Form } from "react-aria-components";
@@ -71,8 +71,7 @@ export function TermsNotice() {
             <p className="text-sm text-fg-muted">
               <FormattedMessage {...messages.text} />
             </p>
-            <TextField
-              type="date"
+            <DateField
               label={intl.formatMessage(messages.date)}
               value={day}
               onChange={setDay}
