@@ -4679,5 +4679,7 @@
   "workspace.worklist.study": "Studio {number}",
   "workspace.worklist.to": "{field} a",
   "workspace.worklist.unreadable": "{count, plural, one {# record nascosto} other {# record nascosti}} (non verificati).",
-  "workspace.worklist.yes": "Sì"
+  "workspace.worklist.yes": "Sì",
+  "errors.workerFailed": "L'app non ha finito di caricarsi. Controlla la connessione.",
+  "keys.retry": "Riprova"
 }

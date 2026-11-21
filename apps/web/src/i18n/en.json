@@ -4679,5 +4679,7 @@
   "workspace.worklist.study": "Study {number}",
   "workspace.worklist.to": "{field} to",
   "workspace.worklist.unreadable": "{count, plural, one {# record} other {# records}} hidden (unverified).",
-  "workspace.worklist.yes": "Yes"
+  "workspace.worklist.yes": "Yes",
+  "errors.workerFailed": "The app didn't finish loading. Check the connection.",
+  "keys.retry": "Try again"
 }
