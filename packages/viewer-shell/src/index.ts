@@ -18,6 +18,7 @@ export {
 } from "./context.ts";
 export {
   assignSeries,
+  type HangingPlace,
   type HangingSeries,
   HangingView,
   type HangingViewProps,

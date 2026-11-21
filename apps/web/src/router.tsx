@@ -33,6 +33,7 @@ import type { TitleKey } from "./shell/titles.ts";
 import { parseStatsSearch } from "./stats/tabs.ts";
 import { isStep, type StepId } from "./wizard/steps.ts";
 import { parseUrlFormFilters, type UrlFormFilters } from "./workspace/formFilters.ts";
+import { type CellView, parseCells, parseView } from "./workspace/viewAddress.ts";
 import { STATUS_FILTERS, type StatusFilter } from "./workspace/work.ts";
 
 /**
@@ -270,7 +271,9 @@ const archiveRoute = createRoute({
  * frame), the
  * worklist's status filter and site (`status`, `site`; never its search text, which names
  * pseudonyms), the view (`slice`, from 1, of the main view; the window `w` and level `l`; the
- * viewer `layout`) and, in annotation mode, the task page open (`task`).
+ * zoom `z` and pan `x`, `y`; the viewer `layout`), a study's hanging protocol (`protocol`) and its
+ * cells' views (`cells`, `workspace/viewAddress.ts`) and, in annotation mode, the task page open
+ * (`task`).
  */
 const workspaceRoute = createRoute({
   getParentRoute: () => keysRoute,
@@ -291,19 +294,17 @@ const workspaceRoute = createRoute({
     slice?: number;
     w?: number;
     l?: number;
+    z?: number;
+    x?: number;
+    y?: number;
     layout?: string;
+    protocol?: string;
+    cells?: (CellView | null)[];
     task?: string;
   } => {
     const volume = Number(search.volume);
     const frame = Number(search.frame);
-    const slice = Number(search.slice);
-    const [w, l] = [Number(search.w), Number(search.l)];
-    const windowed =
-      search.w !== undefined &&
-      search.l !== undefined &&
-      Number.isFinite(w) &&
-      Number.isFinite(l) &&
-      w > 0;
+    const cells = parseCells(search.cells);
     const form = parseUrlFormFilters(search.form);
     const repeat = parseRepeat(search.repeat);
     return {
@@ -318,10 +319,12 @@ const workspaceRoute = createRoute({
         status: search.status as StatusFilter,
       }),
       ...(typeof search.site === "string" && search.site !== "" && { site: search.site }),
-      ...(search.slice !== undefined && Number.isSafeInteger(slice) && slice >= 1 && { slice }),
-      ...(windowed && { w, l }),
+      ...parseView(search),
       ...(typeof search.layout === "string" &&
         /^[a-z0-9-]{1,32}$/.test(search.layout) && { layout: search.layout }),
+      ...(typeof search.protocol === "string" &&
+        /^[A-Za-z0-9._-]{1,64}$/.test(search.protocol) && { protocol: search.protocol }),
+      ...(cells && { cells }),
       ...(typeof search.task === "string" &&
         search.task !== "" &&
         search.task.length <= 200 && { task: search.task }),

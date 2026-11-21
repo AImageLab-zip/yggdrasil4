@@ -1,5 +1,9 @@
 # Changelog of `@yggdrasil/plugin-api`
 
+## 1.12.0 (21 November 2026)
+
+- **Zoom and pan in the view.** `ViewerView.zoom` (relative to the fitted image) and `pan` (the view's offset from its fitted centre, in world units along the screen's axes): the workspace keeps them in its address with the slice and window, for the single viewer and for each cell of a hanging protocol. Optional on both sides: viewers built against 1.11 ignore them, and hosts that give none open fitted.
+
 ## 1.11.0 (21 November 2026)
 
 - **The view in the address.** `ViewerProps.view` and `onView` (`ViewerView`: the main view's slice, from 1, and a grey-scale image's window): the workspace keeps them in its address, so a reload or a shared link opens on the same slice and window. Optional on both sides: viewers built against 1.10 ignore them.

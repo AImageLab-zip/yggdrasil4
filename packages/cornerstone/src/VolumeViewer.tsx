@@ -65,6 +65,7 @@ import {
 } from "react-aria-components";
 import { defineMessage, defineMessages, type IntlShape, useIntl } from "react-intl";
 import { AssistOverlay } from "./AssistOverlay.tsx";
+import { applyCamera, type ShownCamera, shownCamera } from "./camera.ts";
 import { followSize, renderingEngine, startCornerstone } from "./engine.ts";
 import {
   add,
@@ -258,6 +259,8 @@ interface Overlay {
   readonly voi?: { width: number; center: number };
   readonly scale?: { mm: number; pixels: number };
   readonly edges?: ReturnType<typeof edgeLabels>;
+  /** The zoom and pan, as the address keeps them. */
+  readonly camera?: ShownCamera;
 }
 
 type Status =
@@ -864,6 +867,7 @@ function VolumeViews({
               center: Math.round(window.windowCenter),
             },
             scale: scaleBar(mmPerPixel, (element?.clientWidth ?? 0) / 4),
+            camera: shownCamera(viewport),
             edges:
               camera.viewUp && camera.viewPlaneNormal
                 ? edgeLabels(camera.viewUp as Vec3, camera.viewPlaneNormal as Vec3)
@@ -920,6 +924,8 @@ function VolumeViews({
         await utilities.jumpToSlice(main.element, { imageIndex: opening.slice - 1 });
         if (closed) return;
       }
+      // The address' zoom and pan, on the first plane.
+      if (main && opening) applyCamera(main, opening);
       for (const viewport of viewports.values()) viewport.render();
       rendering?.render();
       for (const key of viewports.keys()) update(key);
@@ -1036,6 +1042,8 @@ function VolumeViews({
   const mainSlice = mainOverlay?.index;
   const mainWidth = mainOverlay?.voi?.width;
   const mainCenter = mainOverlay?.voi?.center;
+  const mainZoom = mainOverlay?.camera?.zoom;
+  const [mainPanX, mainPanY] = mainOverlay?.camera?.pan ?? [];
   useEffect(() => {
     if (!ready || mainSlice === undefined) return;
     // The window as the view has it, not as the overlay rounds it: the address opens on the
@@ -1047,8 +1055,14 @@ function VolumeViews({
       : mainWidth !== undefined && mainCenter !== undefined
         ? { width: mainWidth, center: mainCenter }
         : undefined;
-    reportView.current?.({ slice: mainSlice + 1, ...(window && { window }) });
-  }, [ready, mainSlice, mainWidth, mainCenter]);
+    reportView.current?.({
+      slice: mainSlice + 1,
+      ...(window && { window }),
+      ...(mainZoom !== undefined && { zoom: mainZoom }),
+      ...(mainPanX !== undefined &&
+        mainPanY !== undefined && { pan: [mainPanX, mainPanY] as const }),
+    });
+  }, [ready, mainSlice, mainWidth, mainCenter, mainZoom, mainPanX, mainPanY]);
   // The slab (a projection through a thickness) of the slice views, kept across layouts.
   // Views no slab ever touched keep Cornerstone's own rendering (a reset slab thickness is not
   // the default one: it samples a thicker slice).
