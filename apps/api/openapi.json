@@ -10349,6 +10349,23 @@
         "title": "PasskeyRegistration",
         "type": "object"
       },
+      "PasskeyRename": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The passkey's new label in the account's list.",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "PasskeyRename",
+        "type": "object"
+      },
       "PatientIn": {
         "additionalProperties": false,
         "properties": {
@@ -21798,6 +21815,68 @@
           }
         },
         "summary": "Delete Passkey",
+        "tags": [
+          "me"
+        ]
+      },
+      "patch": {
+        "description": "Rename one of the account's passkeys (its label only: nothing about keys changes).",
+        "operationId": "me_rename_passkey",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "passkey_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Passkey Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyRename"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyCredential"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Rename Passkey",
         "tags": [
           "me"
         ]

@@ -1650,7 +1650,11 @@ export interface paths {
         delete: operations["me_delete_passkey"];
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Rename Passkey
+         * @description Rename one of the account's passkeys (its label only: nothing about keys changes).
+         */
+        patch: operations["me_rename_passkey"];
         trace?: never;
     };
     "/v1/me/profile": {
@@ -9676,6 +9680,14 @@ export interface components {
              */
             name?: string | null;
         };
+        /** PasskeyRename */
+        PasskeyRename: {
+            /**
+             * Name
+             * @description The passkey's new label in the account's list.
+             */
+            name: string;
+        };
         /** PatientIn */
         PatientIn: {
             /** Completion */
@@ -16434,6 +16446,50 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    me_rename_passkey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                passkey_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyRename"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyCredential"];
+                };
             };
             /** @description Client error */
             "4XX": {

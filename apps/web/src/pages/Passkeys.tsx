@@ -78,6 +78,10 @@ const messages = defineMessages({
     defaultMessage:
       "This passkey can sign in but cannot open data (its authenticator lacks the feature).",
   },
+  rename: { id: "passkeys.rename", defaultMessage: "Rename" },
+  renameTitle: { id: "passkeys.renameTitle", defaultMessage: "Rename this passkey" },
+  renameLabel: { id: "passkeys.renameLabel", defaultMessage: "Name" },
+  renamed: { id: "passkeys.renamed", defaultMessage: "Passkey renamed" },
   delete: { id: "passkeys.delete", defaultMessage: "Delete" },
   deleteTitle: { id: "passkeys.deleteTitle", defaultMessage: "Delete this passkey?" },
   cancel: { id: "passkeys.cancel", defaultMessage: "Cancel" },
@@ -191,6 +195,20 @@ export function PasskeysPage() {
     },
     onSuccess: async () => {
       toasts.add({ title: intl.formatMessage(messages.deleted), tone: "ok" }, { timeout: 5000 });
+      await queryClient.invalidateQueries({ queryKey: passkeysQuery.queryKey });
+    },
+    onError: (error) => toasts.add({ title: errorMessage(intl, error), tone: "error" }),
+  });
+  const rename = useMutation({
+    mutationFn: async ({ passkey, name }: { passkey: PasskeyCredential; name: string }) =>
+      unwrap(
+        await api.PATCH("/v1/me/passkeys/{passkey_id}", {
+          params: { path: { passkey_id: passkey.id } },
+          body: { name },
+        }),
+      ),
+    onSuccess: async () => {
+      toasts.add({ title: intl.formatMessage(messages.renamed), tone: "ok" }, { timeout: 5000 });
       await queryClient.invalidateQueries({ queryKey: passkeysQuery.queryKey });
     },
     onError: (error) => toasts.add({ title: errorMessage(intl, error), tone: "error" }),
@@ -361,6 +379,13 @@ export function PasskeysPage() {
                       <FormattedMessage {...messages.addSlot} />
                     </Button>
                   )}
+                <RenamePasskey
+                  current={passkey.name ?? ""}
+                  pending={rename.isPending}
+                  onRename={(next, close) =>
+                    rename.mutate({ passkey, name: next }, { onSuccess: close })
+                  }
+                />
                 {!required && passkey.removable && (
                   <DialogTrigger>
                     <Button
@@ -411,7 +436,7 @@ export function PasskeysPage() {
             description={intl.formatMessage(messages.nameDescription)}
             value={name}
             onChange={setName}
-            maxLength={100}
+            maxLength={64}
             data-guide="passkey-name"
           />
           <p role="alert" className="text-xs text-error-fg empty:hidden">
@@ -431,5 +456,63 @@ export function PasskeysPage() {
         </Form>
       </Card>
     </div>
+  );
+}
+
+/** A passkey's name, changed in a small dialog: its label in this list, nothing else. */
+function RenamePasskey({
+  current,
+  pending,
+  onRename,
+}: {
+  current: string;
+  pending: boolean;
+  onRename: (name: string, close: () => void) => void;
+}) {
+  const intl = useIntl();
+  const [name, setName] = useState(current);
+  return (
+    <DialogTrigger onOpenChange={(open) => open && setName(current)}>
+      <Button variant="secondary" className="h-7 px-2 text-xs" data-guide="passkey-rename">
+        <FormattedMessage {...messages.rename} />
+      </Button>
+      <Modal>
+        <Dialog title={intl.formatMessage(messages.renameTitle)}>
+          {({ close }) => (
+            <Form
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (name.trim()) onRename(name.trim(), close);
+              }}
+              className="flex flex-col gap-4"
+            >
+              <TextField
+                label={intl.formatMessage(messages.renameLabel)}
+                value={name}
+                onChange={setName}
+                maxLength={64}
+                isRequired
+                autoFocus
+                data-guide="passkey-rename-name"
+              />
+              <div className="flex justify-end gap-2">
+                <Button onPress={close}>
+                  <FormattedMessage {...messages.cancel} />
+                </Button>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  isPending={pending}
+                  isDisabled={!name.trim()}
+                  data-guide="passkey-rename-confirm"
+                >
+                  <FormattedMessage {...messages.rename} />
+                </Button>
+              </div>
+            </Form>
+          )}
+        </Dialog>
+      </Modal>
+    </DialogTrigger>
   );
 }
