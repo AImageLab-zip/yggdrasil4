@@ -14517,6 +14517,20 @@
           "kind": {
             "$ref": "#/components/schemas/SlotKind"
           },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Plaintext name of the browser and system a `device` slot was made on, for the person to\ntell their devices apart. Display only: not part of the signed change (\u00a711.5), so the server\ncould alter it; the client never relies on it for anything else.",
+            "title": "Label"
+          },
           "wrapped": {
             "contentEncoding": "base64",
             "title": "Wrapped",
@@ -16503,6 +16517,20 @@
           },
           "kind": {
             "$ref": "#/components/schemas/SlotKind"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Plaintext name of the browser and system a `device` slot was made on, for the person to\ntell their devices apart. Display only: not part of the signed change (\u00a711.5), so the server\ncould alter it; the client never relies on it for anything else.",
+            "title": "Label"
           },
           "wrapped": {
             "contentEncoding": "base64",

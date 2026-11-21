@@ -101,7 +101,8 @@ async def test_bundle_round_trips(sign_in: SignIn) -> None:
         k: sent[k] for k in ("x25519", "ed25519", "bundle")
     }
     assert sorted(fetched["slots"], key=lambda s: s["id"]) == sorted(
-        [{"credentialId": None, **slot} for slot in sent["slots"]], key=lambda s: s["id"]
+        [{"credentialId": None, "label": None, **slot} for slot in sent["slots"]],
+        key=lambda s: s["id"],
     )
     me = (await http.get("/v1/me")).json()
     assert me["hasKeys"] is True
@@ -131,6 +132,29 @@ async def test_slots_change_but_the_identity_does_not(sign_in: SignIn) -> None:
     assert other.status_code == 409
     assert problem_type(other) == "identity-exists"
     assert (await http.get("/v1/me/keys")).json()["x25519"] == first["x25519"]
+
+
+async def test_device_slots_keep_a_plaintext_label(sign_in: SignIn) -> None:
+    http, body = await sign_in()
+    user_id = body["user"]["id"]
+    identity = Identity()
+    first = identity_keys(identity)
+    first["slots"][0]["label"] = "Chrome · Linux"
+    assert (await http.put("/v1/me/keys", json=first)).status_code == 200
+    current = (await http.get("/v1/me/keys")).json()
+    labels = {slot["id"]: slot["label"] for slot in current["slots"]}
+    assert labels[first["slots"][0]["id"]] == "Chrome · Linux"
+    assert labels[first["slots"][1]["id"]] is None
+
+    # The label is not signed: renaming a slot is a change the identity signs like any other,
+    # over the same bytes.
+    renamed = {**first, "slots": [{**first["slots"][0], "label": "Firefox · macOS"}]}
+    changed = await http.put("/v1/me/keys", json=signed_change(identity, user_id, current, renamed))
+    assert changed.status_code == 200, changed.text
+    slots = (await http.get("/v1/me/keys")).json()["slots"]
+    assert [slot["label"] for slot in slots] == ["Firefox · macOS"]
+    too_long = {**renamed, "slots": [{**renamed["slots"][0], "label": "x" * 65}]}
+    assert (await http.put("/v1/me/keys", json=too_long)).status_code == 422
 
 
 async def test_concurrent_slot_changes_do_not_overwrite_each_other(sign_in: SignIn) -> None:
