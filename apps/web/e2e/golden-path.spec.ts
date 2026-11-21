@@ -214,7 +214,7 @@ test("golden path: request, approve, set up, invite, upload, annotate, process",
       .getByText("CT", { exact: true })
       .click();
     await requester.getByRole("textbox", { name: "Estimated data volume" }).fill("5 patients");
-    await requester.getByRole("textbox", { name: "Number of annotators" }).fill("2");
+    await requester.getByRole("textbox", { name: "Number of readers" }).fill("2");
     await requester.locator('[data-guide="request-ethics"]').getByText("Under review").click();
     await requester.getByRole("textbox", { name: "Expected duration" }).fill("6 months");
     await requester
@@ -277,10 +277,10 @@ test("golden path: request, approve, set up, invite, upload, annotate, process",
   });
 
   await test.step("invites a second admin, who joins; the project becomes active", async () => {
-    await goToStep(requester, "members", "Members");
+    await goToStep(requester, "members", "People");
     const email = uniqueEmail("golden-admin");
     await requester.getByRole("button", { name: "Invite", exact: true }).click();
-    const dialog = requester.getByRole("dialog", { name: "Invite a member" });
+    const dialog = requester.getByRole("dialog", { name: "Invite people" });
     await dialog.getByRole("textbox", { name: "Email" }).fill(email);
     await dialog.getByRole("button", { name: /Role$/ }).click();
     await requester.getByRole("option", { name: "Admin" }).click();

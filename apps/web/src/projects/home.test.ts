@@ -58,7 +58,6 @@ describe("the project's home", () => {
       "upload",
       "statistics",
       "members",
-      "keyChanges",
       "processors",
       "export",
       "snapshots",
@@ -68,10 +67,9 @@ describe("the project's home", () => {
     expect(primaryAction(project({}, ADMIN))).toBe("workspace");
   });
 
-  test("an annotator sees statistics, key changes and processors; no admin pages", () => {
+  test("an annotator sees statistics and processors; no admin pages, no history", () => {
     expect(projectPages(project({}, ["data.read", "annotations.write"]))).toEqual([
       "statistics",
-      "keyChanges",
       "processors",
     ]);
   });
@@ -85,15 +83,13 @@ describe("the project's home", () => {
     expect(projectPages(project({ status: "archived" }, ADMIN))).toContain("manifest");
   });
 
-  test("before setup, admins set the project up and others only read key changes", () => {
+  test("before setup, admins set the project up and others have no pages yet", () => {
     expect(primaryAction(project({ status: "shell", manifestVersion: null }, ADMIN))).toBe("setup");
     expect(primaryAction(project({ status: "keyed", manifestVersion: null }, []))).toBeNull();
     expect(projectPages(project({ status: "shell", manifestVersion: null, epoch: 0 }, []))).toEqual(
       [],
     );
-    expect(projectPages(project({ status: "keyed", manifestVersion: null }, []))).toEqual([
-      "keyChanges",
-    ]);
+    expect(projectPages(project({ status: "keyed", manifestVersion: null }, []))).toEqual([]);
     expect(projectPages(project({ membership: null }))).toEqual(["statistics", "processors"]);
   });
 
@@ -106,7 +102,7 @@ describe("the project's home", () => {
     // Nothing to open in the workspace before the first version.
     expect(primaryAction(project(unpublished, ["data.read"]))).toBeNull();
     expect(hasData(project(unpublished))).toBe(false);
-    expect(projectPages(project(unpublished, ADMIN))).toEqual(["members", "keyChanges"]);
+    expect(projectPages(project(unpublished, ADMIN))).toEqual(["members"]);
   });
 });
 

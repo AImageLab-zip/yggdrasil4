@@ -1,7 +1,7 @@
 /**
  * The dialogs and fields of the People page (and the setup wizard's members step): invite, role,
  * permissions and site, removal, a changed key's confirmation with its safety code, a person's
- * safety code and key history.
+ * safety code.
  */
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -21,9 +21,8 @@ import { FormattedMessage, useIntl } from "react-intl";
 import { meQuery } from "../auth/session.ts";
 import { KEYED, keyWorker } from "../crypto/keys.ts";
 import { errorMessage } from "../errors.ts";
-import { type ProjectKeys, sitesQuery } from "../projects/data.ts";
+import { sitesQuery } from "../projects/data.ts";
 import { joinRequestsQuery } from "../projects/demo.tsx";
-import { KeyHistory } from "../projects/KeyHistory.tsx";
 import {
   admit,
   candidateOf,
@@ -32,7 +31,6 @@ import {
   type Member,
   type MemberFlags,
   memberName,
-  membersQuery,
   NO_FLAGS,
   ROLES,
   refreshMembers,
@@ -51,7 +49,6 @@ import {
   demoteMessage,
   FLAGS,
   flagMessages,
-  historyTextMessage,
   invitedCountMessage,
   inviteFailedMessage,
   messages,
@@ -842,54 +839,6 @@ export function SafetyCodeDialog({
       </div>
     </MemberDialog>
   );
-}
-
-/** One member's key changes in the verified log. */
-export function HistoryDialog({
-  projectId,
-  member,
-  names,
-  close,
-}: {
-  projectId: string;
-  member: Member;
-  names: ReadonlyMap<string, string>;
-  close: () => void;
-}) {
-  const intl = useIntl();
-  return (
-    <MemberDialog
-      title={intl.formatMessage(messages.historyTitle)}
-      isOpen
-      close={close}
-      guide="key-history-dialog"
-    >
-      <p className="text-sm text-fg-muted">
-        <FormattedMessage {...historyTextMessage} values={{ email: member.email }} />
-      </p>
-      <KeyHistory
-        projectId={projectId}
-        names={names}
-        subjectId={member.userId}
-        showResets={false}
-      />
-      <div className="flex justify-end">
-        <Button variant="primary" onPress={close}>
-          <FormattedMessage {...messages.close} />
-        </Button>
-      </div>
-    </MemberDialog>
-  );
-}
-
-/** Names for the key history: members by email (removed ones too), processors by entry. */
-export function useNames(projectId: string, keys: ProjectKeys | undefined): Map<string, string> {
-  const members = useQuery(membersQuery(projectId));
-  const names = new Map<string, string>();
-  const log = keys?.log;
-  if (log && !log.alert) for (const p of log.processors) names.set(p.id, p.entryId);
-  for (const member of members.data ?? []) names.set(member.userId, member.email);
-  return names;
 }
 
 async function done(queryClient: QueryClient, projectId: string, title: string, close: () => void) {

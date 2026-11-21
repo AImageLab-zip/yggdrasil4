@@ -142,7 +142,7 @@ const runMessages = defineMessages({
   label: { id: "processors.runs.label", defaultMessage: "Proposals offered to readers" },
   help: {
     id: "processors.runs.help",
-    defaultMessage: "Readers see this run only; admins, stats and exports see all.",
+    defaultMessage: "Readers see this run only; admins, statistics and releases see all.",
   },
   defaultParameters: {
     id: "processors.runs.defaultParameters",
@@ -445,7 +445,7 @@ const waitsMessage = defineMessage<{ inputs: string }>({
 const chainPendingMessage = defineMessage<{ count: number }>({
   id: "processors.chainPending",
   defaultMessage:
-    "{count, plural, one {# derived series waits} other {# derived series wait}} for an authorized member to open the workspace.",
+    "{count, plural, one {# derived series waits} other {# derived series wait}} for someone authorized to open the workspace.",
 });
 
 export function ProcessorsPanel({

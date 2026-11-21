@@ -20,7 +20,6 @@ import consoleUsers from "./tours/console.users.json";
 import devices from "./tours/devices.json";
 import download from "./tours/download.json";
 import exportTour from "./tours/export.json";
-import keyChanges from "./tours/key-changes.json";
 import keySetup from "./tours/key-setup.json";
 import members from "./tours/members.json";
 import passkeys from "./tours/passkeys.json";
@@ -73,7 +72,6 @@ export const TOURS = {
   devices: devices as Tour,
   download: download as Tour,
   export: exportTour as Tour,
-  "key-changes": keyChanges as Tour,
   "key-setup": keySetup as Tour,
   members: members as Tour,
   passkeys: passkeys as Tour,

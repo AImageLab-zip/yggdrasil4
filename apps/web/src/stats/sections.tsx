@@ -60,9 +60,9 @@ const messages = defineMessages({
   hard: { id: "stats.hard", defaultMessage: "Hard examples" },
   hardNote: {
     id: "stats.hardNote",
-    defaultMessage: "Items with 2+ annotators, most disagreement first.",
+    defaultMessage: "Items with 2+ readers, most disagreement first.",
   },
-  readers: { id: "stats.hard.readers", defaultMessage: "Annotators" },
+  readers: { id: "stats.hard.readers", defaultMessage: "Readers" },
   disagreement: { id: "stats.disagreement", defaultMessage: "Disagreement" },
   soft: { id: "stats.soft", defaultMessage: "Soft labels" },
   frames: { id: "stats.unit.frames", defaultMessage: "frames" },

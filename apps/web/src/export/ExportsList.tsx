@@ -68,7 +68,7 @@ const messages = defineMessages({
     id: "export.list.noneNext",
     defaultMessage: "Progress and links appear here.",
   },
-  loading: { id: "export.list.loading", defaultMessage: "Loading the exports…" },
+  loading: { id: "export.list.loading", defaultMessage: "Loading the releases…" },
   copyLink: { id: "export.list.copyLink", defaultMessage: "Link…" },
   download: { id: "export.list.download", defaultMessage: "Download" },
   downloadFailed: { id: "export.list.downloadFailed", defaultMessage: "Download failed." },
@@ -84,7 +84,7 @@ const messages = defineMessages({
   },
   host: { id: "export.list.host", defaultMessage: "On this server" },
   workerStorage: { id: "export.list.workerStorage", defaultMessage: "On the worker's storage" },
-  linkTitle: { id: "export.link.title", defaultMessage: "Export link" },
+  linkTitle: { id: "export.link.title", defaultMessage: "Release link" },
   linkText: {
     id: "export.link.text",
     defaultMessage: "Anyone with the link can download until it expires or is revoked.",
@@ -100,12 +100,12 @@ const messages = defineMessages({
     id: "export.replace.text",
     defaultMessage: "The current link stops working now.",
   },
-  revokeTitle: { id: "export.revoke.title", defaultMessage: "Revoke this export?" },
+  revokeTitle: { id: "export.revoke.title", defaultMessage: "Revoke this release?" },
   revokeText: {
     id: "export.revoke.text",
     defaultMessage: "The link stops and files are deleted. Cannot be undone.",
   },
-  cancelTitle: { id: "export.cancel.title", defaultMessage: "Cancel this export?" },
+  cancelTitle: { id: "export.cancel.title", defaultMessage: "Cancel this release?" },
   cancelText: {
     id: "export.cancel.text",
     defaultMessage: "Stops and deletes the parts so far.",

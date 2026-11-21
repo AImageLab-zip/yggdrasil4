@@ -44,7 +44,7 @@ const messages = defineMessages({
     id: "download.checksums",
     defaultMessage: "Verify with `sha256sum`.",
   },
-  title: { id: "download.title", defaultMessage: "Export download" },
+  title: { id: "download.title", defaultMessage: "Release download" },
   intro: {
     id: "download.intro",
     defaultMessage: "A zip archive from a Yggdrasil project.",
@@ -64,7 +64,7 @@ const messages = defineMessages({
   },
   gone: {
     id: "download.gone",
-    defaultMessage: "Export did not finish.",
+    defaultMessage: "Release did not finish.",
   },
   notReady: {
     id: "download.notReady",

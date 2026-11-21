@@ -32,8 +32,8 @@ const messages = defineMessages({
   activeTime: { id: "stats.effort.activeTime", defaultMessage: "Active time" },
   medianVisit: { id: "stats.effort.medianVisit", defaultMessage: "Median per item visit" },
   sessions: { id: "stats.effort.sessions", defaultMessage: "Sessions" },
-  annotator: { id: "stats.effort.annotator", defaultMessage: "Annotator" },
-  annotators: { id: "stats.effort.annotators", defaultMessage: "Annotators" },
+  annotator: { id: "stats.effort.annotator", defaultMessage: "Reader" },
+  annotators: { id: "stats.effort.annotators", defaultMessage: "Readers" },
   task: { id: "stats.effort.task", defaultMessage: "Task" },
   edits: { id: "stats.effort.edits", defaultMessage: "Edits" },
   strokes: { id: "stats.effort.strokes", defaultMessage: "Mask strokes" },
@@ -41,7 +41,7 @@ const messages = defineMessages({
   undo: { id: "stats.effort.undo", defaultMessage: "Undo" },
   redo: { id: "stats.effort.redo", defaultMessage: "Redo" },
   assists: { id: "stats.effort.assists", defaultMessage: "AI tool uses" },
-  byAnnotator: { id: "stats.effort.byAnnotator", defaultMessage: "Effort by annotator" },
+  byAnnotator: { id: "stats.effort.byAnnotator", defaultMessage: "Effort by reader" },
   byTask: { id: "stats.effort.byTask", defaultMessage: "Effort by task" },
   byArm: { id: "stats.effort.byArm", defaultMessage: "Effort with and without AI help" },
   aiHelp: { id: "stats.aiHelp", defaultMessage: "AI help" },
@@ -58,11 +58,11 @@ const messages = defineMessages({
   meanDice: { id: "stats.humanAi.meanDice", defaultMessage: "Mean Dice with the proposal" },
   processors: {
     id: "stats.humanAi.processors",
-    defaultMessage: "Processors against annotators",
+    defaultMessage: "Processors against readers",
   },
   value: { id: "stats.humanAi.value", defaultMessage: "Value" },
   items: { id: "stats.humanAi.items", defaultMessage: "Items" },
-  between: { id: "stats.humanAi.between", defaultMessage: "Agreement between annotators" },
+  between: { id: "stats.humanAi.between", defaultMessage: "Agreement between readers" },
   againstKnown: { id: "stats.humanAi.againstKnown", defaultMessage: "Against known answers" },
   confidence: { id: "stats.humanAi.confidence", defaultMessage: "By self-rated confidence" },
   level: { id: "stats.humanAi.level", defaultMessage: "Confidence" },
@@ -82,7 +82,7 @@ const sessionsMessage = defineMessage<{ sessions: number; discarded: number }>({
 const secondMessage = defineMessage<{ visits: number; readers: number; median: string }>({
   id: "stats.effort.second",
   defaultMessage:
-    "Second readings of hidden repeat items, left out of the figures above: {visits, plural, one {# item visit} other {# item visits}} by {readers, plural, one {# annotator} other {# annotators}}, median {median} per visit.",
+    "Second readings of hidden repeat items, left out of the figures above: {visits, plural, one {# item visit} other {# item visits}} by {readers, plural, one {# reader} other {# readers}}, median {median} per visit.",
 });
 const knownTitle = defineMessage<{ items: number }>({
   id: "stats.humanAi.knownTitle",

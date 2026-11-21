@@ -10,7 +10,6 @@ export type ProjectPageKey =
   | "upload"
   | "statistics"
   | "members"
-  | "keyChanges"
   | "processors"
   | "export"
   | "snapshots"
@@ -58,8 +57,6 @@ export function projectPages(project: Project): ProjectPageKey[] {
       can(project, "data.upload"),
     statistics: data && manifest > 0,
     members: can(project, "members.manage"),
-    // The signed key history and the audit log, for every member, once the key exists.
-    keyChanges: !!project.membership && project.status !== "shell",
     processors: data && manifest > 0,
     export: data && can(project, "data.export"),
     snapshots: data && can(project, "data.export") && manifest > 0,

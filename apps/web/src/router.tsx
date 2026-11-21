@@ -21,7 +21,6 @@ import { GuideProvider } from "./guides/GuideContext.tsx";
 import { KeyGate } from "./keys/KeyGate.tsx";
 import { parsePeopleSearch } from "./people/search.ts";
 import { parseJobsSearch } from "./processors/search.ts";
-import type { Project } from "./projects/data.ts";
 import { parseProjectsSearch } from "./projects/home.ts";
 import type { GatedPage } from "./projects/SetupFirst.tsx";
 import { parseReleasesSearch } from "./releases/search.ts";
@@ -37,13 +36,12 @@ import { STATUS_FILTERS, type StatusFilter } from "./workspace/work.ts";
 
 /**
  * A project page that needs an active project: while the project is still set up (spec §8), the
- * page shows "Finish setup first" instead (`setupGated`). Key changes need a genesis record only.
+ * page shows "Finish setup first" instead (`setupGated`).
  */
 function gatedPage<K extends string>(
   load: () => Promise<Record<K, ComponentType>>,
   name: K,
   page: GatedPage,
-  waits?: (project: Pick<Project, "status">) => boolean,
 ) {
   return lazyRouteComponent(async () => {
     // The gate imports the project data module, which the entry chunk must not load eagerly.
@@ -51,12 +49,9 @@ function gatedPage<K extends string>(
       import("./projects/SetupFirst.tsx"),
       load(),
     ]);
-    return { [name]: setupGated(loaded[name], page, waits) } as Record<K, ComponentType>;
+    return { [name]: setupGated(loaded[name], page) } as Record<K, ComponentType>;
   }, name);
 }
-
-/** Key changes need a genesis record only: they wait while the project is a shell. */
-const shell = (project: Pick<Project, "status">) => project.status === "shell";
 
 export interface RouterContext {
   queryClient: QueryClient;
@@ -248,19 +243,6 @@ const statisticsRoute = createRoute({
   path: "projects/$projectId/statistics",
   validateSearch: parseStatsSearch,
   component: gatedPage(() => import("./pages/Statistics.tsx"), "StatisticsPage", "statistics"),
-});
-
-/** A project's key changes, for every member. */
-const keyChangesRoute = createRoute({
-  staticData: { title: "keyChanges" },
-  getParentRoute: () => keysRoute,
-  path: "projects/$projectId/key-changes",
-  component: gatedPage(
-    () => import("./pages/KeyChanges.tsx"),
-    "KeyChangesPage",
-    "keyChanges",
-    shell,
-  ),
 });
 
 /** The former Archive page's address: the Releases page's archive. */
@@ -679,7 +661,6 @@ const routeTree = rootRoute.addChildren([
       snapshotsRoute,
       statisticsRoute,
       archiveRoute,
-      keyChangesRoute,
       workspaceRoute,
       uploadRoute,
       projectSetupRoute,

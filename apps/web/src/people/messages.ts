@@ -9,7 +9,7 @@ export const messages = defineMessages({
     id: "members.adminsText",
     defaultMessage: "Admins manage access: ask one of them for a role, a site or upload rights.",
   },
-  loading: { id: "members.loading", defaultMessage: "Loading members…" },
+  loading: { id: "members.loading", defaultMessage: "Loading people…" },
   invite: { id: "members.invite", defaultMessage: "Invite" },
   joinTitle: { id: "members.join.title", defaultMessage: "Requests to join" },
   joinText: {
@@ -21,7 +21,7 @@ export const messages = defineMessages({
   joinNone: { id: "members.join.none", defaultMessage: "No requests to join." },
   joinNoProfile: { id: "members.join.noProfile", defaultMessage: "No profile yet" },
   joinDismiss: { id: "members.join.dismiss", defaultMessage: "Dismiss" },
-  tableLabel: { id: "members.tableLabel", defaultMessage: "Project members" },
+  tableLabel: { id: "members.tableLabel", defaultMessage: "People in the project" },
   email: { id: "members.email", defaultMessage: "Email" },
   emailInvalid: { id: "members.emailInvalid", defaultMessage: "Enter an email address." },
   role: { id: "members.role", defaultMessage: "Role" },
@@ -37,7 +37,6 @@ export const messages = defineMessages({
   viewPeople: { id: "members.view.people", defaultMessage: "People" },
   viewReaders: { id: "members.view.readers", defaultMessage: "Readers" },
   viewRequests: { id: "members.view.requests", defaultMessage: "Requests" },
-  keyChangesLink: { id: "members.keyChangesLink", defaultMessage: "Key changes" },
   readersNone: {
     id: "members.readers.none",
     defaultMessage: "No task assigns readers. Assign them in Settings, Tasks.",
@@ -70,7 +69,7 @@ export const messages = defineMessages({
   access: { id: "members.access", defaultMessage: "Access" },
   actions: { id: "members.actions", defaultMessage: "Actions" },
   you: { id: "members.you", defaultMessage: "(you)" },
-  noMembers: { id: "members.noMembers", defaultMessage: "No members." },
+  noMembers: { id: "members.noMembers", defaultMessage: "No one yet." },
   allSites: { id: "members.allSites", defaultMessage: "All sites" },
   stateActive: { id: "members.state.active", defaultMessage: "Has access" },
   stateInvited: { id: "members.state.invited", defaultMessage: "Invited, not joined" },
@@ -93,15 +92,7 @@ export const messages = defineMessages({
     defaultMessage: "Admins wait for an admin to let them in. Invite as annotator to admit now.",
   },
   showSafetyCode: { id: "members.showSafetyCode", defaultMessage: "Numbers to compare" },
-  showHistory: { id: "members.showHistory", defaultMessage: "Key history" },
   codeTitle: { id: "members.codeTitle", defaultMessage: "Numbers to compare" },
-  historyTitle: { id: "members.historyTitle", defaultMessage: "Key history" },
-  changesTitle: { id: "members.changesTitle", defaultMessage: "Key changes" },
-  changesText: {
-    id: "members.changesText",
-    defaultMessage: "Who joined, left or changed role, as the signed history says.",
-  },
-  openKeyChanges: { id: "members.openKeyChanges", defaultMessage: "Open key changes" },
   close: { id: "members.close", defaultMessage: "Close" },
   changeRole: { id: "members.changeRole", defaultMessage: "Change role" },
   editAccess: { id: "members.editAccess", defaultMessage: "Permissions and site" },
@@ -114,7 +105,7 @@ export const messages = defineMessages({
     id: "members.applyText",
     defaultMessage: "Changes apply immediately.",
   },
-  inviteTitle: { id: "members.inviteTitle", defaultMessage: "Invite a member" },
+  inviteTitle: { id: "members.inviteTitle", defaultMessage: "Invite people" },
   inviteText: {
     id: "members.inviteText",
     defaultMessage: "They sign in, then an admin's app lets them in.",
@@ -128,7 +119,7 @@ export const messages = defineMessages({
   },
   roleTitle: { id: "members.roleTitle", defaultMessage: "Change role" },
   accessTitle: { id: "members.accessTitle", defaultMessage: "Permissions and site" },
-  removeTitle: { id: "members.removeTitle", defaultMessage: "Remove member" },
+  removeTitle: { id: "members.removeTitle", defaultMessage: "Remove from project" },
   revokeTitle: { id: "members.revokeTitle", defaultMessage: "Revoke invitation" },
   safetyCode: { id: "members.safetyCode", defaultMessage: "Numbers to compare" },
   shareKey: { id: "members.shareKey", defaultMessage: "Numbers match: let them in" },
@@ -163,11 +154,6 @@ export type ConfirmReview = Extract<KeyReview, { kind: "confirm" }>;
 export const codeTextMessage = defineMessage<{ email: string }>({
   id: "members.codeText",
   defaultMessage: "Read these to {email} by phone or in person when they ask.",
-});
-
-export const historyTextMessage = defineMessage<{ email: string }>({
-  id: "members.historyText",
-  defaultMessage: "Key changes of {email}, with signers.",
 });
 
 export const reasonMessages: Record<ConfirmReview["reason"], MessageDescriptor> = {
@@ -255,7 +241,7 @@ export const actionsLabel = defineMessage<{ email: string }>({
 
 export type DialogState =
   | {
-      readonly kind: "role" | "access" | "remove" | "code" | "history";
+      readonly kind: "role" | "access" | "remove" | "code";
       readonly member: Member;
     }
   | { readonly kind: "confirm"; readonly member: Member; readonly review: ConfirmReview }

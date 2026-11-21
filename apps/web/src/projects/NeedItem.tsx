@@ -17,7 +17,7 @@ import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-
 import { type Need, type NeedKind, weekAgo } from "./needs.ts";
 
 const messages = defineMessages({
-  needSetup: { id: "projects.need.setup", defaultMessage: "Setup unfinished" },
+  needSetup: { id: "projects.need.setup", defaultMessage: "Not set up yet" },
   actionReview: { id: "projects.need.review", defaultMessage: "Review" },
   actionConfirm: { id: "projects.need.confirm", defaultMessage: "Confirm" },
   actionOpen: { id: "projects.need.open", defaultMessage: "Open" },

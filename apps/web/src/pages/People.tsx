@@ -1,25 +1,14 @@
 /**
  * A project's people, for its admins: who has access, with what role, sites and permissions, in
  * one table, what needs the admin (a changed key to confirm) above it, and inviting in the side
- * panel. Tabs keep the readers of assigned and split tasks, a demo project's requests to join and
- * the access history (the signed key changes). The tab is in the URL (`view`).
+ * panel. Tabs keep the readers of assigned and split tasks and a demo project's requests to join.
+ * The tab is in the URL (`view`). No access history: records stay out of the UI (Console only).
  */
 import { useQuery } from "@tanstack/react-query";
-import { getRouteApi, Link } from "@tanstack/react-router";
-import {
-  Badge,
-  Button,
-  buttonClasses,
-  cn,
-  Dialog,
-  Modal,
-  Tab,
-  TabList,
-  TabPanel,
-  Tabs,
-} from "@yggdrasil/ui";
+import { getRouteApi } from "@tanstack/react-router";
+import { Badge, Button, cn, Dialog, Modal, Tab, TabList, TabPanel, Tabs } from "@yggdrasil/ui";
 import { useMediaQuery } from "@yggdrasil/viewer-shell";
-import { History, ListChecks, UserPlus, UserRoundPlus, Users } from "lucide-react";
+import { ListChecks, UserPlus, UserRoundPlus, Users } from "lucide-react";
 import { useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { usePageGuide } from "../guides/GuideContext.tsx";
@@ -99,15 +88,6 @@ function Board({ project }: { project: Project }) {
             <StatusBadge status={project.status} />
           </div>
         </div>
-        <Link
-          to="/projects/$projectId/key-changes"
-          params={{ projectId }}
-          className={cn(buttonClasses("secondary"), "hover:bg-subtle focus-visible:focus-ring")}
-          data-guide="members-view-history"
-        >
-          <History aria-hidden />
-          <FormattedMessage {...messages.keyChangesLink} />
-        </Link>
         <Button
           variant="primary"
           onPress={invite}

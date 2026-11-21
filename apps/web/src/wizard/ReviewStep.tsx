@@ -37,7 +37,7 @@ import { publish } from "./setup.ts";
 import { STEPS } from "./steps.ts";
 
 const messages = defineMessages({
-  note: { id: "wizard.review.note", defaultMessage: "Note to members (emailed)" },
+  note: { id: "wizard.review.note", defaultMessage: "Note to the project's people (emailed)" },
   summaryTitle: { id: "wizard.review.summaryTitle", defaultMessage: "Summary" },
   title: { id: "wizard.review.title", defaultMessage: "Title" },
   sites: { id: "wizard.review.sites", defaultMessage: "Sites" },
@@ -91,7 +91,7 @@ const messages = defineMessages({
     id: "wizard.review.waitingOpen",
     defaultMessage: "Active once encryption is on; one admin is enough.",
   },
-  toMembers: { id: "wizard.review.toMembers", defaultMessage: "Go to members" },
+  toMembers: { id: "wizard.review.toMembers", defaultMessage: "Go to People" },
   toProcessors: { id: "wizard.review.toProcessors", defaultMessage: "Go to processors" },
   unchanged: {
     id: "wizard.review.unchanged",

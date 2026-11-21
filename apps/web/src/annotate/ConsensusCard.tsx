@@ -72,7 +72,7 @@ const messages = defineMessages({
   replaceText: {
     id: "consensus.replaceText",
     defaultMessage:
-      "The recorded consensus is the item's result in statistics and exports. The opinions stay as they are.",
+      "The recorded consensus is the item's result in statistics and releases. The opinions stay as they are.",
   },
   replace: { id: "consensus.replace", defaultMessage: "Replace" },
   keep: { id: "consensus.keep", defaultMessage: "Keep" },

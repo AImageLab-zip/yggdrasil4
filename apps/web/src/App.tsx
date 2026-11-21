@@ -7,7 +7,7 @@ import { IntlProvider } from "react-intl";
 import { sessionEvents } from "./api/client.ts";
 import { meQuery, noteSessionEnded } from "./auth/session.ts";
 import { followLocks, keepsWorkBeforeLock, lockKeys } from "./crypto/keys.ts";
-import { messagesOf, useLocale } from "./i18n/index.ts";
+import { FORMAT_LOCALES, messagesOf, useLocale } from "./i18n/index.ts";
 import { LocaleSync } from "./i18n/LocaleSwitch.tsx";
 import { createAppRouter } from "./router.tsx";
 import { toasts } from "./toasts.ts";
@@ -50,8 +50,12 @@ export function App() {
   }, [queryClient, router]);
 
   return (
-    <IntlProvider locale={locale} defaultLocale="en" messages={messagesOf(locale)}>
-      <I18nProvider locale={locale}>
+    <IntlProvider
+      locale={FORMAT_LOCALES[locale]}
+      defaultLocale="en-GB"
+      messages={messagesOf(locale)}
+    >
+      <I18nProvider locale={FORMAT_LOCALES[locale]}>
         <QueryClientProvider client={queryClient}>
           <LocaleSync />
           <RouterProvider router={router} />

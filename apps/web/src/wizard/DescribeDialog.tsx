@@ -58,7 +58,7 @@ Labels, each with a one-line definition:
 
 Questions that depend on earlier answers:
 
-Annotators per item, blinding, correction stage:
+Readers per item, blinding, correction stage:
 
 AI models available:
 

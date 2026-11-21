@@ -80,7 +80,7 @@ const messages = defineMessages({
   sitesText: {
     id: "wizard.basics.sitesText",
     defaultMessage:
-      "Centres that contribute data. Every upload names its site, so version 1 needs one. Members can be limited to one site; site names are plaintext. Sites apply at once and need no new manifest version.",
+      "Centres that contribute data. Every upload names its site, so version 1 needs one. People can be limited to one site; site names are plaintext. Sites apply at once and need no new manifest version.",
   },
   noSites: {
     id: "wizard.basics.noSites",

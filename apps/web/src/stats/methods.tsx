@@ -103,11 +103,11 @@ const text = defineMessages({
   independent: {
     id: "stats.methods.independent",
     defaultMessage:
-      "Readings were independent: annotators saw the others' annotations of an item only after submitting their own.",
+      "Readings were independent: readers saw the others' annotations of an item only after submitting their own.",
   },
   notIndependent: {
     id: "stats.methods.notIndependent",
-    defaultMessage: "Annotators could see each other's annotations while annotating.",
+    defaultMessage: "Readers could see each other's annotations while annotating.",
   },
   correction: {
     id: "stats.methods.correction",
@@ -131,7 +131,7 @@ const text = defineMessages({
   },
   cardData: { id: "stats.card.data", defaultMessage: "Data" },
   cardProtocol: { id: "stats.card.protocol", defaultMessage: "Annotation protocol" },
-  cardAgreement: { id: "stats.card.agreement", defaultMessage: "Agreement between annotators" },
+  cardAgreement: { id: "stats.card.agreement", defaultMessage: "Agreement between readers" },
   cardMethods: { id: "stats.card.methods", defaultMessage: "Methods" },
   cardTask: { id: "stats.card.task", defaultMessage: "Task" },
   cardMeasure: { id: "stats.card.measure", defaultMessage: "Measure" },
@@ -145,7 +145,7 @@ const text = defineMessages({
   cardTooFew: { id: "stats.card.tooFew", defaultMessage: "Not estimated (too few items)" },
   cardEffort: { id: "stats.card.effort", defaultMessage: "Annotation effort" },
   cardVisits: { id: "stats.card.visits", defaultMessage: "Item visits" },
-  cardAnnotators: { id: "stats.card.annotators", defaultMessage: "Annotators" },
+  cardAnnotators: { id: "stats.card.annotators", defaultMessage: "Readers" },
   cardMedianVisit: { id: "stats.card.medianVisit", defaultMessage: "Median active time per visit" },
   cardEdits: { id: "stats.card.edits", defaultMessage: "Edits" },
   cardStrokes: { id: "stats.card.strokes", defaultMessage: "Mask strokes" },
@@ -181,7 +181,7 @@ const taskSentence = defineMessage<{
 }>({
   id: "stats.methods.task",
   defaultMessage:
-    "{task} was annotated per {level, select, patient {patient} study {study} series {series} asset {image} other {region}}: {design, select, everyone {every annotator read every item} balanced {each item was assigned to {readers, plural, one {# annotator} other {# annotators}}, with loads balanced} overlap {each item was assigned to one annotator, and {overlap}% of the items to a second} site {each item was assigned to {readers, plural, one {# annotator} other {# annotators}} of its site} other {{readers, plural, one {one annotator read each item} other {the first # annotators to open an item read it}}}}.",
+    "{task} was annotated per {level, select, patient {patient} study {study} series {series} asset {image} other {region}}: {design, select, everyone {every reader read every item} balanced {each item was assigned to {readers, plural, one {# reader} other {# readers}}, with loads balanced} overlap {each item was assigned to one reader, and {overlap}% of the items to a second} site {each item was assigned to {readers, plural, one {# reader} other {# readers}} of its site} other {{readers, plural, one {one reader read each item} other {the first # readers to open an item read it}}}}.",
 });
 const seedSentence = defineMessage<{ seed: number }>({
   id: "stats.methods.seed",
@@ -190,7 +190,7 @@ const seedSentence = defineMessage<{ seed: number }>({
 const annotatorsSentence = defineMessage<{ annotators: number }>({
   id: "stats.methods.annotators",
   defaultMessage:
-    "{annotators, plural, =0 {No annotator has answered yet.} one {# annotator took part.} other {# annotators took part.}}",
+    "{annotators, plural, =0 {No reader has answered yet.} one {# reader took part.} other {# readers took part.}}",
 });
 const consensusSentence = defineMessage<{ rule: string }>({
   id: "stats.methods.consensus",
@@ -234,7 +234,7 @@ const selfAgreementSentence = defineMessage<{
 const notEstimatedSentence = defineMessage<{ items: number }>({
   id: "stats.methods.notEstimated",
   defaultMessage:
-    "Agreement between annotators was not estimated ({items, plural, one {# item} other {# items}}).",
+    "Agreement between readers was not estimated ({items, plural, one {# item} other {# items}}).",
 });
 const agreementSentence = defineMessage<{
   measure: string;
@@ -246,7 +246,7 @@ const agreementSentence = defineMessage<{
 }>({
   id: "stats.methods.agreement",
   defaultMessage:
-    "Agreement between annotators: {measure} {value} ({interval, select, yes {95% CI {low} to {high}; } other {}}{items, plural, one {# item} other {# items}}).",
+    "Agreement between readers: {measure} {value} ({interval, select, yes {95% CI {low} to {high}; } other {}}{items, plural, one {# item} other {# items}}).",
 });
 const cardTitle = defineMessage<{ title: string }>({
   id: "stats.card.title",
@@ -413,7 +413,7 @@ function datasetText(intl: IntlShape, facts: MethodsFacts): string {
 const effortMessage = defineMessage<{ visits: number; readers: number; median: string }>({
   id: "stats.methods.effort",
   defaultMessage:
-    "The annotators' browsers recorded how they annotated (the process log): {visits, plural, one {# item visit} other {# item visits}} by {readers, plural, one {# annotator} other {# annotators}}, with a median active time of {median} per visit.",
+    "The readers' browsers recorded how they annotated (the process log): {visits, plural, one {# item visit} other {# item visits}} by {readers, plural, one {# reader} other {# readers}}, with a median active time of {median} per visit.",
 });
 
 /**

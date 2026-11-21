@@ -1,5 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, Outlet } from "@tanstack/react-router";
+import { Button } from "@yggdrasil/ui";
+import { RotateCcw } from "lucide-react";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { meQuery } from "../auth/session.ts";
 import { keyStatusQuery, keysQuery } from "../crypto/keys.ts";
@@ -12,6 +14,7 @@ const messages = defineMessages({
   loading: { id: "keys.loading", defaultMessage: "Loading…" },
   console: { id: "keys.superadminConsole", defaultMessage: "The Console opens without this step." },
   openConsole: { id: "keys.openConsole", defaultMessage: "Open the Console" },
+  retry: { id: "keys.retry", defaultMessage: "Try again" },
 });
 
 /** A superadmin's way out of the key screens: the console reads plaintext metadata only. */
@@ -42,11 +45,29 @@ export function KeyGate({ nested = false }: { nested?: boolean } = {}) {
   const keys = useQuery({ ...keysQuery(userId), enabled: !!me });
   const status = useQuery(keyStatusQuery);
 
+  // The worker's start was already tried again a few times (`keyStatusQuery`): now the person
+  // decides when to try once more.
   if (keys.isError || status.isError) {
+    const retrying = keys.isFetching || status.isFetching;
     return (
-      <p role="alert" className="mx-auto max-w-2xl text-sm text-error-fg">
-        {errorMessage(intl, keys.error ?? status.error)}
-      </p>
+      <div
+        role="alert"
+        className="mx-auto flex max-w-2xl flex-col items-start gap-2 text-sm text-error-fg"
+        data-guide="keys-load-failed"
+      >
+        <p>{errorMessage(intl, keys.error ?? status.error)}</p>
+        <Button
+          isPending={retrying}
+          onPress={() => {
+            if (keys.isError) void keys.refetch();
+            if (status.isError) void status.refetch();
+          }}
+          data-guide="keys-retry"
+        >
+          <RotateCcw aria-hidden />
+          <FormattedMessage {...messages.retry} />
+        </Button>
+      </div>
     );
   }
   if (!keys.isSuccess || !status.isSuccess) {

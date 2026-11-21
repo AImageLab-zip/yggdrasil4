@@ -29,7 +29,7 @@ const pageTours = defineMessages({
   },
   "guide.projects.list": {
     id: "guide.projects.list",
-    defaultMessage: "The projects you are a member of. Open one to see its data and tasks.",
+    defaultMessage: "The projects you are in. Open one to see its data and tasks.",
   },
   "guide.projects.search": {
     id: "guide.projects.search",
@@ -73,12 +73,12 @@ const pageTours = defineMessages({
   "guide.project.pages": {
     id: "guide.project.pages",
     defaultMessage:
-      "The project's pages your role may open, in the menu: Workspace, Upload, People, Processors, Statistics, Releases, Key changes and Settings. The menu stays on every page of the project.",
+      "The project's pages your role may open, in the menu: Workspace, Upload, People, Processors, Statistics, Releases and Settings. The menu stays on every page of the project.",
   },
   "guide.project.figures": {
     id: "guide.project.figures",
     defaultMessage:
-      "A figure per page at a glance: patients, active members, active processors, releases ready (and failed), sealed snapshots and the manifest version. Each opens its page.",
+      "A figure per page at a glance: patients, active people, active processors, releases ready (and failed), sealed snapshots and the manifest version. Each opens its page.",
   },
   "guide.project.about": {
     id: "guide.project.about",
@@ -87,7 +87,7 @@ const pageTours = defineMessages({
   "guide.project.activation": {
     id: "guide.project.activation",
     defaultMessage:
-      "What the setup still needs, each with the step that does it. It goes away once the project is active and its first version is published.",
+      "What setting up still needs, each with the step that does it. It goes away once the project is active and its first version is published.",
   },
   "guide.project.logAlert": {
     id: "guide.project.logAlert",
@@ -101,7 +101,7 @@ const pageTours = defineMessages({
   "guide.members.joinRequests": {
     id: "guide.members.joinRequests",
     defaultMessage:
-      "People with a demo account who asked to join this demo project. Invite them as any member, or dismiss the request.",
+      "People with a demo account who asked to join this demo project. Invite them as anyone else, or dismiss the request.",
   },
   "guide.members.table": {
     id: "guide.members.table",
@@ -120,12 +120,12 @@ const pageTours = defineMessages({
   "guide.members.assignments": {
     id: "guide.members.assignments",
     defaultMessage:
-      "Tasks that only assigned members annotate: tick who annotates each one. Changes apply at once.",
+      "Tasks that only the people assigned annotate: tick who annotates each one. Changes apply at once.",
   },
   "guide.members.split": {
     id: "guide.members.split",
     defaultMessage:
-      "Tasks that split their items: how many items each annotator has, and how many they finished.",
+      "Tasks that split their items: how many items each reader has, and how many they finished.",
   },
   "guide.members.confirm": {
     id: "guide.members.confirm",
@@ -141,11 +141,6 @@ const pageTours = defineMessages({
     id: "guide.members.admins",
     defaultMessage:
       "Keep at least two admins in an end-to-end encrypted project: if every admin loses access, the data cannot be recovered.",
-  },
-  "guide.members.keyChanges": {
-    id: "guide.members.keyChanges",
-    defaultMessage:
-      "Key changes: every change of access in the signed history, with the admin who approved it, on its own page. Check that each one was expected.",
   },
   "guide.processors.views": {
     id: "guide.processors.views",
@@ -208,7 +203,7 @@ const pageTours = defineMessages({
   "guide.export.page": {
     id: "guide.export.page",
     defaultMessage:
-      "Export: an export worker decrypts what you choose and packages it as a plain zip archive.",
+      "Release: an export worker decrypts what you choose and packages it as a plain zip archive.",
   },
   "guide.export.workers": {
     id: "guide.export.workers",
@@ -233,7 +228,7 @@ const pageTours = defineMessages({
   "guide.export.disclosure": {
     id: "guide.export.disclosure",
     defaultMessage:
-      "Who decrypts the export and who can read the archive, before you confirm. This server's export worker lets the server's operator see the data while it is packaged, and archives kept on this server stay unencrypted until they expire.",
+      "Who decrypts the release and who can read the archive, before you confirm. This server's export worker lets the server's operator see the data while it is packaged, and archives kept on this server stay unencrypted until they expire.",
   },
   "guide.export.confirm": {
     id: "guide.export.confirm",
@@ -243,12 +238,12 @@ const pageTours = defineMessages({
   "guide.export.list": {
     id: "guide.export.list",
     defaultMessage:
-      "Exports with their progress, size and expiry. Copy a ready export's link, its code if it is protected, and the curl command; replace the link, or revoke it to delete the files.",
+      "Releases with their progress, size and expiry. Copy a ready release's link, its code if it is protected, and the curl command; replace the link, or revoke it to delete the files.",
   },
   "guide.download.page": {
     id: "guide.download.page",
     defaultMessage:
-      "An export shared with you: anyone with this link, and its code if it has one, can download it until it expires.",
+      "A release shared with you: anyone with this link, and its code if it has one, can download it until it expires.",
   },
   "guide.download.parts": {
     id: "guide.download.parts",
@@ -311,22 +306,7 @@ const pageTours = defineMessages({
   "guide.setupFirst.links": {
     id: "guide.setupFirst.links",
     defaultMessage:
-      "Admins continue the setup from here; the project home lists what is still missing.",
-  },
-  "guide.keyChanges.page": {
-    id: "guide.keyChanges.page",
-    defaultMessage:
-      "Who holds this project's key, and every change to it, from the signed history your browser verified. The server cannot add, hide or reorder these without your browser raising an alert.",
-  },
-  "guide.keyChanges.audit": {
-    id: "guide.keyChanges.audit",
-    defaultMessage:
-      "The audit log: every change to the project, in a hash chain the server cannot rewrite unnoticed.",
-  },
-  "guide.keyChanges.list": {
-    id: "guide.keyChanges.list",
-    defaultMessage:
-      "Each change names the admin who signed it. A key change for someone you work with is worth a safety code comparison with them; ask an admin if one surprises you.",
+      "Admins continue setting up from here; the project home lists what is still missing.",
   },
   "guide.console.projects.terms": {
     id: "guide.console.projects.terms",
@@ -365,7 +345,7 @@ const pageTours = defineMessages({
   "guide.archive.annotations": {
     id: "guide.archive.annotations",
     defaultMessage:
-      "Each archived annotation under the task version that describes it, with its reader and the version that archived it. They no longer count, and exports take them on request.",
+      "Each archived annotation under the task version that describes it, with its reader and the version that archived it. They no longer count, and releases take them on request.",
   },
   "guide.archive.answers": {
     id: "guide.archive.answers",
@@ -380,12 +360,12 @@ const pageTours = defineMessages({
   "guide.statistics.filters": {
     id: "guide.statistics.filters",
     defaultMessage:
-      "Narrow the figures to a site, a modality, a task, an annotator or the days annotations were written.",
+      "Narrow the figures to a site, a modality, a task, a reader or the days annotations were written.",
   },
   "guide.statistics.partial": {
     id: "guide.statistics.partial",
     defaultMessage:
-      "Independent tasks hide the others' answers until you submit yours, so figures that compare annotators cover only those items.",
+      "Independent tasks hide the others' answers until you submit yours, so figures that compare readers cover only those items.",
   },
   "guide.statistics.dataset": {
     id: "guide.statistics.dataset",
@@ -409,12 +389,12 @@ const pageTours = defineMessages({
   "guide.statistics.details": {
     id: "guide.statistics.details",
     defaultMessage:
-      "Details: every measure, each pair of annotators, each annotator and the answers by label.",
+      "Details: every measure, each pair of readers, each reader and the answers by label.",
   },
   "guide.statistics.hard": {
     id: "guide.statistics.hard",
     defaultMessage:
-      "The items annotators disagree on most, with soft labels: open one in the workspace to look again.",
+      "The items readers disagree on most, with soft labels: open one in the workspace to look again.",
   },
   "guide.statistics.source": {
     id: "guide.statistics.source",
@@ -424,12 +404,12 @@ const pageTours = defineMessages({
   "guide.statistics.effort": {
     id: "guide.statistics.effort",
     defaultMessage:
-      "Annotation effort from the process log: active time per item visit, edits, strokes and undo, per annotator and task. Shown to admins who export.",
+      "Annotation effort from the process log: active time per item visit, edits, strokes and undo, per reader and task. Shown to admins who export.",
   },
   "guide.statistics.humanAi": {
     id: "guide.statistics.humanAi",
     defaultMessage:
-      "Human–AI: how much annotators changed the AI proposals they took, processors against annotators, readers against known answers, with and without AI help, and by self-rated confidence.",
+      "Human–AI: how much readers changed the AI proposals they took, processors against readers, readers against known answers, with and without AI help, and by self-rated confidence.",
   },
   "guide.statistics.methods": {
     id: "guide.statistics.methods",
@@ -444,21 +424,20 @@ const pageTours = defineMessages({
   "guide.statistics.agreement": {
     id: "guide.statistics.agreement",
     defaultMessage:
-      "Agreement between annotators, one figure per task as soon as the data allows it: Fleiss' kappa for choices, ICC for numbers, Dice for shapes, masks and intervals, the mean distance for points and events. Where there is none, what it needs.",
+      "Agreement between readers, one figure per task as soon as the data allows it: Fleiss' kappa for choices, ICC for numbers, Dice for shapes, masks and intervals, the mean distance for points and events. Where there is none, what it needs.",
   },
   "guide.statistics.pairs": {
     id: "guide.statistics.pairs",
-    defaultMessage:
-      "Each pair of annotators on the items both answered: Cohen's kappa, ICC or Dice.",
+    defaultMessage: "Each pair of readers on the items both answered: Cohen's kappa, ICC or Dice.",
   },
   "guide.statistics.readers": {
     id: "guide.statistics.readers",
     defaultMessage:
-      "Each annotator's items done and agreement with the consensus: the recorded one, else the task's rule applied to every answer.",
+      "Each reader's items done and agreement with the consensus: the recorded one, else the task's rule applied to every answer.",
   },
   "guide.statistics.distribution": {
     id: "guide.statistics.distribution",
-    defaultMessage: "How often each label was given; the table splits it by annotator.",
+    defaultMessage: "How often each label was given; the table splits it by reader.",
   },
   "guide.statistics.masks": {
     id: "guide.statistics.masks",
@@ -788,7 +767,7 @@ const pageTours = defineMessages({
   "guide.setup.steps": {
     id: "guide.setup.steps",
     defaultMessage:
-      "The setup in four parts: protection, data, work and publishing. Each step edits one part of the manifest; a badge counts what is left to do there. A field shows what it needs once you edit or leave it, and every step shows it all once you reach Review. Once published, the same steps are the project's settings.",
+      "Settings in four parts: protection, data, work and publishing. Each step edits one part of the manifest; a mark counts what is left to do there. A field shows what it needs once you edit or leave it, and every step shows it all once you reach Review. Once published, the same steps stay the project's settings.",
   },
   "guide.setup.template": {
     id: "guide.setup.template",
@@ -800,7 +779,7 @@ const pageTours = defineMessages({
   },
   "guide.setup.basics.private": {
     id: "guide.setup.basics.private",
-    defaultMessage: "The protocol and notes, encrypted for members.",
+    defaultMessage: "The protocol and notes, encrypted for the project's people.",
   },
   "guide.setup.basics.banner": {
     id: "guide.setup.basics.banner",
@@ -809,7 +788,7 @@ const pageTours = defineMessages({
   },
   "guide.setup.basics.sites": {
     id: "guide.setup.basics.sites",
-    defaultMessage: "Sites of a multi-centre project. Members can be scoped to one.",
+    defaultMessage: "Sites of a multi-centre project. People can be scoped to one.",
   },
   "guide.setup.basics.processLog": {
     id: "guide.setup.basics.processLog",
@@ -919,12 +898,12 @@ const pageTours = defineMessages({
   "guide.setup.members.split": {
     id: "guide.setup.members.split",
     defaultMessage:
-      "Split tasks: the share of the items each annotator would read, and the agreement statistics the design allows.",
+      "Split tasks: the share of the items each reader would read, and the agreement statistics the design allows.",
   },
   "guide.setup.guides.intro": {
     id: "guide.setup.guides.intro",
     defaultMessage:
-      "An introduction for members, shown on the project page and at the start of the workspace guide.",
+      "An introduction for the project's people, shown on the project page and at the start of the workspace guide.",
   },
   "guide.setup.guides.guidelines": {
     id: "guide.setup.guides.guidelines",
@@ -1005,7 +984,7 @@ const pageTours = defineMessages({
   "guide.whatsNew.catalog.catalog": {
     id: "guide.whatsNew.catalog.catalog",
     defaultMessage:
-      "Admins can add processors this installation offers in the Processors section of the setup or of Settings, instead of uploading a descriptor file. They still register each one with its operator's keys.",
+      "Admins can add processors this installation offers in the Processors section of Settings, instead of uploading a descriptor file. They still register each one with its operator's keys.",
   },
   "guide.whatsNew.catalog.institution": {
     id: "guide.whatsNew.catalog.institution",
@@ -1019,7 +998,7 @@ const pageTours = defineMessages({
   "guide.whatsNew.readers.consensus": {
     id: "guide.whatsNew.readers.consensus",
     defaultMessage:
-      "Admins record a consensus (majority vote, median, STAPLE for masks, or a pick) next to the readers' answers. Exports carry both.",
+      "Admins record a consensus (majority vote, median, STAPLE for masks, or a pick) next to the readers' answers. Releases carry both.",
   },
   "guide.whatsNew.migration": {
     id: "guide.whatsNew.migration",
@@ -1044,7 +1023,7 @@ const pageTours = defineMessages({
   "guide.whatsNew.statistics": {
     id: "guide.whatsNew.statistics",
     defaultMessage:
-      "New: a project's Statistics page shows the dataset's figures and the agreement between annotators, computed in your browser.",
+      "New: a project's Statistics page shows the dataset's figures and the agreement between readers, computed in your browser.",
   },
 });
 
@@ -1381,12 +1360,12 @@ const generated = defineMessages({
   "guide.project.role": {
     id: "guide.project.role",
     defaultMessage:
-      "{role, select, admin {As an admin you set the project up, invite members and follow their work.} annotator {As an annotator you answer the project's tasks in the workspace.} viewer {As a viewer you can see the data and the annotations, not change them.} visitor {This is a demo project: you can view its images and try its tasks, but nothing you annotate is kept.} other {Your role in this project.}}",
+      "{role, select, admin {As an admin you set the project up, invite people and follow their work.} annotator {As an annotator you answer the project's tasks in the workspace.} viewer {As a viewer you can see the data and the annotations, not change them.} visitor {This is a demo project: you can view its images and try its tasks, but nothing you annotate is kept.} other {Your role in this project.}}",
   },
   "guide.project.joinRequest": {
     id: "guide.project.joinRequest",
     defaultMessage:
-      "Ask the project's admins to make you a member. They see your name and institution, and invite you by email.",
+      "Ask the project's admins to let you in. They see your name and institution, and invite you by email.",
   },
   "guide.upload.drop": {
     id: "guide.upload.drop",

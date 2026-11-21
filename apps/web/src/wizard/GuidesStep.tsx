@@ -40,7 +40,7 @@ import { TaskPanelPreview } from "./preview/TaskPanelPreview.tsx";
 
 const messages = defineMessages({
   introTitle: { id: "wizard.guides.introTitle", defaultMessage: "Introduction" },
-  intro: { id: "wizard.guides.intro", defaultMessage: "Introduction for members" },
+  intro: { id: "wizard.guides.intro", defaultMessage: "Introduction for the project's people" },
   introText: {
     id: "wizard.guides.introText",
     defaultMessage: "Opens the workspace guide.",

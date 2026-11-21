@@ -61,6 +61,10 @@ const messages = defineMessages({
     id: "errors.manifestMismatch",
     defaultMessage: "Manifest version mismatch. Reload; tell an admin if it persists.",
   },
+  workerFailed: {
+    id: "errors.workerFailed",
+    defaultMessage: "The app didn't finish loading. Check the connection.",
+  },
   keysLocked: {
     id: "errors.keysLocked",
     defaultMessage: "Locked. Unlock and try again.",
@@ -163,16 +167,16 @@ const messages = defineMessages({
   },
   alreadyMember: {
     id: "errors.alreadyMember",
-    defaultMessage: "Already a member or invited.",
+    defaultMessage: "Already in the project or invited.",
   },
   memberQuota: {
     id: "errors.memberQuota",
-    defaultMessage: "The project has no seat left. Ask the operator to raise its member limit.",
+    defaultMessage: "The project has no seat left. Ask the operator to raise its limit of people.",
   },
   siteNameTaken: { id: "errors.siteNameTaken", defaultMessage: "Another site has this name." },
   siteInUse: {
     id: "errors.siteInUse",
-    defaultMessage: "Members or data still refer to this site.",
+    defaultMessage: "People or data still refer to this site.",
   },
 });
 
@@ -338,6 +342,7 @@ export function errorMessage(intl: IntlShape, error: unknown): string {
   }
   if (error instanceof RpcError) {
     if (error.code === "locked") return intl.formatMessage(messages.keysLocked);
+    if (error.code === "worker-failed") return intl.formatMessage(messages.workerFailed);
     if (error.code === "no-matching-slot") return intl.formatMessage(messages.passkeyCannotUnlock);
     if (error.code === "log-alert") return intl.formatMessage(messages.logAlert);
     if (error.code === "no-epoch-key") return intl.formatMessage(messages.noEpochKey);

@@ -48,7 +48,10 @@ async function exportAs(page: Page, format: "YAML" | "JSON (exact)"): Promise<Bu
 }
 
 const memberRow = (page: Page, email: string) =>
-  page.getByRole("grid", { name: "Project members" }).getByRole("row").filter({ hasText: email });
+  page
+    .getByRole("grid", { name: "People in the project" })
+    .getByRole("row")
+    .filter({ hasText: email });
 
 test("a shell becomes an active project with a signed first manifest", async ({ browser }) => {
   const project = await FreshProject.createShell("wizard");
@@ -105,11 +108,11 @@ test("a shell becomes an active project with a signed first manifest", async ({ 
   ).toHaveText("All changes saved.", { timeout: 15_000 });
 
   // Members: a second admin, admitted by this admin's app once they have keys.
-  await goToStep(page, "members", "Members");
+  await goToStep(page, "members", "People");
   await expect(page.locator('[data-guide="two-admins"]')).toContainText("(1 now)");
   const email = uniqueEmail("second-admin");
   await page.getByRole("button", { name: "Invite", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Invite a member" });
+  const dialog = page.getByRole("dialog", { name: "Invite people" });
   await dialog.getByRole("textbox", { name: "Email" }).fill(email);
   await dialog.getByRole("button", { name: /Role$/ }).click();
   await page.getByRole("option", { name: "Admin" }).click();
@@ -160,12 +163,12 @@ test("a shell becomes an active project with a signed first manifest", async ({ 
   const published = await page.request.get(`/v1/projects/${project.id}/manifests/1`);
   expect(((await published.json()) as { manifest: string }).manifest).toBe(expected);
 
-  // The declarations are in the audit chain (the rail's Key changes).
-  await page.locator('[data-guide="project-key-changes"]').click();
-  const events = page.getByRole("table", { name: "Key changes, newest first" });
-  await expect(
-    events.getByRole("row").filter({ hasText: "You started the project" }),
-  ).toContainText("You");
+  // The declarations are in the audit chain: the API's, never shown to the admin.
+  const audit = (await (await page.request.get(`/v1/projects/${project.id}/audit`)).json()) as {
+    action: string;
+  }[];
+  expect(audit.some((event) => event.action === "project.declare")).toBe(true);
+  await expect(page.locator('[data-guide="project-key-changes"]')).toHaveCount(0);
 });
 
 test("a project made open before its key is open for good, and says so", async ({ browser }) => {
@@ -417,7 +420,7 @@ test("the project home lists what activation still needs, until the project is a
   }
   await expectNoViolations(page);
   await checklist.getByRole("link", { name: "Invite a second admin" }).click();
-  await expect(page.getByRole("heading", { level: 2, name: "Members" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "People" })).toBeVisible();
 
   // An active project has no checklist.
   const { project: active } = await FreshProject.createActive(
@@ -546,7 +549,7 @@ test("a shell shows its setup and members only; other pages say to finish setup 
   for (const anchor of ["export", "snapshots", "workspace", "upload", "processors"]) {
     await expect(page.locator(`[data-guide="project-${anchor}"]`)).toHaveCount(0);
   }
-  for (const path of ["export", "workspace", "upload", "statistics", "key-changes"]) {
+  for (const path of ["export", "workspace", "upload", "statistics"]) {
     await page.goto(`/projects/${project.id}/${path}`);
     await expect(page.locator('[data-guide="setup-first"] h1')).toContainText("once");
     await expect(page.locator('[data-guide="activation-checklist"]')).toBeVisible();
@@ -554,12 +557,12 @@ test("a shell shows its setup and members only; other pages say to finish setup 
   }
   await page.goto(`/projects/${project.id}/upload`);
   await expect(
-    page.getByRole("heading", { name: "Upload opens once setup is finished" }),
+    page.getByRole("heading", { name: "Upload opens once the project is set up" }),
   ).toBeVisible();
   await page.getByRole("link", { name: "Set up the project" }).click();
   await expect(page.getByRole("heading", { name: `Set up ${project.title}` })).toBeVisible();
   await page.goto(`/projects/${project.id}/members`);
-  await expect(page.getByRole("grid", { name: "Project members" })).toBeVisible();
+  await expect(page.getByRole("grid", { name: "People in the project" })).toBeVisible();
   await expect(page.getByText("log was not verified")).toHaveCount(0);
   await expectNoViolations(page);
 });

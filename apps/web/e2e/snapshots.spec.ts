@@ -75,9 +75,12 @@ test("snapshot, revise, compare, export the snapshot: it holds the old revision"
       { timeout: 60_000 },
     );
     const row = page.locator('[data-guide="snapshots-row"]').filter({ hasText: name });
-    await expect(row.locator('[data-guide="snapshots-verified"]')).toHaveText("Verified", {
-      timeout: 30_000,
-    });
+    // The signature check passes silently: no badge, no warning.
+    await expect(row.locator('[data-guide="snapshots-check"][data-state="verified"]')).toHaveCount(
+      1,
+      { timeout: 30_000 },
+    );
+    await expect(row.locator('[data-guide="snapshots-unverified"]')).toHaveCount(0);
     await expect(row.locator('[data-guide="snapshots-counts"]')).toHaveText(
       "1 patient · 1 study · 1 series · 1 file · 1 annotation",
     );

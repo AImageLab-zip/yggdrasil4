@@ -137,7 +137,7 @@ const messages = defineMessages({
   effortRestricted: {
     id: "stats.effortRestricted",
     defaultMessage:
-      "Reading times are shown to the project's admins and to each annotator for their own work.",
+      "Reading times are shown to the project's admins and to each reader for their own work.",
   },
   filters: { id: "stats.filters", defaultMessage: "Filters" },
   tooFew: { id: "stats.tooFew", defaultMessage: "Too few items" },
@@ -155,8 +155,8 @@ const messages = defineMessages({
   anyModality: { id: "stats.filter.anyModality", defaultMessage: "All modalities" },
   task: { id: "stats.filter.task", defaultMessage: "Task" },
   anyTask: { id: "stats.filter.anyTask", defaultMessage: "All tasks" },
-  reader: { id: "stats.filter.reader", defaultMessage: "Annotator" },
-  anyReader: { id: "stats.filter.anyReader", defaultMessage: "All annotators" },
+  reader: { id: "stats.filter.reader", defaultMessage: "Reader" },
+  anyReader: { id: "stats.filter.anyReader", defaultMessage: "All readers" },
   from: { id: "stats.filter.from", defaultMessage: "Annotated from" },
   to: { id: "stats.filter.to", defaultMessage: "Annotated to" },
   clear: { id: "stats.filter.clear", defaultMessage: "Clear filters" },
@@ -182,7 +182,7 @@ const messages = defineMessages({
   spacingColumn: { id: "stats.spacingColumn", defaultMessage: "Pixel spacing (mm)" },
   thicknessColumn: { id: "stats.thicknessColumn", defaultMessage: "Slice thickness (mm)" },
   notRecorded: { id: "stats.notRecorded", defaultMessage: "Not recorded" },
-  between: { id: "stats.between", defaultMessage: "Agreement between annotators" },
+  between: { id: "stats.between", defaultMessage: "Agreement between readers" },
   noTasks: { id: "stats.noTasks", defaultMessage: "No matches" },
   agreement: { id: "stats.agreement", defaultMessage: "Agreement" },
   details: { id: "stats.details", defaultMessage: "Details" },
@@ -190,10 +190,10 @@ const messages = defineMessages({
   measure: { id: "stats.measure", defaultMessage: "Measure" },
   value: { id: "stats.value", defaultMessage: "Value" },
   items: { id: "stats.items", defaultMessage: "Items" },
-  pairs: { id: "stats.pairs", defaultMessage: "Pairs of annotators" },
-  readerA: { id: "stats.readerA", defaultMessage: "Annotator" },
+  pairs: { id: "stats.pairs", defaultMessage: "Pairs of readers" },
+  readerA: { id: "stats.readerA", defaultMessage: "Reader" },
   readerB: { id: "stats.readerB", defaultMessage: "Compared with" },
-  readers: { id: "stats.readers", defaultMessage: "Annotators" },
+  readers: { id: "stats.readers", defaultMessage: "Readers" },
   itemsDone: { id: "stats.itemsDone", defaultMessage: "Items done" },
   withConsensus: { id: "stats.withConsensus", defaultMessage: "With consensus" },
   median: { id: "stats.median", defaultMessage: "Median" },
@@ -206,7 +206,7 @@ const messages = defineMessages({
   },
   noShared: {
     id: "stats.noShared",
-    defaultMessage: "Needs two annotators on one item.",
+    defaultMessage: "Needs two readers on one item.",
   },
   needsMasks: {
     id: "stats.needsMasks",
@@ -281,7 +281,7 @@ const progressUnknown = defineMessage<{ done: number }>({
 });
 const annotatorName = defineMessage<{ n: number }>({
   id: "stats.annotator",
-  defaultMessage: "Annotator {n}",
+  defaultMessage: "Reader {n}",
 });
 const processorReader = defineMessage<{ name: string }>({
   id: "stats.processor",
@@ -290,7 +290,7 @@ const processorReader = defineMessage<{ name: string }>({
 const summaryMessage = defineMessage<{ opinions: number; shared: number }>({
   id: "stats.taskSummary",
   defaultMessage:
-    "{opinions, plural, one {# answer} other {# answers}}; {shared, plural, one {# item} other {# items}} with 2+ annotators",
+    "{opinions, plural, one {# answer} other {# answers}}; {shared, plural, one {# item} other {# items}} with 2+ readers",
 });
 const doneMessage = defineMessage<{ progress: string }>({
   id: "stats.done",

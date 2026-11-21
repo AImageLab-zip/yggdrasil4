@@ -1,7 +1,8 @@
 /**
- * Dates and times, in one set of formats for the whole app: `date` ("Nov 19,
- * 2026"), `dateTime` ("Nov 19, 2026, 12:25 PM") and `relative` ("5 minutes ago" within a day,
- * the date after). Use these instead of ad hoc `Intl` or `formatDate` options.
+ * Dates and times, in one set of formats for the whole app: `date` ("19 Nov 2026"), `dateTime`
+ * ("19 Nov 2026, 12:25") and `relative` ("5 minutes ago" within a day, the date after), in the
+ * interface language's locale (`FORMAT_LOCALES`: en-GB, it-IT). Use these instead of ad hoc
+ * `Intl` or `formatDate` options.
  */
 import { type IntlShape, useIntl } from "react-intl";
 

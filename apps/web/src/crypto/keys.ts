@@ -3,21 +3,78 @@
  * `/v1/me/keys`, the worker's lock status as a query, and locking across tabs.
  */
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
-import { type Remote, wrap } from "@yggdrasil/plugin-api/rpc";
+import { type Remote, RpcError, wrap } from "@yggdrasil/plugin-api/rpc";
 import { browserName } from "../account/browser.ts";
 import { ApiError, api, type Schemas, unwrap } from "../api/client.ts";
+import { retryWithBackoff } from "./retry.ts";
 import type { BundleSlot, KeyService, KeyStatus, StoredBundle } from "./service.ts";
 
 export type { BundleSlot, KeyStatus, StoredBundle } from "./service.ts";
 
 let worker: Remote<KeyService> | undefined;
+/** The worker behind `worker`, and whether it ever answered (so loaded, and may hold keys). */
+let thread: { readonly worker: Worker; answered: boolean } | undefined;
 
 /** The crypto worker of this tab, started on first use. */
 export function keyWorker(): Remote<KeyService> {
-  worker ??= wrap<KeyService>(
-    new Worker(new URL("./worker.ts", import.meta.url), { type: "module", name: "ygg-keys" }),
-  );
+  if (!worker) {
+    const started = new Worker(new URL("./worker.ts", import.meta.url), {
+      type: "module",
+      name: "ygg-keys",
+    });
+    const current = { worker: started, answered: false };
+    started.addEventListener("message", () => {
+      current.answered = true;
+    });
+    // A module that never loaded (a flaky network, a dev server's ERR_NETWORK_CHANGED) leaves a
+    // dead worker: drop it so the next call starts a new one. One that answered once stays,
+    // since it may hold the keys.
+    started.addEventListener("error", () => {
+      if (!current.answered) dropDeadWorker(current.worker);
+    });
+    thread = current;
+    worker = wrap<KeyService>(started);
+  }
   return worker;
+}
+
+function dropDeadWorker(dead: Worker): void {
+  if (thread?.worker !== dead || thread.answered) return;
+  dead.terminate();
+  thread = undefined;
+  worker = undefined;
+}
+
+/**
+ * How long a worker's first answer may take on the `attempt`-th start before it counts as never
+ * loaded: a module import that fails does not always fire the worker's `error` event.
+ */
+const FIRST_ANSWER_MS = 4000;
+
+/** The worker's status, failing as `worker-failed` when a worker that never answered stays silent. */
+function firstStatus(attempt: number): Promise<KeyStatus> {
+  const status = keyWorker().status();
+  const current = thread;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      if (current && !current.answered) reject(new RpcError("worker-failed", "no answer"));
+    }, FIRST_ANSWER_MS * attempt);
+    status.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
+/** A call that failed because the worker never loaded, worth starting it again. */
+function workerNeverLoaded(error: unknown): boolean {
+  return error instanceof RpcError && error.code === "worker-failed" && !thread?.answered;
 }
 
 export function fromBase64(text: string): Uint8Array<ArrayBuffer> {
@@ -82,9 +139,19 @@ export const keysQuery = (userId: string) =>
     staleTime: Number.POSITIVE_INFINITY,
   });
 
+/**
+ * The worker's lock status: the first call that starts it, so a worker whose module failed to
+ * load is started again a few times, with backoff, before the gate offers "Try again".
+ */
 export const keyStatusQuery = queryOptions({
   queryKey: ["keys", "status"],
-  queryFn: (): Promise<KeyStatus> => keyWorker().status(),
+  queryFn: (): Promise<KeyStatus> =>
+    retryWithBackoff(firstStatus, {
+      retryable: workerNeverLoaded,
+      onRetry: () => {
+        if (thread) dropDeadWorker(thread.worker);
+      },
+    }),
   staleTime: Number.POSITIVE_INFINITY,
 });
 

@@ -66,7 +66,7 @@ export const stepMessages = defineMessages({
   modalities: { id: "wizard.step.modalities", defaultMessage: "Modalities" },
   tasks: { id: "wizard.step.tasks", defaultMessage: "Annotation tasks" },
   processors: { id: "wizard.step.processors", defaultMessage: "Processors" },
-  members: { id: "wizard.step.members", defaultMessage: "Members" },
+  members: { id: "wizard.step.members", defaultMessage: "People" },
   guides: { id: "wizard.step.guides", defaultMessage: "Guides" },
   review: { id: "wizard.step.review", defaultMessage: "Review and publish" },
 }) satisfies Record<StepId, MessageDescriptor>;

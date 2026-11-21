@@ -37,7 +37,7 @@ const messages = defineMessages({
   noTasks: { id: "project.home.noTasks", defaultMessage: "The manifest has no tasks." },
   figures: { id: "project.home.pages", defaultMessage: "Project pages" },
   patients: { id: "project.home.figurePatients", defaultMessage: "Patients" },
-  members: { id: "project.home.figureMembers", defaultMessage: "Active members" },
+  members: { id: "project.home.figureMembers", defaultMessage: "Active people" },
   processors: { id: "project.home.figureProcessors", defaultMessage: "Active processors" },
   export: { id: "project.home.figureReleases", defaultMessage: "Releases ready" },
   snapshots: { id: "project.home.figureSnapshots", defaultMessage: "Sealed snapshots" },
@@ -62,7 +62,7 @@ const messages = defineMessages({
   columnLastActive: { id: "project.home.columnLastActive", defaultMessage: "Last active" },
   you: { id: "project.home.you", defaultMessage: "You" },
   processor: { id: "project.home.processor", defaultMessage: "Processor" },
-  formerMember: { id: "project.home.formerMember", defaultMessage: "Former member" },
+  formerMember: { id: "project.home.formerMember", defaultMessage: "No longer in the project" },
   readersLabel: { id: "project.home.readersLabel", defaultMessage: "Progress by reader and task" },
 });
 

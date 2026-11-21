@@ -51,7 +51,7 @@ const cardMessages = defineMessages({
     id: "processors.pipeline.card.uploadLine",
     defaultMessage: "Each upload starts it",
   },
-  manualName: { id: "processors.pipeline.card.manualName", defaultMessage: "A member runs it" },
+  manualName: { id: "processors.pipeline.card.manualName", defaultMessage: "Someone runs it" },
   manualLine: {
     id: "processors.pipeline.card.manualLine",
     defaultMessage: "On one item, or on all",

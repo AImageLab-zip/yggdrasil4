@@ -127,7 +127,7 @@ test("the statistics page shows the agreement of two annotators", async ({ page 
 
   // Agreement between annotators: Fleiss' kappa 0.33 over 3 items, at a glance.
   await openTab(page, "agreement");
-  const summary = page.getByRole("grid", { name: "Agreement between annotators" });
+  const summary = page.getByRole("grid", { name: "Agreement between readers" });
   await expect(summary.getByRole("row", { name: /Grade/ })).toContainText("Fleiss' kappa");
   await expect(summary.getByRole("row", { name: /Grade/ })).toContainText("0.33");
 
@@ -138,13 +138,13 @@ test("the statistics page shows the agreement of two annotators", async ({ page 
   const group = task.getByRole("grid", { name: "Agreement: Grade" });
   await expect(group.getByRole("row", { name: /Fleiss' kappa/ })).toContainText("0.33");
   await expect(group.getByRole("row", { name: /Fleiss' kappa/ })).toContainText("3");
-  const pairs = task.getByRole("grid", { name: "Pairs of annotators: Grade" });
+  const pairs = task.getByRole("grid", { name: "Pairs of readers: Grade" });
   const pair = pairs.getByRole("row").nth(1);
   await expect(pair).toContainText(first.email);
   await expect(pair).toContainText(second.email);
   await expect(pair).toContainText("0.40");
   await expect(pair).toContainText("67%");
-  const readers = task.getByRole("grid", { name: "Annotators: Grade", exact: true });
+  const readers = task.getByRole("grid", { name: "Readers: Grade", exact: true });
   await expect(readers.getByRole("row")).toHaveCount(3);
 
   // The hard example: the patient graded high and low, half and half, linked to the workspace.
@@ -162,7 +162,7 @@ test("the statistics page shows the agreement of two annotators", async ({ page 
   // The annotator filter keeps that annotator's own figures and the pairs they are in.
   await openTab(page, "agreement");
   await page
-    .getByRole("button", { name: /Annotator/ })
+    .getByRole("button", { name: /Reader/ })
     .first()
     .click();
   await page.getByRole("option", { name: second.email }).click();
@@ -208,7 +208,7 @@ test("the methods paragraph, on the annotations or on a sealed snapshot", async 
   await signInWithOtp(page, project.admin.email);
   await unlockWithDeviceKey(page, project.admin.device);
   const statistics = `/projects/${project.id}/statistics`;
-  const summary = page.getByRole("grid", { name: "Agreement between annotators" });
+  const summary = page.getByRole("grid", { name: "Agreement between readers" });
   const methods = page.locator('[data-guide="stats-methods-text"]');
 
   await test.step("the paragraph states the design and the agreement", async () => {
@@ -219,14 +219,12 @@ test("the methods paragraph, on the annotations or on a sealed snapshot", async 
     await openTab(page, "methods");
     await expect(methods).toContainText("from the annotations as they stood then");
     await expect(methods).toContainText(
-      "Grade was annotated per patient: the first 2 annotators to open an item read it.",
+      "Grade was annotated per patient: the first 2 readers to open an item read it.",
     );
-    await expect(methods).toContainText("2 annotators took part.");
+    await expect(methods).toContainText("2 readers took part.");
     await expect(methods).toContainText("Readings were independent");
     // Three items: too few to report the kappa as a result.
-    await expect(methods).toContainText(
-      "Agreement between annotators was not estimated (3 items).",
-    );
+    await expect(methods).toContainText("Agreement between readers was not estimated (3 items).");
     await expect(page.locator('[data-guide="stats-card"]')).toBeVisible();
     await expectNoViolations(page);
   });
@@ -366,14 +364,14 @@ test("known answers, confidence and the process log give the research sections",
   const pairs = page.locator('[data-guide="stats-task"]');
   await pairs.locator('[data-guide="stats-details"] summary').click();
   await expect(
-    pairs.getByRole("grid", { name: "Annotators: Grade", exact: true }).getByRole("row"),
+    pairs.getByRole("grid", { name: "Readers: Grade", exact: true }).getByRole("row"),
   ).toHaveCount(3);
 
   // The effort: the first reader's two visits, four minutes active, one undo.
   await openTab(page, "effort");
   const effort = page.locator('[data-guide="stats-effort"]');
   await expect(effort).toBeVisible({ timeout: 60_000 });
-  const byAnnotator = effort.getByRole("grid", { name: "Effort by annotator" });
+  const byAnnotator = effort.getByRole("grid", { name: "Effort by reader" });
   const row = byAnnotator.getByRole("row", { name: new RegExp(first.email) });
   await expect(row).toContainText("4 min");
   await expect(row).toContainText("2 min");
@@ -431,7 +429,7 @@ test("an annotator sees their own effort from a real session, and only theirs", 
     const effort = page.locator('[data-guide="stats-effort"]');
     await expect(effort).toBeVisible({ timeout: 60_000 });
     await expect(effort.getByRole("heading", { name: "Your annotation effort" })).toBeVisible();
-    const rows = effort.getByRole("grid", { name: "Effort by annotator" }).getByRole("row");
+    const rows = effort.getByRole("grid", { name: "Effort by reader" }).getByRole("row");
     // The header and the annotator's own row: the admin's ten minutes are not there.
     await expect(rows).toHaveCount(2);
     await expect(rows.nth(1)).toContainText("You");
@@ -454,7 +452,7 @@ test("an annotator sees their own effort from a real session, and only theirs", 
     const effort = admin.locator('[data-guide="stats-effort"]');
     await expect(effort).toBeVisible({ timeout: 60_000 });
     await expect(effort.getByRole("heading", { name: "Annotation effort" })).toBeVisible();
-    const byAnnotator = effort.getByRole("grid", { name: "Effort by annotator" });
+    const byAnnotator = effort.getByRole("grid", { name: "Effort by reader" });
     await expect(byAnnotator.getByRole("row")).toHaveCount(3);
     await expect(byAnnotator.getByRole("row", { name: new RegExp(reader.email) })).toBeVisible();
     await admin.context().close();

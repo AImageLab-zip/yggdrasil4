@@ -11,7 +11,7 @@ const messages = defineMessages({
   readOnly: {
     id: "statusNotice.readOnly",
     defaultMessage:
-      "Read-only, set by the operator: viewing, statistics and releases work, and admins can still change settings and members; upload, annotation and processors are closed. Work done so far is kept.",
+      "Read-only, set by the operator: viewing, statistics and releases work, and admins can still change settings and people; upload, annotation and processors are closed. Work done so far is kept.",
   },
   archived: {
     id: "statusNotice.archived",

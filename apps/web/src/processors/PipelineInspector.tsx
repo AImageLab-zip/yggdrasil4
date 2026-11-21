@@ -167,7 +167,7 @@ const failedMessage = defineMessage<{ count: number }>({
 const chainPendingMessage = defineMessage<{ count: number }>({
   id: "processors.inspector.chainPending",
   defaultMessage:
-    "{count, plural, one {# derived series waits} other {# derived series wait}} for an authorized member to open the workspace.",
+    "{count, plural, one {# derived series waits} other {# derived series wait}} for someone authorized to open the workspace.",
 });
 const readMessage = defineMessage<{ name: string; statuses: string }>({
   id: "processors.inspector.read",

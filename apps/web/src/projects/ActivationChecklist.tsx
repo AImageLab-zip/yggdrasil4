@@ -24,7 +24,7 @@ import { needsSetup } from "./home.ts";
 import { membersQuery } from "./members.ts";
 
 const messages = defineMessages({
-  title: { id: "activation.setupTitle", defaultMessage: "To finish setup" },
+  title: { id: "activation.setupTitle", defaultMessage: "To finish setting up" },
   text: {
     id: "activation.text",
     defaultMessage: "Active once two admins have access.",
@@ -35,7 +35,7 @@ const messages = defineMessages({
   },
   textActive: {
     id: "activation.textActive",
-    defaultMessage: "Active. Members can work once the first version is published.",
+    defaultMessage: "Active. People can work once the first version is published.",
   },
   manifest: { id: "activation.manifest", defaultMessage: "Manifest published" },
   manifestTodo: { id: "activation.manifestTodo", defaultMessage: "Review and publish" },

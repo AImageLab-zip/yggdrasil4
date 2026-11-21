@@ -83,7 +83,7 @@ const messages = defineMessages({
     id: "projectSetup.notAdmin",
     defaultMessage: "Only admins change the settings",
   },
-  steps: { id: "projectSetup.steps", defaultMessage: "Setup steps" },
+  steps: { id: "projectSetup.steps", defaultMessage: "Settings steps" },
   sections: { id: "projectSetup.sections", defaultMessage: "Settings sections" },
   done: { id: "projectSetup.done", defaultMessage: "Done" },
   back: { id: "projectSetup.back", defaultMessage: "Back" },
