@@ -85,10 +85,23 @@ function stringsOf(
   };
 }
 
+/**
+ * A property's label when its schema gives no title: its key as words (`min_size`, `minSize` →
+ * "Min size"), never the raw key.
+ */
+export function keyLabel(key: string): string {
+  const words = key
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .trim()
+    .toLowerCase();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : key;
+}
+
 function fieldOf(key: string, schema: Schema, required: boolean): ParameterField | null {
   const base = {
     key,
-    label: str(schema.title) ?? key,
+    label: str(schema.title) ?? keyLabel(key),
     required,
     ...(str(schema.description) && { description: str(schema.description) }),
     ...("default" in schema && { default: schema.default }),

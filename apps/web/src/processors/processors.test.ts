@@ -195,7 +195,7 @@ describe("parameters", () => {
     expect(threshold).toEqual({
       kind: "form",
       fields: [
-        { key: "threshold", kind: "number", label: "threshold", required: false, default: 300 },
+        { key: "threshold", kind: "number", label: "Threshold", required: false, default: 300 },
       ],
     });
     expect(initialValues(threshold)).toEqual({ threshold: 300 });
@@ -465,5 +465,14 @@ describe("pipeline zoom", () => {
     expect(stepZoom(0.75, -1)).toBe(0.67);
     expect(stepZoom(1.5, 1)).toBe(1.5);
     expect(stepZoom(0.4, -1)).toBe(0.4);
+  });
+});
+
+describe("parameter labels", () => {
+  it("are words when the schema has no title", async () => {
+    const { keyLabel } = await import("./parameters.ts");
+    expect(keyLabel("threshold")).toBe("Threshold");
+    expect(keyLabel("min_size")).toBe("Min size");
+    expect(keyLabel("maxIterations")).toBe("Max iterations");
   });
 });

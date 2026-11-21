@@ -19,6 +19,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { useRouter } from "@tanstack/react-router";
 import type { Manifest, ProcessorDescriptor } from "@yggdrasil/specs";
 import { Button, Dialog, Modal, Select, SelectItem } from "@yggdrasil/ui";
 import { ToolAction } from "@yggdrasil/viewer-shell";
@@ -31,6 +32,7 @@ import { errorMessage } from "../errors.ts";
 import type { Project } from "../projects/data.ts";
 import { verifiedManifest } from "../projects/published.ts";
 import { toasts } from "../toasts.ts";
+import { studyName } from "../workspace/names.ts";
 import { type Located, locate } from "../workspace/worklist.ts";
 import {
   descriptorCheckQuery,
@@ -67,23 +69,16 @@ const messages = defineMessages({
     id: "processors.run.missing",
     defaultMessage: "Fix the parameters first.",
   },
-  grants: {
-    id: "processors.run.grants",
-    defaultMessage: "Per job: only these inputs' keys.",
-  },
-  fullAccess: {
-    id: "processors.run.fullAccess",
-    defaultMessage: "Full project access.",
-  },
+  viewJob: { id: "processors.run.viewJob", defaultMessage: "View job" },
 });
 
 const silentMessage = defineMessage<{ contact: string }>({
   id: "processors.run.silent",
   defaultMessage: "Not picking up jobs ({contact}): the job waits until it runs again.",
 });
-const targetMessage = defineMessage<{ kind: string; name: string }>({
+const targetMessage = defineMessage<{ name: string }>({
   id: "processors.run.target",
-  defaultMessage: "On the {kind, select, patient {patient} study {study} other {series}} {name}",
+  defaultMessage: "On {name}",
 });
 const scopeMessage = defineMessage<{ parts: string }>({
   id: "processors.run.scope",
@@ -108,7 +103,7 @@ const scopeParts = {
   }),
   asset: defineMessage<{ count: number }>({
     id: "processors.run.scopeAssets",
-    defaultMessage: "{count, plural, one {# asset} other {# assets}}",
+    defaultMessage: "{count, plural, one {# image} other {# images}}",
   }),
   annotation: defineMessage<{ count: number }>({
     id: "processors.run.scopeAnnotations",
@@ -229,6 +224,7 @@ function RunDialog({
 }) {
   const intl = useIntl();
   const queryClient = useQueryClient();
+  const router = useRouter();
   const [chosen, setChosen] = useState(processors[0]?.processor.id);
   const runnable = processors.find((p) => p.processor.id === chosen);
   const processor = runnable?.processor;
@@ -241,10 +237,16 @@ function RunDialog({
   const [tried, setTried] = useState(false);
   const problems = parameterProblems(form, values);
   const target = descriptor && targetOf(descriptor, located);
-  const name =
+  // The target as a path from its patient: "CT-0004 › Baseline › ct".
+  const name = [
+    located.patient?.meta.pseudonym,
+    target && target.kind !== "patient" && located.study ? studyName(located.study) : undefined,
     target?.kind === "series"
-      ? (located.series?.meta.description ?? located.series?.modality ?? "")
-      : (located.patient?.meta.pseudonym ?? "");
+      ? (located.series?.meta.description ?? located.series?.modality)
+      : undefined,
+  ]
+    .filter((part) => part !== undefined && part !== "")
+    .join(" › ");
 
   const scope = useQuery({
     queryKey: [...KEYED, project.id, "jobs", "scope", processor?.id, target?.kind, target?.id],
@@ -263,14 +265,23 @@ function RunDialog({
       if (!processor || !target || !scope.data) throw new Error("nothing to run");
       return runJob(queryClient, project.id, processor, [target], values, scope.data);
     },
-    onSuccess: () => {
+    onSuccess: (job) => {
       toasts.add(
         {
           title: intl.formatMessage(messages.queued),
           description: intl.formatMessage(messages.queuedText),
           tone: "ok",
+          action: {
+            label: intl.formatMessage(messages.viewJob),
+            onAction: () =>
+              void router.navigate({
+                to: "/projects/$projectId/processors",
+                params: { projectId: project.id },
+                search: { view: "jobs", job: job.id },
+              }),
+          },
         },
-        { timeout: 6000 },
+        { timeout: 8000 },
       );
       onClose();
     },
@@ -305,18 +316,11 @@ function RunDialog({
           </Select>
           {target ? (
             <p className="text-sm" data-guide="run-target">
-              <FormattedMessage {...targetMessage} values={{ kind: target.kind, name }} />
+              <FormattedMessage {...targetMessage} values={{ name }} />
             </p>
           ) : (
             <p className="text-sm text-fg-muted">
               <FormattedMessage {...messages.none} />
-            </p>
-          )}
-          {processor && (
-            <p className="text-xs text-fg-muted">
-              <FormattedMessage
-                {...(processor.access === "per-job" ? messages.grants : messages.fullAccess)}
-              />
             </p>
           )}
           {processor && isSilent(processor) && (

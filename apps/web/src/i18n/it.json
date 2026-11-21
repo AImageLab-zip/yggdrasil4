@@ -2521,8 +2521,6 @@
   "processors.rerun.loading": "Preparazione dell’esecuzione…",
   "processors.rerun.open": "Esegui di nuovo",
   "processors.run.cancel": "Annulla",
-  "processors.run.fullAccess": "Accesso completo al progetto.",
-  "processors.run.grants": "Per elaborazione: solo le chiavi di questi input.",
   "processors.run.leftOut": "{count, plural, one {# oggetto non verificato} other {# oggetti non verificati}}: {count, plural, one {escluso} other {esclusi}}.",
   "processors.run.missing": "Correggi prima i parametri.",
   "processors.run.missingAnnotation": "Richiede prima {inputs}.",
@@ -2533,7 +2531,7 @@
   "processors.run.queuedText": "Le proposte compaiono nel pannello delle attività al termine.",
   "processors.run.scope": "L’elaborazione riceve {parts}.",
   "processors.run.scopeAnnotations": "{count, plural, one {# annotazione} other {# annotazioni}}",
-  "processors.run.scopeAssets": "{count, plural, one {# asset} other {# asset}}",
+  "processors.run.scopeAssets": "{count, plural, one {# immagine} other {# immagini}}",
   "processors.run.scopeLoading": "Verifica dei dati in ingresso…",
   "processors.run.scopeNothing": "Nessun dato in ingresso.",
   "processors.run.scopePatients": "{count, plural, one {# paziente} other {# pazienti}}",
@@ -2541,7 +2539,7 @@
   "processors.run.scopeStudies": "{count, plural, one {# studio} other {# studi}}",
   "processors.run.silent": "Non prende in carico le elaborazioni ({contact}): l’elaborazione attende finché non riparte.",
   "processors.run.submit": "Esegui",
-  "processors.run.target": "Su {kind, select, patient {il paziente} study {lo studio} other {la serie}} {name}",
+  "processors.run.target": "Su {name}",
   "processors.run.title": "Esegui un processore",
   "processors.run.waiting": "In attesa di: {inputs}. Parte automaticamente.",
   "processors.runAll.again": "Le nuove esecuzioni sostituiscono le proposte precedenti.",
@@ -4845,5 +4843,6 @@
   "workspace.worklist.study": "Studio {number}",
   "workspace.worklist.to": "{field} a",
   "workspace.worklist.unreadable": "{count, plural, one {# record nascosto} other {# record nascosti}} (non verificati).",
-  "workspace.worklist.yes": "Sì"
+  "workspace.worklist.yes": "Sì",
+  "processors.run.viewJob": "Vedi l’elaborazione"
 }
