@@ -91,7 +91,7 @@ test("a superadmin sets a project read-only and its members can no longer upload
   // The change is in the project's audit chain, by the superadmin.
   await page.getByRole("tab", { name: "Audit log" }).click();
   await expect(
-    page.locator('[data-guide="console-audit-row"]', { hasText: "project.read-only" }),
+    page.locator('[data-guide="console-audit-row"]', { hasText: "Project made read-only" }),
   ).toHaveCount(1);
   await member.context().close();
 });
@@ -124,7 +124,7 @@ test("deleting a project crypto-shreds it and removes it from the table", async 
   // The instance chain lists newest first.
   await page.goto("/admin/audit");
   await expect(
-    page.locator('[data-guide="console-audit-row"]', { hasText: "project.delete" }).first(),
+    page.locator('[data-guide="console-audit-row"]', { hasText: "Project deleted" }).first(),
   ).toBeVisible();
 
   // A page at a time, 10 rows unless this browser chose another size.
@@ -436,7 +436,7 @@ test("an account never used is deleted, one that signed in is not", async ({ pag
   // The instance chain records it.
   await page.goto("/admin/audit");
   await expect(
-    page.locator('[data-guide="console-audit-row"]', { hasText: "user.delete" }).first(),
+    page.locator('[data-guide="console-audit-row"]', { hasText: "Account deleted" }).first(),
   ).toBeVisible();
 });
 
