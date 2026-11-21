@@ -30,6 +30,7 @@ const messages = defineMessages({
   pause: { id: "video.pause", defaultMessage: "Pause" },
   previous: { id: "video.previous", defaultMessage: "Previous annotation frame" },
   next: { id: "video.next", defaultMessage: "Next annotation frame" },
+  nearest: { id: "video.nearest", defaultMessage: "Go to the nearest annotation frame" },
   previousFrame: { id: "video.previousFrame", defaultMessage: "Previous frame" },
   nextFrame: { id: "video.nextFrame", defaultMessage: "Next frame" },
   playPause: { id: "video.playPause", defaultMessage: "Play or pause" },
@@ -137,6 +138,15 @@ export function VideoBar({
     setTyping(null);
     setInvalid(false);
   };
+
+  /** The annotation frame nearest the one shown; undefined when that one is one already. */
+  const nearest = (() => {
+    const current = playback.frame;
+    if (!frameRate || marks.length === 0 || marks.includes(current)) return undefined;
+    return marks.reduce((best, mark) =>
+      Math.abs(mark - current) < Math.abs(best - current) ? mark : best,
+    );
+  })();
 
   const step = (direction: 1 | -1) => {
     const current = playback.frame;
@@ -431,6 +441,15 @@ export function VideoBar({
               </span>
             )}
           </TextField>
+        )}
+        {nearest !== undefined && controls && (
+          <RACButton
+            onPress={() => void playback.seek(nearest)}
+            className="h-7 rounded-control border border-amber-300/70 px-2 text-xs text-white outline-none hover:bg-white/10 data-focus-visible:focus-ring"
+            data-guide="video-nearest"
+          >
+            {intl.formatMessage(messages.nearest)}
+          </RACButton>
         )}
         {frameRate && (
           <p className="ms-auto truncate text-xs text-white/80" data-guide="video-rate-note">
