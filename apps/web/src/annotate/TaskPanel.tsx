@@ -54,7 +54,9 @@ import { KEYED, keyWorker } from "../crypto/keys.ts";
 import { seriesAssetsQuery } from "../data/assets.ts";
 import { errorMessage } from "../errors.ts";
 import type { FieldContext } from "../fields/check.ts";
+import { contactText } from "../processors/Contact.tsx";
 import { ProcessorNamesProvider } from "../processors/names.tsx";
+import { isSilent } from "../processors/pipeline.ts";
 import { startReadyJobs } from "../processors/trigger.ts";
 import { isVisitor, type Project, projectKeysQuery } from "../projects/data.ts";
 import { memberName, membersQuery } from "../projects/members.ts";
@@ -1053,6 +1055,12 @@ export function TaskPanel({
     smartTargets.find(({ task }) => task.id === smartTask) ??
     smartTargets.find(({ task }) => task.id === labelmaps.tool?.taskId) ??
     smartTargets[0];
+  // Before it is armed, the button says when no processor has been heard of for a while.
+  const smartProcessors = smartTarget ? (assist?.processorsFor(smartTarget.task.id) ?? []) : [];
+  const smartSilent =
+    smartProcessors.length > 0 && smartProcessors.every(({ processor }) => isSilent(processor));
+  const smartNote =
+    smartSilent && smartProcessors[0] ? contactText(intl, smartProcessors[0].processor) : undefined;
   const toggleSmart = () => {
     if (!assist || !smartTarget) return;
     if (smartTask !== undefined) assist.disarm();
@@ -1504,7 +1512,11 @@ export function TaskPanel({
               return target ? [{ kind, armed: shapes.tool?.taskId === target.task.id }] : [];
             })}
             onShape={(kind) => toolShortcut(kind)?.run()}
-            smart={smartTarget ? { armed: smartTask !== undefined } : null}
+            smart={
+              smartTarget
+                ? { armed: smartTask !== undefined, ...(smartNote && { note: smartNote }) }
+                : null
+            }
             onSmart={toggleSmart}
           />
         )}
@@ -1609,8 +1621,11 @@ function TaskTools({
   interpolate: (() => void) | string;
   shapeKinds: readonly { kind: ShapeKind; armed: boolean }[];
   onShape: (kind: ShapeKind) => void;
-  /** Smart segment, armed or not; null when the current task does not offer it. */
-  smart: { armed: boolean } | null;
+  /**
+   * Smart segment, armed or not, and, when its processor has gone silent, since when; null when
+   * the current task does not offer it.
+   */
+  smart: { armed: boolean; note?: string } | null;
   onSmart: () => void;
 }) {
   const intl = useIntl();
@@ -1679,6 +1694,7 @@ function TaskTools({
             icon={WandSparkles}
             label={intl.formatMessage(smartSegmentMessages.tool)}
             keys={SMART_SEGMENT_KEY.toUpperCase()}
+            {...(smart.note && { note: smart.note })}
             isSelected={smart.armed}
             onChange={onSmart}
             data-guide="palette-smart-segment"
