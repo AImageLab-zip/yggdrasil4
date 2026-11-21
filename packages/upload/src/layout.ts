@@ -81,3 +81,17 @@ export async function assetIdentity(bytes: ArrayBuffer, meta: AssetMeta): Promis
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
   return `sha256:${Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 }
+
+/**
+ * Which of a series' assets are the first with their identity (`keys[i]`, undefined while
+ * unknown): byte-identical files of one series are one asset, stored once, so a series expects
+ * as many assets as it has first ones.
+ */
+export function firstOfIdentity(keys: readonly (string | undefined)[]): boolean[] {
+  const seen = new Set<string>();
+  return keys.map((key) => {
+    if (key === undefined || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}

@@ -11371,6 +11371,12 @@ export interface components {
                 [key: string]: unknown;
             } | null;
             encMeta?: components["schemas"]["EncMeta"] | null;
+            /**
+             * Expectedassets
+             * @description Lowers the source assets the upload expects, never raises it: the uploader's client
+             *     found byte-identical files in the series, which it stores once.
+             */
+            expectedAssets?: number | null;
         };
         /** SessionBeat */
         SessionBeat: {

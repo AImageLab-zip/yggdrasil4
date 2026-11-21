@@ -969,6 +969,19 @@ async def test_next_item_skips_incomplete_uploads(lab: Lab) -> None:
     assert series in await queued()
 
 
+async def test_an_upload_lowers_what_its_series_expects(lab: Lab) -> None:
+    """Byte-identical files of one series are stored once: the uploader lowers the count."""
+    tree = await lab.tree(expected=3)
+    series = tree.series[0]
+    await lab.asset(series)
+    url = f"{lab.url}/series/{series}"
+    raised = await lab.admin.patch(url, json={"expectedAssets": 4})
+    assert (raised.status_code, problem_type(raised)) == (422, "expected-assets")
+    lowered = await lab.admin.patch(url, json={"expectedAssets": 1})
+    assert lowered.status_code == 200, lowered.text
+    assert (lowered.json()["assetCount"], lowered.json()["expectedAssets"]) == (1, 1)
+
+
 async def test_next_item_offers_optional_work_once_required_is_done(lab: Lab) -> None:
     tree = await lab.tree()
     http = lab.annotator.http
