@@ -16,6 +16,7 @@ import {
   COMPACT_QUERY,
   CROWDED_QUERY,
   closePopOut,
+  type HangingPlace,
   type HangingSeries,
   HangingView,
   LabelmapLayerContext,
@@ -122,6 +123,13 @@ import { IncompleteBadge, useIncompleteText } from "../workspace/IncompleteUploa
 import { loadCounter } from "../workspace/loadProgress.ts";
 import { modalityName, seriesName, studyMessage, studyName } from "../workspace/names.ts";
 import { SeriesThumbnail } from "../workspace/SeriesThumbnail.tsx";
+import {
+  addressView,
+  type CellView,
+  viewerView,
+  withCell,
+  withoutView,
+} from "../workspace/viewAddress.ts";
 import { Worklist, type WorklistView } from "../workspace/Worklist.tsx";
 import {
   matches,
@@ -284,9 +292,12 @@ function ViewerArea({
   onView,
   layout,
   onLayout,
+  hanging,
   canUpload,
 }: {
   projectId: string;
+  /** A study's hanging protocol and its cells' views, as the address keeps them. */
+  hanging: HangingAddress;
   /** The member may upload now: the empty project offers Upload. */
   canUpload: boolean;
   /** The open series' view as the address keeps it (`slice`, `w`, `l`), and its changes. */
@@ -333,6 +344,7 @@ function ViewerArea({
         study={study}
         entries={entries}
         onOpenItem={onOpenItem}
+        hanging={hanging}
       />
     );
   }
@@ -477,12 +489,14 @@ function StudyViewer({
   study,
   entries,
   onOpenItem,
+  hanging,
 }: {
   projectId: string;
   index: ProjectIndex;
   study: StudyEntry;
   entries: ReadonlyMap<string, ManifestModality>;
   onOpenItem: (id: string) => void;
+  hanging: HangingAddress;
 }) {
   const all = useMemo(() => index.seriesOf(study.id), [index, study.id]);
   const entry = [...entries.values()].find(({ id }) => all.some((s) => s.modality === id));
@@ -528,18 +542,39 @@ function StudyViewer({
       protocol={entry.hangingProtocol}
       series={series}
       sequences={sequences}
-      renderSeries={(item, layout, volume) => (
-        <SeriesViewer
-          projectId={projectId}
-          seriesId={item.id}
-          plugin={plugin}
-          layout={layout ?? entry.layout}
-          volume={volume}
-        />
-      )}
+      chosen={hanging.protocol}
+      onChoose={hanging.onProtocol}
+      renderSeries={(item, layout, volume, place) => {
+        // The address' cells are the protocol's it names (or, naming none, the opening one's).
+        const kept =
+          hanging.protocol === undefined || hanging.protocol === place.protocol
+            ? hanging.cells?.[place.cell]
+            : undefined;
+        return (
+          <SeriesViewer
+            projectId={projectId}
+            seriesId={item.id}
+            plugin={plugin}
+            layout={layout ?? entry.layout}
+            volume={kept?.volume ?? volume}
+            onVolume={(next) => hanging.onCellVolume(place, next)}
+            view={viewerView(kept)}
+            onView={(next) => hanging.onCellView(place, next)}
+          />
+        );
+      }}
       fallback={select}
     />
   );
+}
+
+/** A study's hanging protocol and its cells' views in the address, and their changes. */
+interface HangingAddress {
+  readonly protocol: string | undefined;
+  readonly cells: readonly (CellView | null)[] | undefined;
+  readonly onProtocol: (protocol: string) => void;
+  readonly onCellView: (place: HangingPlace, view: ViewerView) => void;
+  readonly onCellVolume: (place: HangingPlace, volume: number) => void;
 }
 
 /** A series' viewer, once its assets are listed and their metadata decrypted. */
@@ -561,9 +596,9 @@ function SeriesViewer({
   layout: string | undefined;
   /** The volume shown of a series that holds several (volume-v1.md §7). */
   volume?: number | undefined;
-  /** Keeps the reader's choice (in the URL); a hanging protocol cell keeps its own. */
+  /** Keeps the reader's choice (in the URL, a hanging protocol cell's in its `cells` entry). */
   onVolume?: (volume: number) => void;
-  /** The view to open on and its changes, kept in the URL; none in a hanging protocol's cells. */
+  /** The view to open on and its changes, kept in the URL (a cell's in its `cells` entry). */
   view?: ViewerView | undefined;
   onView?: (view: ViewerView) => void;
   /** The layout the reader chose, kept in the URL. */
@@ -887,17 +922,26 @@ type WorkspaceSearch = {
   slice?: number;
   w?: number;
   l?: number;
+  z?: number;
+  x?: number;
+  y?: number;
   layout?: string;
+  protocol?: string;
+  cells?: (CellView | null)[];
   task?: string;
 };
 
 /** What the address keeps of the open item's view and task page: kept by moves on the same item. */
 function heldOnItem(search: WorkspaceSearch): WorkspaceSearch {
-  const { slice, w, l, layout, task } = search;
+  const { slice, w, l, z, x, y, layout, protocol, cells, task } = search;
   return {
     ...(slice !== undefined && { slice }),
     ...(w !== undefined && l !== undefined && { w, l }),
+    ...(z !== undefined && { z }),
+    ...(x !== undefined && y !== undefined && { x, y }),
     ...(layout !== undefined && { layout }),
+    ...(protocol !== undefined && { protocol }),
+    ...(cells !== undefined && { cells }),
     ...(task !== undefined && { task }),
   };
 }
@@ -917,7 +961,12 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     slice,
     w: windowWidth,
     l: windowLevel,
+    z: zoom,
+    x: panX,
+    y: panY,
     layout: chosenLayout,
+    protocol: chosenProtocol,
+    cells: cellViews,
     task: taskPage,
   } = route.useSearch();
   const routeNavigate = route.useNavigate();
@@ -1014,7 +1063,8 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     void routeNavigate({
       search: (previous) => {
         const { item: _item, asset: _asset, volume: _volume, frame: _frame, ...others } = previous;
-        const { slice: _slice, w: _w, l: _l, layout: _layout, task: _task, ...rest } = others;
+        const { layout: _layout, task: _task, protocol: _p, cells: _cells, ...view } = others;
+        const rest = withoutView(view);
         const kept = unknownItem ? rest : previous;
         if (canWrite) return kept;
         const { mode: _mode, ...viewing } = kept;
@@ -1098,21 +1148,19 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
       250,
     );
   };
-  // The view in the address (`slice`, `w`, `l`): a reload or a shared link opens the series on
-  // the same slice and window. The viewer reports it as the reader moves; the address follows a
-  // moment after they stop, replacing its entry.
-  const viewerView = useMemo(
-    (): ViewerView | undefined =>
-      slice === undefined && windowWidth === undefined
-        ? undefined
-        : {
-            ...(slice !== undefined && { slice }),
-            ...(windowWidth !== undefined &&
-              windowLevel !== undefined && {
-                window: { width: windowWidth, center: windowLevel },
-              }),
-          },
-    [slice, windowWidth, windowLevel],
+  // The view in the address (`slice`, `w`, `l`, `z`, `x`, `y`): a reload or a shared link opens
+  // the series on the same slice, window, zoom and pan. The viewer reports it as the reader
+  // moves; the address follows a moment after they stop, replacing its entry.
+  const shownView = useMemo(
+    () =>
+      viewerView({
+        ...(slice !== undefined && { slice }),
+        ...(windowWidth !== undefined &&
+          windowLevel !== undefined && { w: windowWidth, l: windowLevel }),
+        ...(zoom !== undefined && { z: zoom }),
+        ...(panX !== undefined && panY !== undefined && { x: panX, y: panY }),
+      }),
+    [slice, windowWidth, windowLevel, zoom, panX, panY],
   );
   const viewTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(viewTimer.current), []);
@@ -1125,12 +1173,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
           void routeNavigate({
             search: (previous) => {
               if (previous.item !== shown) return previous;
-              const { slice: _slice, w: _w, l: _l, ...rest } = previous;
-              return {
-                ...rest,
-                ...(next.slice !== undefined && { slice: next.slice }),
-                ...(next.window && { w: next.window.width, l: next.window.center }),
-              };
+              return { ...withoutView(previous), ...addressView(next) };
             },
             replace: true,
           }),
@@ -1138,6 +1181,66 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
       );
     },
     [item, routeNavigate],
+  );
+  // A study's hanging protocol cells keep their views (and volumes) in `cells`, by position in the
+  // protocol shown (`protocol`): each cell's view follows a moment after it stops moving.
+  const cellTimers = useRef(new Map<number, ReturnType<typeof setTimeout>>());
+  const clearCellTimers = useCallback(() => {
+    for (const timer of cellTimers.current.values()) clearTimeout(timer);
+    cellTimers.current.clear();
+  }, []);
+  useEffect(() => clearCellTimers, [clearCellTimers]);
+  const changeCell = useCallback(
+    (place: HangingPlace, change: (cell: CellView) => CellView) => {
+      const shown = item;
+      void routeNavigate({
+        search: (previous) => {
+          if (previous.item !== shown) return previous;
+          const { cells: kept, ...rest } = previous;
+          const same = previous.protocol === undefined || previous.protocol === place.protocol;
+          const cells = withCell(same ? kept : undefined, place.cell, change);
+          return { ...rest, protocol: place.protocol, ...(cells && { cells }) };
+        },
+        replace: true,
+      });
+    },
+    [item, routeNavigate],
+  );
+  const hanging = useMemo(
+    (): HangingAddress => ({
+      protocol: chosenProtocol,
+      cells: cellViews,
+      onProtocol: (next) => {
+        // The other protocol's cells: none of the last one's views, nor its pending ones.
+        clearCellTimers();
+        const shown = item;
+        void routeNavigate({
+          search: (previous) => {
+            if (previous.item !== shown) return previous;
+            const { cells: _cells, ...rest } = previous;
+            return { ...rest, protocol: next };
+          },
+          replace: true,
+        });
+      },
+      onCellView: (place, next) => {
+        clearTimeout(cellTimers.current.get(place.cell));
+        cellTimers.current.set(
+          place.cell,
+          setTimeout(
+            () => changeCell(place, (cell) => ({ ...withoutView(cell), ...addressView(next) })),
+            300,
+          ),
+        );
+      },
+      // Another volume opens on its own window, as in the single viewer.
+      onCellVolume: (place, next) =>
+        changeCell(place, ({ volume: _volume, w: _w, l: _l, ...rest }) => ({
+          ...rest,
+          volume: next,
+        })),
+    }),
+    [chosenProtocol, cellViews, item, routeNavigate, changeCell, clearCellTimers],
   );
   // The task page open (annotation mode) in the address: a reload or a link opens on it.
   const onTaskPage = useCallback(
@@ -1836,10 +1939,11 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                             replace: true,
                           })
                         }
-                        view={viewerView}
+                        view={shownView}
                         onView={onView}
                         layout={chosenLayout}
                         onLayout={onLayout}
+                        hanging={hanging}
                       />
                     </WorkspaceShell>
                   </DictationContext.Provider>

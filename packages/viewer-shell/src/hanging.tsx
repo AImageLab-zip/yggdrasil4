@@ -175,6 +175,12 @@ export function hangingProtocols(plugin: ModalityPlugin): string[] {
   return (plugin.descriptor.hangingProtocols ?? []).filter((id) => plugin.hangingProtocols?.[id]);
 }
 
+/** Where a series hangs: the protocol shown and the cell's position in it, from 0. */
+export interface HangingPlace {
+  readonly protocol: string;
+  readonly cell: number;
+}
+
 export interface HangingViewProps {
   plugin: ModalityPlugin;
   /** The manifest entry's protocol, used when the plugin defines it; else the plugin's first. */
@@ -184,14 +190,23 @@ export interface HangingViewProps {
   /** The entry's sequences, in manifest order. */
   sequences: readonly SequenceName[];
   /**
-   * A series' viewer, with the cell's layout (undefined: the entry's default) and the volume it
-   * names (a series of several volumes; undefined: the first).
+   * A series' viewer, with the cell's layout (undefined: the entry's default), the volume it
+   * names (a series of several volumes; undefined: the first) and where it hangs: the protocol
+   * shown and the cell's position in it, from 0 (a host keeps each cell's view by it).
    */
   renderSeries: (
     series: HangingSeries,
     layout: string | undefined,
     volume: number | undefined,
+    place: HangingPlace,
   ) => ReactNode;
+  /**
+   * The protocol the reader chose, as the host keeps it (the workspace's address); used when the
+   * plugin defines it. Without it, the view keeps the choice itself.
+   */
+  chosen?: string | undefined;
+  /** The reader chose another protocol. */
+  onChoose?: (protocol: string) => void;
   /** Shown when the plugin has no hanging protocol. */
   fallback: ReactNode;
 }
@@ -207,10 +222,13 @@ export function HangingView({
   sequences,
   renderSeries,
   fallback,
+  chosen: kept,
+  onChoose,
 }: HangingViewProps) {
   const intl = useIntl();
   const ids = hangingProtocols(plugin);
-  const [chosen, setChosen] = useState<string>();
+  const [picked, setChosen] = useState<string>();
+  const chosen = picked ?? kept;
   const [active, setActive] = useState<number>();
   const opening = useMemo(
     () => openingProtocol(plugin, preferred, series, sequences),
@@ -263,6 +281,7 @@ export function HangingView({
               if (typeof next === "string") {
                 setChosen(next);
                 setActive(undefined);
+                onChoose?.(next);
               }
             }}
             className="flex"
@@ -305,7 +324,7 @@ export function HangingView({
             >
               <CellContext.Provider value={{ active: isActive, shared, link }}>
                 {item ? (
-                  renderSeries(item, cell.layout, cell.volume)
+                  renderSeries(item, cell.layout, cell.volume, { protocol: id, cell: index })
                 ) : (
                   <EmptyCell sequence={cell.sequence && sequenceName(cell.sequence)} />
                 )}

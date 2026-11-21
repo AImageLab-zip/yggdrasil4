@@ -399,6 +399,17 @@ export interface ViewerView {
   readonly slice?: number;
   /** The window of a grey-scale image, in modality values (a CT's Hounsfield units). */
   readonly window?: { readonly width: number; readonly center: number };
+  /**
+   * The main view's zoom relative to the image fitted to the view (1.12.0): 1, or absent, is
+   * fitted; 2 shows it twice as large. Independent of the view's size.
+   */
+  readonly zoom?: number;
+  /**
+   * How far the main view is moved from its fitted centre (1.12.0), along the screen's
+   * rightward and downward axes, in the image's world units (millimetres where it has a pixel
+   * spacing, else pixels); absent is centred.
+   */
+  readonly pan?: readonly [number, number];
 }
 
 /**

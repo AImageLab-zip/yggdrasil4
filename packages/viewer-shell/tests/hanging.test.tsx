@@ -295,4 +295,38 @@ describe("HangingView", () => {
       "s-flair volume 0",
     ]);
   });
+
+  test("the host keeps the chosen protocol, and each cell knows its place in it", async () => {
+    const choices: string[] = [];
+    render(
+      <IntlProvider locale="en">
+        <WorkspaceShell header="Demo" worklist="Patients" taskPanel="Tasks">
+          <HangingView
+            plugin={plugin}
+            chosen="quad"
+            onChoose={(next) => choices.push(next)}
+            series={series(["s-flair", "FLAIR"], ["s-t1", "T1"], ["s-t2", "T2"], ["s-t1c", "T1c"])}
+            sequences={SEQUENCES}
+            renderSeries={(item, _layout, _volume, place) => (
+              <p>{`${item.id} in ${place.protocol} cell ${place.cell}`}</p>
+            )}
+            fallback="no protocol"
+          />
+        </WorkspaceShell>
+      </IntlProvider>,
+    );
+    const main = screen.getByRole("main");
+    // The address' protocol opens, not the descriptor's first.
+    expect(
+      [...main.querySelectorAll('[data-guide="hanging-cell"] p')].map((cell) => cell.textContent),
+    ).toEqual([
+      "s-t1 in quad cell 0",
+      "s-t1c in quad cell 1",
+      "s-t2 in quad cell 2",
+      "s-flair in quad cell 3",
+    ]);
+    await userEvent.click(screen.getByRole("radio", { name: "One series" }));
+    expect(choices).toEqual(["single"]);
+    expect(main.textContent).toContain("s-t1 in single cell 0");
+  });
 });

@@ -40,6 +40,7 @@ import { ToggleButtonGroup } from "react-aria-components";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
 import { AssistOverlay } from "./AssistOverlay.tsx";
 import { Calibration } from "./Calibration.tsx";
+import { applyCamera, type ShownCamera, shownCamera } from "./camera.ts";
 import { followSize, renderingEngine, startCornerstone } from "./engine.ts";
 import { dicomVolume } from "./geometry.ts";
 import { ImageLabelmapOverlay, type PixelSampler } from "./LabelmapOverlay.tsx";
@@ -172,6 +173,8 @@ interface Overlay {
   readonly edges?: ReturnType<typeof edgeLabels>;
   /** The image's calibrated ultrasound regions, as canvas polygons (`x,y …`). */
   readonly regions?: readonly string[];
+  /** The zoom and pan, as the address keeps them. */
+  readonly camera?: ShownCamera;
 }
 
 type Status =
@@ -485,6 +488,7 @@ function StackView({
               ? { width: Math.round(window.windowWidth), center: Math.round(window.windowCenter) }
               : undefined,
           scale: hasSpacing ? scaleBar(worldPerPixel, host.clientWidth / 4) : undefined,
+          camera: shownCamera(viewport),
           edges: !(camera.viewUp && camera.viewPlaneNormal)
             ? undefined
             : placed.has(assetId)
@@ -573,6 +577,8 @@ function StackView({
         });
       }
       present(true);
+      // The address' zoom and pan, on the fitted image.
+      if (kept) applyCamera(viewport, kept);
       viewport.render();
       const modality = metaData.get(
         Enums.MetadataModules.GENERAL_SERIES,
@@ -756,6 +762,8 @@ function StackView({
   const shownWidth = overlay.voi?.width;
   const shownCenter = overlay.voi?.center;
   const looping = loop !== null;
+  const zoom = overlay.camera?.zoom;
+  const [panX, panY] = overlay.camera?.pan ?? [];
   useEffect(() => {
     if (!ready || overlay.count < 1 || looping) return;
     // The window as the view has it, not as the overlay rounds it: the address opens on the
@@ -770,8 +778,10 @@ function StackView({
     reportView.current?.({
       ...(overlay.count > 1 && { slice: overlay.index + 1 }),
       ...(window && { window }),
+      ...(zoom !== undefined && { zoom }),
+      ...(panX !== undefined && panY !== undefined && { pan: [panX, panY] as const }),
     });
-  }, [ready, overlay.index, overlay.count, shownWidth, shownCenter, looping]);
+  }, [ready, overlay.index, overlay.count, shownWidth, shownCenter, looping, zoom, panX, panY]);
   const start = onScreen ? firstImageOf(assets, onScreen.assetId) : 0;
   const cineRef = useRef({ cine, start });
   cineRef.current = { cine, start };
