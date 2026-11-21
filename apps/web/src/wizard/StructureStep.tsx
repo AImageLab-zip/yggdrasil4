@@ -13,6 +13,7 @@ import { holdsFiles } from "../annotate/regions.ts";
 import { FieldRenderer } from "../fields/FieldRenderer.tsx";
 import { registry } from "../plugins.ts";
 import { typeName } from "../pluginText.ts";
+import { ItemList, useSelectedItem } from "./ItemList.tsx";
 import {
   ConfigField,
   conditionRefs,
@@ -328,7 +329,9 @@ function FormFields({ wizard }: { wizard: WizardState }) {
       const field = d.structure?.clinicalForm?.[index];
       if (field) change(field);
     });
-  const add = () =>
+  const selection = useSelectedItem("form", form.length);
+  const add = () => {
+    selection[1](form.length);
     edit((d) => {
       const structure = structureOf(d);
       const fields = structure.clinicalForm ?? [];
@@ -339,6 +342,7 @@ function FormFields({ wizard }: { wizard: WizardState }) {
       const config = initialConfig(type);
       structure.clinicalForm = [...fields, { id, name: "", type, ...(config && { config }) }];
     });
+  };
 
   return (
     <>
@@ -354,8 +358,21 @@ function FormFields({ wizard }: { wizard: WizardState }) {
             <FormattedMessage {...messages.noFields} />
           </p>
         ) : (
-          <ol className="flex flex-col gap-3">
-            {form.map((field, index) => {
+          <ItemList
+            selection={selection}
+            label={intl.formatMessage(messages.formTitle)}
+            guide={(index) => `form-field-row-${index}`}
+            rows={form.map((field, index) => {
+              const type = registry.annotationType(field.type);
+              return {
+                title: text(field.name) || field.id,
+                summary: type ? typeName(intl, type) : field.type,
+                problems: problemsAt(wizard.shown, `/structure/clinicalForm/${index}`).length,
+              };
+            })}
+            detail={(index) => {
+              const field = form[index];
+              if (!field) return null;
               const title = text(field.name) || field.id;
               return (
                 <ItemCard
@@ -471,8 +488,8 @@ function FormFields({ wizard }: { wizard: WizardState }) {
                   />
                 </ItemCard>
               );
-            })}
-          </ol>
+            }}
+          />
         )}
         <ProblemList
           problems={problemsAt(wizard.shown, "/structure/clinicalForm").filter(

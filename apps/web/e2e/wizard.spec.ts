@@ -320,29 +320,45 @@ test("the wizard shows a problem once its field is left, in plain words, and all
   await expect(problems).toContainText("Add at least one modality.");
 });
 
-test("modalities: the catalog and the project's modalities side by side on wide screens", async ({
+test("modalities: a list beside the selected one, the catalog behind Add modality", async ({
   browser,
 }) => {
   const project = await FreshProject.createShell("columns");
   const page = await openWizard(browser, project);
   await page.setViewportSize({ width: 1440, height: 900 });
   await goToStep(page, "modalities", "Modalities");
-  const catalog = page.locator('[data-guide="wizard-modality-catalog"]');
   const entries = page.locator('[data-guide="wizard-modality-entries"]');
-  const before = await catalog.boundingBox();
-  for (const name of ["Add Volumes", "Add 2D images"]) {
-    await page.getByRole("button", { name }).click();
-  }
-  await expect(entries.locator('[data-guide^="modality-entry-"]')).toHaveCount(2);
-  const [wide, list] = [await catalog.boundingBox(), await entries.boundingBox()];
-  // The catalog stays put on the start side; the modalities sit beside it.
-  expect(wide?.y).toBe(before?.y);
-  expect((list?.x ?? 0) > (wide?.x ?? 0) + (wide?.width ?? 0) - 1).toBe(true);
+  const rows = entries.locator('[data-guide^="modality-row-"]');
+  // With no modality yet the catalog is on the step.
+  await page.getByRole("button", { name: "Add Volumes" }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Add 2D images" })).toHaveCount(0);
+  // Then behind "Add modality"; the one added is selected.
+  await page.getByRole("button", { name: "Add modality" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Add 2D images" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(rows).toHaveCount(2);
+  await expect(entries.locator('[data-guide="modality-entry-1"]')).toBeVisible();
+  await expect(entries.locator('[data-guide="modality-entry-0"]')).toHaveCount(0);
+  // The list sits beside the editor on wide screens; the selection is in the address.
+  const [list, editor] = [
+    await rows.first().boundingBox(),
+    await entries.locator('[data-guide="modality-entry-1"]').boundingBox(),
+  ];
+  expect((editor?.x ?? 0) > (list?.x ?? 0) + (list?.width ?? 0) - 1).toBe(true);
+  await rows.first().click();
+  await expect(entries.locator('[data-guide="modality-entry-0"]')).toBeVisible();
+  await expect(page).toHaveURL(/item=modalities\.0/);
+  await page.reload();
+  await expect(entries.locator('[data-guide="modality-entry-0"]')).toBeVisible();
   await expectNoViolations(page);
 
-  // On a phone they stack, the catalog first.
+  // On a phone they stack, the list first.
   await page.setViewportSize({ width: 390, height: 844 });
-  const [narrow, stacked] = [await catalog.boundingBox(), await entries.boundingBox()];
+  const [narrow, stacked] = [
+    await rows.last().boundingBox(),
+    await entries.locator('[data-guide="modality-entry-0"]').boundingBox(),
+  ];
   expect((stacked?.y ?? 0) >= (narrow?.y ?? 0) + (narrow?.height ?? 0)).toBe(true);
 });
 
@@ -371,6 +387,8 @@ test("tasks: each type says what it records, and example tasks start from the te
 
   // Research options: a confidence task joins after the task, bound like it.
   await card.locator('[data-guide="task-confidence"]').click();
+  await expect(page.locator('[data-guide^="task-row-"]')).toHaveCount(2);
+  await page.locator('[data-guide="task-row-1"]').click();
   const rating = page.locator('[data-guide="task-1"]');
   await expect(rating.locator('[data-guide="task-confidence-of"]')).toContainText(
     "Confidence in Diagnosis",
@@ -378,13 +396,14 @@ test("tasks: each type says what it records, and example tasks start from the te
   await expect(rating.getByRole("textbox", { name: "Name" }).first()).toHaveValue(
     "Confidence: Diagnosis",
   );
+  await page.locator('[data-guide="task-row-0"]').click();
   await card.locator('[data-guide="task-random-assist"]').click();
   await expect(card.getByRole("textbox", { name: "Items with AI help (%)" })).toHaveValue("50");
   await card.locator('[data-guide="task-known-answers"]').click();
   await expectNoViolations(page);
   // Off again, the confidence task goes.
   await card.locator('[data-guide="task-confidence"]').click();
-  await expect(page.locator('[data-guide="task-1"]')).toHaveCount(0);
+  await expect(page.locator('[data-guide^="task-row-"]')).toHaveCount(1);
 });
 
 test("the project home lists what activation still needs, until the project is active", async ({
@@ -489,6 +508,32 @@ test("an imported manifest validates and exports byte for byte", async ({ browse
   expect(parse((await exportAs(page, "YAML")).toString("utf8"))).toEqual(forms);
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(page.locator('[data-guide="manifest-json"]')).toHaveText(text);
+});
+
+test("once the project has a key, the draft continues in another browser", async ({ browser }) => {
+  const project = await FreshProject.create("server-draft");
+  const first = await openWizard(browser, project);
+  await goToStep(first, "structure", "Data structure");
+  const saved = first.waitForResponse(
+    (response) =>
+      response.url().endsWith(`/v1/projects/${project.id}/setup-draft`) &&
+      response.request().method() === "PUT" &&
+      response.ok(),
+  );
+  const timepoints = first.locator('[data-guide="wizard-timepoints"]');
+  await timepoints.getByRole("button", { name: "Add timepoint" }).click();
+  await timepoints.getByRole("textbox", { name: "Name", exact: true }).fill("Baseline");
+  await saved;
+  // Nothing in the header explains where it is kept.
+  await expect(first.locator('[data-guide="wizard-draft-here"]')).toHaveText("Draft");
+
+  const second = await openWizard(browser, project);
+  await goToStep(second, "structure", "Data structure");
+  await expect(
+    second
+      .locator('[data-guide="wizard-timepoints"]')
+      .getByRole("textbox", { name: "Name", exact: true }),
+  ).toHaveValue("Baseline");
 });
 
 test("a shell shows its setup and members only; other pages say to finish setup first", async ({

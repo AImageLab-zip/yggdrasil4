@@ -42,6 +42,7 @@ import { SPLIT_DESIGNS, type SplitDesign } from "../annotate/split.ts";
 import { api, unwrap } from "../api/client.ts";
 import { registry } from "../plugins.ts";
 import { typeName as pluginTypeName } from "../pluginText.ts";
+import { ItemList, useSelectedItem } from "./ItemList.tsx";
 import {
   ConfigField,
   conditionRefs,
@@ -1172,7 +1173,9 @@ export function TasksStep({ wizard }: { wizard: WizardState }) {
   const text = useText();
   const { draft, edit } = useDraft(wizard);
   const [type, setType] = useState(() => types()[0]?.ref ?? "");
-  const add = () =>
+  const selection = useSelectedItem("tasks", draft.tasks.length);
+  const add = () => {
+    selection[1](draft.tasks.length);
     edit((d) => {
       const plugin = registry.annotationType(type);
       if (!plugin) return;
@@ -1190,6 +1193,7 @@ export function TasksStep({ wizard }: { wizard: WizardState }) {
       bind(d, task, firstLevel(d, plugin, type));
       d.tasks.push(task);
     });
+  };
   return (
     // The preview sits beside the tasks on wide screens, and above them otherwise: an edit's
     // effect shows without scrolling past every card.
@@ -1219,42 +1223,60 @@ export function TasksStep({ wizard }: { wizard: WizardState }) {
               data-guide="tasks-empty"
             />
           ) : (
-            <ol className="flex flex-col gap-3">
-              {draft.tasks.map((task, index) => (
-                <ItemCard
-                  // Keyed by position: keying by the ID would remount a card while its ID is typed.
-                  key={index}
-                  title={text(task.name) || task.id}
-                  guide={`task-${index}`}
-                  index={index}
-                  count={draft.tasks.length}
-                  onMove={(to) => edit((d) => moveItem(d.tasks, index, to))}
-                  onRemove={() =>
-                    edit((d) => {
-                      const [removed] = d.tasks.splice(index, 1);
-                      if (removed) dropRefs(d, "task", removed.id);
-                    })
-                  }
-                  pointer={`/tasks/${index}`}
-                  problems={problemsAt(wizard.shown, `/tasks/${index}`).filter(
-                    (p) => !FIELDS.some((member) => p.pointer === fieldPointer(index, member)),
-                  )}
-                >
-                  <TaskFields
-                    wizard={wizard}
-                    draft={draft}
-                    task={task}
+            <ItemList
+              selection={selection}
+              label={intl.formatMessage(messages.tasksTitle)}
+              guide={(index) => `task-row-${index}`}
+              rows={draft.tasks.map((task, index) => {
+                const plugin = registry.annotationType(task.type);
+                return {
+                  title: text(task.name) || task.id,
+                  summary: [
+                    plugin ? pluginTypeName(intl, plugin) : task.type,
+                    intl.formatMessage(levelMessages[task.level]),
+                  ].join(" · "),
+                  problems: problemsAt(wizard.shown, `/tasks/${index}`).length,
+                };
+              })}
+              detail={(index) => {
+                const task = draft.tasks[index];
+                if (!task) return null;
+                return (
+                  <ItemCard
+                    // Keyed by position: keying by the ID would remount a card while its ID is typed.
+                    key={index}
+                    title={text(task.name) || task.id}
+                    guide={`task-${index}`}
                     index={index}
-                    update={(change) =>
+                    count={draft.tasks.length}
+                    onMove={(to) => edit((d) => moveItem(d.tasks, index, to))}
+                    onRemove={() =>
                       edit((d) => {
-                        const target = d.tasks[index];
-                        if (target) change(target, d);
+                        const [removed] = d.tasks.splice(index, 1);
+                        if (removed) dropRefs(d, "task", removed.id);
                       })
                     }
-                  />
-                </ItemCard>
-              ))}
-            </ol>
+                    pointer={`/tasks/${index}`}
+                    problems={problemsAt(wizard.shown, `/tasks/${index}`).filter(
+                      (p) => !FIELDS.some((member) => p.pointer === fieldPointer(index, member)),
+                    )}
+                  >
+                    <TaskFields
+                      wizard={wizard}
+                      draft={draft}
+                      task={task}
+                      index={index}
+                      update={(change) =>
+                        edit((d) => {
+                          const target = d.tasks[index];
+                          if (target) change(target, d);
+                        })
+                      }
+                    />
+                  </ItemCard>
+                );
+              }}
+            />
           )}
           <div className="flex flex-wrap items-end gap-2" data-guide="add-task">
             <Select
@@ -1282,7 +1304,9 @@ export function TasksStep({ wizard }: { wizard: WizardState }) {
                 aria-label={intl.formatMessage(messages.examples)}
                 onAction={(key) => {
                   const example = EXAMPLE_TASKS.find((e) => e.key === key);
-                  if (example) edit((d) => addExample(d, example.task));
+                  if (!example) return;
+                  selection[1](draft.tasks.length);
+                  edit((d) => addExample(d, example.task));
                 }}
               >
                 {EXAMPLE_TASKS.map(({ key, task, template }) => {

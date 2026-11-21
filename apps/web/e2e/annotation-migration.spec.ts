@@ -58,7 +58,11 @@ test("removing a used option maps the answers, removing a used label archives", 
   // Landmarks: the label "Spine" removed.
   await page.locator('[data-guide="wizard-step-tasks"]').click();
   await page
-    .locator('[data-guide="wizard-task-list"] li[data-guide^="task-"]')
+    .locator('[data-guide^="task-row-"]')
+    .filter({ has: page.getByText("Landmarks", { exact: true }) })
+    .click();
+  await page
+    .locator('[data-guide="wizard-task-list"] section[data-guide^="task-"]')
     .filter({ has: page.getByRole("heading", { name: "Landmarks", exact: true }) })
     .getByRole("button", { name: "Remove Spine" })
     .click();

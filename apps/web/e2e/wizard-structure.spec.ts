@@ -70,15 +70,21 @@ async function fillRows(
   }
 }
 
+/**
+ * Adds a modality from the catalog: shown on the step while the project has none, then behind
+ * "Add modality". The new entry is selected; returns its editor.
+ */
 async function addModality(page: Page, plugin: string): Promise<Locator> {
-  const count = await page.locator('[data-guide^="modality-entry-"]').count();
+  const count = await page.locator('[data-guide^="modality-row-"]').count();
+  if (count > 0) await page.getByRole("button", { name: "Add modality" }).click();
   await page.getByRole("button", { name: `Add ${plugin}` }).click();
+  await expect(page.locator('[data-guide^="modality-row-"]')).toHaveCount(count + 1);
   return page.locator(`[data-guide="modality-entry-${count}"]`);
 }
 
 /** Adds a task of `type`, then gives it its name and ID. */
 async function addTask(page: Page, type: string, name: string, id: string): Promise<Locator> {
-  const count = await page.locator('[data-guide^="task-"][aria-label]').count();
+  const count = await page.locator('[data-guide^="task-row-"]').count();
   const adder = page.locator('[data-guide="add-task"]');
   await pick(adder, "Task type", type);
   await adder.getByRole("button", { name: "Add task" }).click();
@@ -90,7 +96,7 @@ async function addTask(page: Page, type: string, name: string, id: string): Prom
 
 /** Adds a clinical form field of `type`, then gives it its name and ID. */
 async function addField(page: Page, type: string, name: string, id: string): Promise<Locator> {
-  const count = await page.locator('[data-guide^="form-field-"]').count();
+  const count = await page.locator('[data-guide^="form-field-row-"]').count();
   const adder = page.locator('[data-guide="add-field"]');
   await pick(adder, "Field type", type);
   await adder.getByRole("button", { name: "Add field" }).click();
@@ -360,10 +366,22 @@ test("the dental CBCT template, built in the wizard", async ({ browser }) => {
 
   // The guides step shows the walkthroughs generated from the draft and previews the task panel;
   // a label guideline goes into the label's config and shows as a card in the preview.
-  const walkthroughs = page.locator('[data-guide="guides-tour-workspace"]');
+  // Each walkthrough is a row; Preview lists its steps.
+  const steps = async (tour: string) => {
+    await page.locator(`[data-guide="guides-tour-preview-${tour}"]`).click();
+    return page.getByRole("dialog").locator('[data-guide="guides-tour-steps"]');
+  };
+  const close = async () => {
+    await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  };
+  let walkthroughs = await steps("workspace");
   await expect(walkthroughs).toContainText("Segment Left canal with the brush (B).");
   await expect(walkthroughs).toContainText("Pick Left mental foramen, then click the image (P).");
-  await expect(page.locator('[data-guide="guides-tour-upload"]')).toContainText("CBCT: DICOM.");
+  await expectNoViolations(page);
+  await close();
+  await expect(await steps("upload")).toContainText("CBCT: DICOM.");
+  await close();
   await page
     .getByRole("textbox", { name: "Guideline for Left canal" })
     .fill("Follow the canal from the mandibular to the mental foramen.");
@@ -371,9 +389,11 @@ test("the dental CBCT template, built in the wizard", async ({ browser }) => {
   await expect(
     page.locator('[data-guide="preview-task-canal-seg"] [data-guide="guideline-canal-left"]'),
   ).toContainText("Follow the canal from the mandibular to the mental foramen.");
+  walkthroughs = await steps("workspace");
   await expect(walkthroughs).toContainText(
     "Follow the canal from the mandibular to the mental foramen.",
   );
+  await close();
   await expectNoViolations(page);
   const draft = (await exported(page)) as {
     tasks: { id: string; config: { labels: { id: string; guideline?: string }[] } }[];

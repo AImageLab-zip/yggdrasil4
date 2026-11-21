@@ -867,7 +867,8 @@ const pageTours = defineMessages({
   },
   "guide.setup.tasks.list": {
     id: "guide.setup.tasks.list",
-    defaultMessage: "The tasks readers answer, in the order the task panel shows them.",
+    defaultMessage:
+      "The tasks readers answer, in the order the task panel shows them. Pick one to edit it.",
   },
   "guide.setup.tasks.binding": {
     id: "guide.setup.tasks.binding",
@@ -943,7 +944,7 @@ const pageTours = defineMessages({
   "guide.setup.guides.walkthroughs": {
     id: "guide.setup.guides.walkthroughs",
     defaultMessage:
-      "The walkthroughs generated from the manifest, as readers and uploaders will see them.",
+      "The walkthroughs generated from the manifest, as readers and uploaders will see them: Preview lists the steps.",
   },
   "guide.setup.guides.preview": {
     id: "guide.setup.guides.preview",

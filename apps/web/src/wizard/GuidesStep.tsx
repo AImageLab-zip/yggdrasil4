@@ -1,7 +1,8 @@
 /**
  * Step 8, guides (spec §11 step 8, §12): the members' introduction, a guideline per option, level
- * or label (shown as cards with the task), the walkthroughs generated from the draft as readers
- * and uploaders will see them, and a live preview of the upload form and the task panel. Task
+ * or label (shown as cards with the task; the tasks listed beside the selected one's), the
+ * walkthroughs generated from the draft as readers and uploaders will see them (a row each, its
+ * steps behind Preview), and a live preview of the upload form and the task panel. Task
  * guidelines are written in the tasks step.
  */
 import { useQueryClient } from "@tanstack/react-query";
@@ -9,7 +10,10 @@ import type { GuidelineExample } from "@yggdrasil/plugin-api";
 import type { Manifest, Text } from "@yggdrasil/specs";
 import {
   Button,
+  Dialog,
+  DialogTrigger,
   IconButton,
+  Modal,
   Tab,
   TabList,
   TabPanel,
@@ -17,7 +21,7 @@ import {
   TextArea,
   TextField,
 } from "@yggdrasil/ui";
-import { ImagePlus, Trash2 } from "lucide-react";
+import { Eye, ImagePlus, Trash2 } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { FileTrigger } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
@@ -28,6 +32,7 @@ import { ExampleRefused, MAX_EXAMPLES, storeExample } from "../guides/examples.t
 import { uploadTour, workspaceTour } from "../guides/generate.ts";
 import { resolveTour } from "../guides/resolve.ts";
 import { registry } from "../plugins.ts";
+import { ItemList, useSelectedItem } from "./ItemList.tsx";
 import { typeName, useText } from "./items.tsx";
 import { type Draft, readDraft, useDraft } from "./model.ts";
 import { ReadOnly, Section, type WizardState } from "./parts.tsx";
@@ -64,6 +69,7 @@ const messages = defineMessages({
   },
   workspace: { id: "wizard.guides.workspace", defaultMessage: "Workspace" },
   upload: { id: "wizard.guides.upload", defaultMessage: "Upload" },
+  close: { id: "wizard.guides.close", defaultMessage: "Close" },
   previewTitle: { id: "wizard.guides.previewTitle", defaultMessage: "Preview" },
   previewText: {
     id: "wizard.guides.previewText",
@@ -95,6 +101,18 @@ const timepointsMessage = defineMessage<{ timepoints: string }>({
 const requiredSeriesMessage = defineMessage<{ series: string }>({
   id: "wizard.guides.requiredSeries",
   defaultMessage: "Each study needs: {series}",
+});
+const writtenMessage = defineMessage<{ written: number; total: number }>({
+  id: "wizard.guides.written",
+  defaultMessage: "{written} of {total} written",
+});
+const stepCountMessage = defineMessage<{ count: number }>({
+  id: "wizard.guides.stepCount",
+  defaultMessage: "{count, plural, one {# step} other {# steps}}",
+});
+const previewTourMessage = defineMessage<{ name: string }>({
+  id: "wizard.guides.previewTour",
+  defaultMessage: "Preview {name}",
 });
 const guidelineLabel = defineMessage<{ name: string }>({
   id: "wizard.guides.guidelineLabel",
@@ -270,6 +288,7 @@ function TaskGuidelines({ wizard }: { wizard: WizardState }) {
     }
     return items.length > 0 ? [{ task, guidelines, items }] : [];
   });
+  const selection = useSelectedItem("guidelines", tasks.length);
   return (
     <Section
       title={intl.formatMessage(messages.guidelinesTitle)}
@@ -281,74 +300,97 @@ function TaskGuidelines({ wizard }: { wizard: WizardState }) {
           <FormattedMessage {...messages.noGuidelines} />
         </p>
       )}
-      {tasks.map(({ task, guidelines, items }) => (
-        <fieldset
-          key={task.id}
-          className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0"
-          data-guide={`guides-task-${task.id}`}
-        >
-          <legend className="mb-1 text-sm font-semibold">
-            {text(task.name) || task.id}{" "}
-            <span className="font-normal text-fg-muted">{typeName(task.type)}</span>
-          </legend>
-          {items.map((item) => {
-            const name = text(item.name) || item.id;
+      {tasks.length > 0 && (
+        <ItemList
+          selection={selection}
+          label={intl.formatMessage(messages.guidelinesTitle)}
+          guide={(index) => `guides-task-row-${index}`}
+          rows={tasks.map(({ task, items }) => ({
+            title: text(task.name) || task.id,
+            summary: intl.formatMessage(writtenMessage, {
+              written: items.filter((item) => item.guideline !== undefined).length,
+              total: items.length,
+            }),
+            problems: 0,
+          }))}
+          detail={(index) => {
+            const selected = tasks[index];
+            if (!selected) return null;
+            const { task, guidelines, items } = selected;
             return (
-              <div key={item.id} className="flex flex-col gap-1" data-guide="guides-item">
-                <div className="flex items-start gap-2">
-                  {item.color && (
-                    <span
-                      aria-hidden
-                      className="mt-6 size-3 shrink-0 rounded-full border border-line-strong"
-                      style={{ backgroundColor: item.color }}
-                    />
-                  )}
-                  <TextArea
-                    className="flex-1"
-                    label={intl.formatMessage(guidelineLabel, { name })}
-                    description={
-                      encrypted(item.guideline) ? intl.formatMessage(messages.encrypted) : undefined
-                    }
-                    value={item.guideline === undefined ? "" : text(item.guideline)}
-                    isDisabled={encrypted(item.guideline)}
-                    maxLength={20000}
-                    onChange={(value) =>
-                      edit((d) => {
-                        const target = d.tasks.find((candidate) => candidate.id === task.id);
-                        if (!target) return;
-                        target.config = guidelines.withGuideline(
-                          target.config,
-                          item.id,
-                          value || undefined,
-                        ) as Record<string, unknown>;
-                      })
-                    }
-                  />
-                </div>
-                <ItemExamples
-                  projectId={wizard.project.id}
-                  name={name}
-                  examples={item.examples ?? []}
-                  disabled={wizard.readOnly}
-                  onChange={(change) =>
-                    latestEdit.current((d) => {
-                      const target = d.tasks.find((candidate) => candidate.id === task.id);
-                      const now =
-                        target && guidelines.items(target.config).find((i) => i.id === item.id);
-                      if (!target || !now) return;
-                      target.config = guidelines.withExamples(
-                        target.config,
-                        item.id,
-                        change(now.examples ?? []),
-                      ) as Record<string, unknown>;
-                    })
-                  }
-                />
-              </div>
+              <fieldset
+                key={task.id}
+                className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0"
+                data-guide={`guides-task-${task.id}`}
+              >
+                <legend className="mb-1 text-sm font-semibold">
+                  {text(task.name) || task.id}{" "}
+                  <span className="font-normal text-fg-muted">{typeName(task.type)}</span>
+                </legend>
+                {items.map((item) => {
+                  const name = text(item.name) || item.id;
+                  return (
+                    <div key={item.id} className="flex flex-col gap-1" data-guide="guides-item">
+                      <div className="flex items-start gap-2">
+                        {item.color && (
+                          <span
+                            aria-hidden
+                            className="mt-6 size-3 shrink-0 rounded-full border border-line-strong"
+                            style={{ backgroundColor: item.color }}
+                          />
+                        )}
+                        <TextArea
+                          className="flex-1"
+                          label={intl.formatMessage(guidelineLabel, { name })}
+                          description={
+                            encrypted(item.guideline)
+                              ? intl.formatMessage(messages.encrypted)
+                              : undefined
+                          }
+                          value={item.guideline === undefined ? "" : text(item.guideline)}
+                          isDisabled={encrypted(item.guideline)}
+                          maxLength={20000}
+                          onChange={(value) =>
+                            edit((d) => {
+                              const target = d.tasks.find((candidate) => candidate.id === task.id);
+                              if (!target) return;
+                              target.config = guidelines.withGuideline(
+                                target.config,
+                                item.id,
+                                value || undefined,
+                              ) as Record<string, unknown>;
+                            })
+                          }
+                        />
+                      </div>
+                      <ItemExamples
+                        projectId={wizard.project.id}
+                        name={name}
+                        examples={item.examples ?? []}
+                        disabled={wizard.readOnly}
+                        onChange={(change) =>
+                          latestEdit.current((d) => {
+                            const target = d.tasks.find((candidate) => candidate.id === task.id);
+                            const now =
+                              target &&
+                              guidelines.items(target.config).find((i) => i.id === item.id);
+                            if (!target || !now) return;
+                            target.config = guidelines.withExamples(
+                              target.config,
+                              item.id,
+                              change(now.examples ?? []),
+                            ) as Record<string, unknown>;
+                          })
+                        }
+                      />
+                    </div>
+                  );
+                })}
+              </fieldset>
             );
-          })}
-        </fieldset>
-      ))}
+          }}
+        />
+      )}
     </Section>
   );
 }
@@ -379,25 +421,59 @@ function Walkthroughs({ manifest }: { manifest: Manifest }) {
       guide="guides-walkthroughs"
       help={<FormattedMessage {...messages.walkthroughsText} />}
     >
-      <div className="grid gap-4 lg:grid-cols-2">
-        {tours.map(({ label, tour }) => (
-          <div key={tour.id} className="flex flex-col gap-2" data-guide={`guides-tour-${tour.id}`}>
-            <h4 className="text-sm font-semibold">{intl.formatMessage(label)}</h4>
-            <ol className="flex list-decimal flex-col gap-2 ps-5 text-sm">
-              {resolveTour(intl, tour).map((step, index) => (
-                <li key={index} data-guide="guides-step" data-anchor={step.anchor}>
-                  {step.title && <p className="font-medium">{step.title}</p>}
-                  {step.body.map((paragraph, i) => (
-                    <p key={i} className={i > 0 ? "text-fg-muted" : undefined}>
-                      {paragraph}
-                    </p>
-                  ))}
-                </li>
-              ))}
-            </ol>
-          </div>
-        ))}
-      </div>
+      <ul className="flex flex-col divide-y divide-line">
+        {tours.map(({ label, tour }) => {
+          const steps = resolveTour(intl, tour);
+          const name = intl.formatMessage(label);
+          return (
+            <li
+              key={tour.id}
+              className="flex items-center gap-3 py-2 first:pt-0 last:pb-0"
+              data-guide={`guides-tour-${tour.id}`}
+            >
+              <span className="min-w-0 flex-1 text-sm">
+                <span className="font-medium">{name}</span>
+                <span className="text-fg-muted">
+                  {" · "}
+                  {intl.formatMessage(stepCountMessage, { count: steps.length })}
+                </span>
+              </span>
+              <DialogTrigger>
+                <Button variant="secondary" data-guide={`guides-tour-preview-${tour.id}`}>
+                  <Eye aria-hidden />
+                  {intl.formatMessage(previewTourMessage, { name })}
+                </Button>
+                <Modal className="max-w-xl">
+                  <Dialog title={name} className="max-h-[85dvh] overflow-y-auto">
+                    {({ close }) => (
+                      <>
+                        <ol
+                          className="flex list-decimal flex-col gap-2 ps-5 text-sm"
+                          data-guide="guides-tour-steps"
+                        >
+                          {steps.map((step, index) => (
+                            <li key={index} data-guide="guides-step" data-anchor={step.anchor}>
+                              {step.title && <p className="font-medium">{step.title}</p>}
+                              {step.body.map((paragraph, i) => (
+                                <p key={i} className={i > 0 ? "text-fg-muted" : undefined}>
+                                  {paragraph}
+                                </p>
+                              ))}
+                            </li>
+                          ))}
+                        </ol>
+                        <Button className="self-end" onPress={close}>
+                          <FormattedMessage {...messages.close} />
+                        </Button>
+                      </>
+                    )}
+                  </Dialog>
+                </Modal>
+              </DialogTrigger>
+            </li>
+          );
+        })}
+      </ul>
     </Section>
   );
 }

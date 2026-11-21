@@ -347,8 +347,12 @@ const projectSetupRoute = createRoute({
   staticData: { title: "settings" },
   getParentRoute: () => keysRoute,
   path: "projects/$projectId/setup",
-  validateSearch: (search: Record<string, unknown>): { step?: StepId } =>
-    isStep(search.step) ? { step: search.step } : {},
+  // `item`: the selected item of a step's list (`wizard/ItemList.tsx`), `<list>.<index>`.
+  validateSearch: (search: Record<string, unknown>): { step?: StepId; item?: string } => ({
+    ...(isStep(search.step) && { step: search.step }),
+    ...(typeof search.item === "string" &&
+      /^[a-z-]+\.[0-9]{1,4}$/.test(search.item) && { item: search.item }),
+  }),
   component: lazyRouteComponent(() => import("./pages/ProjectSetup.tsx"), "ProjectSetupPage"),
 });
 
