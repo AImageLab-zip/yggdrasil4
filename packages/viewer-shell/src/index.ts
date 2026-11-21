@@ -60,6 +60,7 @@ export {
   PointerValue,
   type RangeBound,
   regionGrow,
+  ruleOf,
   type SegmentationTool,
   type ShownLabelmap,
   ShownValues,
@@ -68,6 +69,8 @@ export {
   toleranceStep,
   useLabelmapLayer,
   type ValueRange,
+  type WriteRule,
+  writable,
 } from "./labelmaps.ts";
 export { measurementText, quantityText } from "./measurements.ts";
 export { COMPACT_QUERY, CROWDED_QUERY, useMediaQuery } from "./media.ts";

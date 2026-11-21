@@ -29479,7 +29479,7 @@ return errors === 0;
 }
 validate707.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
-const schema248 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:types:ygg.segmentation.labelmap:config:1","title":"SegmentationLabelmapConfig","description":"Task configuration of `ygg.segmentation.labelmap@1`. Multi-label labelmap stored as an encrypted NIfTI asset aligned with the target's volume geometry (specs/geometry/volume-v1.md).","type":"object","required":["labels"],"properties":{"labels":{"$ref":"urn:ygg:schema:common:1#/$defs/labels"},"requiredLabels":{"description":"Since 1.51.0, optional: the IDs of the labels (of this task's `labels`, manifest rule 2) that must each hold at least one voxel for a reader's mask to be complete (spec §6, \"Submission mode\"). Absent, every label is required; an empty list makes a mask complete once it is saved, even with nothing painted (nothing found).","type":"array","uniqueItems":true,"items":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"}}},"additionalProperties":false};
+const schema248 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:types:ygg.segmentation.labelmap:config:1","title":"SegmentationLabelmapConfig","description":"Task configuration of `ygg.segmentation.labelmap@1`. Multi-label labelmap stored as an encrypted NIfTI asset aligned with the target's volume geometry (specs/geometry/volume-v1.md).","type":"object","required":["labels"],"properties":{"labels":{"$ref":"urn:ygg:schema:common:1#/$defs/labels"},"requiredLabels":{"description":"Since 1.51.0, optional: the IDs of the labels (of this task's `labels`, manifest rule 2) that must each hold at least one voxel for a reader's mask to be complete (spec §6, \"Submission mode\"). Absent, every label is required; an empty list makes a mask complete once it is saved, even with nothing painted (nothing found).","type":"array","uniqueItems":true,"items":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"}},"paintOver":{"description":"Since 1.59.0, optional, default false: whether the workspace's \"Paint over other classes\" starts on for this task (spec §12). On, every write to a reader's mask (brush, fills, region grow, slice interpolation, AI and processor results applied in the workspace) replaces whatever the voxels hold; off, it changes only empty voxels and those of the class written, and the eraser erases only that class. Absent: off, other classes are kept.","type":"boolean"},"paintOverLocked":{"description":"Since 1.59.0, optional, default false: readers cannot change \"Paint over other classes\": it stays as `paintOver` sets it.","type":"boolean"}},"additionalProperties":false};
 
 function validate710(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 /*# sourceURL="urn:ygg:schema:types:ygg.segmentation.labelmap:config:1" */;
@@ -29504,7 +29504,7 @@ vErrors.push(err0);
 errors++;
 }
 for(const key0 in data){
-if(!((key0 === "labels") || (key0 === "requiredLabels"))){
+if(!((((key0 === "labels") || (key0 === "requiredLabels")) || (key0 === "paintOver")) || (key0 === "paintOverLocked"))){
 const err1 = {instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"};
 if(vErrors === null){
 vErrors = [err1];
@@ -29563,14 +29563,38 @@ vErrors.push(err3);
 errors++;
 }
 }
-}
-else {
-const err4 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(data.paintOver !== undefined){
+if(typeof data.paintOver !== "boolean"){
+const err4 = {instancePath:instancePath+"/paintOver",schemaPath:"#/properties/paintOver/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"};
 if(vErrors === null){
 vErrors = [err4];
 }
 else {
 vErrors.push(err4);
+}
+errors++;
+}
+}
+if(data.paintOverLocked !== undefined){
+if(typeof data.paintOverLocked !== "boolean"){
+const err5 = {instancePath:instancePath+"/paintOverLocked",schemaPath:"#/properties/paintOverLocked/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"};
+if(vErrors === null){
+vErrors = [err5];
+}
+else {
+vErrors.push(err5);
+}
+errors++;
+}
+}
+}
+else {
+const err6 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(vErrors === null){
+vErrors = [err6];
+}
+else {
+vErrors.push(err6);
 }
 errors++;
 }

@@ -38,6 +38,9 @@ export const MODE_KEYS: Record<BrushMode, string> = {
   circle: "shift+c",
 };
 
+/** "Paint over other classes" of the labelmap task on screen, on or off. */
+export const PAINT_OVER_KEY = "shift+b";
+
 /** Slice interpolation of the armed labelmap. */
 export const INTERPOLATE_KEY = "i";
 

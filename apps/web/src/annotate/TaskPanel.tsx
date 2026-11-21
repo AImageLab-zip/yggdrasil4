@@ -33,7 +33,7 @@ import {
   useShortcut,
   useUndo,
 } from "@yggdrasil/viewer-shell";
-import { Layers, WandSparkles } from "lucide-react";
+import { Layers, Replace, ShieldCheck, WandSparkles } from "lucide-react";
 import {
   type ReactNode,
   useCallback,
@@ -75,6 +75,7 @@ import {
   INTERPOLATE_KEY,
   MODE_KEYS,
   NEXT_TASK_KEY,
+  PAINT_OVER_KEY,
   PREVIOUS_TASK_KEY,
   SMART_SEGMENT_KEY,
   TOOL_KEYS,
@@ -166,6 +167,10 @@ const messages = defineMessages({
   smartAccept: { id: "tasks.smartAccept", defaultMessage: "Accept result" },
   smartUndo: { id: "tasks.smartUndo", defaultMessage: "Undo last smart segment" },
   interpolate: { id: "tasks.interpolate", defaultMessage: "Interpolate slices" },
+  paintOver: { id: "tasks.paintOver", defaultMessage: "Paint over other classes" },
+  paintOverOn: { id: "tasks.paintOverOn", defaultMessage: "On: replaces other classes." },
+  paintOverOff: { id: "tasks.paintOverOff", defaultMessage: "Off: keeps other classes." },
+  paintOverLocked: { id: "tasks.paintOverLocked", defaultMessage: "Set by the task." },
   interpolateNote: {
     id: "tasks.interpolateNote",
     defaultMessage: "Fills slices between two painted slices.",
@@ -974,6 +979,24 @@ export function TaskPanel({
   useShortcut(brushShortcut("lasso"));
   useShortcut(brushShortcut("rectangle"));
   useShortcut(brushShortcut("circle"));
+  // Shift+B turns "Paint over other classes" of the brush's task on or off (not when it is locked).
+  const paintOver = brushTarget ? labelmaps.paintOver(brushTarget.task.id) : undefined;
+  const togglePaintOver = () => {
+    if (brushTarget && paintOver && !paintOver.locked) {
+      labelmaps.setPaintOver(brushTarget.task.id, !paintOver.on);
+    }
+  };
+  useShortcut(
+    brushTarget && paintOver && !paintOver.locked
+      ? {
+          id: "tasks.paint-over",
+          keys: PAINT_OVER_KEY,
+          label: intl.formatMessage(messages.paintOver),
+          group: intl.formatMessage(messages.segmentationGroup),
+          run: togglePaintOver,
+        }
+      : null,
+  );
   const segmentation = intl.formatMessage(messages.segmentationGroup);
   // Interpolation fills slices: volume masks only.
   const interpolates =
@@ -1512,6 +1535,8 @@ export function TaskPanel({
                 : null
             }
             onSmart={toggleSmart}
+            paintOver={paintOver}
+            onPaintOver={togglePaintOver}
           />
         )}
         {part("info", summary, false)}
@@ -1607,6 +1632,8 @@ function TaskTools({
   onShape,
   smart,
   onSmart,
+  paintOver,
+  onPaintOver,
 }: {
   /** The brush of the current labelmap task (its armed mode, if armed), if any. */
   brush: { mode: keyof typeof MODE_KEYS | null } | undefined;
@@ -1621,6 +1648,9 @@ function TaskTools({
    */
   smart: { armed: boolean; note?: string } | null;
   onSmart: () => void;
+  /** "Paint over other classes" of the brush's task, when there is a brush. */
+  paintOver: { on: boolean; locked: boolean } | undefined;
+  onPaintOver: () => void;
 }) {
   const intl = useIntl();
   return (
@@ -1657,6 +1687,23 @@ function TaskTools({
             }}
             data-guide="palette-interpolate"
           />
+          {paintOver && (
+            // Icon only (the workspace has no text labels): the icon and the pressed style say
+            // whether it replaces other classes, the tooltip says it in words.
+            <ToolButton
+              icon={paintOver.on ? Replace : ShieldCheck}
+              label={intl.formatMessage(messages.paintOver)}
+              {...(!paintOver.locked && { keys: keyText(PAINT_OVER_KEY) })}
+              note={[
+                intl.formatMessage(paintOver.on ? messages.paintOverOn : messages.paintOverOff),
+                ...(paintOver.locked ? [intl.formatMessage(messages.paintOverLocked)] : []),
+              ].join(" ")}
+              isSelected={paintOver.on}
+              isDisabled={paintOver.locked}
+              onChange={onPaintOver}
+              data-guide="palette-paint-over"
+            />
+          )}
         </ToolbarGroup>
       )}
       {shapeKinds.length > 0 && (

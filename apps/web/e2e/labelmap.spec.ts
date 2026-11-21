@@ -7,6 +7,8 @@
  *   sagittal and coronal planes move through the stroke and show it; undo and redo; the mask
  *   saves as an encrypted NIfTI asset whose voxels, read back from Node by the NIfTI rules any
  *   processor uses, are exactly the marker's voxels of the DICOM series;
+ * - another class's brush leaves the core alone until "Paint over other classes" is on, then
+ *   replaces it (the saved body's voxel counts say which);
  * - after a reload the mask is shown where it was painted;
  * - a processor proposal (written and signed as the registered processor does) can be shown,
  *   taken as the start of the reader's own mask (`derivedFrom`), and rejected or accepted in
@@ -312,6 +314,52 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
       expect(world[2]).toBeCloseTo(0, 3);
       expect(orientationPhantomValue(world)).toBe(ORIENTATION_PHANTOM.right);
     }
+  });
+
+  await test.step("another class keeps the core unless Paint over other classes is on", async () => {
+    const tumourBody = async () => {
+      const [mine] = (await project.annotations(seriesId)).filter(
+        ({ row }) => row.task === "tumour@1",
+      );
+      return mine?.payload.body as { segments: unknown } | undefined;
+    };
+    const paintOver = page.locator('[data-guide="palette-paint-over"]');
+    // Off by default (the task's config says nothing): the edema brush leaves the core alone.
+    await expect(paintOver).toHaveAttribute("aria-pressed", "false");
+    await tumour.locator('[data-guide="labelmap-label-edema"]').click();
+    const [x, y] = await volumeHook(page, seriesId).clientPoint("axial", RIGHT);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.up();
+    await expectSynced(page);
+    expect((await maskAt(page, seriesId, RIGHT))[0], "still the core colour").toBeGreaterThan(200);
+    expect((await tumourBody())?.segments).toEqual([{ value: 1, label: "core", voxels: 16 }]);
+    // On (the button): the same stroke replaces the core.
+    await paintOver.click();
+    await expect(paintOver).toHaveAttribute("aria-pressed", "true");
+    await expectNoViolations(page);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect
+      .poll(async () => (await maskAt(page, seriesId, RIGHT))[2], {
+        message: "the edema colour over the marker",
+      })
+      .toBeGreaterThan(200);
+    await expectSynced(page);
+    await expect
+      .poll(async () => (await tumourBody())?.segments)
+      .toEqual([{ value: 2, label: "edema", voxels: 16 }]);
+    // Undone, the core is back; Shift+B turns it off again.
+    await page.keyboard.press("Control+z");
+    await expect.poll(async () => (await maskAt(page, seriesId, RIGHT))[0]).toBeGreaterThan(200);
+    await page.keyboard.press("Shift+B");
+    await expect(paintOver).toHaveAttribute("aria-pressed", "false");
+    await tumour.locator('[data-guide="labelmap-label-core"]').click();
+    await expectSynced(page);
+    await expect
+      .poll(async () => (await tumourBody())?.segments)
+      .toEqual([{ value: 1, label: "core", voxels: 16 }]);
   });
 
   await test.step("after a reload the mask shows where it was painted", async () => {

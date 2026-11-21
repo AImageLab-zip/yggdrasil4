@@ -1098,6 +1098,23 @@ export interface Interpolated {
   readonly to: number;
 }
 
+/**
+ * "Paint over other classes" of a labelmap task (spec §12): `on`, every write of the reader's
+ * tools and the results they apply replaces whatever the voxels hold; off, it keeps other classes.
+ * The task's config sets where it starts (`paintOver`) and whether readers may change it
+ * (`paintOverLocked`).
+ */
+export interface PaintOver {
+  readonly on: boolean;
+  readonly locked: boolean;
+}
+
+/** A labelmap task's "Paint over other classes" as its config sets it, before the reader's choice. */
+export function configuredPaintOver(task: Task | undefined): PaintOver {
+  const config = task?.config as { paintOver?: unknown; paintOverLocked?: unknown } | undefined;
+  return { on: config?.paintOver === true, locked: config?.paintOverLocked === true };
+}
+
 /** What `WorkspaceLabelmaps.paint` did: one undoable stroke, nothing to change, or why not. */
 export type PaintResult = "painted" | "unchanged" | "loading" | "locked";
 
@@ -1130,6 +1147,10 @@ export interface WorkspaceLabelmaps {
   arm(taskId: string, labelId?: string, mode?: BrushMode): void;
   disarm(): void;
   setBrush(change: Partial<BrushSettings>): void;
+  /** "Paint over other classes" of task `taskId`: the reader's choice, else its config's. */
+  paintOver(taskId: string): PaintOver;
+  /** Turns "Paint over other classes" of task `taskId` on or off (not when its config locks it). */
+  setPaintOver(taskId: string, on: boolean): void;
   /** How opaque masks are drawn (0 to 1), a preference of this device. */
   readonly opacity: number;
   setOpacity(opacity: number): void;
@@ -1157,7 +1178,8 @@ export interface WorkspaceLabelmaps {
   start(key: string, from: OpenedAnnotation): Promise<void>;
   /**
    * Paints voxels `indices` of the open series with label `labelId` on the reader's mask of task
-   * `taskId` there, as one undoable stroke named `label`: an AI assist result. A saved
+   * `taskId` there, as one undoable stroke named `label`: an AI assist result, kept to the task's
+   * "Paint over other classes" (`paintOver`) as the reader's strokes are. A saved
    * mask not opened yet starts loading (`loading`: try again once it has); `locked` when the
    * reader cannot change that mask (a conflict to settle, unreadable, opinions mode).
    */
@@ -1176,8 +1198,8 @@ export interface WorkspaceLabelmaps {
   /**
    * Interpolates the armed label on a video's annotated frames between the reader's mask of an
    * earlier frame's slot `from` and of the frame on screen (slot `key`): each frame between gets
-   * the shape blended from both (filling only its background, starting its mask where it has
-   * none), all as one undoable change named `label`. `unchanged` when the label is not on both.
+   * the shape blended from both (filling only its background unless the task paints over other
+   * classes, starting its mask where it has none), all as one undoable change named `label`. `unchanged` when the label is not on both.
    */
   interpolateFrames(key: string, from: string, label: string): Promise<PaintResult>;
   /**
@@ -1194,7 +1216,8 @@ export interface WorkspaceLabelmaps {
    * fastest, non-zero inside); frames without a pixel inside and frames the task does not annotate
    * (its `frameRate`) are left out, frames without a mask get one (and their slots), and a frame
    * whose mask the reader cannot change is left as it is. `locked` when no frame could be painted
-   * for that reason, `loading` when the slots or masks did not come in time.
+   * for that reason, `loading` when the slots or masks did not come in time. Like `paint`, it keeps
+   * to the task's "Paint over other classes".
    */
   paintFrames(
     taskId: string,
@@ -1364,6 +1387,18 @@ export function useWorkspaceLabelmaps({
   const [brush, setBrushState] = useState<BrushSettings>(storedBrush);
   // The brush is a preference of this device, not data: it is remembered across reloads.
   useEffect(() => storeBrush(brush), [brush]);
+  // "Paint over other classes" the reader chose, by task (kept while the page is open).
+  const [paintOverChoices, setPaintOverChoices] = useState<ReadonlyMap<string, boolean>>(new Map());
+  const paintOverOf = (taskId: string): PaintOver => {
+    const configured = configuredPaintOver(tasks.get(taskId)?.task);
+    if (configured.locked) return configured;
+    return { on: paintOverChoices.get(taskId) ?? configured.on, locked: false };
+  };
+  /** The write rule of label `value` of task `taskId`. */
+  const ruleFor = (taskId: string, value: number) => ({
+    value,
+    paintOver: paintOverOf(taskId).on,
+  });
   // A bound being picked from the image, until the press that sets it (not remembered).
   const [picking, setPicking] = useState<RangeBound | null>(null);
   const [pointer] = useState(() => new PointerValue());
@@ -1631,6 +1666,7 @@ export function useWorkspaceLabelmaps({
     // `version`: once the device drafts are read, a slot without one gets its empty copy.
   }, [armed, armedKey, armedState, armedOn, seriesId, store, version]);
 
+  const armedPaintOver = armed ? paintOverOf(armed.task.id).on : false;
   const segmentationTool = useMemo((): SegmentationTool | null => {
     if (!tool || !armed || !armedKey || !painting) return null;
     const value = valueOfLabel(armed, tool.labelId);
@@ -1650,8 +1686,9 @@ export function useWorkspaceLabelmaps({
       reach: brush.reach,
       picking: brush.mode === "brush" || brush.mode === "grow" ? picking : null,
       follow: brush.follow,
+      paintOver: armedPaintOver,
     };
-  }, [tool, armed, armedKey, painting, brush, picking]);
+  }, [tool, armed, armedKey, painting, brush, picking, armedPaintOver]);
   // A pick ends with the tool: put down, or another mode.
   const pickable = segmentationTool !== null && (brush.mode === "brush" || brush.mode === "grow");
   useEffect(() => {
@@ -1870,6 +1907,13 @@ export function useWorkspaceLabelmaps({
     },
     disarm: () => setTool(null),
     setBrush: (change) => setBrushState((previous) => ({ ...previous, ...change })),
+    paintOver: paintOverOf,
+    setPaintOver: (taskId, on) => {
+      if (configuredPaintOver(tasks.get(taskId)?.task).locked) return;
+      setPaintOverChoices((previous) =>
+        previous.get(taskId) === on ? previous : new Map(previous).set(taskId, on),
+      );
+    },
     opacity,
     setOpacity: (next) => {
       if (Number.isFinite(next)) setOpacityState(Math.min(1, Math.max(0, next)));
@@ -1898,7 +1942,12 @@ export function useWorkspaceLabelmaps({
       // Along the slices the label was last painted across: sagittal strokes are interpolated
       // between sagittal slices; else the series' own slices.
       const { value } = segmentationTool;
-      const done = interpolateSlices(labelmap, value, labelmap.axisOf(value));
+      const done = interpolateSlices(
+        labelmap,
+        value,
+        labelmap.axisOf(value),
+        segmentationTool.paintOver === true,
+      );
       if (!done) return null;
       record(
         segmentationTool.key,
@@ -1968,7 +2017,7 @@ export function useWorkspaceLabelmaps({
         const labelmap = await workingOf(slot, entry, on, seriesId);
         if (labelmap) fills.push({ key: slot, labelmap, weight: (frame - start) / (end - start) });
       }
-      const diffs = interpolateMasks(a, b, now.value, fills);
+      const diffs = interpolateMasks(a, b, now.value, fills, now.paintOver === true);
       if (!diffs) return "unchanged";
       const changes = fills.flatMap(({ key: slot }, n) => {
         const diff = diffs[n];
@@ -2057,7 +2106,8 @@ export function useWorkspaceLabelmaps({
           locked++;
           continue;
         }
-        const edit = new LabelmapEdit(labelmap);
+        // AI results keep to the task's overlap rule, as the reader's strokes do.
+        const edit = new LabelmapEdit(labelmap, ruleFor(taskId, value));
         for (let index = 0; index < mask.length; index++) {
           if (mask[index]) edit.set(index, value);
         }
@@ -2158,8 +2208,9 @@ export function useWorkspaceLabelmaps({
       if (working !== null && !(working instanceof Labelmap)) return "locked";
       const labelmap = working ?? undefined;
       if (!labelmap) return "loading";
-      const edit = new LabelmapEdit(labelmap);
       const value = valueOfLabel(entry, labelId);
+      // AI results keep to the task's overlap rule, as the reader's strokes do.
+      const edit = new LabelmapEdit(labelmap, ruleFor(taskId, value));
       for (const index of indices) edit.set(index, value);
       const diff = edit.finish();
       if (!diff) return "unchanged";

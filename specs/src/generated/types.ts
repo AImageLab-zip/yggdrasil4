@@ -4197,6 +4197,14 @@ export interface SegmentationLabelmapConfig {
    * Since 1.51.0, optional: the IDs of the labels (of this task's `labels`, manifest rule 2) that must each hold at least one voxel for a reader's mask to be complete (spec §6, "Submission mode"). Absent, every label is required; an empty list makes a mask complete once it is saved, even with nothing painted (nothing found).
    */
   requiredLabels?: LocalId[];
+  /**
+   * Since 1.59.0, optional, default false: whether the workspace's "Paint over other classes" starts on for this task (spec §12). On, every write to a reader's mask (brush, fills, region grow, slice interpolation, AI and processor results applied in the workspace) replaces whatever the voxels hold; off, it changes only empty voxels and those of the class written, and the eraser erases only that class. Absent: off, other classes are kept.
+   */
+  paintOver?: boolean;
+  /**
+   * Since 1.59.0, optional, default false: readers cannot change "Paint over other classes": it stays as `paintOver` sets it.
+   */
+  paintOverLocked?: boolean;
 }
 /**
  * Annotation body of `ygg.signal.event@1` (since 1.17.0), carried in the encrypted payload: the reader's point events of a signal recording (R peaks, spikes, artefacts, stimuli), each a label and a time. One annotation per reader and series holds all their events of the task; a label marks a time (on the same channels) once.

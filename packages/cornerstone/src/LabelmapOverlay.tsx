@@ -6,7 +6,8 @@
  * tool armed, the primary button paints a disc of the tool's diameter (millimetres; pixels on an
  * image without a pixel spacing) in the view's plane: the label (only where the image's value lies
  * in the tool's range, when it has one) or background (eraser); grows a region; or fills an
- * outline. With a bound being picked, a press reads the image's value instead, and while a tool is
+ * outline. Every write keeps to the tool's overlap rule (`ruleOf`): unless it paints over other
+ * classes, it changes only empty voxels and those of its label. With a bound being picked, a press reads the image's value instead, and while a tool is
  * armed the value under the pointer goes to the layer. The workspace keeps the masks, saves and
  * undoes each stroke.
  *
@@ -32,6 +33,7 @@ import {
   LabelmapEdit,
   type LabelmapLayer,
   regionGrow,
+  ruleOf,
   type SegmentationTool,
   type ShownLabelmap,
   useLabelmapLayer,
@@ -741,7 +743,7 @@ function useBrush(
       }
       const { labelmap } = now.target;
       now.begin?.(labelmap);
-      const edit = new LabelmapEdit(labelmap);
+      const edit = new LabelmapEdit(labelmap, ruleOf(now.tool));
       const world = worldAt(event);
       const pressure = new StrokePressure();
       if (now.tool.mode === "grow") now.grow(edit, world);
@@ -788,7 +790,7 @@ function useBrush(
         if (!shape) return;
         const { labelmap } = brush.target;
         brush.begin?.(labelmap);
-        const edit = new LabelmapEdit(labelmap);
+        const edit = new LabelmapEdit(labelmap, ruleOf(brush.tool));
         brush.fill(edit, shape);
         const diff = edit.finish();
         if (!diff) return;
