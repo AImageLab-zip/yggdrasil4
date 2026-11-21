@@ -51,3 +51,16 @@ describe("needs attention", () => {
     ]);
   });
 });
+
+describe("members search", () => {
+  it("matches the name or the email", async () => {
+    const { matchMembers } = await import("./ProjectPage.tsx");
+    const members = [
+      { email: "ada@lab.org", displayName: "Ada Rossi" },
+      { email: "bo@lab.org", displayName: null },
+    ];
+    expect(matchMembers(members, " rossi ").map((m) => m.email)).toEqual(["ada@lab.org"]);
+    expect(matchMembers(members, "BO@").map((m) => m.email)).toEqual(["bo@lab.org"]);
+    expect(matchMembers(members, "")).toHaveLength(2);
+  });
+});

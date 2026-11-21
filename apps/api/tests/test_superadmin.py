@@ -303,6 +303,7 @@ async def test_projects_table_and_detail(
     emails = {item["email"]: item for item in body["members"]}
     annotator = emails[team.annotator.email]
     assert (annotator["role"], annotator["state"]) == ("annotator", "active")
+    assert "displayName" in annotator
     assert annotator["lastSignInAt"] is not None and annotator["lastSeenAt"] is not None
     assert emails[team.third.email]["flags"] == {"canUpload": False, "canRunProcessors": False}
     processors = {item["entryId"]: item for item in body["processors"]}

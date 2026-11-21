@@ -429,6 +429,18 @@
       "AdminMember": {
         "additionalProperties": false,
         "properties": {
+          "displayName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The account's given and family names, when it gave them.",
+            "title": "Displayname"
+          },
           "email": {
             "title": "Email",
             "type": "string"

@@ -4846,6 +4846,11 @@ export interface components {
         };
         /** AdminMember */
         AdminMember: {
+            /**
+             * Displayname
+             * @description The account's given and family names, when it gave them.
+             */
+            displayName?: string | null;
             /** Email */
             email: string;
             flags: components["schemas"]["MemberFlags"];
