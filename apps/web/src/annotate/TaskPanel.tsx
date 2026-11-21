@@ -168,6 +168,14 @@ const messages = defineMessages({
     id: "tasks.interpolateNote",
     defaultMessage: "Fills slices between two painted slices.",
   },
+  interpolateNeedsLabel: {
+    id: "tasks.interpolateNeedsLabel",
+    defaultMessage: "Pick a label and paint first.",
+  },
+  interpolateNeedsSeries: {
+    id: "tasks.interpolateNeedsSeries",
+    defaultMessage: "Only for masks on a series with several slices.",
+  },
   nothingToInterpolate: {
     id: "tasks.nothingToInterpolate",
     defaultMessage: "Paint two slices with a gap first.",
@@ -1478,7 +1486,15 @@ export function TaskPanel({
               if (labelmaps.tool && labelmaps.brush.mode === mode) return;
               brushShortcut(mode)?.run();
             }}
-            interpolate={interpolates ? interpolate : null}
+            interpolate={
+              interpolates
+                ? interpolate
+                : intl.formatMessage(
+                    brushTarget && brushTarget.task.level !== "series"
+                      ? messages.interpolateNeedsSeries
+                      : messages.interpolateNeedsLabel,
+                  )
+            }
             shapeKinds={TOOL_KINDS.flatMap((kind) => {
               const target = toolTask(kind);
               return target ? [{ kind, armed: shapes.tool?.taskId === target.task.id }] : [];
@@ -1585,8 +1601,8 @@ function TaskTools({
   /** The brush of the current labelmap task (its armed mode, if armed), if any. */
   brush: { mode: keyof typeof MODE_KEYS | null } | undefined;
   onBrush: (mode: keyof typeof MODE_KEYS) => void;
-  /** Fills the slices between the armed label's painted ones; null when it cannot. */
-  interpolate: (() => void) | null;
+  /** Fills the slices between the armed label's painted ones; why it cannot, when it cannot. */
+  interpolate: (() => void) | string;
   shapeKinds: readonly { kind: ShapeKind; armed: boolean }[];
   onShape: (kind: ShapeKind) => void;
   /** Smart segment, armed or not; null when the current task does not offer it. */
@@ -1616,10 +1632,16 @@ function TaskTools({
           <ToolAction
             icon={Layers}
             label={intl.formatMessage(messages.interpolate)}
-            note={intl.formatMessage(messages.interpolateNote)}
+            note={
+              typeof interpolate === "string"
+                ? interpolate
+                : intl.formatMessage(messages.interpolateNote)
+            }
             keys={INTERPOLATE_KEY.toUpperCase()}
-            isDisabled={interpolate === null}
-            onPress={() => interpolate?.()}
+            isDisabled={typeof interpolate === "string"}
+            onPress={() => {
+              if (typeof interpolate === "function") interpolate();
+            }}
             data-guide="palette-interpolate"
           />
         </ToolbarGroup>

@@ -20,7 +20,7 @@ import type {
 } from "@yggdrasil/specs";
 import { Button, IconButton, Select, SelectItem } from "@yggdrasil/ui";
 import { ArrowLeftToLine, ArrowRightToLine, Flag, Play, Plus, Trash2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
 
 const messages = defineMessages({
@@ -29,10 +29,12 @@ const messages = defineMessages({
     id: "temporal.noPlayer",
     defaultMessage: "Open the video to mark frames.",
   },
-  noIntervals: { id: "temporal.noIntervals", defaultMessage: "No intervals yet." },
-  noTags: { id: "temporal.noTags", defaultMessage: "No frames tagged yet." },
   startHere: { id: "temporal.startHere", defaultMessage: "Start an interval here" },
   tagHere: { id: "temporal.tagHere", defaultMessage: "Tag this frame" },
+});
+const alreadyTagged = defineMessage<{ label: string }>({
+  id: "temporal.alreadyTagged",
+  defaultMessage: "This frame is already tagged {label}.",
 });
 const at = defineMessage<{ frame: number; time: string }>({
   id: "temporal.at",
@@ -250,9 +252,7 @@ export function IntervalInput(props: InputProps<TemporalIntervalBody, Labelled>)
           )}
         </>
       )}
-      {intervals.length === 0 ? (
-        <p className="text-sm text-fg-muted">{intl.formatMessage(messages.noIntervals)}</p>
-      ) : (
+      {intervals.length > 0 && (
         <ul className="flex flex-col gap-1.5" data-guide="temporal-interval-list">
           {intervals.map((interval, index) => {
             const name = nameOf(interval.label);
@@ -354,6 +354,7 @@ export function FrameTagInput(props: InputProps<TemporalFrameTagBody, Labelled>)
     chosen !== undefined &&
     tags.some((tag) => tag.frame === position.frame && tag.label === chosen.id);
   const canTag = !disabled && position !== null && chosen !== undefined && !tagged;
+  const taggedId = useId();
 
   return (
     <fieldset
@@ -378,6 +379,7 @@ export function FrameTagInput(props: InputProps<TemporalFrameTagBody, Labelled>)
           <Button
             variant="secondary"
             isDisabled={!canTag}
+            aria-describedby={tagged ? taggedId : undefined}
             onPress={() => {
               if (!position || !chosen) return;
               write([...tags, { label: chosen.id, frame: position.frame, time: position.time }]);
@@ -387,11 +389,14 @@ export function FrameTagInput(props: InputProps<TemporalFrameTagBody, Labelled>)
             <Flag aria-hidden className="size-4" />
             {intl.formatMessage(messages.tagHere)}
           </Button>
+          {tagged && chosen && (
+            <p id={taggedId} className="text-xs text-fg-muted">
+              {intl.formatMessage(alreadyTagged, { label: text(chosen.name) })}
+            </p>
+          )}
         </>
       )}
-      {tags.length === 0 ? (
-        <p className="text-sm text-fg-muted">{intl.formatMessage(messages.noTags)}</p>
-      ) : (
+      {tags.length > 0 && (
         <ul className="flex flex-col gap-1" data-guide="temporal-tag-list">
           {tags.map((tag, index) => {
             const name = nameOf(tag.label);
