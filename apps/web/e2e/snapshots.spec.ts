@@ -71,7 +71,7 @@ test("snapshot, revise, compare, export the snapshot: it holds the old revision"
     await form.getByLabel("Name").fill(name);
     await page.locator('[data-guide="snapshots-make"]').click();
     await expect(page.locator('[data-guide="snapshots-made"]')).toContainText(
-      `Snapshot ${name} sealed (5 objects).`,
+      `Snapshot ${name} sealed: 1 patient, 1 annotation.`,
       { timeout: 60_000 },
     );
     const row = page.locator('[data-guide="snapshots-row"]').filter({ hasText: name });

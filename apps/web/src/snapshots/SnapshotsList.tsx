@@ -7,7 +7,7 @@
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Badge, Button, buttonClasses, cn, EmptyState } from "@yggdrasil/ui";
+import { Badge, Button, buttonClasses, cn, Dialog, EmptyState, Modal } from "@yggdrasil/ui";
 import { PackageOpen } from "lucide-react";
 import { useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
@@ -36,16 +36,17 @@ const messages = defineMessages({
   export: { id: "snapshots.list.export", defaultMessage: "Export" },
   delete: { id: "snapshots.list.delete", defaultMessage: "Delete" },
   keep: { id: "snapshots.list.keep", defaultMessage: "Keep it" },
-  confirmDelete: {
-    id: "snapshots.list.confirmDelete",
-    defaultMessage: "Delete this snapshot? Existing releases stay.",
+  deleteTitle: { id: "snapshots.list.deleteTitle", defaultMessage: "Delete this snapshot?" },
+  deleteText: {
+    id: "snapshots.list.deleteText",
+    defaultMessage: "Releases made from it stay. Cannot be undone.",
   },
   unnamed: { id: "snapshots.list.unnamed", defaultMessage: "Unreadable name" },
 });
 
 const sealedMessage = defineMessage<{ when: string; who: string; version: number }>({
   id: "snapshots.list.sealed",
-  defaultMessage: "Sealed {when} by {who}, v{version}",
+  defaultMessage: "Sealed {when} by {who} · settings version {version}",
 });
 const startedMessage = defineMessage<{ when: string; who: string }>({
   id: "snapshots.list.started",
@@ -203,33 +204,7 @@ export function SnapshotsList({
                   </span>
                 )}
                 <NotesText project={project} row={row} />
-                {deleting === row.id ? (
-                  <div
-                    className="flex basis-full flex-wrap items-center gap-2"
-                    role="alertdialog"
-                    aria-label={intl.formatMessage(messages.confirmDelete)}
-                  >
-                    <span className="flex-1 text-sm">
-                      <FormattedMessage {...messages.confirmDelete} />
-                    </span>
-                    <Button
-                      variant="danger"
-                      onPress={() => remove.mutate(row.id)}
-                      isPending={remove.isPending}
-                      data-guide="snapshots-delete-confirm"
-                    >
-                      <FormattedMessage {...messages.delete} />
-                    </Button>
-                    <Button variant="ghost" onPress={() => setDeleting(null)}>
-                      <FormattedMessage {...messages.keep} />
-                    </Button>
-                    {remove.error && (
-                      <p role="alert" className="basis-full text-sm text-error-fg">
-                        {errorMessage(intl, remove.error)}
-                      </p>
-                    )}
-                  </div>
-                ) : readOnly ? null : (
+                {readOnly ? null : (
                   <div className="flex basis-full flex-wrap gap-2">
                     {row.sealed && (
                       <Link
@@ -252,6 +227,37 @@ export function SnapshotsList({
             );
           })}
         </ul>
+      )}
+      {deleting !== null && (
+        <Modal
+          isOpen
+          onOpenChange={(open) => !open && setDeleting(null)}
+          data-guide="snapshots-delete-dialog"
+        >
+          <Dialog title={intl.formatMessage(messages.deleteTitle)} role="alertdialog">
+            <p className="text-sm">
+              <FormattedMessage {...messages.deleteText} />
+            </p>
+            {remove.error && (
+              <p role="alert" className="text-sm text-error-fg">
+                {errorMessage(intl, remove.error)}
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" onPress={() => setDeleting(null)}>
+                <FormattedMessage {...messages.keep} />
+              </Button>
+              <Button
+                variant="danger"
+                onPress={() => remove.mutate(deleting)}
+                isPending={remove.isPending}
+                data-guide="snapshots-delete-confirm"
+              >
+                <FormattedMessage {...messages.delete} />
+              </Button>
+            </div>
+          </Dialog>
+        </Modal>
       )}
     </section>
   );
