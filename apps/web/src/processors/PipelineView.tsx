@@ -152,10 +152,6 @@ const unregisteredAttention = defineMessage<{ name: string }>({
   id: "processors.pipeline.attention.unregistered",
   defaultMessage: "{name} not registered: never runs.",
 });
-const revokedAttention = defineMessage<{ name: string }>({
-  id: "processors.pipeline.attention.revoked",
-  defaultMessage: "{name} revoked: register again.",
-});
 const untrustedAttention = defineMessage<{ name: string }>({
   id: "processors.pipeline.attention.untrusted",
   defaultMessage: "{name}: descriptor not verified, can't run.",
@@ -166,7 +162,6 @@ const needsKeyAttention = defineMessage<{ name: string }>({
 });
 const attentionMessages: Partial<Record<ProcessorState, typeof needsKeyAttention>> = {
   unregistered: unregisteredAttention,
-  revoked: revokedAttention,
   untrusted: untrustedAttention,
   "needs-key": needsKeyAttention,
 };
@@ -267,7 +262,6 @@ const STATE_DOT: Record<ProcessorState, string> = {
   ready: "bg-ok",
   checking: "bg-line-strong",
   unregistered: "bg-warn",
-  revoked: "bg-line-strong",
   untrusted: "bg-error",
   "needs-key": "bg-warn",
   silent: "bg-warn",

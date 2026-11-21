@@ -66,11 +66,6 @@ const jobStatusMessages = defineMessages({
   cancelled: { id: "admin.project.job.cancelled", defaultMessage: "Cancelled" },
 });
 
-const processorStatusMessages = defineMessages({
-  active: { id: "admin.project.processor.active", defaultMessage: "Active" },
-  revoked: { id: "admin.project.processor.revoked", defaultMessage: "Revoked" },
-});
-
 const operatorsSee = defineMessage({
   id: "admin.project.operatorsSee",
   defaultMessage: "Operators see usage and membership only, never images, annotations or keys.",
@@ -450,10 +445,12 @@ function Members({ project }: { project: AdminProjectDetail }) {
   const sites = new Map(project.sites.map((site) => [site.id, site.name]));
   const never = intl.formatMessage(messages.never);
   const [text, setText] = useState("");
-  const shown = matchMembers(project.members, text);
+  // Removed members stay in the API and the audit; the table lists the current ones.
+  const current = project.members.filter((member) => member.state !== "removed");
+  const shown = matchMembers(current, text);
   return (
     <div className="flex flex-col gap-3">
-      {project.members.length > 5 && (
+      {current.length > 5 && (
         <TextField
           label={intl.formatMessage(messages.searchMembers)}
           value={text}
@@ -548,12 +545,12 @@ function Processors({ project }: { project: AdminProjectDetail }) {
             <Column isRowHeader>{intl.formatMessage(messages.processor)}</Column>
             <Column>{intl.formatMessage(messages.entry)}</Column>
             <Column>{intl.formatMessage(messages.access)}</Column>
-            <Column>{intl.formatMessage(messages.status)}</Column>
             <Column>{intl.formatMessage(messages.jobs)}</Column>
             <Column>{intl.formatMessage(messages.lastJob)}</Column>
           </TableHeader>
           <TableBody
-            items={project.processors}
+            // Revoked registrations stay in the API and the audit; the table lists the live ones.
+            items={project.processors.filter((processor) => processor.status === "active")}
             renderEmptyState={() => intl.formatMessage(messages.noProcessors)}
           >
             {(processor) => {
@@ -576,11 +573,6 @@ function Processors({ project }: { project: AdminProjectDetail }) {
                   <Cell className="font-mono text-xs">{processor.entryId}</Cell>
                   <Cell>
                     <AccessBadge access={processor.access} />
-                  </Cell>
-                  <Cell>
-                    <Badge tone={processor.status === "active" ? "ok" : "neutral"}>
-                      {intl.formatMessage(processorStatusMessages[processor.status])}
-                    </Badge>
                   </Cell>
                   <Cell className="text-xs">
                     {intl.formatMessage(jobSummary, {

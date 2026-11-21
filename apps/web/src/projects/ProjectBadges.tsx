@@ -93,6 +93,8 @@ function SiteBadges({ project }: { project: Project }) {
  * Whether the project is end-to-end encrypted or open (spec §8): the server's word, or the
  * verified log's when this browser has replayed it and it says open. Both are stored encrypted;
  * an open project's key is also wrapped to the server's escrow key, hence "Server encrypted".
+ * Shown only where it is configured (the project's settings) and in the Console: project pages
+ * say nothing of it.
  */
 export function EncryptionBadge({ project }: { project: Pick<Project, "id" | "open" | "epoch"> }) {
   // Only what this browser already verified: never a fetch, so lists stay cheap.
@@ -115,9 +117,8 @@ export function EncryptionBadge({ project }: { project: Pick<Project, "id" | "op
 }
 
 /**
- * Status, the user's role and site, whether it is end-to-end encrypted, and its processors with
- * full-project access (spec §8). A demo project says so; its visitors see the status, their
- * role and the encryption only (spec §9).
+ * Status, the user's role and site, and its processors with full-project access (spec §8). A
+ * demo project says so; its visitors see the status and their role only (spec §9).
  */
 export function ProjectBadges({ project }: { project: Project }) {
   const { membership } = project;
@@ -129,7 +130,6 @@ export function ProjectBadges({ project }: { project: Project }) {
           <FormattedMessage {...roleMessages.visitor} />
         </Badge>
         <DemoBadge project={project} />
-        <EncryptionBadge project={project} />
       </div>
     );
   }
@@ -143,7 +143,6 @@ export function ProjectBadges({ project }: { project: Project }) {
       )}
       <SiteBadges project={project} />
       <DemoBadge project={project} />
-      <EncryptionBadge project={project} />
       {membership && <FullAccessBadges project={project} />}
     </div>
   );

@@ -487,7 +487,8 @@ test("full-project access: every member sees the badge; removing it rotates the 
   await row.locator('[data-guide="processor-remove"]').click();
   await expectNoViolations(page);
   await page.locator('[data-guide="processor-remove-confirm"]').click();
-  await expect(row.locator('[data-guide="processor-status"]')).toHaveText("Revoked");
+  // A removed registration leaves the list (the API keeps it, revoked).
+  await expect(row).toHaveCount(0);
   await expect(badge).toHaveCount(0);
   const after = (
     await api.GET("/v1/projects/{project_id}", { params: { path: { project_id: project.id } } })
@@ -895,11 +896,7 @@ test("catalog: a superadmin offers a processor; a project adds, registers and ru
   });
   await offeredEntry.locator('[data-guide="console-catalog-withdraw"]').click();
   await consolePage.locator('[data-guide="catalog-withdraw-confirm"]').click();
-  // The view widens to every entry, so the withdrawn one stays in sight, marked.
-  await expect(offeredEntry).toHaveAttribute("data-state", "withdrawn");
-  // The console lists what is on offer unless asked for withdrawn entries.
-  await consolePage.getByRole("button", { name: /\bShow\b/ }).click();
-  await consolePage.getByRole("option", { name: "Offered" }).click();
+  // It leaves the list: the console lists what is on offer unless asked for withdrawn entries.
   await expect(offeredEntry).toHaveCount(0);
   await consolePage.getByRole("button", { name: /\bShow\b/ }).click();
   await consolePage.getByRole("option", { name: "Withdrawn" }).click();

@@ -681,7 +681,10 @@ function Memberships({ user }: { user: AdminUserDetail }) {
           <Column>{intl.formatMessage(messages.projectStatus)}</Column>
         </TableHeader>
         <TableBody
-          items={user.memberships.map((m) => ({ ...m, id: m.projectId }))}
+          // Removed memberships stay in the API and the audit; the table lists the current ones.
+          items={user.memberships
+            .filter((m) => m.state !== "removed")
+            .map((m) => ({ ...m, id: m.projectId }))}
           renderEmptyState={() => intl.formatMessage(messages.noMemberships)}
         >
           {(membership) => (

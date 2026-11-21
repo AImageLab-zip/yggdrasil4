@@ -147,6 +147,9 @@ const statusMessages = defineMessages<ExportStatus>({
   cancelled: { id: "export.state.cancelled", defaultMessage: "Cancelled" },
 });
 
+/** Ended releases the list no longer shows: nothing is left to download or do. */
+const GONE: ReadonlySet<ExportStatus> = new Set(["expired", "revoked", "cancelled"]);
+
 const TONES: Record<ExportStatus, BadgeTone> = {
   draft: "warn",
   queued: "info",
@@ -446,7 +449,8 @@ export function ExportsList({
   const [shown, setShown] = useState<{ row: ExportRow; link?: SharedLink } | null>(null);
   const emails = new Map(members.data?.map((m) => [m.userId, m.email]));
   const names = new Map(workers.data?.map((w) => [w.id, workerDescriptorOf(w).name]));
-  const rows = exports.data?.items ?? [];
+  // Revoked, expired and cancelled releases stay in the API for the record; the list drops them.
+  const rows = (exports.data?.items ?? []).filter((row) => !GONE.has(row.status));
   const when = (value: string | null) => (value ? formatDateTime(intl, value) : "");
   return (
     <section

@@ -209,7 +209,7 @@ function Board({ project }: { project: Project }) {
                   {inviteForm}
                 </div>
               ) : (
-                <RolesLegend project={project} />
+                <RolesLegend />
               )}
             </aside>
           )}

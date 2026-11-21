@@ -178,7 +178,6 @@ const STATE_TONES: Record<ProcessorState, BadgeTone> = {
   ready: "ok",
   checking: "neutral",
   unregistered: "warn",
-  revoked: "neutral",
   untrusted: "error",
   "needs-key": "warn",
   silent: "warn",

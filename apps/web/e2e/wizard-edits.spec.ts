@@ -117,10 +117,18 @@ test("published manifests are edited as the next version and checked for orphans
   await expect(page.getByRole("dialog", { name: "Tasks" })).toBeVisible();
   await page.keyboard.press("Escape");
   await startEditing(page);
+  // The draft autosaves: nothing says there is one until a change waits to be published.
+  const edit = page.locator('[data-guide="manifest-edit"]');
+  await expect(edit).not.toContainText("draft");
+  await expect(edit.locator('[data-guide="manifest-to-publish-count"]')).toHaveCount(0);
+  await expect(page.locator('[data-guide="wizard-draft-here"]')).toHaveCount(0);
 
   // Removing a label in use opens the migration dialog with the count; cancelling it publishes
   // nothing.
   await (await card(page, "Lesions")).getByRole("button", { name: "Remove Nodule" }).click();
+  await expect(edit.locator('[data-guide="manifest-to-publish-count"]')).toHaveText(
+    "1 change to publish",
+  );
   await goToStep(page, "review", "Review and publish");
   const changes = page.locator('[data-guide="wizard-changes"]');
   await expect(changes).toContainText("Changes from version 1");

@@ -74,7 +74,6 @@ const messages = defineMessages({
   registerEntry: { id: "processors.panel.registerEntry", defaultMessage: "Register" },
   awaiting: { id: "processors.panel.awaiting", defaultMessage: "Not registered" },
   active: { id: "processors.panel.active", defaultMessage: "Active" },
-  revoked: { id: "processors.panel.revoked", defaultMessage: "Revoked" },
   notInManifest: {
     id: "processors.panel.notInManifest",
     defaultMessage: "No longer in the manifest",
@@ -473,13 +472,12 @@ export function ProcessorsPanel({
     project.status === "active" && !!project.membership?.permissions.includes("jobs.run");
   const entries = manifest?.processors ?? [];
   const list = processors.data ?? [];
-  const active = new Set(list.filter((p) => p.status === "active").map((p) => p.processor));
+  // Revoked registrations stay in the API for the record; the page lists only the live ones.
+  const shown = list.filter((p) => p.status === "active");
+  const active = new Set(shown.map((p) => p.processor));
   const awaiting = entries.filter((entry) => !active.has(entry.id));
-  // Each entry's runs show on one registration: the active one, else the latest.
-  const runsShownOn = new Map<string, string>();
-  for (const p of list) {
-    if (p.status === "active" || !active.has(p.processor)) runsShownOn.set(p.processor, p.id);
-  }
+  const runsOf = (entry: string) =>
+    proposalRuns.data?.filter((runs) => runs.entry === entry && runs.runs.length >= 2) ?? [];
 
   return (
     <section className="flex flex-col gap-3" data-guide="processors-panel">
@@ -516,7 +514,7 @@ export function ProcessorsPanel({
         </p>
       ) : (
         <ul className="flex flex-col gap-2">
-          {list.length === 0 && awaiting.length === 0 && (
+          {shown.length === 0 && awaiting.length === 0 && (
             <li>
               <EmptyState
                 size="compact"
@@ -528,10 +526,9 @@ export function ProcessorsPanel({
               />
             </li>
           )}
-          {list.map((processor) => {
+          {shown.map((processor) => {
             const descriptor = verifiedDescriptors.get(processor.id);
             const entry = entries.find((e) => e.id === processor.processor);
-            const isActive = processor.status === "active";
             return (
               <Row key={processor.id} guide="processor-row">
                 {/* The name keeps room of its own: badges and buttons wrap under it instead of
@@ -556,16 +553,13 @@ export function ProcessorsPanel({
                 {entry ? (
                   <TriggerBadge trigger={entry.trigger} />
                 ) : (
-                  isActive && (
-                    <Badge tone="warn">{intl.formatMessage(messages.notInManifest)}</Badge>
-                  )
+                  <Badge tone="warn">{intl.formatMessage(messages.notInManifest)}</Badge>
                 )}
-                <Badge tone={isActive ? "ok" : "neutral"} data-guide="processor-status">
-                  {intl.formatMessage(isActive ? messages.active : messages.revoked)}
+                <Badge tone="ok" data-guide="processor-status">
+                  {intl.formatMessage(messages.active)}
                 </Badge>
                 <ContactBadge processor={processor} />
                 {canRun &&
-                  isActive &&
                   entry &&
                   descriptor?.triggers.includes("manual") &&
                   (processor.access === "per-job" || processor.holdsKey) && (
@@ -576,7 +570,7 @@ export function ProcessorsPanel({
                       {runAllLabel(intl, descriptor)}
                     </Button>
                   )}
-                {canManage && isActive && (
+                {canManage && (
                   <div className="flex flex-wrap gap-2">
                     <Button
                       onPress={() => setAction({ kind: "token", processor })}
@@ -607,8 +601,7 @@ export function ProcessorsPanel({
                     verified={verifiedDescriptors}
                   />
                 )}
-                {isActive &&
-                  descriptor &&
+                {descriptor &&
                   entry?.trigger === "on-upload" &&
                   requiredInputs(descriptor).length > 0 && (
                     <p className="basis-full text-sm text-fg-muted" data-guide="processor-waits">
@@ -617,8 +610,7 @@ export function ProcessorsPanel({
                       })}
                     </p>
                   )}
-                {isActive &&
-                  descriptor &&
+                {descriptor &&
                   manifest &&
                   // A manifest published since the registration can drop labels it writes.
                   entryProblems(descriptor, entry, manifest.tasks)
@@ -632,22 +624,18 @@ export function ProcessorsPanel({
                         {entryProblemText(intl, problem)}
                       </p>
                     ))}
-                {isActive && <DescriptorCheck project={project} processor={processor} />}
-                {runsShownOn.get(processor.processor) === processor.id &&
-                  proposalRuns.data
-                    ?.filter((runs) => runs.entry === processor.processor && runs.runs.length >= 2)
-                    .map((runs) => (
-                      <ProposalRuns
-                        key={runs.entry}
-                        project={project}
-                        runs={runs}
-                        schema={descriptor?.parameters}
-                      />
-                    ))}
-                {canManage &&
-                  isActive &&
-                  processor.access === "full-project" &&
-                  !processor.holdsKey && <ShareKey project={project} processor={processor} />}
+                <DescriptorCheck project={project} processor={processor} />
+                {runsOf(processor.processor).map((runs) => (
+                  <ProposalRuns
+                    key={runs.entry}
+                    project={project}
+                    runs={runs}
+                    schema={descriptor?.parameters}
+                  />
+                ))}
+                {canManage && processor.access === "full-project" && !processor.holdsKey && (
+                  <ShareKey project={project} processor={processor} />
+                )}
               </Row>
             );
           })}
@@ -667,6 +655,10 @@ export function ProcessorsPanel({
                   <FormattedMessage {...messages.registerEntry} />
                 </Button>
               )}
+              {/* The runs of a revoked registration stay choosable until a new one registers. */}
+              {runsOf(entry.id).map((runs) => (
+                <ProposalRuns key={runs.entry} project={project} runs={runs} schema={undefined} />
+              ))}
             </Row>
           ))}
         </ul>

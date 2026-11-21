@@ -69,7 +69,6 @@ const messages = defineMessages({
   bundled: { id: "export.workers.bundled", defaultMessage: "This server's worker" },
   external: { id: "export.workers.external", defaultMessage: "Run by an institution" },
   active: { id: "export.workers.active", defaultMessage: "Active" },
-  revoked: { id: "export.workers.revoked", defaultMessage: "Revoked" },
   stale: {
     id: "export.workers.stale",
     defaultMessage: "Worker changed: register it again.",
@@ -728,15 +727,6 @@ function WorkerCheck({ project, worker }: { project: Project; worker: ExportWork
   );
 }
 
-const revokedSummary = defineMessage<{ count: number }>({
-  id: "export.workers.revokedSummary",
-  defaultMessage: "Revoked ({count})",
-});
-const revokedOn = defineMessage<{ date: string }>({
-  id: "export.workers.revokedOn",
-  defaultMessage: "Revoked {date}",
-});
-
 function Row({ children }: { children: ReactNode }) {
   return (
     <li
@@ -762,27 +752,19 @@ export function WorkersPanel({ project, className }: { project: Project; classNa
   const hasBundled = list.some(
     (w) => w.status === "active" && w.deployment === "bundled" && !w.stale,
   );
-  // Revoked registrations stay listed for the record, folded away from the live ones.
+  // Revoked registrations stay in the API for the record; the panel lists only the live ones.
   const active = list.filter((w) => w.status === "active");
-  const revoked = list.filter((w) => w.status !== "active");
   const renderWorker = (worker: ExportWorker) => {
-    const isActive = worker.status === "active";
     return (
       <Row key={worker.id}>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5" title={worker.id}>
           <WorkerName project={project} worker={worker} />
         </div>
         <DeploymentBadge project={project} worker={worker} />
-        <Badge tone={isActive ? "ok" : "neutral"} data-guide="export-worker-status">
-          {isActive
-            ? intl.formatMessage(messages.active)
-            : worker.revokedAt
-              ? intl.formatMessage(revokedOn, {
-                  date: formatDateTime(intl, worker.revokedAt, "date"),
-                })
-              : intl.formatMessage(messages.revoked)}
+        <Badge tone="ok" data-guide="export-worker-status">
+          {intl.formatMessage(messages.active)}
         </Badge>
-        {canManage && isActive && (
+        {canManage && (
           <div className="flex flex-wrap gap-2">
             {worker.deployment === "external" && (
               <Button
@@ -808,7 +790,7 @@ export function WorkersPanel({ project, className }: { project: Project; classNa
             )}
           </div>
         )}
-        {isActive && worker.stale && (
+        {worker.stale && (
           <div
             role="alert"
             className="flex basis-full flex-wrap items-center gap-2 text-sm text-warn-fg"
@@ -823,7 +805,7 @@ export function WorkersPanel({ project, className }: { project: Project; classNa
             )}
           </div>
         )}
-        {isActive && <WorkerCheck project={project} worker={worker} />}
+        <WorkerCheck project={project} worker={worker} />
       </Row>
     );
   };
@@ -889,16 +871,6 @@ export function WorkersPanel({ project, className }: { project: Project; classNa
             </li>
           )}
           {active.map(renderWorker)}
-          {revoked.length > 0 && (
-            <li>
-              <details className="text-sm" data-guide="export-workers-revoked">
-                <summary className="cursor-default rounded-control text-fg-muted outline-none hover:text-fg focus-visible:focus-ring">
-                  {intl.formatMessage(revokedSummary, { count: revoked.length })}
-                </summary>
-                <ul className="mt-2 flex flex-col gap-2">{revoked.map(renderWorker)}</ul>
-              </details>
-            </li>
-          )}
         </ul>
       )}
       {registering === "bundled" && bundled.data && (

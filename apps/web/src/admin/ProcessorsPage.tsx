@@ -293,22 +293,13 @@ function EditDialog({ entry, close }: { entry: AdminCatalogEntry; close: () => v
   );
 }
 
-function WithdrawDialog({
-  entry,
-  close,
-  onWithdrawn,
-}: {
-  entry: AdminCatalogEntry;
-  close: () => void;
-  /** The entry left the default view: show it where it went. */
-  onWithdrawn: () => void;
-}) {
+function WithdrawDialog({ entry, close }: { entry: AdminCatalogEntry; close: () => void }) {
   const intl = useIntl();
   const queryClient = useQueryClient();
   const withdraw = useMutation({
     mutationFn: () => withdrawCatalogEntry(queryClient, entry.id),
     onSuccess: () => {
-      onWithdrawn();
+      // The entry leaves the default view; "Withdrawn" lists it for deleting for good.
       toasts.add(
         { title: intl.formatMessage(messages.withdrawnToast), tone: "ok" },
         { timeout: 5000 },
@@ -617,13 +608,7 @@ export function AdminProcessorsPage() {
       {dialog?.kind === "add" && <AddDialog parsed={dialog.parsed} close={() => setDialog(null)} />}
       {dialog?.kind === "edit" && <EditDialog entry={dialog.entry} close={() => setDialog(null)} />}
       {dialog?.kind === "withdraw" && (
-        <WithdrawDialog
-          entry={dialog.entry}
-          close={() => setDialog(null)}
-          onWithdrawn={() => {
-            if (show === "offered") setShow("all");
-          }}
-        />
+        <WithdrawDialog entry={dialog.entry} close={() => setDialog(null)} />
       )}
       {dialog?.kind === "delete" && (
         <DeleteDialog entry={dialog.entry} close={() => setDialog(null)} />
