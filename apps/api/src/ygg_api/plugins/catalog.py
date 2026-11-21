@@ -76,9 +76,12 @@ CONTENT_TYPES = {
 }
 """The media type of each extension a package file may have."""
 
-SVG_REFUSED = re.compile(rb"<\s*(script|foreignobject)\b|<!ENTITY|\bon[a-z]+\s*=", re.IGNORECASE)
-"""What an SVG of a package must not hold: scripts, foreign objects (HTML), event handlers and
-entity declarations. None of them would run in an `<img>`; refusing them keeps a package's images
+SVG_REFUSED = re.compile(
+    rb"<\s*(script|foreignobject)\b|<!ENTITY|\bon[a-z]+\s*=|[\"'=\s]\s*javascript\s*:",
+    re.IGNORECASE,
+)
+"""What an SVG of a package must not hold: scripts, foreign objects (HTML), event handlers,
+`javascript:` links and entity declarations. None of them would run in an `<img>`; refusing them keeps a package's images
 pictures, whatever opens them."""
 
 ADD = audit.AuditAction.PLUGIN_ADD
@@ -86,14 +89,17 @@ ENABLE = audit.AuditAction.PLUGIN_ENABLE
 DISABLE = audit.AuditAction.PLUGIN_DISABLE
 REMOVE = audit.AuditAction.PLUGIN_REMOVE
 
-MODULE_HEADERS = {"Cache-Control": "public, max-age=31536000, immutable"}
-"""An entry's module never changes (a new version is a new entry), so browsers keep it."""
+MODULE_HEADERS = {
+    "Cache-Control": "public, max-age=31536000, immutable",
+    "X-Content-Type-Options": "nosniff",
+    "Cross-Origin-Resource-Policy": "same-origin",
+}
+"""An entry's module never changes (a new version is a new entry), so browsers keep it; it is a
+script of this origin only, whatever proxy serves it."""
 
 FILE_HEADERS = {
     **MODULE_HEADERS,
     "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
-    "X-Content-Type-Options": "nosniff",
-    "Cross-Origin-Resource-Policy": "same-origin",
 }
 """A package file is a resource, never a page: opened by itself (an SVG), it runs nothing."""
 
