@@ -25,6 +25,14 @@ The `export` and `parquet` extras are the export worker's (below). From a checko
 
 ## Running a processor
 
+**With a pairing code** (a processor your institution runs for another's project): the project admin clicks "Pair with a code" and gives you a code such as `ABCD-2345`. Then
+
+```bash
+ygg-processor pair ABCD-2345 --url https://ygg.example.org --descriptor descriptor.json
+```
+
+makes the keys if `processor-keys.json` does not exist, sends them with the descriptor, and waits until the admin confirms. It checks the project's log against the root it receives (give the admin's root with `--root` to have any other refused), keeps the token in `processor-keys.token` (mode 0600) and prints the `ygg-processor run` command with every setting. The code works once, for 15 minutes. Without a code, step by step:
+
 1. **Keys.** `ygg-processor keygen --keys processor-keys.json` writes the private keys (mode 0600) and prints the public keys.
 2. **Registration.** A project admin registers the processor with its `descriptor.json` and the public keys. The admin's client signs the registration; the server returns the registration ID and a token once, and the dialog shows the **project root**, the processor's trust anchor.
    - The web app's Processors page does this.
@@ -211,6 +219,8 @@ A cancelled export, or a lost lease, stops it without failing it (the open uploa
 ### Running an export worker at your institution
 
 An institution-run worker keeps its keys on the institution's machine: the host never holds them, and with the `worker` destination it never holds the archive either (only its sizes, checksums and a sealed note of where it is). Run **one process per registration**, that is per project: each project registers the worker, gives it its own token and its own root.
+
+With a pairing code from the project admin, `ygg-export-worker pair ABCD-2345 --url https://ygg.example.org --keys /etc/ygg-export/processor-keys.json` does steps 1 and 2: it makes the keys if needed, sends them with the shipped descriptor, waits for the admin, checks the log against the root it receives, keeps the token in `processor-keys.token` and prints the `run` command. By hand:
 
 1. **Keys**, once, on the machine that runs it: `ygg-processor keygen --keys /etc/ygg-export/processor-keys.json` (mode 600), and `ygg-processor public-keys --keys …` prints the public keys the admin pastes into the registration dialog with the descriptor (`ygg-export-worker descriptor`). Until the Export page exists, `node scripts/export.ts register --keys <public keys JSON>` registers it on the development seed project.
 2. **Per project**: the registration's ID, its token (shown once; keep it in a file of mode 600) and the project's root, which the registration dialog shows. The root is the trust anchor: a server that shows the worker another history is refused before anything is decrypted.

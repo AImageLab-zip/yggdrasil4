@@ -427,6 +427,7 @@ test("export: choose, disclose, start, download signed out, revoke and expire", 
     const publicKeys = yggProcessor(["public-keys", "--keys", keysFile]);
     await admin.locator('[data-guide="export-register-external-open"]').click();
     const dialog = admin.locator('[data-guide="export-register-external"]');
+    await dialog.locator('[data-guide="pairing-mode"]').click();
     const chooser = admin.waitForEvent("filechooser");
     await dialog.locator('[data-guide="export-register-file"]').click();
     await (await chooser).setFiles(SHIPPED_DESCRIPTOR);

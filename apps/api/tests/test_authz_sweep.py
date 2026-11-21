@@ -216,6 +216,10 @@ GATES: dict[str, GateSpec] = {
     "users_get_public_keys": Gate.CO_MEMBER,
     # The processor API (specs/processor/api-v1.md).
     "processor_claim_registrations": Gate.PROCESSOR_CLAIM,
+    # Pairing codes (architecture §12): the code is the credential to enter once (rate-limited
+    # wrong guesses), then a claim signed with the keys sent with it.
+    "processor_redeem_pairing": Gate.PUBLIC,
+    "processor_collect_pairing": Gate.PROCESSOR_CLAIM,
     "processor_get_context": Gate.PROCESSOR,
     "processor_get_log": Gate.PROCESSOR,
     "processor_claim": Gate.PROCESSOR,
@@ -356,6 +360,13 @@ GATES: dict[str, GateSpec] = {
     "processors_rotate_token": P.PROCESSORS_MANAGE,
     "processors_revoke_token": P.PROCESSORS_MANAGE,
     "processors_wrap_key": P.PROCESSORS_MANAGE,
+    # Pairing codes for processors and export workers another institution runs; an export
+    # worker's also needs data.export, checked on the pairing's kind.
+    "processors_create_pairing": P.PROCESSORS_MANAGE,
+    "processors_list_pairings": P.PROCESSORS_MANAGE,
+    "processors_get_pairing": P.PROCESSORS_MANAGE,
+    "processors_complete_pairing": P.PROCESSORS_MANAGE,
+    "processors_cancel_pairing": P.PROCESSORS_MANAGE,
     # Members see the project's jobs (site-scoped); cancelling is the creator's or an admin's,
     # decided on the job row.
     "jobs_list_jobs": P.PROJECT_READ,
@@ -510,6 +521,11 @@ FIRST_CHECKED: dict[str, Permission] = {
     "projects_list_secrets": P.DATA_READ,
 }
 """Operations that check another permission, role and status, before their gate."""
+
+UNSIGNED_PROCESSOR_ROUTES = frozenset(
+    {"processor_claim_registrations", "processor_redeem_pairing", "processor_collect_pairing"}
+)
+"""Processor routes whose credential is in the body (a claim, a pairing code), not a token."""
 
 PROJECT_STATUS = "urn:ygg:problem:project-status"
 
@@ -1021,8 +1037,8 @@ async def test_unsafe_operations_need_the_web_origin(
             for client in (foreign, bare):
                 response = await call(client, op, url_of(op, bench))
                 expected: tuple[int, str | None]
-                if op.id == "processor_claim_registrations":
-                    expected = (422, None)  # No claim in the body: cookies count for nothing.
+                if op.id in UNSIGNED_PROCESSOR_ROUTES:
+                    expected = (422, None)  # No claim or code: cookies count for nothing.
                 elif op.path.startswith(("/v1/processors/", "/v1/export-worker/")):
                     expected = (401, None)
                 else:

@@ -179,6 +179,8 @@ async function registerThreshold(page: Page, project: FreshProject, publicKeys: 
   await expect(entry).toContainText("Not registered");
   await entry.locator('[data-guide="processor-entry-register"]').click();
   const dialog = page.locator('[data-guide="register-dialog"]');
+  // Run by another institution: the dialog opens on a pairing code.
+  await dialog.locator('[data-guide="pairing-mode"]').click();
   const chooser = page.waitForEvent("filechooser");
   await dialog.locator('[data-guide="register-descriptor-file"]').click();
   await (await chooser).setFiles(DESCRIPTOR);
@@ -356,6 +358,78 @@ test("processors: register, run on upload and by hand, see the proposal", async 
   expect(errors).toEqual([]);
 });
 
+test("pairing: a processor run elsewhere joins with a code, nothing copied by hand", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(240_000);
+  const { project } = await FreshProject.createActive("pairing", MANIFEST, ["Modena"]);
+  await signInWithOtp(page, project.admin.email);
+  await unlockWithDeviceKey(page, project.admin.device);
+  await openProcessors(page, project);
+  await page.locator('[data-guide="processor-entry-register"]').click();
+  const dialog = page.locator('[data-guide="register-dialog"]');
+  await dialog.locator('[data-guide="pairing-start"]').getByRole("button").click();
+  const code = (await dialog.locator('[data-guide="pairing-code-value"]').innerText()).trim();
+  expect(code).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+  const command = dialog.getByRole("textbox", { name: "Command" });
+  await expect(command).toHaveValue(`ygg-processor pair ${code} --url ${WEB_URL}`);
+  await expectNoViolations(page);
+
+  // The operator runs what the admin read out: its keys are made, its descriptor sent.
+  const keysFile = testInfo.outputPath("paired-keys.json");
+  const child = spawn(
+    "uv",
+    [
+      "run",
+      "ygg-processor",
+      "pair",
+      code,
+      "--url",
+      WEB_URL,
+      "--keys",
+      keysFile,
+      "--descriptor",
+      DESCRIPTOR,
+    ],
+    { cwd: EXAMPLE, env: process.env },
+  );
+  let out = "";
+  let err = "";
+  child.stdout.on("data", (chunk: Buffer) => {
+    out += chunk.toString();
+  });
+  child.stderr.on("data", (chunk: Buffer) => {
+    err += chunk.toString();
+  });
+  const exited = new Promise<number | null>((resolve) => child.on("exit", resolve));
+  try {
+    await expect(dialog.locator('[data-guide="register-paired"]')).toHaveText(
+      "Threshold segmentation 1.0.0 is ready to connect.",
+      { timeout: 90_000 },
+    );
+    // Nothing to paste: no descriptor, keys, token or root fields.
+    await expect(dialog.getByRole("textbox", { name: "Public keys" })).toHaveCount(0);
+    await expectNoViolations(page);
+    await dialog.locator('[data-guide="register-submit"]').click();
+    await expect(dialog.locator('[data-guide="pairing-connected"]')).toHaveText("Connected.");
+    await expect(dialog.getByRole("textbox", { name: "Token" })).toHaveCount(0);
+    expect(await exited, err).toBe(0);
+  } finally {
+    child.kill();
+  }
+  // It printed the settings `run` needs, and `check` passes with them.
+  const settings = out.trim().split(/\s+/).slice(3);
+  const flags = Object.fromEntries(
+    settings.flatMap((value, i) => (i % 2 === 0 ? [[value, settings[i + 1] ?? ""]] : [])),
+  );
+  expect(flags["--root"]).toBe(await project.root());
+  yggProcessor(["check", ...settings]);
+  await dialog.locator('[data-guide="processor-token-done"]').click();
+  const row = page.locator('[data-guide="processor-row"]');
+  await expect(row).toContainText("Threshold segmentation 1.0.0");
+  await expect(row.locator('[data-guide="processor-status"]')).toHaveText("Active");
+});
+
 test("full-project access: every member sees the badge; removing it rotates the key", async ({
   page,
 }, testInfo) => {
@@ -387,6 +461,8 @@ test("full-project access: every member sees the badge; removing it rotates the 
   await page.locator('[data-guide="processors-view-connections"]').click();
   await page.locator('[data-guide="processor-entry-register"]').click();
   const dialog = page.locator('[data-guide="register-dialog"]');
+  // Run by another institution: the dialog opens on a pairing code.
+  await dialog.locator('[data-guide="pairing-mode"]').click();
   const chooser = page.waitForEvent("filechooser");
   await dialog.locator('[data-guide="register-descriptor-file"]').click();
   await (await chooser).setFiles(descriptorFile);
@@ -494,6 +570,8 @@ test("wizard: an entry and a task from the descriptor, registered without choosi
   await expect(entry).toContainText("Not registered");
   await entry.locator('[data-guide="processor-entry-register"]').click();
   const dialog = page.locator('[data-guide="register-dialog"]');
+  // Run by another institution: the dialog opens on a pairing code.
+  await dialog.locator('[data-guide="pairing-mode"]').click();
   const bytes = readFileSync(DESCRIPTOR);
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   await expect(dialog.locator('[data-guide="register-kept"]')).toContainText(sha256.slice(0, 16));
@@ -780,6 +858,8 @@ test("catalog: a superadmin offers a processor; a project adds, registers and ru
   const entry = page.locator('[data-guide="processor-entry"]');
   await entry.locator('[data-guide="processor-entry-register"]').click();
   const dialog = page.locator('[data-guide="register-dialog"]');
+  // Run by another institution: the dialog opens on a pairing code.
+  await dialog.locator('[data-guide="pairing-mode"]').click();
   const sha256 = createHash("sha256").update(readFileSync(descriptor)).digest("hex");
   await expect(dialog.locator('[data-guide="register-kept"]')).toContainText(sha256.slice(0, 16));
   await dialog.getByRole("textbox", { name: "Public keys" }).fill(publicKeys);

@@ -160,6 +160,8 @@ test("derived series: a processor writes a picture series next to a CT", async (
     await expect(entry).toContainText("Entry projection");
     await entry.locator('[data-guide="processor-entry-register"]').click();
     const dialog = page.locator('[data-guide="register-dialog"]');
+    // Run by another institution: the dialog opens on a pairing code.
+    await dialog.locator('[data-guide="pairing-mode"]').click();
     const chooser = page.waitForEvent("filechooser");
     await dialog.locator('[data-guide="register-descriptor-file"]').click();
     await (await chooser).setFiles(DESCRIPTOR);

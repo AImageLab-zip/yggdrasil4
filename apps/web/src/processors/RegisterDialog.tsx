@@ -22,7 +22,7 @@ import {
   TextField,
 } from "@yggdrasil/ui";
 import { FileUp, KeyRound } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { FileTrigger } from "react-aria-components";
 import {
   defineMessage,
@@ -56,6 +56,14 @@ import {
   keptDescriptorsQuery,
   keptFor,
 } from "./keptDescriptors.ts";
+import {
+  completePairing,
+  type Entered,
+  foundMessage,
+  PairingCode,
+  PairingConnected,
+  PairingModeSwitch,
+} from "./pairing.tsx";
 import { inputText } from "./stacking.tsx";
 import { waitingFor } from "./trigger.ts";
 
@@ -87,6 +95,7 @@ const messages = defineMessages({
     defaultMessage: "Open Processors in Settings",
   },
   register: { id: "processors.register.submit", defaultMessage: "Sign and register" },
+  add: { id: "processors.register.add", defaultMessage: "Add" },
   cancel: { id: "processors.register.cancel", defaultMessage: "Cancel" },
   notJson: { id: "processors.register.notJson", defaultMessage: "Not JSON text." },
   badKeys: {
@@ -422,6 +431,20 @@ export function RegisterDialog({
     setKeysText(JSON.stringify(installation.keys));
   }, [installation, ownKeys]);
   const [fingerprint, setFingerprint] = useState<string | null>(null);
+  // Pairing with a code (a processor another institution runs) unless the installation runs it.
+  const [pairingChoice, setPairingChoice] = useState<boolean | null>(null);
+  const pairing = pairingChoice ?? installation === undefined;
+  const [paired, setPaired] = useState<Entered | null>(null);
+  const onEntered = useCallback((entered: Entered) => {
+    setPaired(entered);
+    setOwnChoice(true);
+    setFromWizard(null);
+    setBytes(entered.bytes);
+    setText(new TextDecoder().decode(entered.bytes));
+    setOwnKeys(true);
+    setKeysPick(null);
+    setKeysText(JSON.stringify(entered.keys));
+  }, []);
 
   // The bytes the registration hashes: the chosen file's until the text is edited.
   useEffect(() => {
@@ -462,6 +485,7 @@ export function RegisterDialog({
     descriptor && entry ? entryProblems(descriptor.descriptor, entry, tasks, modalities) : [];
   const full = descriptor?.descriptor.access === "full-project";
   const ready =
+    (!paired || root !== undefined) &&
     descriptor &&
     keys &&
     !isProblem(keys) &&
@@ -484,7 +508,12 @@ export function RegisterDialog({
       await forgetDescriptor(queryClient, projectId, entry.id, descriptor.sha256).catch(
         () => undefined,
       );
-      return { ...registered, collects: runByInstallation };
+      if (paired && root) {
+        // The processor collects its token and the root itself.
+        await completePairing(projectId, paired.pairing.id, registered.processor.id, root);
+        return { ...registered, collects: false, paired: true };
+      }
+      return { ...registered, collects: runByInstallation, paired: false };
     },
   });
 
@@ -517,12 +546,16 @@ export function RegisterDialog({
   return (
     <Modal isOpen onOpenChange={(open) => !open && onClose()} data-guide="register-dialog">
       <Dialog
-        title={intl.formatMessage(submit.data ? messages.tokenTitle : messages.title)}
+        title={intl.formatMessage(
+          submit.data && !submit.data.paired ? messages.tokenTitle : messages.title,
+        )}
         className="max-w-2xl"
       >
         {submit.data ? (
           <>
-            {submit.data.collects ? (
+            {submit.data.paired ? (
+              <PairingConnected />
+            ) : submit.data.collects ? (
               <p className="text-sm" data-guide="register-collects">
                 {institution
                   ? intl.formatMessage(collectsMessage, { institution })
@@ -560,101 +593,131 @@ export function RegisterDialog({
               </Button>
             </div>
           </>
+        ) : pairing && !paired ? (
+          <div className="flex flex-col gap-4">
+            <PairingCode
+              projectId={projectId}
+              kind="processor"
+              program="ygg-processor"
+              onEntered={onEntered}
+            />
+            <div className="flex justify-between gap-2">
+              <PairingModeSwitch pairing onChange={setPairingChoice} />
+              <Button variant="ghost" onPress={onClose}>
+                <FormattedMessage {...messages.cancel} />
+              </Button>
+            </div>
+          </div>
         ) : (
           <div className="flex flex-col gap-4">
-            <FileTrigger
-              acceptedFileTypes={["application/json", ".json"]}
-              onSelect={(files) => void pick(files)}
-            >
-              <Button className="self-start" data-guide="register-descriptor-file">
-                <FileUp aria-hidden />
-                <FormattedMessage {...messages.chooseFile} />
-              </Button>
-            </FileTrigger>
-            <TextArea
-              label={intl.formatMessage(messages.descriptor)}
-              description={intl.formatMessage(messages.descriptorHelp)}
-              value={text}
-              onChange={(next) => {
-                setOwnChoice(true);
-                setFromWizard(null);
-                setBytes(null);
-                setText(next);
-              }}
-              rows={6}
-              isInvalid={parsed !== null && isProblem(parsed)}
-              errorMessage={
-                parsed && isProblem(parsed) ? inputProblemText(intl, parsed) : undefined
-              }
-              data-guide="register-descriptor"
-            />
-            {fromWizard && descriptor && !("parsed" in fromWizard) && (
-              <p className="text-sm text-fg-muted" data-guide="register-kept">
+            {paired && descriptor && (
+              <p className="text-sm" data-guide="register-paired">
                 <FormattedMessage
-                  {...keptMessage}
-                  values={{ sha256: hexOf(descriptor.sha256).slice(0, 16) }}
-                />
-              </p>
-            )}
-            {fromWizard && descriptor && "parsed" in fromWizard && (
-              <p className="text-sm text-fg-muted" data-guide="register-catalog">
-                {institution
-                  ? intl.formatMessage(catalogMessage, {
-                      institution,
-                      sha256: hexOf(descriptor.sha256).slice(0, 16),
-                    })
-                  : intl.formatMessage(catalogHereMessage, {
-                      sha256: hexOf(descriptor.sha256).slice(0, 16),
-                    })}
-              </p>
-            )}
-            {descriptor && (
-              <p className="text-sm" data-guide="register-described">
-                <FormattedMessage
-                  {...describedMessage}
+                  {...foundMessage}
                   values={{
                     name: descriptor.descriptor.name,
-                    id: descriptor.descriptor.id,
                     version: descriptor.descriptor.version,
                   }}
                 />
-                {" · "}
-                <FormattedMessage
-                  {...(descriptor.descriptor.access === "full-project"
-                    ? messages.fullAccess
-                    : messages.perJob)}
-                />
               </p>
             )}
-            <TextArea
-              label={intl.formatMessage(messages.keys)}
-              description={intl.formatMessage(messages.keysHelp)}
-              value={keysText}
-              onChange={(next) => {
-                setOwnKeys(true);
-                setKeysPick(null);
-                setKeysText(next);
-              }}
-              rows={3}
-              isInvalid={(keys !== null && isProblem(keys)) || keysPick !== null}
-              errorMessage={
-                keys && isProblem(keys)
-                  ? keysProblemText(intl, keys)
-                  : keysPick
-                    ? keysProblemText(intl, keysPick)
-                    : undefined
-              }
-              data-guide="register-keys"
-            />
-            <FileTrigger
-              acceptedFileTypes={["application/json", ".json", "text/plain", ".txt"]}
-              onSelect={(files) => void pickKeys(files)}
-            >
-              <Button className="self-start" data-guide="register-keys-file">
-                <FileUp aria-hidden />
-                <FormattedMessage {...messages.chooseKeys} />
-              </Button>
-            </FileTrigger>
+            {!paired && (
+              <>
+                <FileTrigger
+                  acceptedFileTypes={["application/json", ".json"]}
+                  onSelect={(files) => void pick(files)}
+                >
+                  <Button className="self-start" data-guide="register-descriptor-file">
+                    <FileUp aria-hidden />
+                    <FormattedMessage {...messages.chooseFile} />
+                  </Button>
+                </FileTrigger>
+                <TextArea
+                  label={intl.formatMessage(messages.descriptor)}
+                  description={intl.formatMessage(messages.descriptorHelp)}
+                  value={text}
+                  onChange={(next) => {
+                    setOwnChoice(true);
+                    setFromWizard(null);
+                    setBytes(null);
+                    setText(next);
+                  }}
+                  rows={6}
+                  isInvalid={parsed !== null && isProblem(parsed)}
+                  errorMessage={
+                    parsed && isProblem(parsed) ? inputProblemText(intl, parsed) : undefined
+                  }
+                  data-guide="register-descriptor"
+                />
+                {fromWizard && descriptor && !("parsed" in fromWizard) && (
+                  <p className="text-sm text-fg-muted" data-guide="register-kept">
+                    <FormattedMessage
+                      {...keptMessage}
+                      values={{ sha256: hexOf(descriptor.sha256).slice(0, 16) }}
+                    />
+                  </p>
+                )}
+                {fromWizard && descriptor && "parsed" in fromWizard && (
+                  <p className="text-sm text-fg-muted" data-guide="register-catalog">
+                    {institution
+                      ? intl.formatMessage(catalogMessage, {
+                          institution,
+                          sha256: hexOf(descriptor.sha256).slice(0, 16),
+                        })
+                      : intl.formatMessage(catalogHereMessage, {
+                          sha256: hexOf(descriptor.sha256).slice(0, 16),
+                        })}
+                  </p>
+                )}
+                {descriptor && !paired && (
+                  <p className="text-sm" data-guide="register-described">
+                    <FormattedMessage
+                      {...describedMessage}
+                      values={{
+                        name: descriptor.descriptor.name,
+                        id: descriptor.descriptor.id,
+                        version: descriptor.descriptor.version,
+                      }}
+                    />
+                    {" · "}
+                    <FormattedMessage
+                      {...(descriptor.descriptor.access === "full-project"
+                        ? messages.fullAccess
+                        : messages.perJob)}
+                    />
+                  </p>
+                )}
+                <TextArea
+                  label={intl.formatMessage(messages.keys)}
+                  description={intl.formatMessage(messages.keysHelp)}
+                  value={keysText}
+                  onChange={(next) => {
+                    setOwnKeys(true);
+                    setKeysPick(null);
+                    setKeysText(next);
+                  }}
+                  rows={3}
+                  isInvalid={(keys !== null && isProblem(keys)) || keysPick !== null}
+                  errorMessage={
+                    keys && isProblem(keys)
+                      ? keysProblemText(intl, keys)
+                      : keysPick
+                        ? keysProblemText(intl, keysPick)
+                        : undefined
+                  }
+                  data-guide="register-keys"
+                />
+                <FileTrigger
+                  acceptedFileTypes={["application/json", ".json", "text/plain", ".txt"]}
+                  onSelect={(files) => void pickKeys(files)}
+                >
+                  <Button className="self-start" data-guide="register-keys-file">
+                    <FileUp aria-hidden />
+                    <FormattedMessage {...messages.chooseKeys} />
+                  </Button>
+                </FileTrigger>
+              </>
+            )}
             {runByInstallation && fingerprint && (
               <p className="text-sm text-fg-muted" data-guide="register-run-by">
                 {institution
@@ -724,6 +787,8 @@ export function RegisterDialog({
               </p>
             )}
             <div className="flex justify-end gap-2">
+              {!paired && <PairingModeSwitch pairing={false} onChange={setPairingChoice} />}
+              <span className="flex-1" />
               <Button variant="ghost" onPress={onClose}>
                 <FormattedMessage {...messages.cancel} />
               </Button>
@@ -735,7 +800,7 @@ export function RegisterDialog({
                 data-guide="register-submit"
               >
                 <KeyRound aria-hidden />
-                <FormattedMessage {...messages.register} />
+                <FormattedMessage {...(paired ? messages.add : messages.register)} />
               </Button>
             </div>
           </div>

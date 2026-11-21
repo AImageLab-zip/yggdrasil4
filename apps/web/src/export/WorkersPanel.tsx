@@ -9,12 +9,20 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Badge, Button, cn, Dialog, EmptyState, Modal, TextArea } from "@yggdrasil/ui";
 import { FileUp, KeyRound, Plus, ServerCog, ShieldAlert } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { FileTrigger } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { errorMessage } from "../errors.ts";
 import { removeProcessor } from "../processors/api.ts";
 import { isProblem, parsePublicKeys } from "../processors/descriptor.ts";
+import {
+  completePairing,
+  type Entered,
+  foundMessage,
+  PairingCode,
+  PairingConnected,
+  PairingModeSwitch,
+} from "../processors/pairing.tsx";
 import { keysProblemText, useProjectRoot } from "../processors/RegisterDialog.tsx";
 import type { Project } from "../projects/data.ts";
 import {
@@ -135,6 +143,7 @@ const messages = defineMessages({
   recordX25519: { id: "export.register.recordX25519", defaultMessage: "Encryption key (X25519)" },
   recordEd25519: { id: "export.register.recordEd25519", defaultMessage: "Signing key (Ed25519)" },
   submit: { id: "export.register.submit", defaultMessage: "Sign and register" },
+  add: { id: "export.register.add", defaultMessage: "Add" },
   notJson: { id: "export.register.notJson", defaultMessage: "Not JSON text." },
   notBundled: {
     id: "export.register.notBundled",
@@ -356,6 +365,15 @@ function ExternalDialog({ project, onClose }: { project: Project; onClose: () =>
   const [bytes, setBytes] = useState<Uint8Array<ArrayBuffer> | null>(null);
   const [parsed, setParsed] = useState<ParsedWorkerDescriptor | DescriptorProblem | null>(null);
   const [keysText, setKeysText] = useState("");
+  const [pairing, setPairing] = useState(true);
+  const [paired, setPaired] = useState<Entered | null>(null);
+  const root = useProjectRoot(project.id);
+  const onEntered = useCallback((entered: Entered) => {
+    setPaired(entered);
+    setBytes(entered.bytes);
+    setText(new TextDecoder().decode(entered.bytes));
+    setKeysText(JSON.stringify(entered.keys));
+  }, []);
   useEffect(() => {
     const source = bytes ?? (text.trim() ? new TextEncoder().encode(text) : null);
     if (!source) {
@@ -375,9 +393,15 @@ function ExternalDialog({ project, onClose }: { project: Project; onClose: () =>
   const registration: WorkerRegistration | null =
     descriptor && keys && !isProblem(keys) ? { descriptor, keys } : null;
   const submit = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       if (!registration) throw new Error("not ready");
-      return registerWorker(queryClient, project.id, registration);
+      const registered = await registerWorker(queryClient, project.id, registration);
+      if (paired && root) {
+        // The worker collects its token and the root itself.
+        await completePairing(project.id, paired.pairing.id, registered.worker.id, root);
+        return { ...registered, paired: true };
+      }
+      return { ...registered, paired: false };
     },
   });
   const pick = async (files: FileList | null) => {
@@ -390,22 +414,82 @@ function ExternalDialog({ project, onClose }: { project: Project; onClose: () =>
   return (
     <Modal isOpen onOpenChange={(open) => !open && onClose()} data-guide="export-register-external">
       <Dialog
-        title={intl.formatMessage(submit.data ? messages.tokenTitle : messages.externalTitle)}
+        title={intl.formatMessage(
+          submit.data && !submit.data.paired ? messages.tokenTitle : messages.externalTitle,
+        )}
         className="max-w-2xl"
       >
         {submit.data ? (
           <>
-            <TokenNotice
-              projectId={project.id}
-              workerId={submit.data.worker.id}
-              token={submit.data.token}
-            />
+            {submit.data.paired ? (
+              <PairingConnected />
+            ) : (
+              <TokenNotice
+                projectId={project.id}
+                workerId={submit.data.worker.id}
+                token={submit.data.token}
+              />
+            )}
             <div className="flex justify-end">
               <Button variant="primary" onPress={onClose} data-guide="export-register-done">
                 <FormattedMessage {...messages.done} />
               </Button>
             </div>
           </>
+        ) : pairing && !paired ? (
+          <div className="flex flex-col gap-4">
+            <PairingCode
+              projectId={project.id}
+              kind="export-worker"
+              program="ygg-export-worker"
+              onEntered={onEntered}
+            />
+            <div className="flex justify-between gap-2">
+              <PairingModeSwitch pairing onChange={setPairing} />
+              <Button variant="ghost" onPress={onClose}>
+                <FormattedMessage {...messages.cancel} />
+              </Button>
+            </div>
+          </div>
+        ) : paired ? (
+          <div className="flex flex-col gap-4">
+            {descriptor && (
+              <p className="text-sm" data-guide="export-register-paired">
+                <FormattedMessage
+                  {...foundMessage}
+                  values={{
+                    name: descriptor.descriptor.name,
+                    version: descriptor.descriptor.version,
+                  }}
+                />
+              </p>
+            )}
+            {parsed && isDescriptorProblem(parsed) && (
+              <p role="alert" className="text-sm text-error-fg">
+                {descriptorProblemText(intl, parsed)}
+              </p>
+            )}
+            {submit.error && (
+              <p role="alert" className="text-sm text-error-fg">
+                {errorMessage(intl, submit.error)}
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" onPress={onClose}>
+                <FormattedMessage {...messages.cancel} />
+              </Button>
+              <Button
+                variant="primary"
+                isDisabled={!registration || !root}
+                isPending={submit.isPending}
+                onPress={() => submit.mutate()}
+                data-guide="export-register-submit"
+              >
+                <KeyRound aria-hidden />
+                <FormattedMessage {...messages.add} />
+              </Button>
+            </div>
+          </div>
         ) : (
           <div className="flex flex-col gap-4">
             <p className="text-sm">
@@ -454,6 +538,8 @@ function ExternalDialog({ project, onClose }: { project: Project; onClose: () =>
               </p>
             )}
             <div className="flex justify-end gap-2">
+              <PairingModeSwitch pairing={false} onChange={setPairing} />
+              <span className="flex-1" />
               <Button variant="ghost" onPress={onClose}>
                 <FormattedMessage {...messages.cancel} />
               </Button>

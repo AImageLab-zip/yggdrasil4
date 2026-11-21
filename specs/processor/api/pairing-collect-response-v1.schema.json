@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:processor:api:pairing-collect-response:1",
+  "title": "PairingCollectResponse",
+  "description": "Response to `POST /v1/processors/pairings/{pairingId}/collect` (since 1.57.0): `entered` while the admin has not registered the processor, then `connected` with its registration ID, a new token and the project's root.",
+  "type": "object",
+  "required": ["status", "expiresAt", "project"],
+  "properties": {
+    "status": {
+      "enum": ["entered", "connected"]
+    },
+    "expiresAt": {
+      "$ref": "urn:ygg:schema:common:1#/$defs/timestamp"
+    },
+    "project": {
+      "$ref": "urn:ygg:schema:common:1#/$defs/uuid"
+    },
+    "processor": {
+      "description": "The registration ID (`connected` only).",
+      "anyOf": [
+        {
+          "$ref": "urn:ygg:schema:common:1#/$defs/uuid"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "token": {
+      "description": "A new token (`connected` only); any earlier one stopped working.",
+      "anyOf": [
+        {
+          "$ref": "urn:ygg:schema:processor:api:registration-response:1#/$defs/token"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "root": {
+      "description": "The project's root, the genesis record's hash (32 bytes), as the admin's verified log has it (`connected` only): the trust anchor the processor checks the log against.",
+      "anyOf": [
+        {
+          "$ref": "urn:ygg:schema:common:1#/$defs/base64"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "additionalProperties": false
+}
