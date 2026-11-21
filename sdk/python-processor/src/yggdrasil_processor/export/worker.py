@@ -276,6 +276,10 @@ class _Plan:
     modalities: Counter[str] = field(default_factory=Counter)
     receipts: Counter[str] = field(default_factory=Counter)
     risk_flags: Counter[str] = field(default_factory=Counter)
+    flagged_series: int = 0
+    """Series whose receipts list risk flags."""
+    pixel_checked: int = 0
+    """Of those, series a person confirmed before upload (receipt 1.1's `pixelCheck`)."""
     derived: dict[str, str | None] = field(default_factory=dict)
     """Assets annotations reference, with the encoding their body names."""
     targeted_assets: set[str] = field(default_factory=set)
@@ -859,8 +863,15 @@ class _Export:
                     if k in receipt
                 }
                 plan.receipts[json.dumps(profile, sort_keys=True)] += 1
-                for flag in receipt.get("riskFlags") or []:
+                flags = receipt.get("riskFlags") or []
+                for flag in flags:
                     plan.risk_flags[str(flag)] += 1
+                # As the web app counts a confirmed series: any client's confirmation (web or
+                # cli), and only beside risk flags (the receipt schema refuses it alone).
+                if flags:
+                    plan.flagged_series += 1
+                    if isinstance(receipt.get("pixelCheck"), dict):
+                        plan.pixel_checked += 1
         return 1, 0
 
     async def read_logs(self, plan: _Plan) -> None:
@@ -1985,6 +1996,11 @@ class _Export:
                 "modalities": native.modalities(plan.modalities),
                 "deidentification": native.deid_profiles(plan.receipts.items()),
                 "riskFlags": dict(sorted(plan.risk_flags.items())),
+                **(
+                    {"pixelCheck": {"flagged": plan.flagged_series, "checked": plan.pixel_checked}}
+                    if plan.flagged_series
+                    else {}
+                ),
                 "annotationProtocol": protocol,
                 "licence": params.licence,
             }

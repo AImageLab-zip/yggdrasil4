@@ -235,6 +235,31 @@ def project(fake: FakeExportApi) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     return [*first, *second, mask, annotation], annotation
 
 
+def test_card_counts_pixel_checks_from_either_client(tmp_path: Path) -> None:
+    fake = FakeExportApi()
+    unflagged = {**RECEIPT, "riskFlags": []}
+    objects = [
+        *fake.series_with("P-1", [os.urandom(10)], {**RECEIPT, "pixelCheck": {"client": "web"}}),
+        *fake.series_with("P-2", [os.urandom(10)], {**RECEIPT, "pixelCheck": {"client": "cli"}}),
+        *fake.series_with("P-3", [os.urandom(10)], RECEIPT),
+        *fake.series_with("P-4", [os.urandom(10)], unflagged),
+    ]
+    export = fake.add_export(objects, {"formats": ["ygg-native"], "names": "pseudonyms"})
+    run_one(fake, tmp_path)
+    assert fake.exports[export]["status"] == "ready", fake.exports[export]
+    (data,) = fake.parts[export].values()
+    files = files_of(data)
+    card = json.loads(files["dataset-card.json"])
+    assert list(schema("urn:ygg:schema:export:dataset-card:1").iter_errors(card)) == []
+    assert card["pixelCheck"] == {"flagged": 3, "checked": 2}
+    # Profiles are grouped without risk flags or the confirmation.
+    assert [p["series"] for p in card["deidentification"]] == [4]
+    assert (
+        "Pixels checked by a person before upload: 2 of 3 series"
+        in files["dataset-card.md"].decode()
+    )
+
+
 def test_host_export(tmp_path: Path) -> None:
     fake = FakeExportApi()
     objects, annotation = project(fake)
@@ -252,6 +277,7 @@ def test_host_export(tmp_path: Path) -> None:
     assert card["attribution"] == "Yggdrasil by AImageLab"
     assert card["deidentification"][0]["series"] == 1
     assert card["riskFlags"] == {"burned-in-annotation": 1}
+    assert card["pixelCheck"] == {"flagged": 1, "checked": 0}
     listed = {entry["path"]: entry for entry in manifest["files"]}
     assert set(listed) | {"manifest.json"} == set(files)
     for path, entry in listed.items():
