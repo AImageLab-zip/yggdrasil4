@@ -1754,6 +1754,8 @@
   "guide.task.ontology": "Digita parte di un significato o di un codice per cercare nell’elenco dei codici, poi scegli il termine. Ogni termine porta il suo codice e il suo sistema di codifica nell’esportazione.",
   "guide.task.orientedBox": "{key, select, none {Scegli {label}, poi trascina un riquadro sull’immagine, o fai clic su due angoli opposti; le maniglie laterali lo ruotano e lo allungano.} other {Scegli {label}, poi trascina un riquadro sull’immagine, o fai clic su due angoli opposti; le maniglie laterali lo ruotano e lo allungano. Tasto: {key}.}}",
   "guide.task.other": "Rispondi nel pannello delle attività.",
+  "guide.task.paintOver": "Dipingi sopra le altre classi ({key}): disattivo, dipingere e cancellare lasciano le altre classi come sono; attivo, le sostituiscono.",
+  "guide.task.paintOverLocked": "Dipingi sopra le altre classi è impostato dal task: attivo, dipingere e cancellare sostituiscono le altre classi; disattivo, le lasciano come sono.",
   "guide.task.phases": "Dividi il video o la registrazione in fasi: scegli una fase, vai a dove inizia, poi Inizia qui; dura fino all’inizio della fase successiva. Sulla linea temporale sotto il lettore, trascina un inizio (o selezionalo e premi ← →) per spostarlo di un fotogramma, e fai clic destro per cambiarne la fase o rimuoverlo. Ogni modifica si salva automaticamente.",
   "guide.task.point": "{key, select, none {Scegli {label}, poi fai clic sull’immagine.} other {Scegli {label}, poi fai clic sull’immagine ({key}).}}",
   "guide.task.polygon": "{key, select, none {Scegli {label}, poi fai clic sui suoi vertici sull’immagine e chiudilo sul primo o con Enter.} other {Scegli {label}, poi fai clic sui suoi vertici sull’immagine e chiudilo sul primo o con Enter ({key}).}}",

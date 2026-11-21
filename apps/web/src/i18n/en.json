@@ -1754,6 +1754,8 @@
   "guide.task.ontology": "Type part of a meaning or a code to search the code list, then pick the term. Each term carries its code and code system into the export.",
   "guide.task.orientedBox": "{key, select, none {Pick {label}, then drag a box on the image, or click two opposite corners; its side handles turn and stretch it.} other {Pick {label}, then drag a box on the image, or click two opposite corners; its side handles turn and stretch it. Key: {key}.}}",
   "guide.task.other": "Answer it in the task panel.",
+  "guide.task.paintOver": "Paint over other classes ({key}): off, painting and erasing leave other classes as they are; on, they replace them.",
+  "guide.task.paintOverLocked": "Paint over other classes is set by the task: on, painting and erasing replace other classes; off, they leave them as they are.",
   "guide.task.phases": "Split the video or recording into phases: pick a phase, step to where it starts, then Start here; it lasts until the next phase starts. On the timeline under the player, drag a start (or focus it and press ← →) to move it by one frame, and right-click it to change its phase or remove it. Each change autosaves.",
   "guide.task.point": "{key, select, none {Pick {label}, then click the image.} other {Pick {label}, then click the image ({key}).}}",
   "guide.task.polygon": "{key, select, none {Pick {label}, then click its corners on the image and close it on the first one or with Enter.} other {Pick {label}, then click its corners on the image and close it on the first one or with Enter ({key}).}}",

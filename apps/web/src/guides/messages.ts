@@ -1212,6 +1212,16 @@ const generated = defineMessages({
     defaultMessage:
       "Only within a value range keeps the brush and region grow to image values from From value to To value: type them, or press a pipette and click the image to take the value there (Esc cancels). The value under the pointer shows below. Without a range, region grow fills the connected area within the tolerance of the value you click. Grow in 3D spreads it through the slices, up to the 3D reach; otherwise it stays on the slice you click. Each stroke moves the other views to it, so it shows in every plane.",
   },
+  "guide.task.paintOver": {
+    id: "guide.task.paintOver",
+    defaultMessage:
+      "Paint over other classes ({key}): off, painting and erasing leave other classes as they are; on, they replace them.",
+  },
+  "guide.task.paintOverLocked": {
+    id: "guide.task.paintOverLocked",
+    defaultMessage:
+      "Paint over other classes is set by the task: on, painting and erasing replace other classes; off, they leave them as they are.",
+  },
   "guide.task.interpolate": {
     id: "guide.task.interpolate",
     defaultMessage:
