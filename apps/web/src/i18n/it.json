@@ -2112,6 +2112,8 @@
   "passkeys.synced": "Sincronizzata",
   "passkeys.title": "Passkey",
   "passkeys.unnamed": "Passkey senza nome",
+  "people.soleAdmin": "Sei l’unico admin di questo progetto. Se perdi i tuoi dispositivi, nessuno potrà gestirlo: aggiungi un secondo admin.",
+  "people.soleAdminAction": "Invita un admin",
   "phases.frameAt": "Fotogramma {frame} · {time}",
   "phases.frames": "fotogrammi {first}–{last}",
   "phases.hint": "Trascina un inizio per spostarlo; clic destro per modificarlo.",

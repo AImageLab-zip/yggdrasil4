@@ -2112,6 +2112,8 @@
   "passkeys.synced": "Synced",
   "passkeys.title": "Passkeys",
   "passkeys.unnamed": "Unnamed passkey",
+  "people.soleAdmin": "You are this project's only admin. If you lose your devices, nobody can manage it: add a second admin.",
+  "people.soleAdminAction": "Invite an admin",
   "phases.frameAt": "Frame {frame} · {time}",
   "phases.frames": "frames {first}–{last}",
   "phases.hint": "Drag a start to move; right-click to edit.",

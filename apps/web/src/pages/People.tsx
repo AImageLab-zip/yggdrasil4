@@ -21,9 +21,11 @@ import {
 import { useMediaQuery } from "@yggdrasil/viewer-shell";
 import { ListChecks, UserPlus, UserRoundPlus, Users } from "lucide-react";
 import { useState } from "react";
-import { FormattedMessage, useIntl } from "react-intl";
+import { defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { meQuery } from "../auth/session.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
+import { soleAdminOf } from "../keys/soleAdmin.ts";
 import { Failure, InviteForm } from "../people/dialogs.tsx";
 import { messages } from "../people/messages.ts";
 import {
@@ -45,7 +47,46 @@ import {
   ProjectUnavailable,
   projectUnavailable,
 } from "../projects/ProjectState.tsx";
+import type { Member } from "../projects/members.ts";
 import { adminsQuery } from "../projects/trust.ts";
+
+const soleMessages = defineMessages({
+  text: {
+    id: "people.soleAdmin",
+    defaultMessage:
+      "You are this project's only admin. If you lose your devices, nobody can manage it: add a second admin.",
+  },
+  action: { id: "people.soleAdminAction", defaultMessage: "Invite an admin" },
+});
+
+/** Ahead of a lost device: the signed-in admin is the project's only one (as Security warns). */
+function SoleAdminNotice({
+  project,
+  members,
+  onInvite,
+}: {
+  project: Project;
+  members: readonly Member[] | undefined;
+  onInvite: () => void;
+}) {
+  const me = useQuery(meQuery);
+  if (!me.data || soleAdminOf(me.data.id, [project], () => members).length === 0) return null;
+  return (
+    <div
+      role="note"
+      className="flex flex-wrap items-center gap-3 rounded-panel border border-warn/40 bg-warn/10 p-3 text-sm text-warn-fg"
+      data-guide="people-sole-admin"
+    >
+      <p className="min-w-0 flex-1">
+        <FormattedMessage {...soleMessages.text} />
+      </p>
+      <Button onPress={onInvite}>
+        <UserPlus aria-hidden />
+        <FormattedMessage {...soleMessages.action} />
+      </Button>
+    </div>
+  );
+}
 
 const route = getRouteApi("/app/keys/projects/$projectId/people");
 
@@ -110,6 +151,7 @@ function Board({ project }: { project: Project }) {
         }
       />
       <KeyNotice projectId={projectId} keys={keys.data} />
+      <SoleAdminNotice project={project} members={current} onInvite={invite} />
       <Failure error={error ?? members.error} />
       <Tabs
         selectedKey={view}
