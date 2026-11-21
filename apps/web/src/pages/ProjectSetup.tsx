@@ -1,8 +1,8 @@
 /**
  * The project setup wizard (spec §11) and, once a version is published, the project's Settings.
  * A project admin turns a new project into an active one with a signed first manifest. Each step
- * edits one part of the project or of the manifest draft, which the crypto worker keeps encrypted
- * until it is published (`wizard/draft.ts`). The current step is the `step` search parameter.
+ * edits one part of the project or of the manifest draft, kept encrypted on the device and, once
+ * the project has a key, on the server for its admins until it is published (`wizard/draft.ts`). The current step is the `step` search parameter.
  *
  * Before version 1 the steps are grouped in four parts (protection, data, work, publish) with a
  * footer leading from one step to the next. Afterwards the same steps are Settings' sections,
@@ -14,7 +14,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { Badge, Button, buttonClasses, cn, ToggleButton, Tooltip } from "@yggdrasil/ui";
 import { ArrowLeft, ArrowRight, Check, FileCode2, Pencil, Send, Undo2, X } from "lucide-react";
-import { useMemo, useReducer, useState } from "react";
+import { useEffect, useMemo, useReducer, useState } from "react";
 import {
   defineMessage,
   defineMessages,
@@ -36,7 +36,7 @@ import { StatusNotice } from "../projects/StatusNotice.tsx";
 import { toasts } from "../toasts.ts";
 import { BasicsStep } from "../wizard/BasicsStep.tsx";
 import { manifestDiff } from "../wizard/diff.ts";
-import { deleteDraft, draftQuery, saveDraft } from "../wizard/draft.ts";
+import { deleteDraft, draftQuery, onDraftReplaced, saveDraft } from "../wizard/draft.ts";
 import { GuidesStep } from "../wizard/GuidesStep.tsx";
 import { KeysStep } from "../wizard/KeysStep.tsx";
 import { ManifestPanel } from "../wizard/ManifestPanel.tsx";
@@ -51,7 +51,7 @@ import {
   stepOf,
 } from "../wizard/manifest.ts";
 import { ProcessorsStep } from "../wizard/ProcessorsStep.tsx";
-import { Failure, HelpTip, stepLabel, type WizardState } from "../wizard/parts.tsx";
+import { Failure, stepLabel, type WizardState } from "../wizard/parts.tsx";
 import { ReviewStep } from "../wizard/ReviewStep.tsx";
 import { RemovalUndo } from "../wizard/removal.tsx";
 import { StructureStep } from "../wizard/StructureStep.tsx";
@@ -96,15 +96,10 @@ const messages = defineMessages({
     id: "projectSetup.discardFailed",
     defaultMessage: "The draft was not discarded",
   },
-  draftChip: { id: "projectSetup.draftChip", defaultMessage: "Draft on this device" },
-  draftChipText: {
-    id: "projectSetup.draftChipText",
-    defaultMessage:
-      "The draft is kept encrypted in this browser only: the server, other admins and your other devices do not have it until you publish. Export it (the download button) to move it.",
-  },
-  draftHere: {
-    id: "projectSetup.draftHere",
-    defaultMessage: "Draft kept encrypted in this browser",
+  draftChip: { id: "projectSetup.draftChip", defaultMessage: "Draft" },
+  draftReplaced: {
+    id: "projectSetup.draftReplaced",
+    defaultMessage: "Another admin changed the draft. Showing their version.",
   },
   settings: { id: "projectSetup.settings", defaultMessage: "Settings" },
   showManifest: { id: "projectSetup.showManifest", defaultMessage: "Show the manifest" },
@@ -375,9 +370,6 @@ function StepFooter({ projectId, step }: { projectId: string; step: StepId }) {
           })}
       </span>
       <div className="flex-1" />
-      <span className="hidden truncate text-xs text-fg-muted lg:inline">
-        <FormattedMessage {...messages.draftHere} />
-      </span>
       {next && (
         <Link
           to="/projects/$projectId/setup"
@@ -473,7 +465,16 @@ function Wizard({ project, step }: { project: Project; step: StepId }) {
   const queryClient = useQueryClient();
   const published = project.manifestVersion !== null && project.manifestVersion > 0;
   const latestVersion = project.manifestVersion ?? 0;
-  const draft = useQuery(draftQuery(project.id));
+  // Once the project has a key, the draft is also kept on the server for its admins.
+  const remote =
+    project.epoch > 0 && project.status !== "archived" && project.status !== "suspended";
+  const draft = useQuery(draftQuery(project.id, remote));
+  useEffect(() => {
+    onDraftReplaced(() =>
+      toasts.add({ title: intl.formatMessage(messages.draftReplaced), tone: "info" }),
+    );
+    return () => onDraftReplaced(undefined);
+  }, [intl]);
   const publishedText = useQuery({
     ...manifestQuery(project.id, latestVersion),
     enabled: published,
@@ -528,7 +529,7 @@ function Wizard({ project, step }: { project: Project; step: StepId }) {
   // the caret jumps to the end. Rendering again now reads the query's new data at once.
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   const save = (manifest: string, encrypt: boolean) => {
-    const write = saveDraft(queryClient, project.id, { manifest, encryptText: encrypt });
+    const write = saveDraft(queryClient, project.id, remote, { manifest, encryptText: encrypt });
     rerender();
     return write.catch((error: unknown) =>
       toasts.add({
@@ -595,13 +596,10 @@ function Wizard({ project, step }: { project: Project; step: StepId }) {
           {!published && <StatusBadge status={project.status} />}
           <EncryptionBadge project={project} />
           {(!published || editing) && (
-            <span className="flex shrink-0 items-center gap-1" data-guide="wizard-draft-here">
-              <Badge tone="warn">
+            <span className="flex shrink-0 items-center" data-guide="wizard-draft-here">
+              <Badge tone="neutral">
                 <FormattedMessage {...messages.draftChip} />
               </Badge>
-              <HelpTip topic={intl.formatMessage(messages.draftChip)}>
-                <FormattedMessage {...messages.draftChipText} />
-              </HelpTip>
             </span>
           )}
         </div>

@@ -264,6 +264,10 @@ GATES: dict[str, GateSpec] = {
     # Admins and uploaders (the de-identification key), by role: an admin of a read-only or
     # archived project still reads them (owner, 21 November 2026).
     "projects_list_secrets": frozenset({P.MANIFEST_EDIT, P.DATA_UPLOAD}),
+    # The setup draft: admins only (sealed for them, never sent to members).
+    "projects_get_setup_draft": P.MANIFEST_EDIT,
+    "projects_put_setup_draft": P.MANIFEST_EDIT,
+    "projects_delete_setup_draft": P.MANIFEST_EDIT,
     "projects_create_secret": P.MANIFEST_EDIT,
     "projects_put_secret": P.MANIFEST_EDIT,
     "members_list_admins": P.PROJECT_READ,

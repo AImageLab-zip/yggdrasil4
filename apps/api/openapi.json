@@ -4409,6 +4409,81 @@
         "title": "Downloads",
         "type": "object"
       },
+      "DraftIn": {
+        "additionalProperties": false,
+        "properties": {
+          "base": {
+            "description": "The revision this write replaces, as the client last read it; 0 when there was none.",
+            "minimum": 0.0,
+            "title": "Base",
+            "type": "integer"
+          },
+          "enc": {
+            "contentEncoding": "base64",
+            "description": "The `project-text` small object, its object ID the project's.",
+            "title": "Enc",
+            "type": "string"
+          },
+          "epoch": {
+            "description": "The project key epoch the draft is sealed under: the current one.",
+            "minimum": 1.0,
+            "title": "Epoch",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "base",
+          "epoch",
+          "enc"
+        ],
+        "title": "DraftIn",
+        "type": "object"
+      },
+      "DraftOut": {
+        "additionalProperties": false,
+        "properties": {
+          "enc": {
+            "contentEncoding": "base64",
+            "title": "Enc",
+            "type": "string"
+          },
+          "epoch": {
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "revision": {
+            "description": "1 for the first write, one more for each later one.",
+            "title": "Revision",
+            "type": "integer"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "title": "Updatedat",
+            "type": "string"
+          },
+          "updatedBy": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updatedby"
+          }
+        },
+        "required": [
+          "epoch",
+          "enc",
+          "revision",
+          "updatedBy",
+          "updatedAt"
+        ],
+        "title": "DraftOut",
+        "type": "object"
+      },
       "EmailHealth": {
         "additionalProperties": false,
         "properties": {
@@ -30916,6 +30991,178 @@
         "summary": "Chain Series",
         "tags": [
           "data"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/setup-draft": {
+      "delete": {
+        "description": "Forget the draft: once it is published, or when an admin discards it.",
+        "operationId": "projects_delete_setup_draft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Delete Setup Draft",
+        "tags": [
+          "projects"
+        ]
+      },
+      "get": {
+        "description": "The stored setup draft, or null when there is none.",
+        "operationId": "projects_get_setup_draft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DraftOut"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Projects Get Setup Draft"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Get Setup Draft",
+        "tags": [
+          "projects"
+        ]
+      },
+      "put": {
+        "description": "Replace the draft, if it is still at revision ``base`` (409 ``draft-changed`` if not).",
+        "operationId": "projects_put_setup_draft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "Another write came first (`draft-changed`): read it instead"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Put Setup Draft",
+        "tags": [
+          "projects"
         ]
       }
     },
