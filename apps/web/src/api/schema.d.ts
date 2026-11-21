@@ -8701,6 +8701,12 @@ export interface components {
             /** Parts */
             parts: components["schemas"]["LinkPart"][];
             /**
+             * Project
+             * @description The title of the project the release comes from (plaintext, spec §4), so whoever was
+             *     given the link can tell what it is; the release's own title is sealed for the admins.
+             */
+            project?: string | null;
+            /**
              * Size
              * @description All parts together, in bytes.
              */

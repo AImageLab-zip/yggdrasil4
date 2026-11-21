@@ -256,6 +256,9 @@ class LinkIndex(ApiModel):
     application/json`)."""
 
     export: uuid.UUID
+    project: str | None = None
+    """The title of the project the release comes from (plaintext, spec §4), so whoever was
+    given the link can tell what it is; the release's own title is sealed for the admins."""
     expires: datetime
     """When the link stops and the files are deleted."""
     size: int
@@ -390,11 +393,15 @@ async def _resolve(
     return export, parts
 
 
-def _index(export: Export, parts: list[ExportPart], token: str) -> LinkIndex:
+async def _index(
+    db: AsyncSession, export: Export, parts: list[ExportPart], token: str
+) -> LinkIndex:
     if export.expires_at is None:
         raise RuntimeError("A ready export without its expiry")
+    project = await db.scalar(select(Project.title).where(Project.id == export.project_id))
     return LinkIndex(
         export=export.id,
+        project=project,
         expires=utc(export.expires_at),
         size=sum(part.size or 0 for part in parts),
         parts=[
@@ -534,7 +541,7 @@ async def open_link(
         await db.rollback()
         return listing
     if len(parts) > 1 or _wants_index(request, format):
-        index = _index(export, parts, token)
+        index = await _index(db, export, parts, token)
         await db.rollback()
         return index
     return await _download(db, storage, settings, request, export, parts[0])

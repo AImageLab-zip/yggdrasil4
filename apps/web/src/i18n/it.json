@@ -1164,6 +1164,7 @@
   "download.part": "Parte",
   "download.partName": "Parte {number}",
   "download.parts": "File",
+  "download.project": "Dal progetto {project}.",
   "download.revoked": "Collegamento revocato; file eliminati.",
   "download.sha256": "SHA-256",
   "download.size": "Dimensione",

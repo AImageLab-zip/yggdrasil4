@@ -30,6 +30,7 @@ import { CODE_HEADER } from "../export/api.ts";
 import { LinkFields } from "../export/LinkFields.tsx";
 import { GuideButton, usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
+import { formatDateTime } from "../i18n/DateTime.tsx";
 import { LanguageButton } from "../i18n/LocaleSwitch.tsx";
 import { AboutButton } from "../shell/AboutDialog.tsx";
 import { DevelopedBy, InstitutionName } from "../shell/Credit.tsx";
@@ -111,6 +112,11 @@ const messages = defineMessages({
 
 /** The states after which only a new link helps. */
 const DEAD_ENDS = new Set(["unknown", "revoked", "expired", "gone"]);
+
+const projectMessage = defineMessage<{ project: string }>({
+  id: "download.project",
+  defaultMessage: "From the project {project}.",
+});
 
 const summaryMessage = defineMessage<{ size: string; parts: number; date: string }>({
   id: "download.summary",
@@ -260,11 +266,16 @@ function Index({ token, index, code }: { token: string; index: LinkIndex; code: 
   const link = `${window.location.origin}/x/${token}`;
   return (
     <>
+      {index.project && (
+        <p className="text-sm" data-guide="download-project">
+          {intl.formatMessage(projectMessage, { project: index.project })}
+        </p>
+      )}
       <p className="text-sm" data-guide="download-summary">
         {intl.formatMessage(summaryMessage, {
           size: formatBytes(intl, index.size),
           parts: index.parts.length,
-          date: intl.formatDate(index.expires, { dateStyle: "long", timeStyle: "short" }),
+          date: formatDateTime(intl, index.expires),
         })}
       </p>
       <section className="flex flex-col gap-2" data-guide="download-parts">

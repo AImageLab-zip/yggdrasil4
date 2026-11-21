@@ -1260,8 +1260,8 @@ async def test_a_catalog_entry_a_project_uses_is_withdrawn_before_it_is_deleted(
 ) -> None:
     await bench.register()
     admin = "/v1/admin/processor-catalog"
-    data = json.dumps(THRESHOLD).encode()
-    added = await superadmin.post(admin, json={"descriptorBytes": b64(data)})
+    descriptor = json.dumps(THRESHOLD).encode()
+    added = await superadmin.post(admin, json={"descriptorBytes": b64(descriptor)})
     assert added.status_code == 201, added.text
     entry = added.json()
     assert entry["usedBy"] == 1

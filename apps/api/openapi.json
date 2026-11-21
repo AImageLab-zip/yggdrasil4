@@ -8416,6 +8416,18 @@
             "title": "Parts",
             "type": "array"
           },
+          "project": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The title of the project the release comes from (plaintext, spec \u00a74), so whoever was\ngiven the link can tell what it is; the release's own title is sealed for the admins.",
+            "title": "Project"
+          },
           "size": {
             "description": "All parts together, in bytes.",
             "title": "Size",
