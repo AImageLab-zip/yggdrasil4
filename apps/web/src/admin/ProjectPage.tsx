@@ -20,7 +20,7 @@ import {
   ToggleButton,
   ToggleButtonGroup,
 } from "@yggdrasil/ui";
-import { Info, TriangleAlert } from "lucide-react";
+import { Activity, Cpu, History, Info, TriangleAlert, Users } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import {
   defineMessage,
@@ -834,15 +834,19 @@ export function AdminProjectPage() {
       >
         <TabList aria-label={intl.formatMessage(messages.sections)}>
           <Tab id="usage" data-guide="console-tab-usage">
+            <Activity aria-hidden />
             <FormattedMessage {...messages.usage} />
           </Tab>
           <Tab id="members" data-guide="console-tab-members">
+            <Users aria-hidden />
             <FormattedMessage {...messages.members} />
           </Tab>
           <Tab id="processors" data-guide="console-tab-processors">
+            <Cpu aria-hidden />
             <FormattedMessage {...messages.processors} />
           </Tab>
           <Tab id="audit" data-guide="console-tab-audit">
+            <History aria-hidden />
             <FormattedMessage {...messages.audit} />
           </Tab>
         </TabList>
