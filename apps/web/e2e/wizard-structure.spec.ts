@@ -413,7 +413,7 @@ test("the dermatology photo template, built in the wizard", async ({ browser }) 
   await photo.getByRole("textbox", { name: "ID", exact: true }).first().fill("photo");
   await toggle(photo, "DICOM", false);
   await pick(photo, "De-identification profile", "Strip metadata");
-  await pick(photo, "Default layout", "single");
+  await pick(photo, "Default layout", "One image");
 
   await goToStep(page, "tasks", "Annotation tasks");
   const diagnosis = await addTask(page, "Single choice", "Diagnosis", "diagnosis");
