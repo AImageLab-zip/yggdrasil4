@@ -5,7 +5,7 @@ import { RotateCcw } from "lucide-react";
 import { useReducer } from "react";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { meQuery } from "../auth/session.ts";
-import { keyStatusQuery, keysQuery } from "../crypto/keys.ts";
+import { browserLinkQuery, keyStatusQuery, keysQuery } from "../crypto/keys.ts";
 import { errorMessage } from "../errors.ts";
 import { AutoAdmit } from "../projects/AutoAdmit.tsx";
 import { KeySetup } from "./KeySetup.tsx";
@@ -45,6 +45,8 @@ export function KeyGate({ nested = false }: { nested?: boolean } = {}) {
   const { data: me } = useQuery(meQuery);
   const userId = me?.id ?? "";
   const keys = useQuery({ ...keysQuery(userId), enabled: !!me });
+  // Which device slot this browser holds, for "Your devices" (once its keys exist).
+  useQuery({ ...browserLinkQuery(userId), enabled: !!me && !!keys.data });
   const status = useQuery(keyStatusQuery);
   // "Not a shared computer" changes a flag outside React: render again.
   const [, rerender] = useReducer((n: number) => n + 1, 0);

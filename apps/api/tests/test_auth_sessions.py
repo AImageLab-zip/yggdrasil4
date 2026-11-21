@@ -1,4 +1,5 @@
 import base64
+import uuid
 from datetime import timedelta
 
 import httpx2
@@ -219,6 +220,27 @@ async def test_devices_are_listed_and_revocable(sign_in: SignIn) -> None:
     assert own.status_code == 204
     assert ACCESS not in laptop.cookies
     assert (await laptop.get("/v1/me")).status_code == 401
+
+
+async def test_a_session_records_the_device_slot_its_browser_holds(sign_in: SignIn) -> None:
+    laptop, body = await sign_in()
+    phone, _ = await sign_in(body["user"]["email"])
+    stored = keys()
+    assert (await laptop.put("/v1/me/keys", json=stored)).status_code == 200
+    device, _, passkey = (slot["id"] for slot in stored["slots"])
+    link = "/v1/me/sessions/current/device-slot"
+
+    assert (await phone.put(link, json={"slotId": device})).status_code == 204
+    listed = (await laptop.get("/v1/me/sessions")).json()
+    assert {s["current"]: s["deviceSlotId"] for s in listed} == {False: device, True: None}
+
+    # Only the account's own device slots: not a passkey's, not an unknown one.
+    for slot in (passkey, str(uuid.uuid7())):
+        refused = await phone.put(link, json={"slotId": slot})
+        assert refused.status_code == 422 and problem_type(refused).endswith("slot-unknown")
+    assert (await phone.put(link, json={"slotId": None})).status_code == 204
+    listed = (await laptop.get("/v1/me/sessions")).json()
+    assert all(s["deviceSlotId"] is None for s in listed)
 
 
 @pytest.mark.parametrize("origin", [None, "https://evil.example", "http://localhost:5174"])

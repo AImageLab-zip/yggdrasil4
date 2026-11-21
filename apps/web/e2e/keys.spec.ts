@@ -50,15 +50,17 @@ test("the first sign-in needs only the email code; a reload unlocks with the dev
   await expect(page).toHaveURL("/account/security");
   await expect(page.locator('[data-guide="security-one-way"]')).toBeVisible();
 
-  const slots = page.locator('[data-guide="key-slot"]');
-  await expect(slots).toHaveCount(1);
-  await expect(slots).toHaveAttribute("data-kind", "device");
-  await expect(slots).toContainText("This device");
-  // The slot is named after the browser and system it was made on (owner answer 38).
-  await expect(slots).toContainText(/Chrome · \w+/);
   await expect(page.locator('[data-guide="identity-fingerprint"]')).toHaveText(
     /^([0-9a-f]{4} ){15}[0-9a-f]{4}$/,
   );
+  // Your devices: this browser once, signed in and holding the one device slot.
+  await accountMenu(page, email, "Devices");
+  const slots = page.locator('[data-guide="device"][data-slot]');
+  await expect(slots).toHaveCount(1);
+  await expect(slots).toHaveAttribute("data-slot", "device");
+  await expect(slots).toHaveAttribute("data-session", "");
+  await expect(slots).toContainText("This device");
+  await expect(slots).toContainText(/Chrome on \w+/);
 
   await page.goto("/");
   await expect(projects(page)).toBeVisible();
@@ -89,8 +91,10 @@ test("a new browser is approved by QR code from a trusted one", async ({ browser
   await other.reload();
   await expect(projects(other)).toBeVisible();
   expect(await tryKeyOperation(other)).toBe("ok");
-  await page.reload();
-  await expect(page.locator('[data-guide="key-slot"][data-kind="device"]')).toHaveCount(2);
+  // Both browsers listed once each, signed in and holding their device slots.
+  await page.goto("/account/devices");
+  await expect(page.locator('[data-guide="device"][data-slot="device"]')).toHaveCount(2);
+  await expect(page.locator('[data-guide="device"]')).toHaveCount(2);
   await context.close();
 });
 
@@ -162,8 +166,8 @@ test("a shared computer asks for a passkey before the app opens, and is forgotte
   await expect(step).toBeVisible();
   await step.getByRole("button", { name: "Add a passkey" }).click();
   await expect(projects(page)).toBeVisible();
-  await accountMenu(page, email, "Security");
-  await expect(page.locator('[data-guide="key-slot"]')).toHaveCount(2);
+  await accountMenu(page, email, "Devices");
+  await expect(page.locator('[data-guide="device"][data-slot]')).toHaveCount(2);
 
   // Signing out forgets this browser: back in by email code, only the passkey opens.
   await accountMenu(page, email, "Sign out");
@@ -174,8 +178,9 @@ test("a shared computer asks for a passkey before the app opens, and is forgotte
   await page.getByRole("button", { name: "Continue with a passkey" }).click();
   // Not offered to be remembered: the person said it is shared.
   await expect(projects(page)).toBeVisible();
-  await accountMenu(page, email, "Security");
-  await expect(page.locator('[data-guide="key-slot"][data-kind="device"]')).toHaveCount(0);
+  await accountMenu(page, email, "Devices");
+  await expect(page.locator('[data-guide="device"][data-slot="passkey-prf"]')).toHaveCount(1);
+  await expect(page.locator('[data-guide="device"][data-slot="device"]')).toHaveCount(0);
 });
 
 test("not a shared computer after all: the browser is remembered without a passkey", async ({
@@ -212,7 +217,7 @@ test("a passkey unlocks an untrusted browser, from sign-in or from the unlock sc
   // This browser stops being a trusted device: only the passkey unlocks here.
   await page.locator('[data-guide="security-remove-device"]').click();
   await page.locator('[data-guide="key-slot-remove-confirm"]').click();
-  await expect(page.locator('[data-guide="key-slot"][data-kind="device"]')).toHaveCount(0);
+  await expect(page.locator('[data-guide="security-trust-device"]')).toBeVisible();
 
   // The sign-in ceremony also evaluates PRF: no second prompt.
   await accountMenu(page, email, "Sign out");
@@ -287,15 +292,15 @@ test("a device key whose slot is gone is kept until the user forgets it", async 
   await signInWithOtp(page, email);
   await setUpKeys(page);
 
-  // Another browser, approved by this one, removes this one's device slot.
+  // Another browser, approved by this one, removes this one: signed out, its slot gone.
   const context = await browser.newContext();
   const other = await context.newPage();
   await signInWithOtp(other, email);
   await approveDevice(page, other);
-  await accountMenu(other, email, "Security");
+  await accountMenu(other, email, "Devices");
   // Both browsers' device slots, and which is the other's own (read after the list renders, so
   // until then neither says "This device" and the filter below would match both).
-  const deviceSlots = other.locator('[data-guide="key-slot"][data-kind="device"]');
+  const deviceSlots = other.locator('[data-guide="device"][data-slot="device"]');
   await expect(deviceSlots).toHaveCount(2);
   await expect(deviceSlots.filter({ hasText: "This device" })).toHaveCount(1);
   await deviceSlots
@@ -306,11 +311,14 @@ test("a device key whose slot is gone is kept until the user forgets it", async 
     .getByRole("alertdialog", { name: "Remove this device?" })
     .getByRole("button", { name: "Remove" })
     .click();
-  await expect(other.locator('[data-guide="key-slot"][data-kind="device"]')).toHaveCount(1);
+  await expect(other.locator('[data-guide="device"]')).toHaveCount(1);
   await context.close();
 
-  // This browser no longer unlocks by itself; it says why and offers to forget its key.
+  // This browser was signed out. Back in, it no longer unlocks by itself; it says why and
+  // offers to forget its key.
   await page.reload();
+  await expect(page).toHaveURL(/\/sign-in/);
+  await signInWithOtp(page, email);
   await expect(unlockScreen(page)).toBeVisible();
   await expect(
     page.getByText("This browser is no longer one of your devices", { exact: false }),

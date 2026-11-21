@@ -228,6 +228,7 @@ services:
     secrets:
       [postgres_password, s3_secret_access_key, auth_pepper, smtp_password, metrics_token,
        export_worker_token, open_projects_key, llm_api_key]
+    group_add: ["${YGG_SECRETS_GID:-10000}"]
     tmpfs: [/tmp]
     # Egress: the console's health page probes the SMTP server. Exports: the bundled export
     # worker's way in. Telemetry: to the optional collector.
@@ -256,6 +257,7 @@ services:
       <<: *api-env
       YGG_SMTP_PASSWORD_FILE: /run/secrets/smtp_password
     secrets: [postgres_password, s3_secret_access_key, auth_pepper, smtp_password]
+    group_add: ["${YGG_SECRETS_GID:-10000}"]
     tmpfs: [/tmp]
     # Egress: the worker's way out to the SMTP server.
     networks: [egress, data, telemetry]
@@ -299,6 +301,7 @@ services:
       YGG_EXPORT_WORKER_CHUNK_MIB: ${YGG_EXPORT_WORKER_CHUNK_MIB:-}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${YGG_OTEL_ENDPOINT:-}
     secrets: [export_worker_token]
+    group_add: ["${YGG_SECRETS_GID:-10000}"]
     tmpfs: [/tmp]
     volumes:
       - export-worker-state:/state
@@ -335,6 +338,7 @@ services:
     volumes:
       - ${YGG_OTEL_COLLECTOR_CONFIG:-./otel/collector.yaml}:/etc/otelcol/collector.yaml:ro
     secrets: [metrics_token]
+    group_add: ["${YGG_SECRETS_GID:-10000}"]
     networks: [telemetry, egress]
 
   # Runs on every `up`: database migrations, then storage: the bucket if it is missing (S3
@@ -351,6 +355,7 @@ services:
     environment:
       <<: *api-env
     secrets: [postgres_password, s3_secret_access_key, auth_pepper]
+    group_add: ["${YGG_SECRETS_GID:-10000}"]
     tmpfs: [/tmp]
     networks: [data]
     depends_on:
@@ -373,6 +378,7 @@ services:
       POSTGRES_DB: ygg
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
     secrets: [postgres_password]
+    group_add: ["${YGG_SECRETS_GID:-10000}"]
     tmpfs:
       - /tmp
       - /var/run/postgresql:uid=999,gid=999,mode=0775
@@ -404,6 +410,7 @@ services:
       # Logs to stdout, not to files in the container.
       RUSTFS_OBS_LOG_DIRECTORY: ""
     secrets: [s3_secret_access_key]
+    group_add: ["${YGG_SECRETS_GID:-10000}"]
     tmpfs: [/tmp]
     volumes:
       - rustfs-data:/data
@@ -443,8 +450,9 @@ volumes:
   export-worker-state:
 
 # Files in YGG_SECRETS_DIR (default deploy/secrets), written by init-env.sh. The directory is
-# private to its owner (mode 700) and the files are readable by all (mode 644), since the
-# services read them under their own users (10001, 999, 10002 and 10004; RustFS runs as 10001).
+# private to its owner (mode 700) and the files are readable by their group only (mode 640): the
+# services read them under their own users (10001, 999 and 10004; RustFS runs as 10001), each in
+# the group YGG_SECRETS_GID (`group_add`), which init-env.sh sets in .env.
 # Empty smtp_password, metrics_token and llm_api_key files mean unset; garage_rpc_secret and
 # garage_admin_token are used with deploy/compose.garage.yml only.
 secrets:

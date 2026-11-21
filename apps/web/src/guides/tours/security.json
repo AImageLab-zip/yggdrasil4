@@ -2,7 +2,7 @@
   "id": "security",
   "steps": [
     {
-      "anchor": "key-slots",
+      "anchor": "security-slots",
       "body": [
         {
           "message": "guide.security.slots"

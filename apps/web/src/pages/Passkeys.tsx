@@ -95,7 +95,7 @@ const messages = defineMessages({
   notRemovable: {
     id: "passkeys.notRemovable",
     defaultMessage:
-      "Passkeys can be deleted only after signing in with one that opens data. Lost it? Remove it under Your devices in Security, then ask this server's operator to delete it.",
+      "Passkeys can be deleted only after signing in with one that opens data. Lost it? Remove it under Your devices, then ask this server's operator to delete it.",
   },
 });
 
@@ -172,7 +172,7 @@ export function PasskeysPage() {
     mutationFn: async (passkey: PasskeyCredential) => {
       // Its key slot goes first (deleting the passkey may end this session), unless it is the
       // last way left to unlock the keys. The change is signed, so it needs the unlocked keys;
-      // while they are locked the slot stays, listed on the Security page.
+      // while they are locked the slot stays, listed under Your devices.
       const status = queryClient.getQueryData(keyStatusQuery.queryKey);
       const bundle =
         me &&

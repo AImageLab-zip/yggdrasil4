@@ -17,9 +17,13 @@ test("revoking another session signs that browser out", async ({ browser }) => {
   await expect(devices).toHaveCount(2);
   await devices
     .filter({ hasNot: a.getByText("This device") })
-    .getByRole("button", { name: "Revoke" })
+    .getByRole("button", { name: "Remove" })
     .click();
-  await expect(a.getByText("Device signed out")).toBeVisible();
+  await a
+    .getByRole("alertdialog", { name: "Remove this device?" })
+    .getByRole("button", { name: "Remove" })
+    .click();
+  await expect(a.getByText("Device removed")).toBeVisible();
   await expect(devices).toHaveCount(1);
 
   // B's next request fails, the refresh is refused, and B lands on sign-in.

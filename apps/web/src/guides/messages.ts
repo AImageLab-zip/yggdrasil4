@@ -489,11 +489,12 @@ const pageTours = defineMessages({
   },
   "guide.devices.list": {
     id: "guide.devices.list",
-    defaultMessage: "The browsers signed in to your account: which one, how and when.",
+    defaultMessage: "Your browsers, signed in or remembered, and the passkeys that open your data.",
   },
   "guide.devices.revoke": {
     id: "guide.devices.revoke",
-    defaultMessage: "Remove a device you no longer use, or one you lost.",
+    defaultMessage:
+      "Remove a device you no longer use, or one you lost: it is signed out and forgotten.",
   },
   "guide.passkeys.add": {
     id: "guide.passkeys.add",
@@ -510,7 +511,7 @@ const pageTours = defineMessages({
   "guide.security.slots": {
     id: "guide.security.slots",
     defaultMessage:
-      "The devices and passkeys that open your data. Add a passkey to open it on any device that has it.",
+      "Remember this browser, or forget it. Add a passkey to open your data on any device that has it.",
   },
   "guide.security.approve": {
     id: "guide.security.approve",

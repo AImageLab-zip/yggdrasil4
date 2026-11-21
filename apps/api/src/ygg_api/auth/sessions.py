@@ -36,8 +36,10 @@ from ygg_api.auth.cookies import ACCESS_COOKIE, COOKIE_PATH, REFRESH_COOKIE, cle
 from ygg_api.auth.models import (
     AccessToken,
     ActivityHour,
+    KeySlot,
     Passkey,
     SignInMethod,
+    SlotKind,
     User,
     UserStatus,
 )
@@ -457,11 +459,28 @@ class DeviceSession(ApiModel):
     """Time of sign-in or of the last refresh (every few minutes while in use)."""
     current: bool
     """This is the session making the request."""
+    device_slot_id: uuid.UUID | None
+    """The account's device slot the browser holds, as it reported it; null when it holds
+    none, or the slot was removed since."""
+
+
+class DeviceSlotLink(ApiModel):
+    slot_id: uuid.UUID | None
+    """The account's device slot this browser holds; null: none."""
+
+
+async def _device_slots(db: AsyncSession, user_id: uuid.UUID) -> set[uuid.UUID]:
+    return set(
+        await db.scalars(
+            select(KeySlot.id).where(KeySlot.user_id == user_id, KeySlot.kind == SlotKind.DEVICE)
+        )
+    )
 
 
 @me_router.get("/sessions")
 async def list_sessions(auth: CurrentAuth, db: Session) -> list[DeviceSession]:
     """The account's open sessions, most recently used first."""
+    slots = await _device_slots(db, auth.user.id)
     rows = await db.scalars(
         select(SessionRow)
         .where(
@@ -480,9 +499,26 @@ async def list_sessions(auth: CurrentAuth, db: Session) -> list[DeviceSession]:
             created_at=row.created_at,
             last_seen_at=row.last_seen_at,
             current=row.id == auth.session.id,
+            device_slot_id=row.device_slot_id if row.device_slot_id in slots else None,
         )
         for row in rows
     ]
+
+
+@me_router.put("/sessions/current/device-slot", status_code=204, response_class=Response)
+async def link_device_slot(body: DeviceSlotLink, auth: CurrentAuth, db: Session) -> Response:
+    """Record which of the account's device slots this session's browser holds (none: null), so
+    the device list shows each browser once. Plaintext, display and sign-out only: the slot's
+    key stays in the browser."""
+    if body.slot_id is not None and body.slot_id not in await _device_slots(db, auth.user.id):
+        raise ProblemError(422, "slot-unknown", "The account has no such device slot.")
+    await db.execute(
+        update(SessionRow)
+        .where(SessionRow.id == auth.session.id)
+        .values(device_slot_id=body.slot_id)
+    )
+    await db.commit()
+    return Response(status_code=204)
 
 
 @me_router.post("/sessions/sign-out-others", status_code=204, response_class=Response)

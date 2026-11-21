@@ -9,8 +9,7 @@ import {
   uniqueEmail,
 } from "./helpers.ts";
 
-const passkeySlots = (page: Page) =>
-  page.locator('[data-guide="key-slot"][data-kind="passkey-prf"]');
+const passkeySlots = (page: Page) => page.locator('[data-guide="device"][data-slot="passkey-prf"]');
 
 test("register a passkey, then sign in with it", async ({ page }) => {
   await addVirtualAuthenticator(page);
@@ -110,13 +109,16 @@ test("a passkey added on the Passkeys page unlocks the keys after a Lock", async
   await page.getByLabel("Name (optional)").fill("Laptop");
   await page.getByRole("button", { name: "Add passkey" }).click();
   await expect(page.getByText("Passkey added. It signs in and opens your data.")).toBeVisible();
-  await accountMenu(page, email, "Security");
+  await accountMenu(page, email, "Devices");
   await expect(passkeySlots(page)).toHaveCount(1);
   await expect(passkeySlots(page)).toContainText("Passkey · Laptop");
   // This browser stops being a trusted device, so only the passkey unlocks here.
+  await accountMenu(page, email, "Security");
   await page.locator('[data-guide="security-remove-device"]').click();
   await page.locator('[data-guide="key-slot-remove-confirm"]').click();
-  await expect(page.locator('[data-guide="key-slot"][data-kind="device"]')).toHaveCount(0);
+  await expect(page.locator('[data-guide="security-trust-device"]')).toBeVisible();
+  await accountMenu(page, email, "Devices");
+  await expect(page.locator('[data-guide="device"][data-slot="device"]')).toHaveCount(0);
 
   await accountMenu(page, email, "Lock");
   await page.goto("/");
@@ -140,8 +142,8 @@ test("a passkey without PRF added on the Passkeys page says it does not unlock",
     page.getByText("It can sign in but cannot open data", { exact: false }),
   ).toBeVisible();
   await expect(page.locator('[data-guide="passkey"]')).not.toContainText("Signs in and opens data");
-  await accountMenu(page, email, "Security");
-  await expect(page.locator('[data-guide="key-slot"]').first()).toBeVisible();
+  await accountMenu(page, email, "Devices");
+  await expect(page.locator('[data-guide="device"][data-slot="device"]')).toHaveCount(1);
   await expect(passkeySlots(page)).toHaveCount(0);
 });
 
@@ -171,6 +173,6 @@ test("with the keys locked, the Passkeys page says a new passkey will not unlock
   await passkey.getByRole("button", { name: "Open my data with it" }).click();
   await expect(page.getByText("This passkey now opens your data.")).toBeVisible();
   await expect(passkey).toContainText("Signs in and opens data");
-  await accountMenu(page, email, "Security");
+  await accountMenu(page, email, "Devices");
   await expect(passkeySlots(page)).toHaveCount(1);
 });

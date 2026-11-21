@@ -9,19 +9,48 @@
 # instance must not change (a new S3 key or database password would lock the API out of its own
 # data).
 #
-# The secrets directory is mode 700 and its files mode 644: the containers read the files (as
-# Compose secrets) under their own users, and the directory keeps the host's other users out.
+# The secrets directory is mode 700 and its files mode 640, in a group the containers that read
+# them join (`group_add`, YGG_SECRETS_GID in .env): the containers read the files (as Compose
+# secrets) under their own users, and no other user of the host can. The group is the one the
+# files have as the containers see them: the operator's own group (id -g); with rootless Docker,
+# 0, as which it maps that group; run as root, 10000. YGG_SECRETS_GID in the environment chooses
+# another (Docker as root only: the files are given that group).
 #
 #   deploy/init-env.sh [env-path] [secrets-dir]     # default deploy/.env and deploy/secrets
-#   deploy/init-env.sh --missing [secrets-dir]      # after an upgrade: add the secrets a newer
-#                                                   # release needs, leave the others as they are
+#   deploy/init-env.sh --missing [secrets-dir] [env-path]
+#                                                   # after an upgrade (deploy/upgrade.sh runs it):
+#                                                   # add the secrets a newer release needs, leave
+#                                                   # the others as they are; secrets of a release
+#                                                   # before the shared group (mode 644) get it
 set -euo pipefail
 
 deploy_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 hex() { openssl rand -hex "$1"; }
 write_secret() {
   printf '%s' "$2" > "$secrets/$1"
-  chmod 644 "$secrets/$1"
+  chgrp "$host_gid" "$secrets/$1"
+  chmod 640 "$secrets/$1"
+}
+# The containers' group for the secrets (YGG_SECRETS_GID), and the group the files get on the
+# host: the same, but with rootless Docker, whose containers see the operator's group as 0.
+rootless() { docker info --format '{{.SecurityOptions}}' 2>/dev/null | grep -q 'name=rootless'; }
+choose_gid() { # [the value in .env]
+  if [[ -n "${1:-}" ]]; then
+    container_gid=$1
+  elif [[ -n "${YGG_SECRETS_GID:-}" ]]; then
+    container_gid=$YGG_SECRETS_GID
+  elif rootless; then
+    container_gid=0
+  elif [[ "$(id -u)" == 0 ]]; then
+    container_gid=10000
+  else
+    container_gid=$(id -g)
+  fi
+  if rootless; then host_gid=$(id -g); else host_gid=$container_gid; fi
+  if [[ ! "$container_gid" =~ ^[0-9]+$ ]]; then
+    echo "init-env: YGG_SECRETS_GID must be a number, not $container_gid" >&2
+    exit 1
+  fi
 }
 # Secrets added after the first release: written by --missing when absent.
 added_secrets() {
@@ -34,12 +63,47 @@ added_secrets() {
 
 if [[ "${1:-}" == "--missing" ]]; then
   secrets="${2:-$deploy_dir/secrets}"
+  target="${3:-$deploy_dir/.env}"
   if [[ ! -d "$secrets" ]]; then
     echo "init-env: $secrets is not a directory; run init-env.sh without --missing first" >&2
     exit 1
   fi
+  if [[ ! -f "$target" ]]; then
+    echo "init-env: $target is not a file; run init-env.sh without --missing first" >&2
+    exit 1
+  fi
   umask 077
+  recorded=$(sed -n 's/^YGG_SECRETS_GID=//p' "$target" | tail -n 1)
+  # Without a recorded group, the one the secrets already share (unless root's), so that a
+  # later `chmod 640` by their owner is all a manual fix needs.
+  if [[ -z "$recorded" && -z "${YGG_SECRETS_GID:-}" ]] && ! rootless; then
+    shared=$(find "$secrets" -maxdepth 1 -type f -printf '%G\n' | sort -u)
+    [[ "$shared" =~ ^[1-9][0-9]*$ ]] && recorded=$shared
+  fi
+  choose_gid "$recorded"
   added_secrets
+  # Secrets written before the shared group (mode 644, readable by every user of the host), or
+  # copied from another host: the group and mode the containers expect. A file this user does
+  # not own (or cannot change) stays as it is: at 644 the containers still read it, whatever
+  # the group, and the operator who owns it converts it once by hand.
+  left=0
+  for file in "$secrets"/*; do
+    [[ -f "$file" ]] || continue
+    [[ "$(stat -c '%g %a' "$file")" == "$host_gid 640" ]] && continue
+    if [[ "$(id -u)" != 0 && ! -O "$file" ]] ||
+      ! { chgrp "$host_gid" "$file" && chmod 640 "$file"; } 2>/dev/null; then
+      left=$((left + 1))
+    fi
+  done
+  if ! grep -q '^YGG_SECRETS_GID=' "$target"; then
+    printf 'YGG_SECRETS_GID=%s\n' "$container_gid" >> "$target"
+    echo "init-env: YGG_SECRETS_GID=$container_gid in $target"
+  fi
+  if (( left > 0 )); then
+    dir=$(cd "$secrets" && pwd)
+    echo "init-env: warning: $left secret file(s) left as they were (not this user's to change);" \
+      "their owner runs once: chgrp $host_gid $dir/* && chmod 640 $dir/*"
+  fi
   echo "init-env: $secrets/ holds every secret this release needs"
   # The owner's decision of 22 Oct 2026: RustFS replaced Garage as the bundled store.
   if [[ -e "$secrets/garage_rpc_secret" ]]; then
@@ -64,6 +128,7 @@ for path in "$target" "$secrets"; do
 done
 
 umask 077
+choose_gid
 # Garage's key format (GK and 24 hex digits), which RustFS and other stores accept as well, so
 # compose.garage.yml works with it too.
 sed -e "s|^YGG_S3_ACCESS_KEY_ID=.*|YGG_S3_ACCESS_KEY_ID=GK$(hex 12)|" \
@@ -81,4 +146,5 @@ added_secrets
 if [[ "$secrets" != "$deploy_dir/secrets" ]]; then
   printf 'YGG_SECRETS_DIR=%s\n' "$(cd "$secrets" && pwd)" >> "$target"
 fi
+printf 'YGG_SECRETS_GID=%s\n' "$container_gid" >> "$target"
 echo "init-env: wrote $target and $secrets/; now set the URLs, SMTP and images in $target"

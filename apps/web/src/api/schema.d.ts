@@ -1261,6 +1261,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/admissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Admissions
+         * @description Projects with a key in which the caller may manage members (`members.manage` and
+         *     `usage.read`, in a status that allows it), each with the people waiting for the project
+         *     key. Projects where nobody waits are left out.
+         */
+        get: operations["me_list_admissions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/device-approvals": {
         parameters: {
             query?: never;
@@ -1695,6 +1717,28 @@ export interface paths {
          */
         get: operations["me_list_sessions"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/sessions/current/device-slot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Link Device Slot
+         * @description Record which of the account's device slots this session's browser holds (none: null), so
+         *     the device list shows each browser once. Plaintext, display and sign-out only: the slot's
+         *     key stays in the browser.
+         */
+        put: operations["me_link_device_slot"];
         post?: never;
         delete?: never;
         options?: never;
@@ -6667,6 +6711,12 @@ export interface components {
              */
             current: boolean;
             /**
+             * Deviceslotid
+             * @description The account's device slot the browser holds, as it reported it; null when it holds
+             *     none, or the slot was removed since.
+             */
+            deviceSlotId: string | null;
+            /**
              * Id
              * Format: uuid
              */
@@ -6685,6 +6735,14 @@ export interface components {
             method: components["schemas"]["SignInMethod"];
             /** Useragent */
             userAgent: string | null;
+        };
+        /** DeviceSlotLink */
+        DeviceSlotLink: {
+            /**
+             * Slotid
+             * @description The account's device slot this browser holds; null: none.
+             */
+            slotId: string | null;
         };
         /** DiscardOut */
         DiscardOut: {
@@ -9848,6 +9906,22 @@ export interface components {
              *     which the signature (version 2, §6.2) binds. The server sets it from the job.
              */
             statementHash?: string | null;
+        };
+        /**
+         * PendingAdmissions
+         * @description The people who wait for the project key in one project the caller manages.
+         */
+        PendingAdmissions: {
+            /**
+             * Members
+             * @description Waiting members whose keys are set, by user ID, at most `WAITING_PER_PROJECT`.
+             */
+            members: components["schemas"]["MemberOut"][];
+            /**
+             * Projectid
+             * Format: uuid
+             */
+            projectId: string;
         };
         /**
          * PendingMembership
@@ -15660,6 +15734,44 @@ export interface operations {
             };
         };
     };
+    me_list_admissions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PendingAdmissions"][];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     me_create_approval: {
         parameters: {
             query?: never;
@@ -16658,6 +16770,46 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["DeviceSession"][];
                 };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    me_link_device_slot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceSlotLink"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Client error */
             "4XX": {
