@@ -4,7 +4,7 @@
  * encrypt and upload. Modality plugins parse and de-identify the files in their ingest workers
  * (`upload/ingest.ts`); real patient IDs and plaintext never leave this page.
  */
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link, useBlocker } from "@tanstack/react-router";
 import { importUidKey, patientDateShift } from "@yggdrasil/deid";
 import type { IngestContext } from "@yggdrasil/plugin-api";
@@ -44,7 +44,7 @@ import {
   type IntlShape,
   useIntl,
 } from "react-intl";
-import { ApiError } from "../api/client.ts";
+import { ApiError, api, unwrap } from "../api/client.ts";
 import { useDocsLink } from "../api/instance.ts";
 import { KEYED, type LockReason, onLock } from "../crypto/keys.ts";
 import { seriesAssetsQuery } from "../data/assets.ts";
@@ -183,6 +183,7 @@ const messages = defineMessages({
   looseSame: { id: "upload.loose.same", defaultMessage: "Same patient" },
   looseEach: { id: "upload.loose.each", defaultMessage: "One patient each" },
   discardKeep: { id: "upload.discardKeep", defaultMessage: "Keep it" },
+  discardDelete: { id: "upload.discardDelete", defaultMessage: "Delete them and discard" },
   notKept: {
     id: "upload.notKept",
     defaultMessage:
@@ -361,7 +362,7 @@ const looseBodyMessage = defineMessage<{ count: number }>({
 const discardBodyMessage = defineMessage<{ patients: number; files: number }>({
   id: "upload.discardBody",
   defaultMessage:
-    "This device forgets the upload. What was already sent stays in the project: {files, plural, one {# file} other {# files}} under {patients, plural, one {# patient} other {# patients}}. Remove them in the workspace if they should not stay.",
+    "This device forgets the upload. What was already sent stays in the project, unless you delete it: {files, plural, one {# file} other {# files}} under {patients, plural, one {# patient} other {# patients}}.",
 });
 const fieldsToFixMessage = defineMessage<{ count: number }>({
   id: "upload.fieldsToFix",
@@ -1370,6 +1371,38 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
     reset();
   }
 
+  /**
+   * Deletes what the stopped upload sent (the patients it made, its studies under others), then
+   * discards it. A failure keeps the upload, says why, and leaves Discard to try again.
+   */
+  const removeSent = useMutation({
+    mutationFn: async () => {
+      const { patients: made, studies } = run.current.createdRows();
+      for (const id of studies) {
+        unwrap(
+          await api.DELETE("/v1/projects/{project_id}/studies/{study_id}", {
+            params: { path: { project_id: project.id, study_id: id } },
+          }),
+        );
+      }
+      for (const id of made) {
+        unwrap(
+          await api.DELETE("/v1/projects/{project_id}/patients/{patient_id}", {
+            params: { path: { project_id: project.id, patient_id: id } },
+          }),
+        );
+      }
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: projectIndexQuery(project.id).queryKey });
+      await discard();
+    },
+    onError: (error) => {
+      setDiscarding(false);
+      setNotice({ text: errorMessage(intl, error), alert: true });
+    },
+  });
+
   /** Moves focus to the first field or check the page marked, after a refused step. */
   function focusFirstInvalid() {
     // The marks render with this attempt; look once they are there.
@@ -1938,9 +1971,20 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
               <Button variant="ghost" autoFocus onPress={() => setDiscarding(false)}>
                 <FormattedMessage {...messages.discardKeep} />
               </Button>
+              {sentSoFar(run.current).patients + sentSoFar(run.current).files > 0 && (
+                <Button
+                  variant="danger"
+                  onPress={() => removeSent.mutate()}
+                  isPending={removeSent.isPending}
+                  data-guide="upload-discard-delete"
+                >
+                  <FormattedMessage {...messages.discardDelete} />
+                </Button>
+              )}
               <Button
                 variant="danger"
                 onPress={() => void discard()}
+                isDisabled={removeSent.isPending}
                 data-guide="upload-discard-confirm"
               >
                 <FormattedMessage {...messages.discard} />

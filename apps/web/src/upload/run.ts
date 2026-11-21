@@ -219,6 +219,30 @@ export class UploadRun {
     return id;
   }
 
+  /**
+   * The rows this run created and wrote, at their top level: the patients it made, and the
+   * studies it made under patients that were there before (with their series, which are always
+   * in a study of the run's own unless adopted). Deleting these takes back what a stopped upload
+   * sent; files it added to series that were there before stay.
+   */
+  createdRows(): { patients: string[]; studies: string[] } {
+    const patients = new Map<string, string>();
+    for (const key of this.written) {
+      const id = key.startsWith("patient:") ? this.ids.get(key) : undefined;
+      if (id) patients.set(key.slice("patient:".length), id);
+    }
+    const studies: string[] = [];
+    for (const key of this.written) {
+      if (!key.startsWith("study:")) continue;
+      const id = this.ids.get(key);
+      const underNew = [...patients.keys()].some((patient) =>
+        key.startsWith(`study:${patient}/`),
+      );
+      if (id && !underNew) studies.push(id);
+    }
+    return { patients: [...patients.values()], studies };
+  }
+
   /** Whether `id` is a row ID this run assigned (to write it, or adopted). */
   owns(id: string): boolean {
     return [...this.ids.values()].includes(id);
