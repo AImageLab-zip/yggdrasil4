@@ -2542,6 +2542,7 @@
   "processors.run.submit": "Esegui",
   "processors.run.target": "Su {name}",
   "processors.run.title": "Esegui un processore",
+  "processors.run.viewJob": "Vedi l’elaborazione",
   "processors.run.waiting": "In attesa di: {inputs}. Parte automaticamente.",
   "processors.runAll.again": "Le nuove esecuzioni sostituiscono le proposte precedenti.",
   "processors.runAll.close": "Chiudi",
@@ -4849,6 +4850,5 @@
   "workspace.worklist.study": "Studio {number}",
   "workspace.worklist.to": "{field} a",
   "workspace.worklist.unreadable": "{count, plural, one {# record nascosto} other {# record nascosti}} (non verificati).",
-  "workspace.worklist.yes": "Sì",
-  "processors.run.viewJob": "Vedi l’elaborazione"
+  "workspace.worklist.yes": "Sì"
 }
