@@ -259,7 +259,7 @@ for (const language of LANGUAGES) {
         "/account/passkeys",
         page.getByRole("heading", { name: t("passkeys.title"), exact: true }),
       );
-      await visit(page, "/account/security", page.locator('[data-guide="key-slot"]').first());
+      await visit(page, "/account/security", page.locator('[data-guide="security-slots"]'));
     });
 
     test(`axe on every console route, with content (${language})`, async ({ page }) => {

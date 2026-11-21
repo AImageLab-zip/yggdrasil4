@@ -207,6 +207,8 @@ GATES: dict[str, GateSpec] = {
     "me_approve": Gate.USER,
     "me_cancel_approval": Gate.USER,
     "me_list_sessions": Gate.USER,
+    # The caller's own session; the slot must be one of the account's device slots.
+    "me_link_device_slot": Gate.USER,
     "me_revoke_session": Gate.USER,
     "me_sign_out_others": Gate.USER,
     "me_get_guides": Gate.USER,

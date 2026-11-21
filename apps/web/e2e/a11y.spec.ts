@@ -72,7 +72,7 @@ test("key setup, unlock and security pages have no axe violations", async ({ pag
   await signInWithOtp(page, email);
   await setUpKeys(page);
   await accountMenu(page, email, "Security");
-  await expect(page.locator('[data-guide="key-slot"]')).toHaveCount(1);
+  await expect(page.locator('[data-guide="security-one-way"]')).toBeVisible();
   await expect(page.locator('[data-guide="approve-device"]')).toBeVisible();
   await expectNoViolations(page);
 

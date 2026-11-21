@@ -4369,6 +4369,19 @@
             "title": "Current",
             "type": "boolean"
           },
+          "deviceSlotId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The account's device slot the browser holds, as it reported it; null when it holds\nnone, or the slot was removed since.",
+            "title": "Deviceslotid"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -4414,9 +4427,33 @@
           "ipPrefix",
           "createdAt",
           "lastSeenAt",
-          "current"
+          "current",
+          "deviceSlotId"
         ],
         "title": "DeviceSession",
+        "type": "object"
+      },
+      "DeviceSlotLink": {
+        "additionalProperties": false,
+        "properties": {
+          "slotId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The account's device slot this browser holds; null: none.",
+            "title": "Slotid"
+          }
+        },
+        "required": [
+          "slotId"
+        ],
+        "title": "DeviceSlotLink",
         "type": "object"
       },
       "DiscardOut": {
@@ -22380,6 +22417,51 @@
           }
         },
         "summary": "List Sessions",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/v1/me/sessions/current/device-slot": {
+      "put": {
+        "description": "Record which of the account's device slots this session's browser holds (none: null), so\nthe device list shows each browser once. Plaintext, display and sign-out only: the slot's\nkey stays in the browser.",
+        "operationId": "me_link_device_slot",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceSlotLink"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Link Device Slot",
         "tags": [
           "me"
         ]

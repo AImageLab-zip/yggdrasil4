@@ -175,6 +175,12 @@ export async function saveBundle(
     : undefined;
   const stored = unwrap(await api.PUT("/v1/me/keys", { body: toApi(next, proof) }));
   queryClient.setQueryData(keysQuery(next.userId).queryKey, fromApi(next.userId, stored));
+  relinkThisBrowser(queryClient, next.userId);
+}
+
+/** After this browser's device slot changed: tell the server again which one it holds. */
+export function relinkThisBrowser(queryClient: QueryClient, userId: string): void {
+  void queryClient.invalidateQueries({ queryKey: ["me", "browser-link", userId] });
 }
 
 /** This browser's name and system ("Chrome · Linux"), the label of the device slots it makes. */
@@ -213,6 +219,7 @@ export async function saveStartOver(
   const body = { ...keys, previous: previous.updatedAt ?? "" };
   const stored = unwrap(await api.POST("/v1/me/keys/start-over", { body }));
   queryClient.setQueryData(keysQuery(next.userId).queryKey, fromApi(next.userId, stored));
+  relinkThisBrowser(queryClient, next.userId);
 }
 
 /** The latest bundle from the server, for slot changes. */
@@ -229,6 +236,30 @@ export async function latestBundle(
 export async function persistStorage(): Promise<void> {
   await navigator.storage?.persist?.().catch(() => false);
 }
+
+/**
+ * Tells the server which of the account's device slots this browser holds (none: null), so
+ * "Your devices" lists the browser once and its Remove can both sign it out and forget its key.
+ * A slot the server no longer has (removed elsewhere) is not linked. Returns the slot's ID.
+ */
+export async function linkThisBrowser(userId: string): Promise<string | null> {
+  const slotId = (await keyWorker().deviceSlot(userId)) ?? null;
+  const { error } = await api.PUT("/v1/me/sessions/current/device-slot", { body: { slotId } });
+  if (error && slotId) {
+    await api.PUT("/v1/me/sessions/current/device-slot", { body: { slotId: null } });
+    return null;
+  }
+  return slotId;
+}
+
+/** `linkThisBrowser` once per sign-in of this page (and again after a slot change). */
+export const browserLinkQuery = (userId: string) =>
+  queryOptions({
+    queryKey: ["me", "browser-link", userId],
+    queryFn: () => linkThisBrowser(userId),
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: false,
+  });
 
 /** Remembers this browser: a device key for it in the account's bundle, both stored. */
 export async function trustThisDevice(queryClient: QueryClient, userId: string): Promise<void> {
@@ -294,6 +325,7 @@ export async function forgetSharedBrowser(
     );
   }
   await keyWorker().forgetDevice(userId);
+  relinkThisBrowser(queryClient, userId);
   return "forgotten";
 }
 

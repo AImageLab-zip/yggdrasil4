@@ -1,11 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearch } from "@tanstack/react-router";
-import { Badge, Button, buttonClasses, Dialog, DialogTrigger, Modal } from "@yggdrasil/ui";
-import { KeyRound, MonitorSmartphone, Plus } from "lucide-react";
+import { Button, buttonClasses, Dialog, DialogTrigger, Modal } from "@yggdrasil/ui";
+import { MonitorSmartphone, Plus } from "lucide-react";
 import type { ReactNode } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { Card } from "../account/Card.tsx";
-import { meQuery, passkeysQuery } from "../auth/session.ts";
+import { meQuery } from "../auth/session.ts";
 import {
   type BundleSlot,
   fingerprint,
@@ -13,9 +13,8 @@ import {
   keysQuery,
   keyWorker,
   latestBundle,
+  relinkThisBrowser,
   saveBundle,
-  slotCreatedAt,
-  toBase64,
   trustThisDevice,
   withoutSlots,
 } from "../crypto/keys.ts";
@@ -33,16 +32,14 @@ const messages = defineMessages({
     id: "security.identityText",
     defaultMessage: "Changes only if you start over.",
   },
-  slotsTitle: { id: "security.slotsTitle", defaultMessage: "Your devices" },
+  browserTitle: { id: "security.browserTitle", defaultMessage: "This browser" },
   oneWay: {
     id: "security.oneWay",
     defaultMessage: "Add a second way to sign in, in case you lose this one.",
   },
-  passkey: { id: "security.passkey", defaultMessage: "Passkey" },
   device: { id: "security.device", defaultMessage: "Browser" },
-  thisDevice: { id: "security.thisDevice", defaultMessage: "This device" },
   remove: { id: "security.remove", defaultMessage: "Remove" },
-  removeTitle: { id: "security.removeTitle", defaultMessage: "Remove this device?" },
+  removeTitle: { id: "security.removeTitle", defaultMessage: "Forget this browser?" },
   removeText: {
     id: "security.removeText",
     defaultMessage: "It will no longer open your data.",
@@ -61,11 +58,6 @@ const soleAdminMessage = defineMessage<{ projects: string }>({
     "You are the only admin of {projects}. If you lose your devices, nobody can manage it: add a second admin.",
 });
 
-const addedMessage = defineMessage<{ date: string }>({
-  id: "security.added",
-  defaultMessage: "Added {date}",
-});
-
 export function SecurityPage() {
   usePageGuide(TOURS.security);
   const intl = useIntl();
@@ -74,7 +66,6 @@ export function SecurityPage() {
   const userId = me?.id ?? "";
   const { data: bundle } = useQuery({ ...keysQuery(userId), enabled: !!me });
   const { data: status } = useQuery(keyStatusQuery);
-  const passkeys = useQuery(passkeysQuery);
   const deviceSlot = useQuery({
     queryKey: ["keys", "device-slot", userId],
     queryFn: () => keyWorker().deviceSlot(userId),
@@ -107,7 +98,8 @@ export function SecurityPage() {
         latest,
         withoutSlots(latest, (slot) => slot.id === slotId),
       );
-      if (slotId === deviceSlot.data) await keyWorker().forgetDevice(userId);
+      await keyWorker().forgetDevice(userId);
+      relinkThisBrowser(queryClient, userId);
     },
     onSuccess: done(messages.removed),
     onError: fail,
@@ -117,28 +109,12 @@ export function SecurityPage() {
   const isThisDevice = (slot: BundleSlot) => slot.id === deviceSlot.data;
   const thisSlot = bundle.slots.find(isThisDevice);
   const hasDevice = !!thisSlot;
-  const passkeyName = (slot: BundleSlot) => {
-    const id = slot.credentialId && toBase64(slot.credentialId);
-    return passkeys.data?.find((passkey) => passkey.credentialId === id)?.name;
-  };
-  const label = (slot: BundleSlot) => {
-    if (slot.kind === "passkey-prf") {
-      const name = passkeyName(slot);
-      return `${intl.formatMessage(messages.passkey)}${name ? ` · ${name}` : ""}`;
-    }
-    return slot.label ?? intl.formatMessage(messages.device);
-  };
-  const icon = (slot: BundleSlot) =>
-    slot.kind === "passkey-prf" ? (
-      <KeyRound aria-hidden className="size-4 shrink-0" />
-    ) : (
-      <MonitorSmartphone aria-hidden className="size-4 shrink-0" />
-    );
+  const label = (slot: BundleSlot) => slot.label ?? intl.formatMessage(messages.device);
 
   return (
     <div className="grid min-h-0 gap-4 lg:grid-cols-2 lg:items-start">
       <Card
-        title={<FormattedMessage {...messages.slotsTitle} />}
+        title={<FormattedMessage {...messages.browserTitle} />}
         action={
           <div className="flex flex-wrap gap-2">
             <Link
@@ -196,53 +172,6 @@ export function SecurityPage() {
             />
           </p>
         )}
-        <ul
-          aria-label={intl.formatMessage(messages.slotsTitle)}
-          className="-mx-4 flex min-h-0 flex-col divide-y divide-line overflow-y-auto border-y border-line"
-          data-guide="key-slots"
-        >
-          {bundle.slots.map((slot) => (
-            <li
-              key={slot.id}
-              className="flex flex-wrap items-center gap-3 px-4 py-2.5"
-              data-guide="key-slot"
-              data-kind={slot.kind}
-            >
-              {icon(slot)}
-              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="min-w-0 truncate text-sm font-medium">{label(slot)}</span>
-                  {isThisDevice(slot) && (
-                    <Badge tone="ok">
-                      <FormattedMessage {...messages.thisDevice} />
-                    </Badge>
-                  )}
-                </div>
-                <span className="text-xs text-fg-muted">
-                  <FormattedMessage
-                    {...addedMessage}
-                    values={{ date: intl.formatDate(slotCreatedAt(slot), { dateStyle: "medium" }) }}
-                  />
-                </span>
-              </div>
-              {bundle.slots.length > 1 && (
-                <ConfirmRemove
-                  label={label(slot)}
-                  pending={removeSlot.isPending}
-                  onRemove={(close) => removeSlot.mutate(slot.id, { onSettled: close })}
-                >
-                  <Button
-                    variant="secondary"
-                    className="h-7 px-2 text-xs"
-                    data-guide="key-slot-remove"
-                  >
-                    <FormattedMessage {...messages.remove} />
-                  </Button>
-                </ConfirmRemove>
-              )}
-            </li>
-          ))}
-        </ul>
         <details className="group text-sm" data-guide="security-details">
           <summary className="cursor-default rounded-control text-xs text-fg-muted outline-none hover:text-fg focus-visible:focus-ring">
             <FormattedMessage {...messages.details} />

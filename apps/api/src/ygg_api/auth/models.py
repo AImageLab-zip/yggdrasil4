@@ -326,6 +326,10 @@ class Session(IdMixin, Base):
     revoked_by_operator: Mapped[bool] = mapped_column(server_default=false(), default=False)
     """An operator ended it (a superadmin or `ygg-admin`): the next refresh says so, and the
     sign-in page tells the person why."""
+    device_slot_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    """The account's device slot (`key_slots.id`) this session's browser holds, as the browser
+    reported it: "Your devices" lists the browser once. Not a foreign key: a slot removed since
+    is simply not listed."""
 
 
 class ActivityHour(Base):
