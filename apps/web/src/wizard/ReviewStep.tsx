@@ -513,8 +513,8 @@ function Publish({ wizard }: { wizard: WizardState }) {
   const [survey, setSurvey] = useState<Survey | null>(null);
   // Entries whose processor this installation runs but publishing could not register.
   const [unregistered, setUnregistered] = useState<string[]>([]);
-  // Version 2 or later is emailed to the members, with this note.
-  const [note, setNote] = useState("");
+  // Version 2 or later is emailed to the members, with this note (autosaved with the draft).
+  const { note, setNote } = wizard;
   const send = useMutation({
     mutationFn: async (): Promise<Survey | null> => {
       if (wizard.base !== undefined) {

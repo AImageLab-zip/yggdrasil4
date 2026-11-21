@@ -30,6 +30,9 @@ export interface WizardState {
   /** The encrypted-text switch; for a published manifest, whether it encrypts its text. */
   readonly encryptText: boolean;
   readonly setEncryptText: (on: boolean) => void;
+  /** The note to the project's people, emailed with version 2 or later; kept with the draft. */
+  readonly note: string;
+  readonly setNote: (note: string) => void;
   /**
    * What the client finds in the draft, then the refusals of the last attempt to publish this
    * very text (`server` and `uses` problems, which do not block publishing it again).

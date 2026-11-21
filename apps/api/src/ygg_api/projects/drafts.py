@@ -1,6 +1,7 @@
 """The setup draft of a project: the manifest its admins are writing before they publish it.
 
-Admins' browsers seal the draft (the exact manifest JSON and the encrypted-text switch) as one
+Admins' browsers seal the draft (the exact manifest JSON, the encrypted-text switch and the
+note to members that publishing a later version emails) as one
 `project-text` small object whose object ID is the project's (specs/ygg1 §4), under the current
 epoch, so a second admin or another device of the same admin continues it. The server stores the
 ciphertext with the plaintext metadata spec §4 lists and never opens it. Only `manifest.edit`
@@ -22,14 +23,16 @@ from sqlalchemy import delete
 from ygg_api.auth.sessions import CurrentAuth
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
+from ygg_api.projects import notices
 from ygg_api.projects.authz import Permission, ProjectAccess, allowed
 from ygg_api.projects.epochs import check_current
 from ygg_api.projects.manifests import MAX_MANIFEST_CHARS
 from ygg_api.projects.models import SetupDraft
 from ygg_api.schema import ApiModel, Base64Bytes, byte_length
 
-MAX_DRAFT_BYTES = 4 * MAX_MANIFEST_CHARS + 1024
-"""A manifest of the largest size in UTF-8, its JSON wrapping and the small object's overhead."""
+MAX_DRAFT_BYTES = 4 * MAX_MANIFEST_CHARS + 6 * notices.MAX_NOTE + 1024
+"""A manifest and a note to members of the largest sizes in UTF-8 (the note's characters at most
+six bytes each, JSON-escaped), their JSON wrapping and the small object's overhead."""
 
 
 class DraftIn(ApiModel):
