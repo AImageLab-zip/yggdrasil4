@@ -115,7 +115,7 @@ async function login(trusted: Page, email: string, configDir: string): Promise<v
   await panel.getByRole("button", { name: "The codes match" }).click();
   await expect(trusted.getByText("Device approved")).toBeVisible();
   expect(await ygg.code()).toBe(0);
-  expect(ygg.text).toContain("This machine can now unlock your keys.");
+  expect(ygg.text).toContain("This machine can now open your data.");
 }
 
 test("the ygg command line uploads a folder that opens in the web app, resuming after a stop", async ({

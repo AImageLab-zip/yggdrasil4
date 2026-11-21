@@ -25,15 +25,15 @@ deno task compile        # writes dist/ygg
 ygg login --server https://ygg.example.org --email you@example.org
 ```
 
-Ricevi un'email con un codice di accesso; digitalo. La prima volta, il comando ha bisogno dell'approvazione di un dispositivo su cui le tue chiavi sono sbloccate, come un nuovo browser:
+Ricevi un'email con un codice di accesso; digitalo. La prima volta, approvi questa macchina da un browser su cui hai già effettuato l'accesso, come per un nuovo browser:
 
 1. `ygg` stampa un link e un codice.
-2. Sul tuo dispositivo attendibile, apri il link (oppure apri **Sicurezza** e digita il codice), poi **Continua**.
-3. Entrambi mostrano un codice di 6 cifre. Se corrispondono, scegli **I codici corrispondono** sul dispositivo attendibile.
+2. Su quel browser, apri il link (oppure apri **Sicurezza** e digita il codice), poi **Continua**.
+3. Entrambi mostrano un codice di 6 cifre. Se corrispondono, scegli lì **I codici corrispondono**.
 
-Da quel momento questa macchina è uno dei tuoi dispositivi attendibili: conserva la propria chiave del dispositivo in `~/.config/yggdrasil/credentials.json`, leggibile solo da te (`YGG_CONFIG_DIR` imposta un'altra cartella). La pagina **Sicurezza** la elenca insieme agli altri tuoi dispositivi. Gli accessi successivi richiedono solo il codice via email.
+Da quel momento questa macchina è uno dei tuoi dispositivi: si ricorda di te in `~/.config/yggdrasil/credentials.json`, leggibile solo da te (`YGG_CONFIG_DIR` imposta un'altra cartella). La pagina **Sicurezza** la elenca sotto **I tuoi dispositivi**. Gli accessi successivi richiedono solo il codice via email.
 
-`ygg logout` termina la sessione; `ygg logout --forget` elimina anche la chiave del dispositivo di questa macchina. Rimuovi anche il suo slot nella pagina **Sicurezza**.
+`ygg logout` termina la sessione; `ygg logout --forget` fa anche dimenticare questa macchina. Rimuovila anche nella pagina **Sicurezza**.
 
 ## Caricare una cartella
 
