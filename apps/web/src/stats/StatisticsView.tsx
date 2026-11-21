@@ -93,7 +93,7 @@ import { STATS_TABS, type StatsTab } from "./tabs.ts";
 const unverifiedMessage = defineMessage<{ count: number }>({
   id: "stats.unverified",
   defaultMessage:
-    "{count, plural, one {# annotation} other {# annotations}} left out: invalid signature.",
+    "{count, plural, one {# annotation} other {# annotations}} left out: author not verified.",
 });
 
 const leftOutMessage = defineMessage<{ count: number }>({

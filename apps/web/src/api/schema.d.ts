@@ -11742,6 +11742,13 @@ export interface components {
              */
             id: string;
             kind: components["schemas"]["SlotKind"];
+            /**
+             * Label
+             * @description Plaintext name of the browser and system a `device` slot was made on, for the person to
+             *     tell their devices apart. Display only: not part of the signed change (§11.5), so the server
+             *     could alter it; the client never relies on it for anything else.
+             */
+            label?: string | null;
             /** Wrapped */
             wrapped: string;
         };
@@ -12713,6 +12720,13 @@ export interface components {
              */
             id: string;
             kind: components["schemas"]["SlotKind"];
+            /**
+             * Label
+             * @description Plaintext name of the browser and system a `device` slot was made on, for the person to
+             *     tell their devices apart. Display only: not part of the signed change (§11.5), so the server
+             *     could alter it; the client never relies on it for anything else.
+             */
+            label?: string | null;
             /** Wrapped */
             wrapped: string;
         };

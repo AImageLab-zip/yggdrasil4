@@ -73,7 +73,7 @@ test("an invitee gets the key from the admin's app on its next load", async ({ b
   const invitation = invitee
     .locator('[data-guide="invitation"]')
     .filter({ hasText: project.title });
-  await expect(invitation).toContainText("Awaiting key");
+  await expect(invitation).toContainText("Waiting for access");
   const code = invitation
     .locator('[data-guide="invitation-safety-code"]')
     .filter({ hasText: project.admin.email });
@@ -142,7 +142,7 @@ test("a changed key waits for the admin to confirm the safety code", async ({ br
   await signInWithOtp(member, email);
   await setUpKeys(member);
   const invitation = member.locator('[data-guide="invitation"]').filter({ hasText: project.title });
-  await expect(invitation).toContainText("Awaiting key");
+  await expect(invitation).toContainText("Waiting for access");
   // The project safety code, once the browser verified and pinned the project's log.
   const shown = invitation.locator('[data-guide="invitation-safety-code"] .font-mono');
   await expect(shown).toHaveText(SAFETY_CODE);
@@ -153,28 +153,35 @@ test("a changed key waits for the admin to confirm the safety code", async ({ br
   const row = memberRow(admin, email);
   await expect(row.locator('[data-guide="member-needs-confirmation"]')).toBeVisible();
   await member.reload();
-  await expect(invitation).toContainText("Awaiting key");
+  await expect(invitation).toContainText("Waiting for access");
 
-  await row.getByRole("button", { name: "Confirm key" }).click();
-  const dialog = admin.getByRole("dialog", { name: "Confirm a key" });
+  // Home lists it for the admin as the one thing to confirm, and leads to People.
+  await admin.goto("/");
+  const need = admin.locator(`[data-guide="needs-keys"][data-project="${project.id}"]`);
+  await expect(need).toContainText("Confirm it's really");
+  await need.getByRole("link", { name: "Confirm" }).click();
+  await expect(row.locator('[data-guide="member-needs-confirmation"]')).toBeVisible();
+
+  await row.getByRole("button", { name: "Confirm it's them" }).click();
+  const dialog = admin.getByRole("dialog", { name: /^Confirm it's really / });
   await expect(dialog.locator('[data-guide="safety-code"]')).toHaveText(theirCode ?? "");
   await expectNoViolations(admin);
-  await dialog.getByRole("button", { name: "Codes match: share key" }).click();
+  await dialog.getByRole("button", { name: "Numbers match: let them in" }).click();
   await expect(dialog).toBeHidden();
   await expect(row).toContainText("Has access");
   // The old keys still open the current project key: the app offers a rotation (R1-L3).
-  const rotate = admin.getByRole("dialog", { name: "Renew the project key" });
-  await expect(rotate).toContainText("Their old keys still open current data");
+  const rotate = admin.getByRole("dialog", { name: "Lock out their old devices?" });
+  await expect(rotate).toContainText("If they lost a device, lock it out now.");
   await expectNoViolations(admin);
-  await rotate.getByRole("button", { name: "Renew project key" }).click();
+  await rotate.getByRole("button", { name: "Lock out old devices" }).click();
   await expect(rotate).toBeHidden();
-  await expect(admin.getByText("Project key renewed")).toBeVisible();
+  await expect(admin.getByText("Old devices locked out")).toBeVisible();
 
-  // The same code stays at hand (Actions → Safety code), to read to the member, for instance
+  // The same code stays at hand (Actions → Numbers to compare), to read to the member, for instance
   // when their browser asks for it before resetting its trust in the project.
   await row.getByRole("button", { name: /^Actions for/ }).click();
-  await admin.getByRole("menuitem", { name: "Safety code" }).click();
-  const codeDialog = admin.getByRole("dialog", { name: "Safety code" });
+  await admin.getByRole("menuitem", { name: "Numbers to compare" }).click();
+  const codeDialog = admin.getByRole("dialog", { name: "Numbers to compare" });
   await expect(codeDialog.locator('[data-guide="safety-code"]')).toHaveText(theirCode ?? "");
   await expectNoViolations(admin);
   await codeDialog.getByRole("button", { name: "Close" }).click();
@@ -213,17 +220,17 @@ test("a member who starts over waits for the safety code; the other session and 
   // On another browser, with no way to unlock, the member starts over with the email code alone.
   const phone = await newPage(browser);
   await signInWithOtp(phone, email);
-  await expect(phone.getByRole("heading", { name: "Unlock your keys" })).toBeVisible();
+  await expect(phone.getByRole("heading", { name: "Confirm it's you" })).toBeVisible();
   const asked = new Date(Date.now() - 1000);
-  await phone.getByRole("button", { name: "I lost my keys: start over" }).click();
-  const confirm = phone.getByRole("alertdialog", { name: "Start over with new keys?" });
+  await phone.getByRole("button", { name: "I lost them: start over" }).click();
+  const confirm = phone.getByRole("alertdialog", { name: "Start over?" });
   await expect(confirm).toContainText("until one of its admins lets you back in");
   await confirm.getByRole("button", { name: "Start over" }).click();
   await expect(phone.getByRole("heading", { name: "Projects" })).toBeVisible();
   // A receipt says what happened and what follows.
-  await expect(phone.getByRole("alertdialog").filter({ hasText: "New keys made" })).toBeVisible();
+  await expect(phone.getByRole("alertdialog").filter({ hasText: "Started over" })).toBeVisible();
   const invitation = phone.locator('[data-guide="invitation"]').filter({ hasText: project.title });
-  await expect(invitation).toContainText("Awaiting key");
+  await expect(invitation).toContainText("Waiting for access");
   const shown = invitation.locator('[data-guide="invitation-safety-code"] .font-mono');
   await expect(shown).toHaveText(SAFETY_CODE);
   const theirCode = await shown.textContent();
@@ -231,25 +238,25 @@ test("a member who starts over waits for the safety code; the other session and 
   // The other session, still signed in, is told and locked; so is the mailbox.
   await laptop.reload();
   await expect(laptop.locator('[data-guide="keys-replaced"]')).toContainText(
-    "Your keys were replaced on",
+    "This account started over on",
   );
-  await expect(laptop.getByRole("heading", { name: "Unlock your keys" })).toBeVisible();
+  await expect(laptop.getByRole("heading", { name: "Confirm it's you" })).toBeVisible();
   await expectNoViolations(laptop);
-  const mail = await readMail(email, /^Your Yggdrasil keys were replaced$/, asked);
-  expect(mail).toContain("chose to start over with new keys");
+  const mail = await readMail(email, /^Your Yggdrasil account started over$/, asked);
+  expect(mail).toContain("chose to start over");
 
   // Nothing is shared until the admin compares the safety code.
   await admin.reload();
   const row = memberRow(admin, email);
   await expect(row.locator('[data-guide="member-needs-confirmation"]')).toBeVisible();
-  await row.getByRole("button", { name: "Confirm key" }).click();
-  const dialog = admin.getByRole("dialog", { name: "Confirm a key" });
+  await row.getByRole("button", { name: "Confirm it's them" }).click();
+  const dialog = admin.getByRole("dialog", { name: /^Confirm it's really / });
   await expect(dialog.locator('[data-guide="safety-code"]')).toHaveText(theirCode ?? "");
-  await dialog.getByRole("button", { name: "Codes match: share key" }).click();
+  await dialog.getByRole("button", { name: "Numbers match: let them in" }).click();
   await expect(dialog).toBeHidden();
   await expect(row).toContainText("Has access");
-  const rotate = admin.getByRole("dialog", { name: "Renew the project key" });
-  await rotate.getByRole("button", { name: "Renew project key" }).click();
+  const rotate = admin.getByRole("dialog", { name: "Lock out their old devices?" });
+  await rotate.getByRole("button", { name: "Lock out old devices" }).click();
   await expect(rotate).toBeHidden();
 
   await phone.reload();

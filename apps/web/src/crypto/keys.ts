@@ -4,6 +4,7 @@
  */
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { type Remote, wrap } from "@yggdrasil/plugin-api/rpc";
+import { browserName } from "../account/browser.ts";
 import { ApiError, api, type Schemas, unwrap } from "../api/client.ts";
 import type { BundleSlot, KeyService, KeyStatus, StoredBundle } from "./service.ts";
 
@@ -41,6 +42,7 @@ function fromApi(userId: string, keys: Schemas["StoredKeys"]): StoredBundle {
       id: slot.id,
       wrapped: fromBase64(slot.wrapped),
       ...(slot.credentialId ? { credentialId: fromBase64(slot.credentialId) } : {}),
+      ...(slot.label ? { label: slot.label } : {}),
     })),
   };
 }
@@ -60,6 +62,7 @@ function toApi(
       id: slot.id,
       wrapped: toBase64(slot.wrapped),
       credentialId: slot.credentialId ? toBase64(slot.credentialId) : null,
+      label: slot.label ?? null,
     })),
   };
 }
@@ -94,8 +97,9 @@ export const keyStatusQuery = queryOptions({
 export async function saveBundle(
   queryClient: QueryClient,
   previous: StoredBundle | null,
-  next: StoredBundle,
+  unlabelled: StoredBundle,
 ): Promise<void> {
+  const next = await labelThisDevice(unlabelled);
   const proof = previous
     ? {
         previous: previous.updatedAt,
@@ -104,6 +108,25 @@ export async function saveBundle(
     : undefined;
   const stored = unwrap(await api.PUT("/v1/me/keys", { body: toApi(next, proof) }));
   queryClient.setQueryData(keysQuery(next.userId).queryKey, fromApi(next.userId, stored));
+}
+
+/** This browser's name and system ("Chrome · Linux"), the label of the device slots it makes. */
+export function thisBrowserLabel(): string | undefined {
+  const { browser, system } = browserName(navigator.userAgent);
+  const label = [browser, system].filter(Boolean).join(" · ");
+  return label || undefined;
+}
+
+/** `bundle` with this browser's device slot labelled, when it has one without a label. */
+async function labelThisDevice(bundle: StoredBundle): Promise<StoredBundle> {
+  const label = thisBrowserLabel();
+  if (!label || !bundle.slots.some((slot) => slot.kind === "device" && !slot.label)) return bundle;
+  const own = await keyWorker().deviceSlot(bundle.userId);
+  if (!own) return bundle;
+  return {
+    ...bundle,
+    slots: bundle.slots.map((slot) => (slot.id === own && !slot.label ? { ...slot, label } : slot)),
+  };
 }
 
 /**
@@ -115,7 +138,11 @@ export async function saveStartOver(
   previous: StoredBundle,
   next: StoredBundle,
 ): Promise<void> {
-  const { previous: _previous, signature: _signature, ...keys } = toApi(next);
+  const {
+    previous: _previous,
+    signature: _signature,
+    ...keys
+  } = toApi(await labelThisDevice(next));
   const body = { ...keys, previous: previous.updatedAt ?? "" };
   const stored = unwrap(await api.POST("/v1/me/keys/start-over", { body }));
   queryClient.setQueryData(keysQuery(next.userId).queryKey, fromApi(next.userId, stored));
@@ -136,7 +163,7 @@ export async function persistStorage(): Promise<void> {
   await navigator.storage?.persist?.().catch(() => false);
 }
 
-/** Adds a device key for this browser to the account's bundle and stores both. */
+/** Remembers this browser: a device key for it in the account's bundle, both stored. */
 export async function trustThisDevice(queryClient: QueryClient, userId: string): Promise<void> {
   const worker = keyWorker();
   const latest = await latestBundle(queryClient, userId);
@@ -147,7 +174,60 @@ export async function trustThisDevice(queryClient: QueryClient, userId: string):
     await worker.forgetDevice(userId);
     throw error;
   }
+  // Asked for in so many words: not a shared computer after all.
+  setSharedBrowser(userId, false);
   await persistStorage();
+}
+
+/** Where the "shared computer" choice of an account is kept for this browser. */
+const sharedKey = (userId: string) => `ygg-shared:${userId}`;
+
+/**
+ * Whether the person said this is a shared computer: this browser is then not remembered once
+ * they sign out (`forgetSharedBrowser`), and is not offered to be remembered after a passkey.
+ */
+export function isSharedBrowser(userId: string): boolean {
+  try {
+    return localStorage.getItem(sharedKey(userId)) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function setSharedBrowser(userId: string, shared: boolean): void {
+  try {
+    if (shared) localStorage.setItem(sharedKey(userId), "1");
+    else localStorage.removeItem(sharedKey(userId));
+  } catch {
+    // Storage refused: the browser is remembered, as by default.
+  }
+}
+
+/**
+ * On a shared computer, at sign-out: removes this browser's way in from the bundle and deletes
+ * its device key, while the keys are still unlocked. Only when another way in remains
+ * (`"only-way"` otherwise: forgetting it would lose the account's data, so it stays).
+ */
+export async function forgetSharedBrowser(
+  queryClient: QueryClient,
+  userId: string,
+): Promise<"forgotten" | "only-way" | "nothing"> {
+  if (!isSharedBrowser(userId)) return "nothing";
+  const status = queryClient.getQueryData<KeyStatus>(keyStatusQuery.queryKey);
+  if (!status?.unlocked || status.userId !== userId) return "nothing";
+  const own = await keyWorker().deviceSlot(userId);
+  if (!own) return "nothing";
+  const latest = await latestBundle(queryClient, userId);
+  if (!latest.slots.some((slot) => slot.id !== own)) return "only-way";
+  if (latest.slots.some((slot) => slot.id === own)) {
+    await saveBundle(
+      queryClient,
+      latest,
+      withoutSlots(latest, (slot) => slot.id === own),
+    );
+  }
+  await keyWorker().forgetDevice(userId);
+  return "forgotten";
 }
 
 /**
@@ -157,6 +237,8 @@ export async function trustThisDevice(queryClient: QueryClient, userId: string):
 export const KEYED = ["keyed"] as const;
 
 export function setKeyStatus(queryClient: QueryClient, status: KeyStatus): void {
+  // Unlocked by the person (or by a device key while no manual lock stands): the lock is over.
+  if (status.unlocked) rememberLock(false);
   queryClient.setQueryData(keyStatusQuery.queryKey, status);
 }
 
@@ -164,12 +246,33 @@ export type LockReason = "manual" | "sign-out";
 
 let autoUnlock = true;
 
+/** Where a manual lock is remembered for this browser, so a reload or a new tab stays locked. */
+const LOCKED = "ygg-locked";
+
+function rememberLock(locked: boolean): void {
+  try {
+    if (locked) localStorage.setItem(LOCKED, "1");
+    else localStorage.removeItem(LOCKED);
+  } catch {
+    // Storage refused: the lock lasts until the page reloads, as before.
+  }
+}
+
+function lockRemembered(): boolean {
+  try {
+    return localStorage.getItem(LOCKED) === "1";
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Whether the unlock screen may use this browser's device key without asking. A manual lock
- * turns it off until the page reloads; otherwise the device key would undo the lock at once.
+ * turns it off, in every tab and across reloads, until the person unlocks again; signing out
+ * ends it too. Otherwise the device key would undo the lock at once.
  */
 export function mayAutoUnlock(): boolean {
-  return autoUnlock;
+  return autoUnlock && !lockRemembered();
 }
 
 const channel =
@@ -216,7 +319,12 @@ function lockHere(queryClient: QueryClient, reason: LockReason): Promise<void> {
 }
 
 async function lockNow(queryClient: QueryClient, reason: LockReason): Promise<void> {
-  if (reason === "manual") autoUnlock = false;
+  if (reason === "manual") {
+    autoUnlock = false;
+    rememberLock(true);
+  } else {
+    rememberLock(false);
+  }
   // Work kept on the device first, while the keys can still seal it; a listener that fails or
   // takes too long does not keep the keys unlocked.
   let timer: ReturnType<typeof setTimeout> | undefined;

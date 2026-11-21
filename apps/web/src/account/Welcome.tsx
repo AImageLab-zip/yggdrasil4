@@ -10,6 +10,7 @@ import { type FormEvent, useRef, useState } from "react";
 import { Form } from "react-aria-components";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { meQuery } from "../auth/session.ts";
+import { setSharedBrowser } from "../crypto/keys.ts";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
@@ -39,6 +40,10 @@ const messages = defineMessages({
   accept: { id: "welcome.accept", defaultMessage: "I accept the terms" },
   continue: { id: "welcome.continue", defaultMessage: "Accept and continue" },
   acceptRequired: { id: "welcome.acceptRequired", defaultMessage: "Accept the terms to continue." },
+  shared: {
+    id: "welcome.sharedComputer",
+    defaultMessage: "Shared computer: don't remember this browser",
+  },
 });
 
 export function Welcome() {
@@ -48,10 +53,12 @@ export function Welcome() {
   const { data: me } = useQuery(meQuery);
   const [draft, setDraft] = useProfileDraft(me?.id ?? "", () => draftOf(me?.profile));
   const [accepted, setAccepted] = useState(false);
+  const [shared, setShared] = useState(false);
   // The button is always there; a press with something missing marks what.
   const [tried, setTried] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const profile = completeProfile(draft);
+  const termsOnly = !!me?.profile;
   const send = useMutation({
     mutationFn: async () => {
       if (!profile) return;
@@ -63,6 +70,8 @@ export function Welcome() {
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
     if (profile && accepted) {
+      // Asked once, at the first sign-in; the browser forgets itself at sign-out (crypto/keys.ts).
+      if (me && !termsOnly) setSharedBrowser(me.id, shared);
       send.mutate();
       return;
     }
@@ -74,7 +83,6 @@ export function Welcome() {
         ?.focus(),
     );
   };
-  const termsOnly = !!me?.profile;
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4" data-guide="welcome">
       <div className="flex flex-col gap-1">
@@ -109,6 +117,11 @@ export function Welcome() {
             <p className="text-xs text-error-fg" data-guide="terms-accept-required">
               <FormattedMessage {...messages.acceptRequired} />
             </p>
+          )}
+          {!termsOnly && (
+            <Checkbox isSelected={shared} onChange={setShared} data-guide="welcome-shared-computer">
+              {intl.formatMessage(messages.shared)}
+            </Checkbox>
           )}
           {send.error && (
             <p role="alert" className="text-sm text-error-fg">

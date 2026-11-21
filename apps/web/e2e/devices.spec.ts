@@ -10,7 +10,7 @@ test("revoking another session signs that browser out", async ({ browser }) => {
   await signInWithOtp(a, email);
   await setUpKeys(a);
   await signInWithOtp(b, email);
-  await expect(b.getByRole("heading", { name: "Unlock your keys" })).toBeVisible();
+  await expect(b.getByRole("heading", { name: "Confirm it's you" })).toBeVisible();
 
   await a.goto("/devices");
   const devices = a.locator('[data-guide="device"]');

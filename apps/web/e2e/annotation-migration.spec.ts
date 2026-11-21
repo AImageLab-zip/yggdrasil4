@@ -78,7 +78,7 @@ test("removing a used option maps the answers, removing a used label archives", 
   await expectNoViolations(page);
   await dialog.locator('[data-guide="migration-publish"]').click();
   await expect(page.locator('[data-guide="manifest-published"]')).toContainText(
-    "Version 2 is live, published and signed.",
+    "Version 2 is live and published.",
   );
 
   // The answers are migrated: what was "male" is "man"; "female" is untouched.

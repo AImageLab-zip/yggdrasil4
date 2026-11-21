@@ -200,6 +200,8 @@ export interface BundleSlot {
   readonly wrapped: Uint8Array;
   /** Raw WebAuthn credential ID of a `passkey-prf` slot. */
   readonly credentialId?: Uint8Array;
+  /** Plaintext browser and system a `device` slot was made on; display only, never signed. */
+  readonly label?: string;
 }
 
 /** An account's public identity and key bundle, as `/v1/me/keys` stores it. */

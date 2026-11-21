@@ -31,6 +31,7 @@ import {
   invite,
   type Member,
   type MemberFlags,
+  memberName,
   membersQuery,
   NO_FLAGS,
   ROLES,
@@ -46,6 +47,7 @@ import {
   type ConfirmReview,
   codeTextMessage,
   compareMessage,
+  confirmTitleMessage,
   demoteMessage,
   FLAGS,
   flagMessages,
@@ -762,7 +764,9 @@ export function ConfirmKeyDialog({
   }
   return (
     <MemberDialog
-      title={intl.formatMessage(messages.confirmTitle)}
+      title={intl.formatMessage(confirmTitleMessage, {
+        name: memberName(member) ?? member.email,
+      })}
       isOpen
       close={close}
       guide="confirm-key-dialog"

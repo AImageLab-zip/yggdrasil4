@@ -84,11 +84,11 @@ const messages = defineMessages({
   access: { id: "wizard.processors.access", defaultMessage: "Access" },
   perJob: {
     id: "wizard.processors.perJob",
-    defaultMessage: "Per job: each job grants only the keys of its inputs",
+    defaultMessage: "Per job: each job opens only its inputs",
   },
   fullProject: {
     id: "wizard.processors.fullProject",
-    defaultMessage: "Full project: it holds the project key; every member sees a badge",
+    defaultMessage: "Full project: it reads all the data; every member sees a badge",
   },
   accessText: {
     id: "wizard.processors.accessText",

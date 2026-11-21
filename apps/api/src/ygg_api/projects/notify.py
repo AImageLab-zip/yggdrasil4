@@ -51,8 +51,8 @@ TEXTS = catalog(
             "first.created": "An operator created the Yggdrasil project “{title}” for you.",
             "first.role": "You are its first admin: nobody else can open it yet.",
             "first.sign-in": "Sign in at {url} with this email address and set the project up: "
-            "create its key, add its sites and tasks, and invite a second admin, who can share "
-            "the key if you lose yours.",
+            "turn on encryption, add its sites and tasks, and invite a second admin, who can let "
+            "you back in if you lose your devices.",
         },
         "it": {
             "subject": "Invito a {title}",
@@ -74,8 +74,8 @@ TEXTS = catalog(
             "first.created": "Un operatore ha creato per te il progetto Yggdrasil “{title}”.",
             "first.role": "Ne sei il primo amministratore: nessun altro può ancora aprirlo.",
             "first.sign-in": "Accedi su {url} con questo indirizzo email e configura il "
-            "progetto: crea la sua chiave, aggiungi sedi e attività e invita un secondo "
-            "amministratore, che può ricondividere la chiave se perdi la tua.",
+            "progetto: attiva la cifratura, aggiungi centri e attività e invita un secondo "
+            "amministratore, che può riammetterti se perdi i tuoi dispositivi.",
         },
     },
 )
@@ -175,28 +175,27 @@ KEY_WAITING_TEXTS = catalog(
     "key-waiting",
     {
         "en": {
-            "subject": "{email} is waiting for the key of {title}",
-            "waiting": "{email} has set up their keys and is waiting for the project key of "
-            "“{title}”. Only a project admin's app can share it.",
-            "changed": "{email} has new keys and is waiting for the project key of “{title}” "
-            "again. Only a project admin's app can share it.",
-            "how": "Open Yggdrasil and unlock your keys: your app shares the key at once.",
-            "how-changed": "Open the project's Members page and compare a safety code with "
-            "them, by phone or in person, before you share the key: new keys are confirmed by a "
-            "person, never silently.",
-            "button": "Open the members",
+            "subject": "{email} is waiting to join {title}",
+            "waiting": "{email} has signed in and is waiting to join “{title}”. Only a project "
+            "admin's app can let them in.",
+            "changed": "{email} signs in differently now and is waiting to join “{title}” "
+            "again. Only a project admin's app can let them in.",
+            "how": "Open Yggdrasil: your app lets them in at once.",
+            "how-changed": "Confirm it's really them: open the project's People page, call them "
+            "or meet them, and compare the numbers shown there before you let them in.",
+            "button": "Open People",
         },
         "it": {
-            "subject": "{email} attende la chiave di {title}",
-            "waiting": "{email} ha configurato le sue chiavi e attende la chiave del progetto "
-            "“{title}”. Solo l'app di un amministratore del progetto può condividerla.",
-            "changed": "{email} ha nuove chiavi e attende di nuovo la chiave del progetto "
-            "“{title}”. Solo l'app di un amministratore del progetto può condividerla.",
-            "how": "Apri Yggdrasil e sblocca le tue chiavi: la tua app condivide subito la chiave.",
-            "how-changed": "Apri la pagina Membri del progetto e confronta con questa persona un "
-            "codice di sicurezza, al telefono o di persona, prima di condividere la chiave: le "
-            "nuove chiavi le conferma una persona, mai in silenzio.",
-            "button": "Apri i membri",
+            "subject": "{email} attende di entrare in {title}",
+            "waiting": "{email} ha effettuato l'accesso e attende di entrare in “{title}”. Solo "
+            "l'app di un amministratore del progetto può farlo entrare.",
+            "changed": "{email} ora accede in modo diverso e attende di nuovo di entrare in "
+            "“{title}”. Solo l'app di un amministratore del progetto può farlo entrare.",
+            "how": "Apri Yggdrasil: la tua app lo fa entrare subito.",
+            "how-changed": "Conferma che è davvero questa persona: apri la pagina Persone del "
+            "progetto, chiamala o incontrala e confrontate i numeri mostrati lì prima di farla "
+            "entrare.",
+            "button": "Apri Persone",
         },
     },
 )

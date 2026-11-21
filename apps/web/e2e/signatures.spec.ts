@@ -103,7 +103,7 @@ test("a forged author is flagged among the opinions and left out", async ({ page
   );
   await expect(item.locator('[data-guide="annotation-author-problem"]')).toHaveText(
     // The author is part of what is signed (YGG1 1.7 §6.5): the relabelled row fails it.
-    "Signature does not verify. Excluded from consensus and exports.",
+    "Author not verified. Excluded from consensus and exports.",
   );
   // The content still shows; only its author is in doubt.
   await expect(item.locator('[data-guide="field-answer"]')).toHaveText("High");

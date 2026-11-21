@@ -61,7 +61,7 @@ export interface WizardState {
 
 export const stepMessages = defineMessages({
   basics: { id: "wizard.step.basics", defaultMessage: "Basics" },
-  keys: { id: "wizard.step.keys", defaultMessage: "Declarations and keys" },
+  keys: { id: "wizard.step.keys", defaultMessage: "Declarations and encryption" },
   structure: { id: "wizard.step.structure", defaultMessage: "Data structure" },
   modalities: { id: "wizard.step.modalities", defaultMessage: "Modalities" },
   tasks: { id: "wizard.step.tasks", defaultMessage: "Annotation tasks" },

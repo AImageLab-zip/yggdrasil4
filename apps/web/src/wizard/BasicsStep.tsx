@@ -67,11 +67,11 @@ const messages = defineMessages({
   privateTitle: { id: "wizard.basics.privateTitle", defaultMessage: "Protocol and notes" },
   privateText: {
     id: "wizard.basics.privateText",
-    defaultMessage: "Encrypted with the project key: only members read them.",
+    defaultMessage: "Encrypted: only members read them.",
   },
   privateLater: {
     id: "wizard.basics.privateLater",
-    defaultMessage: "Needs the project key (Declarations and keys).",
+    defaultMessage: "Needs encryption on (Declarations and encryption).",
   },
   protocol: { id: "wizard.basics.protocol", defaultMessage: "Protocol" },
   notes: { id: "wizard.basics.notes", defaultMessage: "Notes" },
@@ -169,7 +169,7 @@ const messages = defineMessages({
   },
   encryptText: {
     id: "wizard.basics.encryptText",
-    defaultMessage: "Encrypt names and guidelines with the project key",
+    defaultMessage: "Encrypt names and guidelines",
   },
 });
 

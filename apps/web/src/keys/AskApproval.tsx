@@ -36,7 +36,7 @@ const messages = defineMessages({
     defaultMessage: "Same number there? Confirm there.",
   },
   verificationLabel: { id: "askApproval.verificationLabel", defaultMessage: "Verification code" },
-  finishing: { id: "askApproval.finishing", defaultMessage: "Unlocking…" },
+  finishing: { id: "askApproval.finishing", defaultMessage: "Opening…" },
   expired: {
     id: "askApproval.expired",
     defaultMessage: "Request expired or cancelled.",

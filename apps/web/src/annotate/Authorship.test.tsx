@@ -20,7 +20,7 @@ const badge = (annotation: OpenedAnnotation) =>
 describe("the author badge", () => {
   it("marks a revision signed with a retired key, and nothing for a current one", () => {
     badge(item({ verified: true, signer: "u1", current: false }));
-    expect(screen.getByText("Signed with an earlier key")).toBeTruthy();
+    expect(screen.getByText("Written before the author started over")).toBeTruthy();
     cleanup();
     const { container } = badge(item({ verified: true, signer: "u1", current: true }));
     expect(container.textContent).toBe("");

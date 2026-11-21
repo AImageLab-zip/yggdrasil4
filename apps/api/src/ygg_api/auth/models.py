@@ -175,6 +175,9 @@ class KeySlot(Base):
     wrapped: Mapped[bytes] = mapped_column(LargeBinary)
     credential_id: Mapped[bytes | None] = mapped_column(LargeBinary)
     """Raw WebAuthn credential ID of a passkey-prf slot."""
+    label: Mapped[str | None] = mapped_column(String(64))
+    """Plaintext browser and system of a device slot ("Chrome · Linux"), display only: not
+    part of the signed bundle (specs/ygg1 §11.5)."""
 
 
 class DeviceApproval(Base):

@@ -5,7 +5,7 @@ import {
 } from "@simplewebauthn/browser";
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { api, type Me, unwrap } from "../api/client.ts";
-import { lockKeys } from "../crypto/keys.ts";
+import { forgetSharedBrowser, lockKeys } from "../crypto/keys.ts";
 import { handOverPrfOutput, prfExtension, takePrfOutput, wipe } from "../crypto/passkeys.ts";
 
 /** The signed-in account, or null when there is no session. */
@@ -56,8 +56,14 @@ export async function signInWithPasskey(): Promise<Me> {
   }
 }
 
+/**
+ * Signs out: on a shared computer this browser is forgotten first (when another way in remains),
+ * then the keys lock everywhere and the session ends.
+ */
 export async function signOut(queryClient: QueryClient): Promise<void> {
   try {
+    const me = queryClient.getQueryData<Me | null>(meQuery.queryKey);
+    if (me) await forgetSharedBrowser(queryClient, me.id).catch(() => "nothing");
     await lockKeys(queryClient, "sign-out");
     await api.POST("/v1/auth/logout");
   } finally {

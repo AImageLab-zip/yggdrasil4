@@ -5,6 +5,7 @@ import { KeyRound, MonitorSmartphone, QrCode } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import {
+  isSharedBrowser,
   type KeyStatus,
   keyWorker,
   mayAutoUnlock,
@@ -22,19 +23,18 @@ import { tryAutoUnlock } from "./autoUnlock.ts";
 import { StartOver } from "./StartOver.tsx";
 
 const messages = defineMessages({
-  title: { id: "unlock.title", defaultMessage: "Unlock your keys" },
+  title: { id: "unlock.title", defaultMessage: "Confirm it's you" },
   intro: {
     id: "unlock.intro",
-    defaultMessage: "Unlock to open project data.",
+    defaultMessage: "Choose how to continue on this browser.",
   },
   introNew: {
     id: "unlock.introNew",
-    defaultMessage:
-      "Your keys stay on your devices, so this browser needs the OK of one that has them.",
+    defaultMessage: "New browser: confirm from one where you're already signed in.",
   },
-  unlocking: { id: "unlock.unlocking", defaultMessage: "Unlocking…" },
-  withDevice: { id: "unlock.withDevice", defaultMessage: "Unlock with this device" },
-  withPasskey: { id: "unlock.withPasskey", defaultMessage: "Unlock with passkey" },
+  unlocking: { id: "unlock.unlocking", defaultMessage: "Opening…" },
+  withDevice: { id: "unlock.withDevice", defaultMessage: "Continue on this browser" },
+  withPasskey: { id: "unlock.withPasskey", defaultMessage: "Continue with a passkey" },
   otherDeviceTitle: {
     id: "unlock.otherDeviceTitle",
     defaultMessage: "On a browser where you are already in",
@@ -49,25 +49,24 @@ const messages = defineMessages({
   },
   passkeyCannotUnlock: {
     id: "unlock.passkeyCannotUnlock",
-    defaultMessage: "This passkey can't unlock. Try another.",
+    defaultMessage: "This passkey can't open your data. Try another.",
   },
   deviceFailed: {
     id: "unlock.deviceFailed",
-    defaultMessage: "Device key failed. Use a passkey or another device.",
+    defaultMessage: "This browser couldn't open your data. Use a passkey or another device.",
   },
   deviceStale: {
     id: "unlock.deviceStale",
-    defaultMessage:
-      "This browser's old key no longer opens your keys: they were replaced, or it was removed.",
+    defaultMessage: "This browser is no longer one of your devices.",
   },
-  forgetDevice: { id: "unlock.forgetDevice", defaultMessage: "Forget the old key" },
+  forgetDevice: { id: "unlock.forgetDevice", defaultMessage: "Forget this browser" },
   more: { id: "unlock.more", defaultMessage: "More options" },
-  trustTitle: { id: "unlock.trustTitle", defaultMessage: "Trust this device?" },
+  trustTitle: { id: "unlock.trustTitle", defaultMessage: "Remember this browser?" },
   trustText: {
     id: "unlock.trustText",
-    defaultMessage: "Unlocks automatically here. Not for shared computers.",
+    defaultMessage: "You won't be asked again here. Not on a shared computer.",
   },
-  trust: { id: "unlock.trust", defaultMessage: "Trust this device" },
+  trust: { id: "unlock.trust", defaultMessage: "Remember this browser" },
   notNow: { id: "unlock.notNow", defaultMessage: "Not now" },
 });
 
@@ -97,8 +96,8 @@ export function Unlock({ bundle, nested = false }: { bundle: StoredBundle; neste
   );
 
   const unlocked = (status: KeyStatus, method: UnlockMethod["kind"]) => {
-    // After a passkey, offer to skip it next time.
-    if (method !== "device" && !hasDevice) setTrustOffer(status);
+    // After a passkey, offer to remember this browser, unless the person said it is shared.
+    if (method !== "device" && !hasDevice && !isSharedBrowser(userId)) setTrustOffer(status);
     else setKeyStatus(queryClient, status);
   };
   const unlock = useMutation({

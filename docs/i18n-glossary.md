@@ -19,7 +19,7 @@ The Italian UI (`apps/web/src/i18n/it.json`), the emails (`ygg_api.i18n.catalog`
 | correction, correction stage | correzione, fase di correzione | the task's second stage (spec §6) |
 | corrector | correttore | an annotator who corrects an item's readings (spec §6) |
 | de-identify, de-identification | de-identificare, de-identificazione | not *anonimizzare* |
-| device, trusted device | dispositivo, dispositivo attendibile | |
+| device, your devices; remember / forget this browser | dispositivo, i tuoi dispositivi; ricorda / dimentica questo browser | a trusted device in the code; *dispositivo attendibile* is no longer shown |
 | draft, device draft | bozza, bozza sul dispositivo | |
 | export (noun / verb), export worker | esportazione / esportare, worker di esportazione | |
 | guide, tour, walkthrough | guida, tour, percorso guidato | |
@@ -37,7 +37,7 @@ The Italian UI (`apps/web/src/i18n/it.json`), the emails (`ygg_api.i18n.catalog`
 | timepoint, baseline | punto temporale, basale | |
 | viewer (project role) | osservatore | the image viewer is *visualizzatore* |
 | CT, MR(I) | TC, RM | Italian clinical abbreviations |
-| key, project key, key epoch | chiave, chiave del progetto, epoca della chiave | |
+| key, project key, key epoch | chiave, chiave del progetto, epoca della chiave | Console and processor operators only; members and project admins see the plain terms below |
 | label, label map | etichetta, mappa di etichette | |
 | Lock / Unlock (keys) | Blocca / Sblocca | |
 | manifest | manifest | m., invariable: *il manifest* |
@@ -54,12 +54,12 @@ The Italian UI (`apps/web/src/i18n/it.json`), the emails (`ygg_api.i18n.catalog`
 | recovery code | codice di recupero | |
 | request (project request) | richiesta | |
 | review (verb / noun), reviewer | revisionare / revisione, revisore | |
-| safety code | codice di sicurezza | |
+| safety code | numeri da confrontare | shown as "numbers to compare"; see the plain terms below |
 | series, study | serie, studio | |
 | session | sessione | |
 | setup (wizard) | configurazione | *procedura guidata* for wizard |
 | sign in / sign out | accedi / esci; accesso | |
-| signature, sign (a change) | firma, firmare | |
+| signature, sign (a change) | firma, firmare | Console and processor operators only; members see *autore verificato / non verificato* |
 | slice | slice | f., as in Italian radiology software |
 | smart segment | segmentazione intelligente | the interactive segmentation tool (SAM, nnInteractive, …); not "AI assist" |
 | snapshot | snapshot | m., invariable |
@@ -74,5 +74,29 @@ The Italian UI (`apps/web/src/i18n/it.json`), the emails (`ygg_api.i18n.catalog`
 | worklist | worklist | f., term of art in Italian PACS |
 | workspace | area di lavoro | |
 | zero-knowledge | zero-knowledge | |
+
+## Plain terms for keys
+
+Members and project admins never need to learn what a key, slot, safety code, identity, key change or signature is (owner, 21 Nov 2026): the app protects them and says only what they can act on. When everything is fine nothing technical shows; a technical detail an expert might want sits behind one "Details" disclosure, closed by default.
+
+| What happens | English | Italiano |
+| --- | --- | --- |
+| Unlock screen (keys locked) | Confirm it's you; Continue on this browser; Continue with a passkey | Conferma che sei tu; Continua su questo browser; Continua con una passkey |
+| First-time key setup | Getting ready; One moment… | Preparazione; Un momento… |
+| Shared-computer choice at the first sign-in | Shared computer: don't remember this browser | Computer condiviso: non ricordare questo browser |
+| Device slots and passkey slots | Your devices; way to sign in | I tuoi dispositivi; modo per accedere |
+| A single slot | Add a second way to sign in | Aggiungi un secondo modo per accedere |
+| Trust / remove a device | Remember this browser; Forget this browser | Ricorda questo browser; Dimentica questo browser |
+| A passkey slot | opens your data | apre i tuoi dati |
+| Identity reset (start over) | start over; This account started over | ricominciare; Questo account ha ricominciato |
+| Key change that needs a human confirmation | Confirm it's really {name}; compare the numbers | Conferma che è davvero {name}; confrontate i numeri |
+| Safety code | numbers to compare | numeri da confrontare |
+| Waiting for a wrapped project key | Waiting for access; waiting to join | In attesa di accesso; attende di entrare |
+| Wrap the project key to a member | let in; Access granted | far entrare; Accesso concesso |
+| Rotation offered after a confirmed key change | Lock out old devices | Escludi i vecchi dispositivi |
+| Creating the project key (setup) | Turn on encryption; Encryption | Attiva la cifratura; Cifratura |
+| Two admins hold the key | two admins have access | due amministratori hanno accesso |
+| Log alert | This browser stopped trusting this project; Confirm with an admin | Questo browser non si fida più di questo progetto; Conferma con un admin |
+| An answer's signature | Author not verified | Autore non verificato |
 
 Keyboard keys keep their printed English names; the space bar is *Spazio*. The English version of a legal text prevails over its Italian translation.

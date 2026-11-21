@@ -31,8 +31,8 @@ const messages = defineMessages({
   },
   loading: { id: "snapshots.list.loading", defaultMessage: "Loading the snapshots…" },
   draft: { id: "snapshots.list.draft", defaultMessage: "Unfinished" },
-  checking: { id: "snapshots.list.checking", defaultMessage: "Checking the signature…" },
-  verified: { id: "snapshots.list.verified", defaultMessage: "Signature verified" },
+  checking: { id: "snapshots.list.checking", defaultMessage: "Checking…" },
+  verified: { id: "snapshots.list.verified", defaultMessage: "Verified" },
   consensus: { id: "snapshots.list.consensus", defaultMessage: "Consensus applied" },
   opinions: { id: "snapshots.list.opinions", defaultMessage: "Every reader's answer" },
   export: { id: "snapshots.list.export", defaultMessage: "Export" },
@@ -66,7 +66,7 @@ const countsMessage = defineMessage<{
 });
 const unverifiedMessage = defineMessage<{ reason: string }>({
   id: "snapshots.list.unverified",
-  defaultMessage: "Signature does not verify ({reason})",
+  defaultMessage: "Not verified ({reason})",
 });
 
 /** A snapshot's name, decrypted. */

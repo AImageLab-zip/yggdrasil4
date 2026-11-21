@@ -49,7 +49,7 @@ const messages = defineMessages({
 
 const unreadable = defineMessage<{ code: string }>({
   id: "unsavedDrafts.unreadable",
-  defaultMessage: "Cannot open ({code}): project key not available here.",
+  defaultMessage: "Cannot open ({code}) on this browser.",
 });
 const refused = defineMessage<{ code: string }>({
   id: "unsavedDrafts.refused",

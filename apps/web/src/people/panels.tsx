@@ -276,7 +276,7 @@ function NeedsYou({
           <KeyRound aria-hidden className="size-5 shrink-0 text-warn-fg" />
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="truncate text-sm font-medium" title={member.email}>
-              {intl.formatMessage(needsKeyMessage, { email: member.email })}
+              {intl.formatMessage(needsKeyMessage, { name: memberName(member) ?? member.email })}
             </span>
             <span className="text-xs text-fg-muted">
               <FormattedMessage {...messages.needsYouText} />

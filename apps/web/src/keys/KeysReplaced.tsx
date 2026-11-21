@@ -11,7 +11,7 @@ const messages = defineMessages({
   text: {
     id: "keysReplaced.text",
     defaultMessage:
-      "Started over yourself? Approve this browser from the one where you did. Not you? Tell your project admins and give nobody a safety code.",
+      "Was it you? Approve this browser from the one where you did. Not you? Tell your project admins.",
   },
   devices: { id: "keysReplaced.devices", defaultMessage: "See signed-in browsers" },
   dismiss: { id: "keysReplaced.dismiss", defaultMessage: "Dismiss" },
@@ -19,7 +19,7 @@ const messages = defineMessages({
 
 const titleMessage = defineMessage<{ date: string }>({
   id: "keysReplaced.title",
-  defaultMessage: "Your keys were replaced on {date}.",
+  defaultMessage: "This account started over on {date}.",
 });
 
 const KEY = "ygg-keys-replaced";

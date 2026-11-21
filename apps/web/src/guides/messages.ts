@@ -15,7 +15,7 @@ const pageTours = defineMessages({
   "guide.app.account": {
     id: "guide.app.account",
     defaultMessage:
-      "Your account: profile, devices, passkeys, security, locking the keys, the language, signing out and the theme (system, light or dark).",
+      "Your account: profile, devices, passkeys, security, locking, the language, signing out and the theme (system, light or dark).",
   },
   "guide.app.about": {
     id: "guide.app.about",
@@ -41,8 +41,7 @@ const pageTours = defineMessages({
   },
   "guide.projects.invitations": {
     id: "guide.projects.invitations",
-    defaultMessage:
-      "Invitations waiting for you. Compare the safety code with the admin who invited you before you accept.",
+    defaultMessage: "Invitations waiting for you.",
   },
   "guide.projects.console": {
     id: "guide.projects.console",
@@ -55,7 +54,7 @@ const pageTours = defineMessages({
   "guide.project.badges": {
     id: "guide.project.badges",
     defaultMessage:
-      "Status, your role and your site. E2E encrypted: only members' browsers hold the project key. Server encrypted: the server holds it too, for public data.",
+      "Status, your role and your site. E2E encrypted: only members' browsers read the data. Server encrypted: the server can too, for public data.",
   },
   "guide.project.needs": {
     id: "guide.project.needs",
@@ -83,8 +82,7 @@ const pageTours = defineMessages({
   },
   "guide.project.about": {
     id: "guide.project.about",
-    defaultMessage:
-      "The protocol and notes the admins wrote, and below them the keys and signed history this browser verified.",
+    defaultMessage: "The protocol and notes the admins wrote.",
   },
   "guide.project.activation": {
     id: "guide.project.activation",
@@ -94,7 +92,7 @@ const pageTours = defineMessages({
   "guide.project.logAlert": {
     id: "guide.project.logAlert",
     defaultMessage:
-      "This browser stopped trusting the project's signed history. Reset its trust only after an admin you know reads you the safety code by phone or in person. The code covers the history's first record only: a history that ends early stays blocked whatever the code.",
+      "This browser stopped trusting the project. Confirm only after an admin you know reads you the numbers by phone or in person.",
   },
   "guide.members.invite": {
     id: "guide.members.invite",
@@ -108,7 +106,7 @@ const pageTours = defineMessages({
   "guide.members.table": {
     id: "guide.members.table",
     defaultMessage:
-      "Everyone with access, with role, sites, permissions and where their access stands. New members get access once an admin's app shares the key.",
+      "Everyone with access, with role, sites, permissions and where their access stands. New members get access once an admin's app lets them in.",
   },
   "guide.members.roles": {
     id: "guide.members.roles",
@@ -132,12 +130,12 @@ const pageTours = defineMessages({
   "guide.members.confirm": {
     id: "guide.members.confirm",
     defaultMessage:
-      "A member's key changed or is new: compare the safety code with them by phone or in person, digit by digit, before you share the key. New keys usually mean a reset, but a server could also present keys of its own.",
+      "Someone signs in differently now: call them or meet them and compare the numbers, digit by digit, before you let them in.",
   },
   "guide.members.actions": {
     id: "guide.members.actions",
     defaultMessage:
-      "Change a member's role or site, or remove them. Removing one rotates the project key; data they already decrypted stays with them. Safety code shows the code to read to a member whose browser asks for it. After a member's keys were reset because a device was lost or stolen, rotate the key: their old keys still open everything written under the current key.",
+      "Change a member's role or site, or remove them. Numbers to compare shows what to read to a member who calls you.",
   },
   "guide.members.admins": {
     id: "guide.members.admins",
@@ -308,7 +306,7 @@ const pageTours = defineMessages({
   "guide.setupFirst.page": {
     id: "guide.setupFirst.page",
     defaultMessage:
-      "This page opens once the setup is finished: the project key held by enough admins and the first version published. Until then, a project has its home, its members and its setup.",
+      "This page opens once the setup is finished: encryption on, enough admins with access and the first version published. Until then, a project has its home, its members and its setup.",
   },
   "guide.setupFirst.links": {
     id: "guide.setupFirst.links",
@@ -496,7 +494,7 @@ const pageTours = defineMessages({
   "guide.account.tabs": {
     id: "guide.account.tabs",
     defaultMessage:
-      "Your account in one place: profile and preferences, the ways to unlock your keys, passkeys and signed-in devices.",
+      "Your account in one place: profile and preferences, your devices, passkeys and signed-in browsers.",
   },
   "guide.profile.preferences": {
     id: "guide.profile.preferences",
@@ -516,7 +514,7 @@ const pageTours = defineMessages({
   },
   "guide.passkeys.add": {
     id: "guide.passkeys.add",
-    defaultMessage: "Add a passkey to sign in without a code and to unlock your keys.",
+    defaultMessage: "Add a passkey to sign in without a code and to open your data.",
   },
   "guide.passkeys.list": {
     id: "guide.passkeys.list",
@@ -524,18 +522,17 @@ const pageTours = defineMessages({
   },
   "guide.security.fingerprint": {
     id: "guide.security.fingerprint",
-    defaultMessage:
-      "Details: your identity's fingerprint. Admins compare a safety code made from it with you before giving you access.",
+    defaultMessage: "Details for experts.",
   },
   "guide.security.slots": {
     id: "guide.security.slots",
     defaultMessage:
-      "The ways your keys can be unlocked: passkeys and trusted devices. Add a passkey to unlock on any device that has it.",
+      "The devices and passkeys that open your data. Add a passkey to open it on any device that has it.",
   },
   "guide.security.approve": {
     id: "guide.security.approve",
     defaultMessage:
-      "A new browser of yours asks for your keys: type its code here, or scan its QR code, and compare the verification codes.",
+      "A new browser of yours asks to open your data: type its code here, or scan its QR code, and compare the codes.",
   },
   "guide.signIn.email": {
     id: "guide.signIn.email",
@@ -594,31 +591,30 @@ const pageTours = defineMessages({
   },
   "guide.unlock.unlock": {
     id: "guide.unlock.unlock",
-    defaultMessage: "Your keys are locked. Unlock them to read project data on this page.",
+    defaultMessage: "Confirm it's you to open project data on this page.",
   },
   "guide.unlock.passkey": {
     id: "guide.unlock.passkey",
-    defaultMessage: "Unlock with your passkey.",
+    defaultMessage: "Continue with your passkey.",
   },
   "guide.unlock.otherDevice": {
     id: "guide.unlock.otherDevice",
     defaultMessage:
-      "Or let a device where your keys are unlocked approve this one, after you compare a code on both.",
+      "Or let a device where you're signed in approve this one, after you compare a code on both.",
   },
   "guide.unlock.startOver": {
     id: "guide.unlock.startOver",
     defaultMessage:
-      "Lost every device and passkey? Start over with new keys; project admins share each project again after comparing a safety code with you.",
+      "Lost every device and passkey? Start over; project admins let you back in after a call.",
   },
   "guide.unlock.trust": {
     id: "guide.unlock.trust",
     defaultMessage:
-      "Trust this device to unlock without asking next time. Never on a shared computer.",
+      "Remember this browser so you aren't asked next time. Never on a shared computer.",
   },
   "guide.keySetup.setup": {
     id: "guide.keySetup.setup",
-    defaultMessage:
-      "Your keys are made in this browser, which then unlocks them. They never leave it in readable form.",
+    defaultMessage: "This browser is being prepared to open your data.",
   },
   "guide.console.projects.table": {
     id: "guide.console.projects.table",
@@ -832,8 +828,7 @@ const pageTours = defineMessages({
   },
   "guide.setup.keys.key": {
     id: "guide.setup.keys.key",
-    defaultMessage:
-      "Choose who can read the data, then create the project key in this browser. An end-to-end encrypted project's key reaches the server only encrypted.",
+    defaultMessage: "Choose who can read the data, then turn on encryption in this browser.",
   },
   "guide.setup.structure.timepoints": {
     id: "guide.setup.structure.timepoints",
@@ -990,7 +985,7 @@ const pageTours = defineMessages({
   "guide.whatsNew.phase1b.processors": {
     id: "guide.whatsNew.phase1b.processors",
     defaultMessage:
-      "Processor results are signed by the processor, and this app checks the signature before showing them.",
+      "Processor results carry proof of the processor that made them, and this app checks it before showing them.",
   },
   "guide.whatsNew.phase1b.export": {
     id: "guide.whatsNew.phase1b.export",
@@ -1000,7 +995,7 @@ const pageTours = defineMessages({
   "guide.whatsNew.phase1b.keys": {
     id: "guide.whatsNew.phase1b.keys",
     defaultMessage:
-      "The Members page lists each member's key changes. A project whose signed history stops matching is trusted again by comparing a safety code with an admin.",
+      "Admins confirm a member who signs in differently by calling them and comparing a few numbers.",
   },
   "guide.whatsNew.phase1b.guides": {
     id: "guide.whatsNew.phase1b.guides",
@@ -1039,7 +1034,7 @@ const pageTours = defineMessages({
   "guide.whatsNew.signatures": {
     id: "guide.whatsNew.signatures",
     defaultMessage:
-      "New: every answer is signed by the member who wrote it. Consensus, corrections and exports check the signature; an answer whose signature does not verify is marked Author not verified and left out of them.",
+      "New: every answer carries proof of who wrote it. Consensus, corrections and exports check it; an answer whose author can't be verified is marked Author not verified and left out of them.",
   },
   "guide.whatsNew.correction": {
     id: "guide.whatsNew.correction",

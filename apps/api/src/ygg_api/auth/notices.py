@@ -26,28 +26,29 @@ TEXTS = catalog(
     "keys-notice",
     {
         "en": {
-            "subject": "Your Yggdrasil keys were replaced",
-            "started-over": "someone signed in to your account chose to start over with new keys",
-            "reset": "an operator reset your account's keys",
-            "replaced": "Your keys were replaced on {when}: {how}.",
-            "you": "If this was you, nothing else is needed: your project admins share each "
-            "project's key with your new keys once they have compared a safety code with you.",
-            "not-you": "If this was not you, tell your project admins at once and do not confirm "
-            "a safety code you did not see yourself. Then check your account's signed-in "
-            "devices:",
+            "subject": "Your Yggdrasil account started over",
+            "started-over": "someone signed in to your account chose to start over",
+            "reset": "an operator made your account start over",
+            "replaced": "Your account started over on {when}: {how}. Your earlier devices and "
+            "passkeys no longer open your data.",
+            "you": "If this was you, nothing else is needed: your project admins will call you "
+            "to confirm it's you, then let you back in.",
+            "not-you": "If this was not you, tell your project admins at once, and confirm "
+            "nothing to anyone who calls you without your asking. Then check your account's "
+            "signed-in devices:",
             "button": "Check signed-in devices",
         },
         "it": {
-            "subject": "Le tue chiavi Yggdrasil sono state sostituite",
+            "subject": "Il tuo account Yggdrasil ha ricominciato",
             "started-over": "qualcuno che ha eseguito l'accesso al tuo account ha scelto di "
-            "ricominciare con nuove chiavi",
-            "reset": "un gestore ha reimpostato le chiavi del tuo account",
-            "replaced": "Le tue chiavi sono state sostituite il {when}: {how}.",
-            "you": "Se sei stato tu, non serve altro: gli amministratori dei tuoi progetti "
-            "condividono la chiave di ogni progetto con le tue nuove chiavi dopo aver confrontato "
-            "con te un codice di sicurezza.",
+            "ricominciare",
+            "reset": "un gestore ha fatto ricominciare il tuo account",
+            "replaced": "Il tuo account ha ricominciato il {when}: {how}. I dispositivi e le "
+            "passkey di prima non aprono più i tuoi dati.",
+            "you": "Se sei stato tu, non serve altro: gli amministratori dei tuoi progetti ti "
+            "chiameranno per confermare che sei tu, poi ti riammetteranno.",
             "not-you": "Se non sei stato tu, avvisa subito gli amministratori dei tuoi progetti e "
-            "non confermare un codice di sicurezza che non hai visto tu stesso. Poi controlla i "
+            "non confermare nulla a chi ti chiama senza che tu l'abbia chiesto. Poi controlla i "
             "dispositivi connessi al tuo account:",
             "button": "Controlla i dispositivi connessi",
         },

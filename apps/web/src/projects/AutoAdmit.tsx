@@ -7,7 +7,7 @@ import { autoAdmitQuery } from "./members.ts";
 
 const sharedMessage = defineMessage<{ emails: string; project: string }>({
   id: "autoAdmit.shared",
-  defaultMessage: "Project key of {project} shared with {emails}.",
+  defaultMessage: "{emails} can now open {project}.",
 });
 
 /** Statuses in which admins manage members (the server's `members.manage`). */
