@@ -595,6 +595,10 @@ const pageTours = defineMessages({
     defaultMessage:
       "Remember this browser so you aren't asked next time. Never on a shared computer.",
   },
+  "guide.sharedPasskey.add": {
+    id: "guide.sharedPasskey.add",
+    defaultMessage: "Your phone, a security key or this computer's sign-in can be a passkey.",
+  },
   "guide.keySetup.setup": {
     id: "guide.keySetup.setup",
     defaultMessage: "This browser is being prepared to open your data.",

@@ -27,10 +27,6 @@ const messages = defineMessages({
     id: "setup.oneWayNext",
     defaultMessage: "In case you lose this browser.",
   },
-  oneWayShared: {
-    id: "setup.oneWayShared",
-    defaultMessage: "Then this shared computer can be forgotten when you sign out.",
-  },
   addWay: { id: "setup.addWay", defaultMessage: "Add a passkey" },
 });
 
@@ -62,13 +58,13 @@ export function KeySetup({ userId, nested = false }: { userId: string; nested?: 
       return bundle;
     },
     // KeyGate shows the app as soon as the bundle is stored, so this page is gone by now: the
-    // mutation's own onSuccess still runs. Demo accounts hold nothing worth a second way in.
+    // mutation's own onSuccess still runs. Demo accounts hold nothing worth a second way in; a
+    // shared computer asks for a passkey before the app opens (SharedPasskey).
     onSuccess: (bundle) => {
-      if (bundle.slots.length > 1 || me?.tier === "demo") return;
-      const shared = isSharedBrowser(userId);
+      if (bundle.slots.length > 1 || me?.tier === "demo" || isSharedBrowser(userId)) return;
       toasts.add({
         title: intl.formatMessage(messages.oneWay),
-        description: intl.formatMessage(shared ? messages.oneWayShared : messages.oneWayNext),
+        description: intl.formatMessage(messages.oneWayNext),
         tone: "warn",
         action: {
           label: intl.formatMessage(messages.addWay),

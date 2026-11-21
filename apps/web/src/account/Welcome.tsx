@@ -11,6 +11,7 @@ import { Form } from "react-aria-components";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { meQuery } from "../auth/session.ts";
 import { setSharedBrowser } from "../crypto/keys.ts";
+import { canMakePasskeys } from "../crypto/passkeys.ts";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
@@ -54,11 +55,18 @@ export function Welcome() {
   const [draft, setDraft] = useProfileDraft(me?.id ?? "", () => draftOf(me?.profile));
   const [accepted, setAccepted] = useState(false);
   const [shared, setShared] = useState(false);
+  // A shared computer needs a passkey to get back in: not offered where none can be made.
+  const passkeys = useQuery({
+    queryKey: ["browser", "can-make-passkeys"],
+    queryFn: canMakePasskeys,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
   // The button is always there; a press with something missing marks what.
   const [tried, setTried] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const profile = completeProfile(draft);
   const termsOnly = !!me?.profile;
+  const offerShared = !termsOnly && passkeys.data === true;
   const send = useMutation({
     mutationFn: async () => {
       if (!profile) return;
@@ -71,7 +79,7 @@ export function Welcome() {
     event.preventDefault();
     if (profile && accepted) {
       // Asked once, at the first sign-in; the browser forgets itself at sign-out (crypto/keys.ts).
-      if (me && !termsOnly) setSharedBrowser(me.id, shared);
+      if (me && !termsOnly) setSharedBrowser(me.id, offerShared && shared);
       send.mutate();
       return;
     }
@@ -118,7 +126,7 @@ export function Welcome() {
               <FormattedMessage {...messages.acceptRequired} />
             </p>
           )}
-          {!termsOnly && (
+          {offerShared && (
             <Checkbox isSelected={shared} onChange={setShared} data-guide="welcome-shared-computer">
               {intl.formatMessage(messages.shared)}
             </Checkbox>

@@ -145,31 +145,27 @@ test("after Lock, key operations fail until the keys are unlocked again", async 
   await expect(projects(page)).toBeVisible();
 });
 
-test("a shared computer is forgotten at sign-out once a passkey opens the data", async ({
+test("a shared computer asks for a passkey before the app opens, and is forgotten at sign-out", async ({
   page,
 }) => {
   await addVirtualAuthenticator(page);
   const email = createUser(uniqueEmail());
   await signInWithOtp(page, email, { sharedComputer: true });
-  await expect(projects(page)).toBeVisible();
-  const oneWay = page
-    .getByRole("alertdialog")
-    .filter({ hasText: "Then this shared computer can be forgotten" });
-  await expect(oneWay).toBeVisible();
-  await oneWay.getByRole("button").last().click();
 
-  // Still the only way in: signing out asks for a passkey first.
-  await accountMenu(page, email, "Sign out");
-  const ask = page.getByRole("dialog", { name: "Add a passkey first?" });
-  await expect(ask).toBeVisible();
+  // Owner decision (Q5): first setup does not finish until a passkey opens the data.
+  const step = page.locator('[data-guide="shared-passkey"]');
+  await expect(step).toBeVisible();
+  await expect(projects(page)).toHaveCount(0);
+  await expect(page.getByRole("alertdialog").filter({ hasText: "second way" })).toHaveCount(0);
   await expectNoViolations(page);
-  await ask.getByRole("button", { name: "Add a passkey" }).click();
-  await expect(page).toHaveURL("/account/security");
-  await page.locator('[data-guide="security-add-passkey"]').click();
-  await expect(page.getByText("The passkey now opens your data")).toBeVisible();
+  await page.goto("/");
+  await expect(step).toBeVisible();
+  await step.getByRole("button", { name: "Add a passkey" }).click();
+  await expect(projects(page)).toBeVisible();
+  await accountMenu(page, email, "Security");
   await expect(page.locator('[data-guide="key-slot"]')).toHaveCount(2);
 
-  // Now signing out forgets this browser: back in by email code, only the passkey opens.
+  // Signing out forgets this browser: back in by email code, only the passkey opens.
   await accountMenu(page, email, "Sign out");
   await expect(page).toHaveURL("/sign-in");
   await signInWithOtp(page, email);
@@ -180,6 +176,19 @@ test("a shared computer is forgotten at sign-out once a passkey opens the data",
   await expect(projects(page)).toBeVisible();
   await accountMenu(page, email, "Security");
   await expect(page.locator('[data-guide="key-slot"][data-kind="device"]')).toHaveCount(0);
+});
+
+test("not a shared computer after all: the browser is remembered without a passkey", async ({
+  page,
+}) => {
+  const email = createUser(uniqueEmail());
+  await signInWithOtp(page, email, { sharedComputer: true });
+  const step = page.locator('[data-guide="shared-passkey"]');
+  await expect(step).toBeVisible();
+  await step.getByRole("button", { name: "Not a shared computer" }).click();
+  await expect(projects(page)).toBeVisible();
+  await page.reload();
+  await expect(projects(page)).toBeVisible();
 });
 
 test("a passkey unlocks an untrusted browser, from sign-in or from the unlock screen", async ({

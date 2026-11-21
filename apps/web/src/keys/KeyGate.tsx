@@ -2,12 +2,14 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, Outlet } from "@tanstack/react-router";
 import { Button } from "@yggdrasil/ui";
 import { RotateCcw } from "lucide-react";
+import { useReducer } from "react";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { meQuery } from "../auth/session.ts";
 import { keyStatusQuery, keysQuery } from "../crypto/keys.ts";
 import { errorMessage } from "../errors.ts";
 import { AutoAdmit } from "../projects/AutoAdmit.tsx";
 import { KeySetup } from "./KeySetup.tsx";
+import { needsSharedPasskey, SharedPasskey } from "./SharedPasskey.tsx";
 import { Unlock } from "./Unlock.tsx";
 
 const messages = defineMessages({
@@ -44,6 +46,8 @@ export function KeyGate({ nested = false }: { nested?: boolean } = {}) {
   const userId = me?.id ?? "";
   const keys = useQuery({ ...keysQuery(userId), enabled: !!me });
   const status = useQuery(keyStatusQuery);
+  // "Not a shared computer" changes a flag outside React: render again.
+  const [, rerender] = useReducer((n: number) => n + 1, 0);
 
   // The worker's start was already tried again a few times (`keyStatusQuery`): now the person
   // decides when to try once more.
@@ -98,6 +102,10 @@ export function KeyGate({ nested = false }: { nested?: boolean } = {}) {
         <Unlock bundle={keys.data} nested={nested} />
       </>
     );
+  }
+  // A shared computer is forgotten at sign-out: first setup ends with a passkey that opens the data.
+  if (needsSharedPasskey(userId, keys.data)) {
+    return <SharedPasskey userId={userId} nested={nested} onNotShared={rerender} />;
   }
   return (
     <>
