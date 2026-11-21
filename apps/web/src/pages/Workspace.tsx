@@ -195,6 +195,14 @@ const messages = defineMessages({
     defaultMessage: "Pick an item in the worklist.",
   },
   viewOnly: { id: "workspace.viewOnly", defaultMessage: "View only" },
+  closedReadOnly: {
+    id: "workspace.closedReadOnly",
+    defaultMessage: "This project is read-only: annotation is closed.",
+  },
+  closedArchived: {
+    id: "workspace.closedArchived",
+    defaultMessage: "This project is archived: annotation is closed.",
+  },
   viewOnlyHint: {
     id: "workspace.viewOnlyHint",
     defaultMessage: "Your role views this project; it does not annotate.",
@@ -1057,6 +1065,15 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   // views only: no annotation mode below `sm` (the address keeps it for a wider window).
   const small = usePhone();
   const annotating = canWrite && !small && urlMode === "annotate";
+  // A reader whose project the operator closed sees Annotate unavailable, with the reason.
+  const closed =
+    !canWrite &&
+    permissions.includes("annotations.write") &&
+    (project.status === "read-only" || project.status === "archived")
+      ? intl.formatMessage(
+          project.status === "read-only" ? messages.closedReadOnly : messages.closedArchived,
+        )
+      : undefined;
   // Admins record consensuses (permission `annotations.consensus`).
   const decides = project.status === "active" && permissions.includes("annotations.consensus");
   // The worklist's marks: the member's own work, and the items waiting for a consensus.
@@ -1770,7 +1787,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                           manifest={manifest}
                           index={index.data}
                           located={located}
-                          viewOnly={!canWrite}
+                          viewOnly={!canWrite && closed === undefined}
                           sync={
                             canWrite &&
                             !visitor && (
@@ -1901,6 +1918,10 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                       undo={undo}
                       onGuide={() => startGuide()}
                       guideUntaken={guideUntaken}
+                      {...(closed !== undefined &&
+                        !small && {
+                          annotate: { active: false, onChange: setAnnotating, closed },
+                        })}
                       {...(canWrite &&
                         !small && {
                           annotate: {

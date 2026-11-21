@@ -4621,6 +4621,8 @@
   "workspace.back": "Projects",
   "workspace.breadcrumb": "Open item",
   "workspace.bytesRead": "{loaded} of {total}",
+  "workspace.closedArchived": "This project is archived: annotation is closed.",
+  "workspace.closedReadOnly": "This project is read-only: annotation is closed.",
   "workspace.decrypting": "Decrypting index…",
   "workspace.imageCount": "Images",
   "workspace.incomplete.badge": "Incomplete",

@@ -290,6 +290,18 @@ describe("WorkspaceShell", () => {
     expect(zone("workspace")?.dataset.annotating).toBeUndefined();
   });
 
+  test("a closed project shows Annotate unavailable, with the reason", async () => {
+    const onChange = vi.fn();
+    renderShell(<Shell annotate={{ active: false, onChange, closed: "Read-only." }} />);
+    const annotate = screen.getByRole("radio", { name: "Annotate" });
+    expect(annotate.getAttribute("aria-disabled")).toBe("true");
+    expect(annotate.getAttribute("aria-describedby")).not.toBeNull();
+    await userEvent.click(annotate);
+    await userEvent.keyboard("{Shift>}A{/Shift}");
+    expect(onChange).not.toHaveBeenCalled();
+    expect(zone("workspace")?.dataset.annotating).toBeUndefined();
+  });
+
   test("focus mode keeps where the work stands on screen", async () => {
     renderShell(<Shell focusStatus={<span>All changes synced</span>} />);
     expect(zone("focus-status")).toBeNull();

@@ -158,6 +158,11 @@ export interface WorkspaceShellProps {
      * (otherwise annotation mode shows it only when the reader asks).
      */
     readonly needsItem?: boolean;
+    /**
+     * Why annotation is closed now (a read-only or archived project), for a member who would
+     * annotate otherwise: Annotate shows, unavailable, with this reason in its tooltip.
+     */
+    readonly closed?: string;
   };
 }
 
@@ -210,7 +215,7 @@ function ShellShortcuts({
   const group = intl.formatMessage(messages.workspaceGroup);
   // `A` alone shows the axial plane in the volume viewer: Shift+A (a capital A) annotates.
   useShortcut(
-    annotate && !annotate.active
+    annotate && !annotate.active && annotate.closed === undefined
       ? {
           id: "shell.annotate",
           keys: "shift+a",
@@ -389,7 +394,12 @@ export function WorkspaceShell({
   const annotationTool = (annotating && annotate?.tool) || null;
   const railOpen = railShown && rail?.open ? { open: rail.open, body: railBody } : null;
   const onModeChange = annotate?.onChange;
-  const mode = useMemo(() => (onModeChange ? { onChange: onModeChange } : null), [onModeChange]);
+  const closed = annotate?.closed;
+  const mode = useMemo(
+    () =>
+      onModeChange ? { onChange: onModeChange, ...(closed !== undefined && { closed }) } : null,
+    [onModeChange, closed],
+  );
 
   // The task panel's pop-out window belongs to annotation mode: leaving it brings the panel back.
   useEffect(() => {

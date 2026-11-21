@@ -4,7 +4,7 @@
  * View | Annotate switch. The page names the side bar's items (`WorkspaceShellProps.rail`) and
  * renders each panel's content with `RailPanel`, from wherever that content lives.
  */
-import { Tooltip } from "@yggdrasil/ui";
+import { cn, Tooltip } from "@yggdrasil/ui";
 import { Eye, type LucideIcon, PenLine, X } from "lucide-react";
 import { type ReactNode, useId, useLayoutEffect, useState } from "react";
 import { ToggleButton as RACToggleButton, ToggleButtonGroup } from "react-aria-components";
@@ -169,6 +169,7 @@ export function ModeSwitch() {
   const { mode, annotating } = useShell();
   const annotateKeys = useShortcutKeys("shell.annotate");
   const viewKeys = useShortcutKeys("shell.exit-annotate");
+  const closedId = useId();
   if (!mode) return null;
   const segment =
     "inline-flex h-6.5 cursor-default items-center gap-1.5 rounded-[5px] px-2.5 text-[0.8125rem] font-medium whitespace-nowrap text-fg-muted outline-none data-focus-visible:focus-ring data-hovered:text-fg data-selected:bg-ash-600 data-selected:text-on-fill [&_svg]:size-[0.9375rem]";
@@ -180,6 +181,7 @@ export function ModeSwitch() {
       selectedKeys={[annotating ? "annotate" : "view"]}
       onSelectionChange={(keys) => {
         const [key] = [...keys];
+        if (key === "annotate" && mode.closed !== undefined) return;
         if (key !== undefined) mode.onChange(key === "annotate");
       }}
       className="flex shrink-0 gap-0.5 rounded-[7px] border border-line-strong/60 bg-canvas p-0.5"
@@ -202,19 +204,34 @@ export function ModeSwitch() {
       </Tooltip>
       <Tooltip
         content={
-          <ToolTip label={intl.formatMessage(messages.annotate)} keys={annotateKeys ?? "Shift+A"} />
+          <ToolTip
+            label={intl.formatMessage(messages.annotate)}
+            keys={mode.closed === undefined ? (annotateKeys ?? "Shift+A") : undefined}
+            note={mode.closed}
+          />
         }
         placement="bottom"
         delay={300}
       >
+        {/* Closed, it stays hoverable and focusable (aria-disabled) so its tooltip says why. */}
         <RACToggleButton
           id="annotate"
-          aria-keyshortcuts="Shift+A"
-          className={segment}
+          {...(mode.closed === undefined
+            ? { "aria-keyshortcuts": "Shift+A" }
+            : { "aria-disabled": true, "aria-describedby": closedId })}
+          className={cn(
+            segment,
+            "aria-disabled:opacity-45 aria-disabled:data-hovered:text-fg-muted",
+          )}
           data-guide="annotate-mode"
         >
           <PenLine aria-hidden />
           <FormattedMessage {...messages.annotate} />
+          {mode.closed !== undefined && (
+            <span id={closedId} hidden>
+              {mode.closed}
+            </span>
+          )}
         </RACToggleButton>
       </Tooltip>
     </ToggleButtonGroup>

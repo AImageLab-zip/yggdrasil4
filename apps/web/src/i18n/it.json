@@ -4621,6 +4621,8 @@
   "workspace.back": "Progetti",
   "workspace.breadcrumb": "Elemento aperto",
   "workspace.bytesRead": "{loaded} di {total}",
+  "workspace.closedArchived": "Questo progetto è archiviato: l'annotazione è chiusa.",
+  "workspace.closedReadOnly": "Questo progetto è in sola lettura: l'annotazione è chiusa.",
   "workspace.decrypting": "Decifratura indice…",
   "workspace.imageCount": "Immagini",
   "workspace.incomplete.badge": "Incompleta",

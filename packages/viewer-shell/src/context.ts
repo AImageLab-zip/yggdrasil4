@@ -41,7 +41,11 @@ export interface ShellContextValue {
    */
   readonly rail: { readonly open: string; readonly body: HTMLElement | null } | null;
   /** Annotation mode's way in and out, where the page has one (`ModeSwitch`). */
-  readonly mode: { readonly onChange: (annotating: boolean) => void } | null;
+  readonly mode: {
+    readonly onChange: (annotating: boolean) => void;
+    /** Why Annotate is unavailable now; it still shows, with this in its tooltip. */
+    readonly closed?: string;
+  } | null;
 }
 
 export const ShellContext = createContext<ShellContextValue | null>(null);
