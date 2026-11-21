@@ -222,6 +222,11 @@ async function toggle(scope: Locator, name: string, checked: boolean): Promise<v
 }
 
 async function choosePatients(page: Page, pseudonyms: readonly string[]): Promise<void> {
+  // A new release starts on "Everything": the patient tree is under "A selection".
+  const scope = page.locator('[data-guide="export-scope"]').getByRole("button");
+  if (!((await scope.textContent()) ?? "").includes("A selection")) {
+    await chooseExportSelection(page);
+  }
   await page.getByRole("button", { name: "Clear the choice" }).click();
   for (const pseudonym of pseudonyms) {
     await page
