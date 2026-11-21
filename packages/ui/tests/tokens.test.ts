@@ -88,6 +88,14 @@ describe.each(themes)("%s theme", (theme) => {
     }
   });
 
+  test("chart tracks and the lowest heat-map step are at least 3:1 (WCAG 1.4.11)", () => {
+    for (const bg of ["surface", "canvas"]) {
+      expect(contrast(c("track"), c(bg)), `track on ${bg}`).toBeGreaterThanOrEqual(3);
+    }
+    // The console's weekly heat map, drawn on a panel, starts its ramp at ash-400.
+    expect(contrast(c("ash-400"), c("surface")), "ash-400 on surface").toBeGreaterThanOrEqual(3);
+  });
+
   test("the focus ring stands out from every surface", () => {
     expect(contrast(c("guide-amber"), c("focus-core"))).toBeGreaterThanOrEqual(3);
     for (const bg of surfaces) {

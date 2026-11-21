@@ -1,6 +1,15 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { Badge, Button, buttonClasses, cn, EmptyState, Meter, TextField } from "@yggdrasil/ui";
+import {
+  Badge,
+  Button,
+  buttonClasses,
+  cn,
+  EmptyState,
+  Meter,
+  PageHeader,
+  TextField,
+} from "@yggdrasil/ui";
 import {
   ArrowDown,
   ArrowUp,
@@ -412,9 +421,7 @@ export function ProjectsPage() {
   }, [listed]);
   return (
     <div className="mx-auto flex h-full w-full max-w-[120rem] flex-col gap-4">
-      <h1 className="text-2xl font-semibold">
-        <FormattedMessage {...messages.title} />
-      </h1>
+      <PageHeader title={<FormattedMessage {...messages.title} />} />
       {/* The list comes first in the DOM, as on screen from `lg` (keyboard order); narrower, Needs
           you is shown above it. One column that never grows wider than the screen. */}
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_22rem] lg:grid-rows-1">

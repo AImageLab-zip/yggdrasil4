@@ -12,6 +12,7 @@ export { Checkbox, type CheckboxProps } from "./components/Checkbox.tsx";
 export { CheckboxGroup, type CheckboxGroupProps } from "./components/CheckboxGroup.tsx";
 export { ColorPicker, type ColorPickerProps } from "./components/ColorPicker.tsx";
 export { ComboBox, type ComboBoxProps } from "./components/ComboBox.tsx";
+export { DateField, type DateFieldProps } from "./components/DateField.tsx";
 export {
   Dialog,
   type DialogProps,
@@ -55,6 +56,7 @@ export {
 } from "./components/Menu.tsx";
 export { Meter, type MeterProps, type MeterTone, meterTone } from "./components/Meter.tsx";
 export { NumberField, type NumberFieldProps } from "./components/NumberField.tsx";
+export { PageHeader, type PageHeaderProps } from "./components/PageHeader.tsx";
 export { PageState, type PageStateProps } from "./components/PageState.tsx";
 export { Popover, type PopoverProps, PopoverTrigger } from "./components/Popover.tsx";
 export { ProgressBar, type ProgressBarProps } from "./components/ProgressBar.tsx";
@@ -79,6 +81,7 @@ export {
   Spinner,
   type SpinnerProps,
 } from "./components/Spinner.tsx";
+export { Stat, type StatProps } from "./components/Stat.tsx";
 export {
   Cell,
   type CellProps,

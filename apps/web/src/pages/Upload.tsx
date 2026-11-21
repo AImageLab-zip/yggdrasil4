@@ -17,6 +17,7 @@ import {
   DropZone,
   EmptyState,
   Modal,
+  PageHeader,
   ProgressBar,
   Select,
   SelectItem,
@@ -654,16 +655,10 @@ function ProjectUpload({ project }: { project: Project }) {
   usePageGuide(tour, allowed ? "upload" : undefined);
 
   const header = (
-    <>
-      <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h1 className="text-2xl font-semibold">
-          <FormattedMessage {...messages.title} />
-        </h1>
-        <p className="text-sm text-fg-muted">
-          <FormattedMessage {...messages.intro} />
-        </p>
-      </header>
-    </>
+    <PageHeader
+      title={<FormattedMessage {...messages.title} />}
+      subtitle={<FormattedMessage {...messages.intro} />}
+    />
   );
 
   const failure = published.error ?? opened.error ?? sites.error ?? index.error;

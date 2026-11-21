@@ -446,7 +446,7 @@ function EntryCard({
       )}
       <AccessBadge access={access} />
       {withdrawn ? (
-        <Button variant="danger" onPress={onDelete} data-guide="console-catalog-delete">
+        <Button onPress={onDelete} data-guide="console-catalog-delete">
           <Trash2 aria-hidden />
           <FormattedMessage {...messages.delete} />
         </Button>
@@ -456,7 +456,7 @@ function EntryCard({
             <Pencil aria-hidden />
             <FormattedMessage {...messages.edit} />
           </Button>
-          <Button variant="danger" onPress={onWithdraw} data-guide="console-catalog-withdraw">
+          <Button onPress={onWithdraw} data-guide="console-catalog-withdraw">
             <Ban aria-hidden />
             <FormattedMessage {...messages.withdraw} />
           </Button>

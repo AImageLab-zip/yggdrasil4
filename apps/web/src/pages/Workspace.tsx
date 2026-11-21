@@ -114,6 +114,7 @@ import { usePublishedManifest } from "../projects/manifest.ts";
 import { ProjectForgotten } from "../projects/ProjectForgotten.tsx";
 import { StatusNotice } from "../projects/StatusNotice.tsx";
 import { AccountMenu } from "../shell/Layout.tsx";
+import { usePhone } from "../shell/phone.tsx";
 import { AdjudicateButton } from "../workspace/AdjudicateButton.tsx";
 import { DerivedFrom, useDerivedNames } from "../workspace/DerivedFrom.tsx";
 import { fieldTypes, formFilterControls, type UrlFormFilters } from "../workspace/formFilters.ts";
@@ -988,8 +989,10 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   // A visitor of a demo project annotates too, in this tab's memory (spec §9).
   const canWrite =
     project.status === "active" && (permissions.includes("annotations.write") || visitor);
-  // Annotation mode (spec §12): readers who may annotate change answers only in it.
-  const annotating = canWrite && urlMode === "annotate";
+  // Annotation mode (spec §12): readers who may annotate change answers only in it. A phone
+  // views only: no annotation mode below `sm` (the address keeps it for a wider window).
+  const small = usePhone();
+  const annotating = canWrite && !small && urlMode === "annotate";
   // Admins record consensuses (permission `annotations.consensus`).
   const decides = project.status === "active" && permissions.includes("annotations.consensus");
   // The worklist's marks: the member's own work, and the items waiting for a consensus.
@@ -1780,29 +1783,30 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                       undo={undo}
                       onGuide={() => startGuide()}
                       guideUntaken={guideUntaken}
-                      {...(canWrite && {
-                        annotate: {
-                          active: annotating,
-                          // Nothing open: the worklist stays beside the task panel.
-                          needsItem:
-                            item === undefined || (index.data !== undefined && !located.patient),
-                          onChange: setAnnotating,
-                          tool: annotationTool,
-                          // Escape discards a smart segment prompt, cancels picking a value from
-                          // the image, or puts the tool or the brush down before it leaves
-                          // annotation mode.
-                          cancel: () => {
-                            if (assist.cancel()) return true;
-                            if (labelmaps.picking !== null) {
-                              labelmaps.setPicking(null);
+                      {...(canWrite &&
+                        !small && {
+                          annotate: {
+                            active: annotating,
+                            // Nothing open: the worklist stays beside the task panel.
+                            needsItem:
+                              item === undefined || (index.data !== undefined && !located.patient),
+                            onChange: setAnnotating,
+                            tool: annotationTool,
+                            // Escape discards a smart segment prompt, cancels picking a value from
+                            // the image, or puts the tool or the brush down before it leaves
+                            // annotation mode.
+                            cancel: () => {
+                              if (assist.cancel()) return true;
+                              if (labelmaps.picking !== null) {
+                                labelmaps.setPicking(null);
+                                return true;
+                              }
+                              if (labelmaps.tool === null) return false;
+                              labelmaps.disarm();
                               return true;
-                            }
-                            if (labelmaps.tool === null) return false;
-                            labelmaps.disarm();
-                            return true;
+                            },
                           },
-                        },
-                      })}
+                        })}
                     >
                       <ViewerArea
                         projectId={project.id}

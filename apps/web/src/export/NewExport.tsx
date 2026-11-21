@@ -1279,7 +1279,6 @@ export function NewExport({
             <FormattedMessage {...messages.resume} />
           </Button>
           <Button
-            variant="danger"
             onPress={() => discard.mutate()}
             isPending={discard.isPending}
             isDisabled={busy}

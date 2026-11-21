@@ -26,6 +26,7 @@ import type { GatedPage } from "./projects/SetupFirst.tsx";
 import { parseReleasesSearch } from "./releases/search.ts";
 import { Layout } from "./shell/Layout.tsx";
 import { MaintenanceBanner } from "./shell/MaintenanceBanner.tsx";
+import type { PhoneScope } from "./shell/phone.tsx";
 import { ConsoleRestricted, NotFound, RouteError } from "./shell/RouteStates.tsx";
 import { RouteTitle } from "./shell/RouteTitle.tsx";
 import type { TitleKey } from "./shell/titles.ts";
@@ -152,7 +153,7 @@ const keysRoute = createRoute({
 });
 
 const projectsRoute = createRoute({
-  staticData: { title: "projects" },
+  staticData: { title: "projects", phone: "full" },
   getParentRoute: () => keysRoute,
   path: "/",
   validateSearch: parseProjectsSearch,
@@ -160,7 +161,7 @@ const projectsRoute = createRoute({
 });
 
 const projectRoute = createRoute({
-  staticData: { title: "overview" },
+  staticData: { title: "overview", phone: "read" },
   getParentRoute: () => keysRoute,
   path: "projects/$projectId",
   component: lazyRouteComponent(() => import("./pages/Project.tsx"), "ProjectPage"),
@@ -200,7 +201,7 @@ const processorsRoute = createRoute({
  * of one.
  */
 const releasesRoute = createRoute({
-  staticData: { title: "releases" },
+  staticData: { title: "releases", phone: "read" },
   getParentRoute: () => keysRoute,
   path: "projects/$projectId/releases",
   validateSearch: parseReleasesSearch,
@@ -274,7 +275,7 @@ const archiveRoute = createRoute({
 const workspaceRoute = createRoute({
   getParentRoute: () => keysRoute,
   path: "projects/$projectId/workspace",
-  staticData: { immersive: true, title: "workspace" },
+  staticData: { immersive: true, title: "workspace", phone: "full" },
   validateSearch: (
     search: Record<string, unknown>,
   ): {
@@ -364,7 +365,7 @@ const projectSetupRoute = createRoute({
  * the ways to unlock them and the approval of a new device (spec §9).
  */
 const accountRoute = createRoute({
-  staticData: { title: "account" },
+  staticData: { title: "account", phone: "full" },
   getParentRoute: () => appRoute,
   path: "account",
   component: lazyRouteComponent(() => import("./account/AccountLayout.tsx"), "AccountLayout"),
@@ -717,5 +718,10 @@ declare module "@tanstack/react-router" {
     immersive?: boolean;
     /** The page's name in the document title (`shell/RouteTitle.tsx`). */
     title?: TitleKey;
+    /**
+     * What the page does on a phone, for it and its children (`shell/phone.tsx`): everything,
+     * reading only, or (unset) "Open on a wider screen".
+     */
+    phone?: PhoneScope;
   }
 }

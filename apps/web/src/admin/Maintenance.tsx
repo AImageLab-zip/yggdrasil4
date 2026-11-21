@@ -5,6 +5,7 @@ import {
   Button,
   Cell,
   Column,
+  DateField,
   NumberField,
   Row,
   Table,
@@ -341,8 +342,8 @@ function WhenFields({
   const intl = useIntl();
   return (
     <>
-      <TextField
-        type="datetime-local"
+      <DateField
+        granularity="minute"
         label={intl.formatMessage(messages.start)}
         value={start}
         onChange={onStart}
@@ -604,7 +605,7 @@ function OpenWindow({ window }: { window: AdminMaintenanceWindow }) {
             <CalendarClock aria-hidden />
             <FormattedMessage {...messages.change} />
           </Button>
-          <Button variant="danger" onPress={() => setOpen("cancel")}>
+          <Button onPress={() => setOpen("cancel")}>
             <CalendarX aria-hidden />
             <FormattedMessage {...messages.cancelWindow} />
           </Button>

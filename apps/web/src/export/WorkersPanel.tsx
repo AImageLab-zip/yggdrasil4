@@ -802,7 +802,6 @@ export function WorkersPanel({ project, className }: { project: Project; classNa
             </Button>
             {canRemove && (
               <Button
-                variant="danger"
                 onPress={() => setAction({ kind: "remove", worker })}
                 data-guide="export-worker-remove"
               >

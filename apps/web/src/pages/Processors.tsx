@@ -6,7 +6,7 @@
  */
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { Badge, Tab, TabList, TabPanel, Tabs } from "@yggdrasil/ui";
+import { Badge, PageHeader, Tab, TabList, TabPanel, Tabs } from "@yggdrasil/ui";
 import { ListChecks, Plug, Workflow } from "lucide-react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../api/client.ts";
@@ -107,18 +107,12 @@ function Page({ projectId }: { projectId: string }) {
   }
   return (
     <>
-      <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h1 className="text-2xl font-semibold">
-          <FormattedMessage {...messages.title} />
-        </h1>
-        <p className="text-sm text-fg-muted">
-          <FormattedMessage {...messages.help} />
-        </p>
-        {/* Processors that decrypt everything stay named here, where they are granted (spec §8). */}
-        <div className="flex basis-full flex-wrap gap-1.5 empty:hidden">
-          <FullAccessBadges project={project.data} />
-        </div>
-      </header>
+      <PageHeader
+        title={<FormattedMessage {...messages.title} />}
+        // Processors that decrypt everything stay named here, where they are granted (spec §8).
+        status={<FullAccessBadges project={project.data} />}
+        subtitle={<FormattedMessage {...messages.help} />}
+      />
       <Tabs
         selectedKey={view}
         onSelectionChange={(key) => {

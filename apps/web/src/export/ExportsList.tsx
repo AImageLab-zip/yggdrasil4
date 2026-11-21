@@ -425,11 +425,14 @@ export function ExportsList({
   project,
   className,
   onAgain,
+  readOnly = false,
 }: {
   project: Project;
   className?: string;
   /** Opens the New release form again on what `row` was made from (a failed row's shortcut). */
   onAgain?: (row: ExportRow) => void;
+  /** Downloads and links only: no revoke, replace, cancel or delete (a phone). */
+  readOnly?: boolean;
 }) {
   const intl = useIntl();
   const exports = useQuery(exportsQuery(project.id));
@@ -579,7 +582,7 @@ export function ExportsList({
                       <FormattedMessage {...messages.copyLink} />
                     </Button>
                   )}
-                  {row.status === "ready" && (
+                  {row.status === "ready" && !readOnly && (
                     <MenuTrigger>
                       <IconButton
                         icon={Ellipsis}
@@ -604,16 +607,15 @@ export function ExportsList({
                       </Menu>
                     </MenuTrigger>
                   )}
-                  {unfinished && (
+                  {unfinished && !readOnly && (
                     <Button
-                      variant="danger"
                       onPress={() => setAction({ kind: "cancel", row })}
                       data-guide="export-cancel"
                     >
                       <FormattedMessage {...messages.cancel} />
                     </Button>
                   )}
-                  {row.status === "draft" && !creating && (
+                  {row.status === "draft" && !creating && !readOnly && (
                     <Button
                       onPress={() => setAction({ kind: "delete", row })}
                       data-guide="export-delete"

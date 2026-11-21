@@ -227,6 +227,9 @@ catalogs:
     '@hpke/dhkem-x25519':
       specifier: 1.8.0
       version: 1.8.0
+    '@internationalized/date':
+      specifier: 3.12.4
+      version: 3.12.4
     '@internationalized/number':
       specifier: 3.6.8
       version: 3.6.8
@@ -961,6 +964,9 @@ importers:
       '@fontsource/ibm-plex-sans':
         specifier: 'catalog:'
         version: 5.3.0
+      '@internationalized/date':
+        specifier: 'catalog:'
+        version: 3.12.4
       '@internationalized/number':
         specifier: 'catalog:'
         version: 3.6.8

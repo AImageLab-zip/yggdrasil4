@@ -107,7 +107,16 @@ function NotesText({ project, row }: { project: Project; row: SnapshotRow }) {
   return <p className="basis-full whitespace-pre-wrap text-xs text-fg-muted">{notes.data.notes}</p>;
 }
 
-export function SnapshotsList({ project, className }: { project: Project; className?: string }) {
+export function SnapshotsList({
+  project,
+  className,
+  readOnly = false,
+}: {
+  project: Project;
+  className?: string;
+  /** The list only: no export or delete (a phone). */
+  readOnly?: boolean;
+}) {
   const intl = useIntl();
   const queryClient = useQueryClient();
   const snapshots = useQuery(snapshotsQuery(project.id));
@@ -220,7 +229,7 @@ export function SnapshotsList({ project, className }: { project: Project; classN
                       </p>
                     )}
                   </div>
-                ) : (
+                ) : readOnly ? null : (
                   <div className="flex basis-full flex-wrap gap-2">
                     {row.sealed && (
                       <Link

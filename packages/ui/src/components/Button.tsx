@@ -3,6 +3,10 @@ import { Button as RACButton, type ButtonProps as RACButtonProps } from "react-a
 import { cn, type GuideProps, withClassName } from "../cn.ts";
 import { Tooltip } from "./Tooltip.tsx";
 
+/**
+ * `primary`: the one main action of a screen. `danger`: only the confirm button of a confirmation
+ * dialog; the button that opens it, and every row action, is `secondary` or `ghost`.
+ */
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
 
 const base =

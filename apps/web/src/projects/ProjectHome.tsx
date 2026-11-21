@@ -5,7 +5,7 @@
  */
 import { useQuery } from "@tanstack/react-query";
 import { Link, type LinkProps } from "@tanstack/react-router";
-import { buttonClasses, cn, ProgressBar } from "@yggdrasil/ui";
+import { buttonClasses, cn, ProgressBar, Stat } from "@yggdrasil/ui";
 import { PanelsTopLeft, Settings2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
@@ -15,6 +15,7 @@ import { errorMessage } from "../errors.ts";
 import { exportsQuery } from "../export/api.ts";
 import { DateTime } from "../i18n/DateTime.tsx";
 import { processorsQuery } from "../processors/api.ts";
+import { usePhoneReadOnly } from "../shell/phone.tsx";
 import { snapshotsQuery } from "../snapshots/api.ts";
 import { nameOf } from "../upload/StudyAssignment.tsx";
 import type { Project } from "./data.ts";
@@ -237,11 +238,15 @@ export function WorkspaceLink({ projectId }: { projectId: string }) {
   );
 }
 
-/** The project's main action for the header: the workspace, or the setup wizard before data. */
+/**
+ * The project's main action for the header: the workspace, or the setup wizard before data
+ * (not on a phone, where the overview is read-only).
+ */
 export function ProjectAction({ project }: { project: Project }) {
   const action = primaryAction(project);
+  const readOnly = usePhoneReadOnly();
   if (action === "workspace") return <WorkspaceLink projectId={project.id} />;
-  if (action === "setup") {
+  if (action === "setup" && !readOnly) {
     return (
       <Link
         to="/projects/$projectId/setup"
@@ -259,7 +264,8 @@ export function ProjectAction({ project }: { project: Project }) {
 
 /** What the setup wizard is for, while the project has none of its data yet. */
 export function SetUpNote({ project }: { project: Project }) {
-  if (primaryAction(project) !== "setup") return null;
+  const readOnly = usePhoneReadOnly();
+  if (primaryAction(project) !== "setup" || readOnly) return null;
   return (
     <p className="text-sm text-fg-muted" data-guide="project-setup-note">
       <FormattedMessage {...messages.setUpText} />
@@ -284,16 +290,22 @@ function Figure({
 }) {
   return (
     <li className="min-w-0">
-      <Link
-        to={to}
-        params={{ projectId }}
-        search={search}
-        className="flex h-full flex-col gap-1 rounded-panel border border-line bg-surface px-3 py-2.5 outline-none transition-colors hover:border-line-strong hover:bg-subtle focus-visible:focus-ring"
-        data-guide={guide}
-      >
-        <span className="text-xs text-fg-muted">{title}</span>
-        <span className="truncate text-base font-semibold tabular-nums">{value ?? "…"}</span>
-      </Link>
+      <Stat
+        label={title}
+        value={value ?? "…"}
+        className="h-full"
+        link={({ className, children }) => (
+          <Link
+            to={to}
+            params={{ projectId }}
+            search={search}
+            className={className}
+            data-guide={guide}
+          >
+            {children}
+          </Link>
+        )}
+      />
     </li>
   );
 }

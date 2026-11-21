@@ -47,6 +47,8 @@
   --ygg-subtle: var(--ygg-bark-100);
   --ygg-line: var(--ygg-bark-200);
   --ygg-line-strong: var(--ygg-bark-500);
+  /* The edge of a chart or progress track: 3:1 against the surface and the canvas (WCAG 1.4.11). */
+  --ygg-track: light-dark(#86928e, #5f6c68);
   --ygg-fg: var(--ygg-bark-900);
   --ygg-fg-muted: var(--ygg-bark-600);
   /* Text on filled ash, status and danger backgrounds. */

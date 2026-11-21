@@ -1,6 +1,6 @@
 /**
  * Active accounts by weekday and hour, in the viewer's time zone: one sequential ash ramp (the
- * console's chart hue; zero is the neutral subtle fill), darker (in dark mode, brighter) for
+ * console's chart hue from 3:1 against the surface; zero is the neutral subtle fill), darker (in dark mode, brighter) for
  * busier, a legend, a hover and keyboard readout, and a table view (dataviz rules, as charts.tsx).
  */
 import { Button, Cell, Column, Row, Table, TableBody, TableHeader } from "@yggdrasil/ui";
@@ -52,8 +52,11 @@ const maxMessage = defineMessage<{ max: string }>({
   defaultMessage: "{max} accounts",
 });
 
-/** Fill of each step: 0 (none), then the ash ramp away from the surface. */
-const FILLS = ["bg-subtle", "bg-ash-100", "bg-ash-200", "bg-ash-300", "bg-ash-500", "bg-ash-700"];
+/**
+ * Fill of each step: 0 (none), then the ash ramp away from the surface. The lowest step, ash-400,
+ * is 3:1 against the surface in both themes, so it never reads as an empty hour.
+ */
+const FILLS = ["bg-subtle", "bg-ash-400", "bg-ash-500", "bg-ash-600", "bg-ash-700", "bg-ash-800"];
 
 /** A day of the week (`Date.getDay()`), named in the locale. */
 function weekdayName(intl: IntlShape, day: number, weekday: "long" | "short"): string {

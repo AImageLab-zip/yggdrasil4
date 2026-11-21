@@ -6,7 +6,18 @@
  */
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { Badge, Button, cn, Dialog, Modal, Tab, TabList, TabPanel, Tabs } from "@yggdrasil/ui";
+import {
+  Badge,
+  Button,
+  cn,
+  Dialog,
+  Modal,
+  PageHeader,
+  Tab,
+  TabList,
+  TabPanel,
+  Tabs,
+} from "@yggdrasil/ui";
 import { useMediaQuery } from "@yggdrasil/viewer-shell";
 import { ListChecks, UserPlus, UserRoundPlus, Users } from "lucide-react";
 import { useState } from "react";
@@ -78,26 +89,26 @@ function Board({ project }: { project: Project }) {
   };
   return (
     <>
-      <header className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <h1 className="text-2xl font-semibold">
-            <FormattedMessage {...messages.title} />
-          </h1>
-          <div className="flex min-w-0 items-center gap-2 text-sm text-fg-muted">
+      <PageHeader
+        title={<FormattedMessage {...messages.title} />}
+        subtitle={
+          <div className="flex min-w-0 items-center gap-2">
             <span className="truncate">{project.title}</span>
             <StatusBadge status={project.status} />
           </div>
-        </div>
-        <Button
-          variant="primary"
-          onPress={invite}
-          isDisabled={inviting && view === "people"}
-          data-guide="members-invite"
-        >
-          <UserPlus aria-hidden />
-          <FormattedMessage {...messages.invitePeople} />
-        </Button>
-      </header>
+        }
+        actions={
+          <Button
+            variant="primary"
+            onPress={invite}
+            isDisabled={inviting && view === "people"}
+            data-guide="members-invite"
+          >
+            <UserPlus aria-hidden />
+            <FormattedMessage {...messages.invitePeople} />
+          </Button>
+        }
+      />
       <KeyNotice projectId={projectId} keys={keys.data} />
       <Failure error={error ?? members.error} />
       <Tabs
@@ -187,14 +198,10 @@ function AdminsOnly({ project }: { project: Project }) {
   const admins = useQuery(adminsQuery(project.id));
   return (
     <>
-      <header className="flex flex-col gap-1">
-        <h1 className="text-2xl font-semibold">
-          <FormattedMessage {...messages.title} />
-        </h1>
-        <p className="text-sm text-fg-muted">
-          <FormattedMessage {...messages.adminsText} />
-        </p>
-      </header>
+      <PageHeader
+        title={<FormattedMessage {...messages.title} />}
+        subtitle={<FormattedMessage {...messages.adminsText} />}
+      />
       <section className={cn(panel, "flex flex-col gap-2")} data-guide="members-admins">
         <h2 className="text-sm font-semibold">
           <FormattedMessage {...messages.adminsTitle} />

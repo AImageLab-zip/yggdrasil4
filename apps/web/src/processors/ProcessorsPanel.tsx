@@ -589,7 +589,6 @@ export function ProcessorsPanel({
                       <FormattedMessage {...messages.revoke} />
                     </Button>
                     <Button
-                      variant="danger"
                       onPress={() => setAction({ kind: "remove", processor })}
                       data-guide="processor-remove"
                     >

@@ -617,7 +617,6 @@ function UserActions({ user }: { user: AdminUserDetail }) {
           <FormattedMessage {...(user.isSuperadmin ? messages.revoke : messages.grant)} />
         </Button>
         <Button
-          variant="danger"
           onPress={() => setOpen("delete")}
           isDisabled={!deletable}
           data-guide="console-user-delete"

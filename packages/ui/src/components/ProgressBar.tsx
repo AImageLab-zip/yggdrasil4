@@ -4,6 +4,7 @@ import {
   type ProgressBarProps as RACProgressBarProps,
 } from "react-aria-components";
 import { cn, type GuideProps, withClassName } from "../cn.ts";
+import { TRACK } from "./Meter.tsx";
 
 export interface ProgressBarProps extends Omit<RACProgressBarProps, "children">, GuideProps {
   /** Visible label. Without one, pass `aria-label`. */
@@ -25,7 +26,7 @@ export function ProgressBar({ label, showValue = false, className, ...props }: P
               )}
             </div>
           )}
-          <div className="h-1.5 overflow-hidden rounded-full bg-bark-200">
+          <div className={cn("h-2", TRACK)}>
             <div
               className={cn(
                 "h-full rounded-full bg-ash-600",

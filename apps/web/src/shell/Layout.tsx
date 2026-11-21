@@ -11,6 +11,7 @@ import { meQuery } from "../auth/session.ts";
 import { keyStatusQuery } from "../crypto/keys.ts";
 import { GuideOffer } from "../guides/GuideContext.tsx";
 import { KeysReplacedNotice, useKeysReplaced } from "../keys/KeysReplaced.tsx";
+import { usePhone, usePhoneScope, WiderScreen } from "./phone.tsx";
 import { Rail } from "./Rail.tsx";
 import { InLayout } from "./RouteStates.tsx";
 
@@ -109,6 +110,9 @@ export function Layout() {
   const keysReplaced = useKeysReplaced();
   const [chosen, setChosen] = useState(readCollapsed);
   const phone = useMediaQuery(PHONE_QUERY);
+  // Below `sm`, pages outside the phone's scope say so instead of squeezing an editor.
+  const small = usePhone();
+  const scope = usePhoneScope();
   // On a tablet the full rail would take a third of the width: folded unless chosen otherwise.
   const narrow = useMediaQuery(NARROW_QUERY);
   const collapsed = chosen ?? narrow;
@@ -160,6 +164,8 @@ export function Layout() {
             <Suspense fallback={null}>
               <Welcome />
             </Suspense>
+          ) : small && !scope ? (
+            <WiderScreen />
           ) : (
             <Outlet />
           )}

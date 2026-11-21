@@ -18,7 +18,8 @@ import { type GuideProps, withClassName } from "../cn.ts";
 export interface TableProps extends RACTableProps, GuideProps {}
 
 /**
- * A data table: React Aria's grid, with keyboard navigation between cells. For sorting, pass
+ * A data table: React Aria's grid, with keyboard navigation between cells. One density everywhere
+ * (cells `px-3 py-2`, middle-aligned, as the plain tables): pages do not pad cells themselves. For sorting, pass
  * `sortDescriptor` and `onSortChange` and mark columns `allowsSorting`; the caller sorts the rows.
  */
 export function Table({ className, ...props }: TableProps) {
@@ -45,7 +46,7 @@ export function Column({ className, children, ...props }: ColumnProps) {
       {...props}
       className={withClassName(
         className,
-        "px-2 py-1.5 text-start font-medium outline-none data-allows-sorting:cursor-default data-focus-visible:focus-ring",
+        "px-3 py-2 text-start font-medium outline-none data-allows-sorting:cursor-default data-focus-visible:focus-ring",
       )}
     >
       {(renderProps) => {
@@ -104,7 +105,7 @@ export function Cell({ className, ...props }: CellProps) {
       {...props}
       className={withClassName(
         className,
-        "px-2 py-1.5 align-top outline-none data-focus-visible:focus-ring",
+        "px-3 py-2 align-middle outline-none data-focus-visible:focus-ring",
       )}
     />
   );
