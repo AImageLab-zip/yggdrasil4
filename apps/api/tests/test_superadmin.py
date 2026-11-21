@@ -371,12 +371,17 @@ async def test_status_actions_gate_writes(
             f"/v1/admin/projects/{shell.id}/status", json={"status": to}
         )
         assert (response.status_code, problem_type(response)) == (409, "status-transition"), to
-    # Nor through an archive: a project that was never active stays archived.
+    # Nor through an archive: a project that was never active goes back to the status it had.
     shell_url = f"/v1/admin/projects/{shell.id}/status"
     archived = await superadmin.post(shell_url, json={"status": "archived"})
     assert (archived.json()["status"], archived.json()["wasActive"]) == ("archived", False)
-    restored = await superadmin.post(shell_url, json={"status": "read-only"})
-    assert (restored.status_code, problem_type(restored)) == (409, "status-transition")
+    assert archived.json()["restoreStatus"] == "shell"
+    for to in ("read-only", "keyed", "active"):
+        refused = await superadmin.post(shell_url, json={"status": to})
+        assert (refused.status_code, problem_type(refused)) == (409, "status-transition"), to
+    restored = await superadmin.post(shell_url, json={"status": "shell"})
+    assert restored.status_code == 200, restored.text
+    assert (restored.json()["status"], restored.json()["restoreStatus"]) == ("shell", None)
     assert resumed.json()["wasActive"] is True
     unknown = await superadmin.post(
         f"/v1/admin/projects/{uuid.uuid7()}/status", json={"status": "archived"}

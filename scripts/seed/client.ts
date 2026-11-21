@@ -63,7 +63,7 @@ export class Session {
 }
 
 interface MailpitSearch {
-  messages: { ID: string; Created: string }[];
+  messages: { ID: string; Created: string; Subject: string }[];
 }
 
 async function search(email: string): Promise<MailpitSearch> {
@@ -81,7 +81,8 @@ async function newestMessage(email: string): Promise<string | undefined> {
 async function readCode(email: string, after: Date, before: string | undefined): Promise<string> {
   for (let attempt = 0; attempt < 60; attempt++) {
     const found = await search(email);
-    const newest = found.messages[0];
+    // Code emails only: members also get notices (access, settings) that hold none.
+    const newest = found.messages.find((m) => /code$|^Codic/.test(m.Subject));
     if (newest && newest.ID !== before && new Date(newest.Created) >= after) {
       const message = (await (await fetch(`${MAILPIT_API}/message/${newest.ID}`)).json()) as {
         Text: string;

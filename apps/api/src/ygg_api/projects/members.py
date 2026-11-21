@@ -38,7 +38,7 @@ from ygg_api.db import Session
 from ygg_api.errors import ProblemError
 from ygg_api.processors import registration
 from ygg_api.processors.models import Processor
-from ygg_api.projects import demo, epochs, escrow, log
+from ygg_api.projects import demo, epochs, escrow, log, notices
 from ygg_api.projects.authz import Flag, Permission, ProjectAccess, Role, allowed, flags_of
 from ygg_api.projects.models import (
     KeyWrap,
@@ -421,6 +421,9 @@ async def admit(
         raise ProblemError(422, "record-rejected", "The record names another invitation.")
     state = await log.append(db, project, body.record, record)
 
+    if membership.state is not MembershipState.ACTIVE:
+        # Let in (an invitee, or a member whose new keys were confirmed): they hear of it.
+        await notices.notify(db, project.id, user.id, "granted")
     membership.state = MembershipState.ACTIVE
     membership.record_seq = record.seq
     if body.wrap is not None:
@@ -545,6 +548,10 @@ async def remove(
         )
     if body.rotation is not None:
         await epochs.rotate(db, settings, project, body.rotation, auth.user)
+    if membership.state is MembershipState.ACTIVE and membership.user_id != auth.user.id:
+        # A member removed by someone else hears of it (not one who leaves, nor an invitation
+        # revoked before it was used).
+        await notices.notify(db, project.id, membership.user_id, "removed")
     membership.state = MembershipState.REMOVED
     membership.record_seq = record.seq
     await db.execute(

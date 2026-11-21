@@ -3,9 +3,10 @@ key of the de-identification UID mapping (spec §7). The server stores each as `
 whose ciphertext is a `project-secret` small object, and never opens it.
 
 Admins set them (`manifest.edit`). Admins and members who upload (`data.upload`, which needs the
-de-identification key) read them; other members do not (owner's decision, 21 November 2026). Clients create a
-secret with ``POST …/secrets/{name}``, which answers 409 ``secret-exists`` when it is there
-already: two admins creating one at once keep the first, and the second reads and uses it.
+de-identification key) read them; other members do not (owner's decision, 21 November 2026).
+Clients create a secret with ``POST …/secrets/{name}``, which answers 409 ``secret-exists`` when
+it is there already: two admins creating one at once keep the first, and the second reads and
+uses it.
 ``PUT`` replaces, for deliberate rotation only: it changes what the secret derives, so
 re-uploads would no longer map to the same UIDs.
 """

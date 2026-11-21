@@ -57,7 +57,7 @@ from ygg_api.projects.models import (
     Site,
 )
 from ygg_api.projects.routes import MemberFlags, Quotas
-from ygg_api.projects.status import ever_active
+from ygg_api.projects.status import ever_active, restore_status
 from ygg_api.schema import ApiModel
 
 router = APIRouter(prefix="/admin/projects", tags=["admin"])
@@ -121,6 +121,9 @@ class AdminProject(ApiModel):
     was_active: bool
     """Whether the project was ever active (its chain records it): an archived project goes back
     to read-only only then."""
+    restore_status: ProjectStatus | None
+    """For an archive of a project that was never active, the status restoring it gives back
+    (`shell` or `keyed`)."""
     quotas: Quotas
     manifest_version: int | None
     epoch: int
@@ -299,6 +302,11 @@ def _project_out(
         status=project.status,
         resume_status=project.resume_status,
         was_active=was_active,
+        restore_status=(
+            restore_status(project)
+            if project.status is ProjectStatus.ARCHIVED and not was_active
+            else None
+        ),
         quotas=Quotas.of(project),
         manifest_version=project.manifest_version,
         epoch=project.epoch,
