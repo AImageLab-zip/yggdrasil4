@@ -793,13 +793,19 @@ test("Ada annotates from her queue: autosave, reload, a closed tab's draft, subm
   const brunoPanel = await openPanel(bruno, "opinions");
   const items = brunoPanel.locator('[data-guide="review-item"]');
   await expect(items).toHaveCount(2);
-  const findingItem = items.filter({ hasText: "Finding" });
+  // Opinions are grouped under their task's name.
+  const ofTask = (name: string) =>
+    brunoPanel
+      .locator('[data-guide="review-task"]')
+      .filter({ hasText: name })
+      .locator('[data-guide="review-item"]');
+  const findingItem = ofTask("Finding");
   await expect(findingItem.locator('[data-guide="review-author"]')).toHaveText(ADA);
   // Opinions show answers as text.
   await expect(findingItem.locator('[data-guide="field-answer"]')).toHaveText("Lesion");
-  await expect(
-    items.filter({ hasText: "Lesion description" }).locator('[data-guide="field-answer"]'),
-  ).toHaveText("Hyperdense lesion, 12 mm");
+  await expect(ofTask("Lesion description").locator('[data-guide="field-answer"]')).toHaveText(
+    "Hyperdense lesion, 12 mm",
+  );
   await expect(findingItem.locator('[data-guide="annotation-status"]')).toHaveText("Submitted");
   await expect(findingItem.getByRole("button", { name: /^(Accept|Reject)$/ })).toHaveCount(0);
   await expectNoViolations(bruno);
