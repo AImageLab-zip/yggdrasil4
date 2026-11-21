@@ -63,6 +63,7 @@ from sqlalchemy import (
     or_,
     select,
     tuple_,
+    union,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -963,6 +964,43 @@ async def work(
         items=items[:WORK_LIMIT],
         truncated=len(items) > WORK_LIMIT,
     )
+
+
+QUEUE_COUNT_LIMIT = 10_000
+"""The most items `queue_left` counts."""
+
+
+async def queue_left(
+    db: AsyncSession,
+    project: Project,
+    site: uuid.UUID | None,
+    user_id: uuid.UUID,
+    document: tasks.Json | None,
+) -> int:
+    """How many items the caller's queue still offers them over the required tasks, as "Next
+    item" walks it (`_open_query`, `_region_query`), at most `QUEUE_COUNT_LIMIT`. A target
+    two tasks need counts once. A split's assignments count as last brought up to date (by the
+    worklist or "Next item"): this read writes nothing."""
+    scope = Scope(project, site)
+    targets: list[Select[Any]] = []
+    for task in tasks.tasks_of(document).values():
+        if assignments.assigned_task(task) and not await assignments.may_annotate(
+            db, project.id, task, user_id
+        ):
+            continue
+        if queued_region(task):
+            region, _ = _region_query(task, scope, user_id)
+            targets.append(region.with_only_columns(region.selected_columns[1]))
+            continue
+        built = _open_query(project, scope, task, user_id)
+        if built is not None:
+            query, _ = built
+            targets.append(query.with_only_columns(query.selected_columns[0]))
+    if not targets:
+        return 0
+    every = union(*targets).subquery()
+    capped = select(every).limit(QUEUE_COUNT_LIMIT).subquery()
+    return int(await db.scalar(select(func.count()).select_from(capped)) or 0)
 
 
 router = APIRouter(prefix="/projects/{project_id}/annotations", tags=["annotations"])

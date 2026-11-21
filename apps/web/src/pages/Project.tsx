@@ -258,7 +258,7 @@ function Details({ project }: { project: Project }) {
 export function ProjectNeeds({ project }: { project: Project }) {
   const intl = useIntl();
   const projects = useMemo(() => [project], [project]);
-  const { needs } = useNeeds(projects);
+  const { needs } = useNeeds(projects, { queue: true });
   // An unfinished setup is the header's own action here.
   const shown = useMemo(
     () => sortNeeds(needs, intl.locale).filter((need) => need.kind !== "setup"),

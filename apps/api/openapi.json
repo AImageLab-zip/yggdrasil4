@@ -11148,6 +11148,18 @@
             "title": "Projectid",
             "type": "string"
           },
+          "queue": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Items the caller's queue still offers them over the required tasks (active projects).",
+            "title": "Queue"
+          },
           "readyReleases": {
             "anyOf": [
               {

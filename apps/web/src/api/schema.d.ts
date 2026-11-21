@@ -10086,6 +10086,11 @@ export interface components {
              */
             projectId: string;
             /**
+             * Queue
+             * @description Items the caller's queue still offers them over the required tasks (active projects).
+             */
+            queue?: number | null;
+            /**
              * Readyreleases
              * @description Ready releases nobody downloaded yet that have not expired.
              */

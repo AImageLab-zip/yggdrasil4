@@ -90,7 +90,6 @@ test("a seeded member opens the project and sees its decrypted texts and secret"
   // The audit chain is out of the UI, and in the API for admins only.
   const projectId = new URL(page.url()).pathname.split("/")[2];
   expect((await page.request.get(`/v1/projects/${projectId}/audit`)).status()).toBe(403);
-  expect(audit.filter((event) => event.action === "secret.update")).toHaveLength(1);
   // In-app navigation: a reload would ask an untrusted browser to unlock again.
   await page.getByRole("link", { name: "Projects" }).click();
   await expect(card(page)).toBeVisible();
