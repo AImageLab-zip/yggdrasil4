@@ -138,13 +138,46 @@ function olderThan(page: ChainEvent[]): number | undefined {
  * One page of the instance chain, newest first: `size` events before `before` (the newest
  * without it). The page after it starts before its last event.
  */
-export function instanceAuditQuery(size: number, before: number | undefined) {
+/** What the instance chain's page is narrowed to on the server; empty fields narrow nothing. */
+export interface AuditFilter {
+  readonly actions: readonly string[];
+  readonly actor: string | null;
+  readonly object: string | null;
+  /** ISO instants: events at or after `since`, before `until`. */
+  readonly since: string | null;
+  readonly until: string | null;
+}
+
+export const NO_AUDIT_FILTER: AuditFilter = {
+  actions: [],
+  actor: null,
+  object: null,
+  since: null,
+  until: null,
+};
+
+export function instanceAuditQuery(
+  size: number,
+  before: number | undefined,
+  filter: AuditFilter = NO_AUDIT_FILTER,
+) {
   return queryOptions({
-    queryKey: ["admin", "audit", "instance", { size, before }],
+    queryKey: ["admin", "audit", "instance", { size, before, filter }],
     queryFn: async () =>
       unwrap(
         await api.GET("/v1/admin/audit", {
-          params: { query: { order: "desc", limit: size, ...(before && { before }) } },
+          params: {
+            query: {
+              order: "desc",
+              limit: size,
+              ...(before && { before }),
+              ...(filter.actions.length > 0 && { action: [...filter.actions] }),
+              ...(filter.actor && { actor: filter.actor }),
+              ...(filter.object && { object: filter.object }),
+              ...(filter.since && { since: filter.since }),
+              ...(filter.until && { until: filter.until }),
+            },
+          },
         }),
       ),
     placeholderData: keepPreviousData,

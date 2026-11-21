@@ -2977,7 +2977,9 @@
           "maintenance.reschedule",
           "maintenance.cancel",
           "maintenance.end",
-          "maintenance.missed"
+          "maintenance.missed",
+          "feedback.close",
+          "feedback.reopen"
         ],
         "title": "AuditAction",
         "type": "string"
@@ -16839,7 +16841,7 @@
     },
     "/v1/admin/audit": {
       "get": {
-        "description": "The instance chain without encrypted reasons: superadmin actions, project creation and\ndeletion, project requests and user changes.",
+        "description": "The instance chain without encrypted reasons: superadmin actions, project creation and\ndeletion, project requests and user changes; optionally only some actions, one actor, one\nobject or a time range.",
         "operationId": "admin_list_instance_chain",
         "parameters": [
           {
@@ -16900,6 +16902,105 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "description": "Only these actions (repeat the parameter for several): the `AuditAction` values and a status change's `project.<status>`.",
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "maxLength": 64,
+                    "pattern": "^[a-z0-9-]+\\.[a-z0-9-]+$",
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only these actions (repeat the parameter for several): the `AuditAction` values and a status change's `project.<status>`.",
+              "title": "Action"
+            }
+          },
+          {
+            "description": "Only this actor's events.",
+            "in": "query",
+            "name": "actor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this actor's events.",
+              "title": "Actor"
+            }
+          },
+          {
+            "description": "Only events about this object.",
+            "in": "query",
+            "name": "object",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only events about this object.",
+              "title": "Object"
+            }
+          },
+          {
+            "description": "Only events at or after this time.",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only events at or after this time.",
+              "title": "Since"
+            }
+          },
+          {
+            "description": "Only events before this time.",
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only events before this time.",
+              "title": "Until"
             }
           }
         ],
@@ -17095,7 +17196,7 @@
     },
     "/v1/admin/feedback/{feedback_id}": {
       "patch": {
-        "description": "Close or reopen feedback, or keep the GitHub issue opened from it.",
+        "description": "Close or reopen feedback, or keep the GitHub issue opened from it. A close or a reopen\nis recorded in the instance chain.",
         "operationId": "admin_update_feedback",
         "parameters": [
           {
@@ -18905,7 +19006,7 @@
     },
     "/v1/admin/projects/{project_id}/audit": {
       "get": {
-        "description": "A project's audit chain without encrypted reasons; also for a deleted project.",
+        "description": "A project's audit chain without encrypted reasons; also for a deleted project. Filters as\nthe instance chain's.",
         "operationId": "admin_list_project_chain",
         "parameters": [
           {
@@ -18976,6 +19077,105 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "description": "Only these actions (repeat the parameter for several): the `AuditAction` values and a status change's `project.<status>`.",
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "maxLength": 64,
+                    "pattern": "^[a-z0-9-]+\\.[a-z0-9-]+$",
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only these actions (repeat the parameter for several): the `AuditAction` values and a status change's `project.<status>`.",
+              "title": "Action"
+            }
+          },
+          {
+            "description": "Only this actor's events.",
+            "in": "query",
+            "name": "actor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this actor's events.",
+              "title": "Actor"
+            }
+          },
+          {
+            "description": "Only events about this object.",
+            "in": "query",
+            "name": "object",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only events about this object.",
+              "title": "Object"
+            }
+          },
+          {
+            "description": "Only events at or after this time.",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only events at or after this time.",
+              "title": "Since"
+            }
+          },
+          {
+            "description": "Only events before this time.",
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only events before this time.",
+              "title": "Until"
             }
           }
         ],

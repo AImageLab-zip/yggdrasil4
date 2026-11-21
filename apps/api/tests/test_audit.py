@@ -79,6 +79,27 @@ async def test_chains_verify(
     assert instance[0]["objectId"] == str(setup.id)
     assert (await setup.admin.get("/v1/admin/audit")).status_code == 403
 
+    # Superadmins narrow a chain on the server: actions, actor, object, time.
+    url = f"/v1/admin/projects/{setup.id}/audit"
+    narrowed = (
+        await superadmin.get(url, params={"action": ["project.create", "project.genesis"]})
+    ).json()
+    assert [e["action"] for e in narrowed] == ["project.create", "project.genesis"]
+    by_actor = (await superadmin.get(url, params={"actor": str(setup.admin_id)})).json()
+    assert by_actor and all(e["actorId"] == str(setup.admin_id) for e in by_actor)
+    by_object = (await superadmin.get(url, params={"object": events[4]["objectId"]})).json()
+    assert [e["seq"] for e in by_object] == [5]
+    after = events[3]["occurredAt"]
+    later = (await superadmin.get(url, params={"since": after, "order": "desc"})).json()
+    assert [e["seq"] for e in later] == [6, 5, 4]
+    earlier = (await superadmin.get(url, params={"until": after})).json()
+    assert [e["seq"] for e in earlier] == [1, 2, 3]
+    newest = await superadmin.get(url, params={"since": after, "order": "desc", "before": 6})
+    assert [e["seq"] for e in newest.json()] == [5, 4]
+    assert (await superadmin.get(url, params={"action": "no.such"})).json() == []
+    assert (await superadmin.get(url, params={"action": "No such"})).status_code == 422
+    assert (await superadmin.get(url, params={"since": "2026-01-01T00:00:00"})).status_code == 422
+
 
 @pytest.mark.parametrize(
     "tamper",
