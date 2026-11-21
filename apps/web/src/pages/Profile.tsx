@@ -1,10 +1,11 @@
 /**
- * The account's profile, its language and theme, and the research-use terms it accepted (spec
+ * The account's profile, where its language and theme are, and the research-use terms it accepted (spec
  * §9). Profile changes go to the server a moment after typing stops, and when a field is left:
  * there is nothing to press.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ToggleButton, ToggleButtonGroup } from "@yggdrasil/ui";
+import { Button } from "@yggdrasil/ui";
+import { Settings2 } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { Card } from "../account/Card.tsx";
@@ -23,10 +24,6 @@ import { meQuery } from "../auth/session.ts";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
-import { LOCALE_NAMES, LOCALES, useLocale } from "../i18n/index.ts";
-import { useChooseLocale } from "../i18n/LocaleSwitch.tsx";
-import { themeNames } from "../shell/AccountMenu.tsx";
-import { chooseTheme, THEMES, useTheme } from "../theme.ts";
 
 /** How long typing pauses before a change goes to the server. */
 const PAUSE_MS = 800;
@@ -39,8 +36,11 @@ const messages = defineMessages({
   },
   sending: { id: "profilePage.sending", defaultMessage: "Sending…" },
   preferences: { id: "profilePage.preferences", defaultMessage: "Preferences" },
-  language: { id: "profilePage.language", defaultMessage: "Language" },
-  theme: { id: "profilePage.theme", defaultMessage: "Theme" },
+  preferencesText: {
+    id: "profilePage.preferencesText",
+    defaultMessage: "Language and theme are in the account menu.",
+  },
+  openMenu: { id: "profilePage.openMenu", defaultMessage: "Open the account menu" },
   upToDate: { id: "profilePage.upToDate", defaultMessage: "Up to date" },
 });
 
@@ -138,51 +138,27 @@ export function ProfilePage() {
   );
 }
 
-/** The interface language and the theme: the account menu's quick switches, at rest here. */
+/**
+ * The interface language and the theme live in one place, the account menu (audit X-33): the
+ * profile says so and opens it.
+ */
 function Preferences() {
-  const intl = useIntl();
-  const locale = useLocale();
-  const chooseLocale = useChooseLocale();
-  const theme = useTheme();
+  const open = () => {
+    const triggers = document.querySelectorAll<HTMLElement>('[data-guide="account-menu"]');
+    const shown = [...triggers].find((trigger) => trigger.getClientRects().length > 0);
+    shown?.click();
+    shown?.focus();
+  };
   return (
     <Card title={<FormattedMessage {...messages.preferences} />} guide="profile-preferences">
-      <div className="flex flex-wrap gap-x-8 gap-y-3">
-        <ToggleButtonGroup
-          label={intl.formatMessage(messages.language)}
-          selectionMode="single"
-          disallowEmptySelection
-          selectedKeys={[locale]}
-          onSelectionChange={(keys) => {
-            const [key] = [...keys];
-            const next = LOCALES.find((id) => id === key);
-            if (next) chooseLocale(next);
-          }}
-          data-guide="profile-language"
-        >
-          {LOCALES.map((id) => (
-            <ToggleButton key={id} id={id} lang={id}>
-              {LOCALE_NAMES[id]}
-            </ToggleButton>
-          ))}
-        </ToggleButtonGroup>
-        <ToggleButtonGroup
-          label={intl.formatMessage(messages.theme)}
-          selectionMode="single"
-          disallowEmptySelection
-          selectedKeys={[theme]}
-          onSelectionChange={(keys) => {
-            const [key] = [...keys];
-            const next = THEMES.find((id) => id === key);
-            if (next) chooseTheme(next);
-          }}
-          data-guide="profile-theme"
-        >
-          {THEMES.map((id) => (
-            <ToggleButton key={id} id={id}>
-              <FormattedMessage {...themeNames[id]} />
-            </ToggleButton>
-          ))}
-        </ToggleButtonGroup>
+      <p className="text-sm text-fg-muted">
+        <FormattedMessage {...messages.preferencesText} />
+      </p>
+      <div>
+        <Button onPress={open} data-guide="profile-open-menu">
+          <Settings2 aria-hidden />
+          <FormattedMessage {...messages.openMenu} />
+        </Button>
       </div>
     </Card>
   );

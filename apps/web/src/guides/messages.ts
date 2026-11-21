@@ -481,7 +481,7 @@ const pageTours = defineMessages({
   },
   "guide.profile.preferences": {
     id: "guide.profile.preferences",
-    defaultMessage: "The language and theme of the app. Your account menu switches them too.",
+    defaultMessage: "The language and theme of the app are in your account menu: this opens it.",
   },
   "guide.devices.signOutOthers": {
     id: "guide.devices.signOutOthers",
