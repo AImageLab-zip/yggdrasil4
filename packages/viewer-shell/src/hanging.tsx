@@ -5,10 +5,12 @@
  * library; each viewer follows them its own way.
  */
 import type { HangingProtocol, ModalityPlugin } from "@yggdrasil/plugin-api";
+import { cn } from "@yggdrasil/ui";
 import { Grid2x2, Square } from "lucide-react";
 import { createContext, type ReactNode, useContext, useMemo, useState } from "react";
 import { Button, ToggleButtonGroup } from "react-aria-components";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
+import { useShell } from "./context.ts";
 import { ToolbarGroup } from "./slots.tsx";
 import { ToolButton } from "./ToolButton.tsx";
 
@@ -230,6 +232,9 @@ export function HangingView({
   const [picked, setChosen] = useState<string>();
   const chosen = picked ?? kept;
   const [active, setActive] = useState<number>();
+  // A cell double-clicked fills the viewer area until double-clicked again (or another protocol).
+  const [enlarged, setEnlarged] = useState<number | null>(null);
+  const { annotationTool } = useShell();
   const opening = useMemo(
     () => openingProtocol(plugin, preferred, series, sequences),
     [plugin, preferred, series, sequences],
@@ -281,6 +286,7 @@ export function HangingView({
               if (typeof next === "string") {
                 setChosen(next);
                 setActive(undefined);
+                setEnlarged(null);
                 onChoose?.(next);
               }
             }}
@@ -311,16 +317,32 @@ export function HangingView({
           const item = assigned[index];
           const isActive = !shared || index === activeCell;
           const label = item?.label ?? cell.sequence;
+          const big = shared && enlarged === index;
           return (
             <section
-              // Each cell keeps its viewer while another becomes active.
+              // Each cell keeps its viewer while another becomes active or fills the area: the
+              // cells keep their places, and an enlarged one lies over them all.
               key={`${id}:${index}`}
               aria-label={label}
-              className="relative min-h-0 min-w-0 overflow-hidden bg-bark-950"
+              className={cn(
+                "min-h-0 min-w-0 overflow-hidden bg-bark-950",
+                big ? "absolute inset-0 z-20" : "relative",
+              )}
+              style={{
+                gridRow: Math.floor(index / protocol.columns) + 1,
+                gridColumn: (index % protocol.columns) + 1,
+              }}
               data-guide="hanging-cell"
               data-active={isActive}
+              data-enlarged={big || undefined}
               data-series={item?.id}
               onPointerDownCapture={() => setActive(index)}
+              // Double-click enlarges a cell, as reading software does; not while a tool of the
+              // tasks is armed, whose double-clicks are its own (closing a polygon).
+              onDoubleClick={() => {
+                if (!shared || !item || annotationTool) return;
+                setEnlarged(big ? null : index);
+              }}
             >
               <CellContext.Provider value={{ active: isActive, shared, link }}>
                 {item ? (
