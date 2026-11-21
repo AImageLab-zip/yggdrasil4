@@ -1132,6 +1132,20 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     },
     [item, routeNavigate],
   );
+  // The task page open (annotation mode) in the address: a reload or a link opens on it.
+  const onTaskPage = useCallback(
+    (kind: string) => {
+      const shown = item;
+      void routeNavigate({
+        search: (previous) =>
+          previous.item !== shown || previous.task === kind
+            ? previous
+            : { ...previous, task: kind },
+        replace: true,
+      });
+    },
+    [item, routeNavigate],
+  );
   const onLayout = (next: string) =>
     void routeNavigate({ search: (previous) => ({ ...previous, layout: next }), replace: true });
   // An `asset` that is not an image of the open series (a link kept from another series, or
@@ -1703,6 +1717,8 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                           manifest={manifest}
                           registry={registry}
                           item={open}
+                          taskPage={taskPage}
+                          onTaskPage={onTaskPage}
                           summary={<ItemSummary located={located} entries={entries} />}
                           session={session}
                           sync={sync}

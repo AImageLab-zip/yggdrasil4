@@ -708,6 +708,19 @@ test("Ada annotates from her queue: autosave, reload, a closed tab's draft, subm
   await expect(panel.locator('[data-guide="task-progress"]')).toContainText("0 / 4 done");
   await expectNoViolations(page);
 
+  // Alt+↓ and Alt+↑ turn the task pages; the page open is in the address, so a reload keeps it.
+  const switcher = panel.locator('[data-guide="task-switcher"]').getByRole("button");
+  await page.keyboard.press("Alt+ArrowDown");
+  await expect(switcher).not.toContainText("Questions");
+  await expect(page).toHaveURL(/task=(?!questions)/);
+  const turned = await switcher.textContent();
+  await page.reload();
+  await unlockAgain(page, ADA);
+  await expect(switcher).toHaveText(turned ?? "", { timeout: 20_000 });
+  await page.keyboard.press("Alt+ArrowUp");
+  await expect(switcher).toContainText("Questions");
+  await expect(page).toHaveURL(/task=questions/);
+
   // Number keys pick the options of the active task from anywhere but a text field.
   // Out of any field: the panel's progress bar takes no focus.
   await page.locator('[data-guide="task-progress"]').click();

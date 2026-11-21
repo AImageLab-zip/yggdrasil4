@@ -969,6 +969,43 @@ async def test_next_item_skips_incomplete_uploads(lab: Lab) -> None:
     assert series in await queued()
 
 
+async def test_next_item_offers_optional_work_once_required_is_done(lab: Lab) -> None:
+    tree = await lab.tree()
+    http = lab.annotator.http
+
+    async def next_item(after: str | None = None, optional: bool = True) -> Any:
+        params: dict[str, str] = {"optional": "true"} if optional else {}
+        if after:
+            params["after"] = after
+        response = await http.get(f"{lab.url}/annotations/next", params=params)
+        assert response.status_code == 200, response.text
+        return response.json()["item"]
+
+    # Required work comes first, and says nothing of being optional.
+    first = await next_item()
+    assert (first["target"]["id"], first["tasks"]) == (tree.patient, ["grade"])
+    assert "optional" not in first
+    await lab.annotate(http, "grade", "patient", tree.patient)
+    await lab.annotate(http, "visit", "study", tree.studies[0])
+    await lab.annotate(http, "finding", "series", tree.series[0])
+    assert await next_item(optional=False) is None
+
+    # Then the series' optional tasks (not the MRI-only one, not the region-level one).
+    item = await next_item()
+    assert (item["target"]["id"], item["tasks"], item["optional"]) == (
+        tree.series[0],
+        ["lesion", "mask"],
+        True,
+    )
+    assert await next_item(item["after"]) is None
+    await lab.annotate(http, "lesion", "series", tree.series[0])
+    assert (await next_item())["tasks"] == ["mask"]
+
+    # A required item appearing later still comes first.
+    later = await lab.tree()
+    assert (await next_item(item["after"]))["target"]["id"] == later.patient
+
+
 async def test_work_status(lab: Lab) -> None:
     tree = await lab.tree()
     other_site = await lab.tree(site=1)

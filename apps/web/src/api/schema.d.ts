@@ -7809,7 +7809,7 @@ export interface components {
             news: string | null;
             /**
              * Tours
-             * @description First-run tour keys already offered (taken or declined).
+             * @description First-run tour keys already offered (taken or declined); `taken.<key>` for those taken.
              */
             tours: string[];
         };
@@ -9300,6 +9300,12 @@ export interface components {
             /** Assetid */
             assetId: string | null;
             /**
+             * Optional
+             * @description Present (true) when nothing required is left and `tasks` are optional work.
+             * @default false
+             */
+            optional: boolean;
+            /**
              * Patientid
              * Format: uuid
              */
@@ -9320,7 +9326,8 @@ export interface components {
              * Tasks
              * @description The required tasks that lack the caller's annotation of this target, in manifest order;
              *     a region-level task when a shape or mask of the caller's on it lacks its answer; with
-             *     `reading` 2, the tasks that read it a second time.
+             *     `reading` 2, the tasks that read it a second time; with `optional`, the optional tasks open on
+             *     it.
              */
             tasks: string[];
         };
@@ -18593,6 +18600,8 @@ export interface operations {
             query?: {
                 /** @description `after` of the current item, to skip it. */
                 after?: string | null;
+                /** @description Once nothing required is left, offer optional work too. */
+                optional?: boolean;
             };
             header?: never;
             path: {

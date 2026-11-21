@@ -6748,7 +6748,7 @@
             "title": "News"
           },
           "tours": {
-            "description": "First-run tour keys already offered (taken or declined).",
+            "description": "First-run tour keys already offered (taken or declined); `taken.<key>` for those taken.",
             "items": {
               "type": "string"
             },
@@ -9561,6 +9561,12 @@
             ],
             "title": "Assetid"
           },
+          "optional": {
+            "default": false,
+            "description": "Present (true) when nothing required is left and `tasks` are optional work.",
+            "title": "Optional",
+            "type": "boolean"
+          },
           "patientId": {
             "format": "uuid",
             "title": "Patientid",
@@ -9604,7 +9610,7 @@
             "$ref": "#/components/schemas/Target"
           },
           "tasks": {
-            "description": "The required tasks that lack the caller's annotation of this target, in manifest order;\na region-level task when a shape or mask of the caller's on it lacks its answer; with\n`reading` 2, the tasks that read it a second time.",
+            "description": "The required tasks that lack the caller's annotation of this target, in manifest order;\na region-level task when a shape or mask of the caller's on it lacks its answer; with\n`reading` 2, the tasks that read it a second time; with `optional`, the optional tasks open on\nit.",
             "items": {
               "type": "string"
             },
@@ -25326,6 +25332,18 @@
               ],
               "description": "`after` of the current item, to skip it.",
               "title": "After"
+            }
+          },
+          {
+            "description": "Once nothing required is left, offer optional work too.",
+            "in": "query",
+            "name": "optional",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Once nothing required is left, offer optional work too.",
+              "title": "Optional",
+              "type": "boolean"
             }
           }
         ],

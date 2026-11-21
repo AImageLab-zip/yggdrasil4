@@ -34,7 +34,7 @@ class GuideState(ApiModel):
     """The guides the signed-in account has seen."""
 
     tours: list[str]
-    """First-run tour keys already offered (taken or declined), and `taken.<key>` for those taken."""
+    """First-run tour keys already offered (taken or declined); `taken.<key>` for those taken."""
     news: str | None
     """The last "what's new" entry seen; null before the account's first visit."""
 
