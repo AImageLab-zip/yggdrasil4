@@ -53,8 +53,7 @@ const pageTours = defineMessages({
   },
   "guide.project.badges": {
     id: "guide.project.badges",
-    defaultMessage:
-      "Status, your role and your site. E2E encrypted: only members' browsers read the data. Server encrypted: the server can too, for public data.",
+    defaultMessage: "Status, your role and your site.",
   },
   "guide.project.needs": {
     id: "guide.project.needs",
@@ -140,7 +139,7 @@ const pageTours = defineMessages({
   "guide.members.admins": {
     id: "guide.members.admins",
     defaultMessage:
-      "Keep at least two admins in an end-to-end encrypted project: if every admin loses access, the data cannot be recovered.",
+      "Keep at least two admins: if every admin loses access, the data cannot be recovered.",
   },
   "guide.processors.views": {
     id: "guide.processors.views",

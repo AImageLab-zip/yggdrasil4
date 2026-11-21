@@ -515,8 +515,8 @@ export function PeopleBoard({
   );
 }
 
-/** What each role may do, and how the project protects its data: the side panel at rest. */
-export function RolesLegend({ project }: { project: Project }) {
+/** What each role may do: the side panel at rest. */
+export function RolesLegend() {
   return (
     <div className="flex flex-col gap-4" data-guide="members-roles">
       <section className="flex flex-col gap-2">
@@ -535,16 +535,6 @@ export function RolesLegend({ project }: { project: Project }) {
             </div>
           ))}
         </dl>
-      </section>
-      <section className="flex flex-col gap-2">
-        <h2 className="text-sm font-semibold">
-          <FormattedMessage {...messages.protectionTitle} />
-        </h2>
-        <p className="text-sm text-fg-muted" data-guide="members-protection">
-          <FormattedMessage
-            {...(project.open ? messages.protectionOpen : messages.protectionE2e)}
-          />
-        </p>
       </section>
     </div>
   );

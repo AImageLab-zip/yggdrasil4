@@ -56,15 +56,6 @@ export const messages = defineMessages({
   },
   compareCode: { id: "members.needsYou.compare", defaultMessage: "Compare numbers" },
   rolesTitle: { id: "members.roles.title", defaultMessage: "Roles" },
-  protectionTitle: { id: "members.protection.title", defaultMessage: "Data protection" },
-  protectionE2e: {
-    id: "members.protection.e2e",
-    defaultMessage: "End-to-end encrypted. Someone removed can't open anything added later.",
-  },
-  protectionOpen: {
-    id: "members.protection.open",
-    defaultMessage: "Open: the server lets annotators and viewers in.",
-  },
   emails: { id: "members.emails", defaultMessage: "Emails" },
   emailsHelp: {
     id: "members.emailsHelp",
