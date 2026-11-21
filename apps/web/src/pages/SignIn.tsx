@@ -38,6 +38,10 @@ const messages = defineMessages({
     defaultMessage: "Sample projects with real images. Your practice work is not saved.",
   },
   ended: { id: "signIn.ended", defaultMessage: "Signed out. Sign in to continue." },
+  endedByOperator: {
+    id: "signIn.endedByOperator",
+    defaultMessage: "An operator signed you out. Sign in to continue.",
+  },
   endedKept: { id: "signIn.endedKept", defaultMessage: "Your work is kept on this device." },
   invited: {
     id: "signIn.invited",
@@ -228,7 +232,7 @@ export function SignInPage() {
         </h1>
         {ended && (
           <p role="status" className="text-sm text-fg-muted" data-guide="sign-in-ended">
-            <FormattedMessage {...messages.ended} />
+            <FormattedMessage {...(ended.byOperator ? messages.endedByOperator : messages.ended)} />
             {ended.keptWork && (
               <>
                 {" "}

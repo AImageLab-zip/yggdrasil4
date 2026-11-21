@@ -6,13 +6,17 @@ export type Schemas = components["schemas"];
 export type Problem = Schemas["Problem"];
 export type Me = Schemas["Me"];
 
-/** Fired when the session has ended under the app (revoked, expired, or reused refresh token). */
+/**
+ * Fired when the session has ended under the app (revoked, expired, or reused refresh token): an
+ * `ended` event, or `ended-by-operator` when an operator ended it.
+ */
 export const sessionEvents = new EventTarget();
 
 export const api = createClient<paths>({
   baseUrl: globalThis.location?.origin,
   fetch: createAuthFetch({
-    onSessionEnded: () => sessionEvents.dispatchEvent(new Event("ended")),
+    onSessionEnded: (byOperator) =>
+      sessionEvents.dispatchEvent(new Event(byOperator ? "ended-by-operator" : "ended")),
   }),
 });
 

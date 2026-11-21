@@ -327,7 +327,7 @@ async def change_user_status(
     if user.status is not to:
         user.status = to
         if to is UserStatus.SUSPENDED:
-            await revoke_user_sessions(db, user.id)
+            await revoke_user_sessions(db, user.id, by_operator=True)
         await audit.append(
             db,
             audit.AuditAction.USER_SUSPEND
@@ -408,7 +408,7 @@ async def revoke_user_sign_ins(
     person signs in again, with a passkey or an email code. Audited in the instance chain."""
     _not_own(auth.user.id, user_id)
     user = await _locked(db, user_id)
-    await revoke_user_sessions(db, user.id)
+    await revoke_user_sessions(db, user.id, by_operator=True)
     await audit.append(
         db,
         audit.AuditAction.USER_SESSIONS_REVOKE,
@@ -433,7 +433,7 @@ async def remove_passkeys(
         query = query.where(Passkey.id == passkey_id)
     removed = sorted(await db.scalars(query))
     for found in removed:
-        await revoke_passkey_sessions(db, user.id, found)
+        await revoke_passkey_sessions(db, user.id, found, by_operator=True)
         await db.execute(delete(Passkey).where(Passkey.id == found))
         await audit.append(
             db,

@@ -348,6 +348,8 @@ async def refresh(request: Request, db: Session, settings: AppSettings) -> Respo
         if stale is not None and stale.revoked_at is None and stale.expires_at > timestamp:
             return await _reused(db, stale, timestamp)
         return _session_ended("session-expired", "Sign in again.")
+    if session.revoked_at is not None and session.revoked_by_operator:
+        return _session_ended("session-ended-by-operator", "An operator ended this session.")
     if (
         session.revoked_at is not None
         or session.expires_at <= timestamp
@@ -402,26 +404,30 @@ async def logout(request: Request, db: Session) -> Response:
     return response
 
 
-async def revoke_user_sessions(db: AsyncSession, user_id: uuid.UUID) -> None:
-    """End every open session of an account (a suspension, an identity reset). The caller
-    commits."""
-    await _revoke(db, SessionRow.user_id == user_id)
+async def revoke_user_sessions(
+    db: AsyncSession, user_id: uuid.UUID, *, by_operator: bool = False
+) -> None:
+    """End every open session of an account (a suspension, an identity reset); `by_operator`
+    when a superadmin or `ygg-admin` does it. The caller commits."""
+    await _revoke(db, SessionRow.user_id == user_id, by_operator)
 
 
 async def revoke_passkey_sessions(
-    db: AsyncSession, user_id: uuid.UUID, passkey_id: uuid.UUID
+    db: AsyncSession, user_id: uuid.UUID, passkey_id: uuid.UUID, *, by_operator: bool = False
 ) -> None:
     """End the sessions of an account that a passkey opened (it is being deleted). The caller
     commits."""
-    await _revoke(db, and_(SessionRow.user_id == user_id, SessionRow.passkey_id == passkey_id))
+    await _revoke(
+        db, and_(SessionRow.user_id == user_id, SessionRow.passkey_id == passkey_id), by_operator
+    )
 
 
-async def _revoke(db: AsyncSession, condition: object) -> None:
+async def _revoke(db: AsyncSession, condition: object, by_operator: bool = False) -> None:
     ids = list(
         await db.scalars(
             update(SessionRow)
             .where(condition, SessionRow.revoked_at.is_(None))  # type: ignore[arg-type]
-            .values(revoked_at=now())
+            .values(revoked_at=now(), revoked_by_operator=by_operator)
             .returning(SessionRow.id)
         )
     )

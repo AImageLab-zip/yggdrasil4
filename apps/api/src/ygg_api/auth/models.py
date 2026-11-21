@@ -323,6 +323,9 @@ class Session(IdMixin, Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     last_seen_at: Mapped[datetime] = _ts()
     revoked_at: Mapped[datetime | None] = _ts(nullable=True)
+    revoked_by_operator: Mapped[bool] = mapped_column(server_default=false(), default=False)
+    """An operator ended it (a superadmin or `ygg-admin`): the next refresh says so, and the
+    sign-in page tells the person why."""
 
 
 class ActivityHour(Base):

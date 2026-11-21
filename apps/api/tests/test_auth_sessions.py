@@ -189,9 +189,9 @@ async def test_logout_ends_the_session(sign_in: SignIn, make_client: ClientFacto
     assert ACCESS not in http.cookies
     assert REFRESH not in http.cookies
     assert (await http.get("/v1/me")).status_code == 401
-    assert (
-        await with_cookies(make_client, "/v1/auth/refresh", {REFRESH: refresh})
-    ).status_code == 401
+    refused = await with_cookies(make_client, "/v1/auth/refresh", {REFRESH: refresh})
+    # Signed out by its person, not by an operator.
+    assert (refused.status_code, refused.json()["type"]) == (401, "urn:ygg:problem:session-expired")
     assert (await http.post("/v1/auth/logout")).status_code == 204  # idempotent
 
 

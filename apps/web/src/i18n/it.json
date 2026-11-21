@@ -3093,6 +3093,7 @@
   "signIn.codeSent": "Se {email} ha un account, arriverà un codice (valido 10 min).",
   "signIn.emailLabel": "Email",
   "signIn.ended": "Sessione terminata. Accedi per continuare.",
+  "signIn.endedByOperator": "Un gestore ti ha disconnesso. Accedi per continuare.",
   "signIn.endedKept": "Il tuo lavoro è conservato su questo dispositivo.",
   "signIn.invited": "Invitato? Usa l’indirizzo dell’invito.",
   "signIn.or": "oppure",

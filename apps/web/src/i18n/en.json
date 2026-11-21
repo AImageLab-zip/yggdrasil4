@@ -3093,6 +3093,7 @@
   "signIn.codeSent": "If {email} has an account, a code is on its way (valid 10 min).",
   "signIn.emailLabel": "Email",
   "signIn.ended": "Signed out. Sign in to continue.",
+  "signIn.endedByOperator": "An operator signed you out. Sign in to continue.",
   "signIn.endedKept": "Your work is kept on this device.",
   "signIn.invited": "Invited? Use the invited address.",
   "signIn.or": "or",

@@ -112,15 +112,15 @@ export async function signOut(queryClient: QueryClient): Promise<void> {
 }
 
 /** Set when the session ended under a signed-in page; the sign-in page says so once. */
-let endedNotice: { keptWork: boolean } | undefined;
+let endedNotice: { keptWork: boolean; byOperator: boolean } | undefined;
 
 /** The session ended (revoked elsewhere, expired): `keptWork` when drafts went to the device. */
-export function noteSessionEnded(keptWork: boolean): void {
-  endedNotice = { keptWork };
+export function noteSessionEnded(keptWork: boolean, byOperator = false): void {
+  endedNotice = { keptWork, byOperator };
 }
 
 /** What the sign-in page tells about an ended session, and forgets it. */
-export function takeSessionEnded(): { keptWork: boolean } | undefined {
+export function takeSessionEnded(): { keptWork: boolean; byOperator: boolean } | undefined {
   const notice = endedNotice;
   endedNotice = undefined;
   return notice;

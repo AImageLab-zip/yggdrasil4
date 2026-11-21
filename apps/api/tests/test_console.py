@@ -173,6 +173,10 @@ async def test_ending_sessions_keeps_the_account_active(
     assert not any(session["active"] for session in revoked.json()["sessions"])
     assert (await laptop.get("/v1/me")).status_code == 401
     assert (await phone.get("/v1/me")).status_code == 401
+    # The next refresh says who ended the session, once: it clears the cookies.
+    refused = await laptop.post("/v1/auth/refresh")
+    assert (refused.status_code, problem_type(refused)) == (401, "session-ended-by-operator")
+    assert (await laptop.post("/v1/auth/refresh")).status_code == 401
     again, _ = await sign_in(email)
     assert (await again.get("/v1/me")).status_code == 200
 
