@@ -4,8 +4,29 @@
  */
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Button, DateField, Dialog, Modal, NumberField, TextField } from "@yggdrasil/ui";
-import { Archive, Ban, CalendarClock, Gauge, Lock, Play, Trash2, Unlock } from "lucide-react";
+import {
+  Button,
+  DateField,
+  Dialog,
+  Menu,
+  MenuItem,
+  MenuSection,
+  MenuTrigger,
+  Modal,
+  NumberField,
+  TextField,
+} from "@yggdrasil/ui";
+import {
+  Archive,
+  Ban,
+  CalendarClock,
+  ChevronDown,
+  Gauge,
+  Lock,
+  Play,
+  Trash2,
+  Unlock,
+} from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { Form } from "react-aria-components";
 import {
@@ -67,6 +88,8 @@ const messages = defineMessages({
   deleted: { id: "admin.actions.deleted", defaultMessage: "Project deleted." },
   statusChanged: { id: "admin.actions.statusChanged", defaultMessage: "Status changed." },
   reason: { id: "admin.actions.reason", defaultMessage: "Reason (optional)" },
+  status: { id: "admin.actions.status", defaultMessage: "Status" },
+  notices: { id: "admin.actions.notices", defaultMessage: "Notices" },
 });
 
 const confirmLabel = defineMessage<{ slug: string }>({
@@ -489,6 +512,7 @@ function EndNoticeDialog({ project, close }: { project: AdminProject; close: () 
 
 /** The action buttons of a project's console page, and the dialog of the one pressed. */
 export function ProjectActions({ project }: { project: AdminProject }) {
+  const intl = useIntl();
   const [open, setOpen] = useState<Open | null>(null);
   const close = () => setOpen(null);
   return (
@@ -497,23 +521,46 @@ export function ProjectActions({ project }: { project: AdminProject }) {
         <Gauge aria-hidden />
         <FormattedMessage {...messages.quotas} />
       </Button>
-      {statusActions(project).map((action) => {
-        const { icon: Icon, button } = statusCopy[action];
-        return (
-          <Button
-            key={action}
-            onPress={() => setOpen({ kind: "status", action })}
-            data-guide={`console-status-${action}`}
-          >
-            <Icon aria-hidden />
-            <FormattedMessage {...button} />
-          </Button>
-        );
-      })}
-      <Button onPress={() => setOpen({ kind: "end" })} data-guide="console-end-notice">
-        <CalendarClock aria-hidden />
-        <FormattedMessage {...endMessages.button} />
-      </Button>
+      {/* The status changes and the end notice, in one menu: rare, and each confirms. */}
+      <MenuTrigger>
+        <Button data-guide="console-status-menu">
+          <FormattedMessage {...messages.status} />
+          <ChevronDown aria-hidden />
+        </Button>
+        <Menu
+          placement="bottom start"
+          onAction={(key) =>
+            setOpen(
+              key === "end" ? { kind: "end" } : { kind: "status", action: key as StatusAction },
+            )
+          }
+        >
+          {statusActions(project).map((action) => {
+            const { icon: Icon, button } = statusCopy[action];
+            return (
+              <MenuItem
+                key={action}
+                id={action}
+                textValue={intl.formatMessage(button)}
+                data-guide={`console-status-${action}`}
+              >
+                <Icon aria-hidden />
+                <FormattedMessage {...button} />
+              </MenuItem>
+            );
+          })}
+          <MenuSection title={intl.formatMessage(messages.notices)}>
+            <MenuItem
+              id="end"
+              textValue={intl.formatMessage(endMessages.button)}
+              data-guide="console-end-notice"
+            >
+              <CalendarClock aria-hidden />
+              <FormattedMessage {...endMessages.button} />
+            </MenuItem>
+          </MenuSection>
+        </Menu>
+      </MenuTrigger>
       {/* Delete, the rarest and only irreversible action, stands apart from the routine ones. */}
       <span aria-hidden className="mx-1 w-px self-stretch bg-line" />
       <Button onPress={() => setOpen({ kind: "delete" })} data-guide="console-delete">

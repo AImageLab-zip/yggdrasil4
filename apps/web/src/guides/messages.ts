@@ -316,7 +316,7 @@ const pageTours = defineMessages({
   "guide.console.project.end": {
     id: "guide.console.project.end",
     defaultMessage:
-      "Before a project ends, tell its admins the day, so that they can export what they need. The email goes from here; deleting the project is a separate step.",
+      "Status suspends, archives or makes a project read-only. Before a project ends, announce the day from it, so that its admins can export what they need; deleting the project is a separate step.",
   },
   "guide.console.feedback.table": {
     id: "guide.console.feedback.table",

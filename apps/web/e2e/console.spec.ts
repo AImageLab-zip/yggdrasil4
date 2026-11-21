@@ -66,14 +66,17 @@ test("a superadmin sets a project read-only and its members can no longer upload
   await signInAsSuperadmin(page);
   await openProject(page, project.title);
   await expect(page.locator('[data-guide="console-counts"]')).toContainText("Patients1");
-  await page.getByRole("button", { name: "Set read-only" }).click();
+  await page.getByRole("button", { name: "Status" }).click();
+  await page.getByRole("menuitem", { name: "Set read-only" }).click();
   const dialog = page.getByRole("dialog", { name: "Make read-only?" });
   await dialog.getByRole("button", { name: "Set read-only" }).click();
   await expect(dialog).toBeHidden();
   await expect(
     page.locator('[data-guide="console-project"] [data-guide="project-status"]'),
   ).toHaveText("Read-only");
-  await expect(page.getByRole("button", { name: "Make active" })).toBeVisible();
+  await page.getByRole("button", { name: "Status" }).click();
+  await expect(page.getByRole("menuitem", { name: "Make active" })).toBeVisible();
+  await page.keyboard.press("Escape");
 
   // The server refuses data writes, and the member's app no longer offers uploads.
   await expect(project.createSeries(site, "E2E-RO-2", "ct", "ygg.volume@1")).rejects.toThrow(
@@ -229,7 +232,8 @@ test("a project's end and a terms change are announced to admins by email", asyn
   const project = await FreshProject.create("end-notice");
   await signInAsSuperadmin(page);
   await openProject(page, project.title);
-  await page.getByRole("button", { name: "Announce the end" }).click();
+  await page.getByRole("button", { name: "Status" }).click();
+  await page.getByRole("menuitem", { name: "Announce the end" }).click();
   const dialog = page.getByRole("dialog", { name: "Announce end" });
   const ends = new Date(Date.now() + 60 * 86_400_000).toISOString().slice(0, 10);
   await fillDate(dialog.getByRole("group", { name: "The project ends on" }), ends);
