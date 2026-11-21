@@ -2650,6 +2650,8 @@
   "projectSetup.partOf": "Parte {number} di {count} · {name}",
   "projectSetup.publishLink": "Pubblica la versione {version}",
   "projectSetup.saveFailed": "La bozza non è stata salvata",
+  "projectSetup.section": "Sezione",
+  "projectSetup.sectionProblems": "{name} ({problems, plural, one {# problema} other {# problemi}})",
   "projectSetup.sections": "Sezioni delle impostazioni",
   "projectSetup.settings": "Impostazioni",
   "projectSetup.showManifest": "Mostra il manifest",

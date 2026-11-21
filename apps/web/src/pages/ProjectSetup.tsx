@@ -12,7 +12,17 @@
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { Badge, Button, buttonClasses, cn, PageHeader, ToggleButton, Tooltip } from "@yggdrasil/ui";
+import {
+  Badge,
+  Button,
+  buttonClasses,
+  cn,
+  PageHeader,
+  Select,
+  SelectItem,
+  ToggleButton,
+  Tooltip,
+} from "@yggdrasil/ui";
 import { ArrowLeft, ArrowRight, Check, FileCode2, Pencil, Send, Undo2, X } from "lucide-react";
 import { useEffect, useMemo, useReducer, useState } from "react";
 import {
@@ -85,6 +95,7 @@ const messages = defineMessages({
   },
   steps: { id: "projectSetup.steps", defaultMessage: "Settings steps" },
   sections: { id: "projectSetup.sections", defaultMessage: "Settings sections" },
+  section: { id: "projectSetup.section", defaultMessage: "Section" },
   done: { id: "projectSetup.done", defaultMessage: "Done" },
   back: { id: "projectSetup.back", defaultMessage: "Back" },
   continue: { id: "projectSetup.continue", defaultMessage: "Continue" },
@@ -140,6 +151,11 @@ const draftMessage = defineMessage<{ version: number; changes: number }>({
   id: "projectSetup.draft",
   defaultMessage:
     "Version {version} draft · {changes, plural, =0 {no changes yet} one {# change} other {# changes}}",
+});
+
+const sectionProblems = defineMessage<{ name: string; problems: number }>({
+  id: "projectSetup.sectionProblems",
+  defaultMessage: "{name} ({problems, plural, one {# problem} other {# problems}})",
 });
 
 const publishLinkMessage = defineMessage<{ version: number }>({
@@ -297,13 +313,36 @@ function GroupNav({ wizard, current }: { wizard: WizardState; current: StepId })
 /** Settings' sections: one per part of the manifest and of the project. */
 function SectionNav({ wizard, current }: { wizard: WizardState; current: StepId }) {
   const intl = useIntl();
+  const navigate = route.useNavigate();
   const problemsOf = useStepProblems(wizard);
   return (
     <nav
       aria-label={intl.formatMessage(messages.sections)}
       className="shrink-0 overflow-y-auto border-line bg-surface p-3 max-md:border-b md:w-56 md:border-e"
     >
-      <ol className="flex flex-col gap-0.5" data-guide="wizard-steps">
+      {/* Below md one select, not a list that pushes the section off the screen. */}
+      <Select
+        label={intl.formatMessage(messages.section)}
+        value={current}
+        onChange={(key) => {
+          if (typeof key === "string" && STEPS.includes(key as StepId)) {
+            void navigate({ search: { step: key as StepId } });
+          }
+        }}
+        className="md:hidden"
+        data-guide="wizard-section-select"
+      >
+        {STEPS.map((step) => {
+          const name = intl.formatMessage(stepLabel(step, wizard.readOnly));
+          const problems = problemsOf(step);
+          return (
+            <SelectItem key={step} id={step} textValue={name}>
+              {problems > 0 ? intl.formatMessage(sectionProblems, { name, problems }) : name}
+            </SelectItem>
+          );
+        })}
+      </Select>
+      <ol className="flex flex-col gap-0.5 max-md:hidden" data-guide="wizard-steps">
         {STEPS.map((step) => (
           <li key={step}>
             <StepLink wizard={wizard} step={step} current={current} problems={problemsOf(step)} />

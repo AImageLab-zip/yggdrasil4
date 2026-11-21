@@ -2650,6 +2650,8 @@
   "projectSetup.partOf": "Part {number} of {count} · {name}",
   "projectSetup.publishLink": "Publish version {version}",
   "projectSetup.saveFailed": "The draft was not saved",
+  "projectSetup.section": "Section",
+  "projectSetup.sectionProblems": "{name} ({problems, plural, one {# problem} other {# problems}})",
   "projectSetup.sections": "Settings sections",
   "projectSetup.settings": "Settings",
   "projectSetup.showManifest": "Show the manifest",
