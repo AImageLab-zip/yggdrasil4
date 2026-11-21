@@ -319,6 +319,7 @@ async def maintenance_command(
                     starts_at=starts_at,
                     duration_minutes=args.duration,
                     reason=args.reason,
+                    note=args.note,
                     actor_id=None,
                     replace=args.replace,
                 )
@@ -396,7 +397,15 @@ def _add_maintenance(commands: argparse._SubParsersAction[argparse.ArgumentParse
         help=f"Expected length, 1 to 240 minutes (default {maintenance.DEFAULT_DURATION_MINUTES}).",
     )
     schedule.add_argument(
-        "--reason", default="", help="For operators (never shown to users), up to 500 chars."
+        "--reason",
+        default="",
+        help=f"For operators (never shown to users), up to {maintenance.MAX_REASON} chars.",
+    )
+    schedule.add_argument(
+        "--note",
+        default="",
+        help=f"Shown to every user in the banner, up to {maintenance.MAX_NOTE} chars "
+        "(as in the Console).",
     )
     schedule.add_argument(
         "--replace",
