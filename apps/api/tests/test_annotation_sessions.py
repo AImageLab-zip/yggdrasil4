@@ -5,6 +5,7 @@ import uuid
 from datetime import timedelta
 from typing import Any
 
+from conftest import SignIn
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from test_annotations import Lab, lab, payload  # noqa: F401
@@ -237,7 +238,7 @@ async def _end(setup: Lab, http: Any, session: str) -> None:
     assert ended.status_code == 200, ended.text
 
 
-async def test_an_items_history(lab: Lab) -> None:  # noqa: F811
+async def test_an_items_history(lab: Lab, sign_in: SignIn) -> None:  # noqa: F811
     tree, elsewhere = await lab.tree(), await lab.tree()
     series = tree.series[0]
     http, other = lab.annotator.http, lab.other.http
@@ -284,6 +285,12 @@ async def test_an_items_history(lab: Lab) -> None:  # noqa: F811
     # Admins see every member's sessions.
     everyone = (await lab.admin.get(_sessions(lab), params=item)).json()
     assert {entry["id"] for entry in everyone} == {first, second, theirs}
+    # Every other member sees their own only (audit SEC-15), a viewer none.
+    viewer = await lab.data.ring.join(sign_in, role="viewer")
+    assert (await viewer.http.get(_sessions(lab), params=item)).json() == []
+    assert {entry["id"] for entry in (await other.get(_sessions(lab), params=item)).json()} == {
+        theirs
+    }
 
 
 async def test_deleting_a_session(

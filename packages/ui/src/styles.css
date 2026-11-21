@@ -8,6 +8,12 @@
 /* Driver.js draws the in-page guides (GuideHighlight); its look is ours, below. */
 @import "driver.js/dist/driver.css";
 
+/*
+ * `frame:` the app's fixed frame, where a page fills the window and its panels scroll on their
+ * own: wide (lg) and at least 700 px high. Below it the page grows and the window scrolls.
+ */
+@custom-variant frame (@media (width >= 64rem) and (height >= 700px));
+
 /* Tailwind does not scan workspace packages on its own. */
 @source ".";
 

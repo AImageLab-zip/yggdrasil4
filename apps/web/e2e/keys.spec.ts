@@ -199,8 +199,16 @@ test("a passkey unlocks an untrusted browser, from sign-in or from the unlock sc
   await signInWithOtp(page, email);
   await setUpKeys(page);
   await accountMenu(page, email, "Security");
+  // Passkeys are added in one place, the Passkeys page.
   await page.locator('[data-guide="security-add-passkey"]').click();
-  await expect(page.getByText("The passkey now opens your data")).toBeVisible();
+  await page.locator('[data-guide="passkey-add"]').click();
+  await expect(page.getByText("Passkey added. It signs in and opens your data.")).toBeVisible();
+  // And renamed there.
+  await page.locator('[data-guide="passkey-rename"]').click();
+  await page.locator('[data-guide="passkey-rename-name"] input').fill("Work laptop");
+  await page.locator('[data-guide="passkey-rename-confirm"]').click();
+  await expect(page.locator('[data-guide="passkey"]')).toContainText("Work laptop");
+  await accountMenu(page, email, "Security");
   // This browser stops being a trusted device: only the passkey unlocks here.
   await page.locator('[data-guide="security-remove-device"]').click();
   await page.locator('[data-guide="key-slot-remove-confirm"]').click();

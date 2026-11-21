@@ -53,6 +53,11 @@ const messages = defineMessages({
   protocol: { id: "project.protocol", defaultMessage: "Protocol" },
   notes: { id: "project.notes", defaultMessage: "Notes" },
   showAll: { id: "project.showAll", defaultMessage: "Show all" },
+  visitorNote: {
+    id: "project.visitorNote",
+    defaultMessage:
+      "A demo: view its images and try its tasks. Nothing you annotate is kept; ask to join to work in it.",
+  },
   showLess: { id: "project.showLess", defaultMessage: "Show less" },
   secrets: { id: "project.secrets", defaultMessage: "Project secrets" },
   secretsText: {
@@ -107,7 +112,7 @@ function ClampedText({ bytes }: { bytes: Uint8Array }) {
       {(overflows || open) && (
         <Button
           variant="ghost"
-          className="h-auto self-start px-0 text-xs text-fg-muted hover:text-fg"
+          className="h-auto min-h-6 self-start px-0 text-xs text-fg-muted hover:text-fg"
           onPress={() => setOpen(!open)}
           aria-expanded={open}
         >
@@ -258,7 +263,7 @@ function Details({ project }: { project: Project }) {
 export function ProjectNeeds({ project }: { project: Project }) {
   const intl = useIntl();
   const projects = useMemo(() => [project], [project]);
-  const { needs } = useNeeds(projects);
+  const { needs } = useNeeds(projects, { queue: true });
   // An unfinished setup is the header's own action here.
   const shown = useMemo(
     () => sortNeeds(needs, intl.locale).filter((need) => need.kind !== "setup"),
@@ -305,6 +310,9 @@ function VisitorProject({ project }: { project: Project }) {
         <JoinRequestButton project={project} />
         {hasData(project) && <WorkspaceLink projectId={project.id} />}
       </Header>
+      <p className="text-sm text-fg-muted" data-guide="visitor-note">
+        <FormattedMessage {...messages.visitorNote} />
+      </p>
       <ProjectTexts project={project} notes={false} />
     </div>
   );
@@ -344,7 +352,7 @@ export function ProjectPage() {
   const progress = hasData(data) && !!data.membership?.permissions.includes("data.read");
   const readers = progress && !!data.membership?.permissions.includes("usage.read");
   return (
-    <div className="mx-auto flex h-full w-full max-w-[120rem] flex-col gap-4">
+    <div className="mx-auto flex w-full frame:h-full max-w-[120rem] flex-col gap-4">
       <Header project={data}>
         <ProjectAction project={data} />
       </Header>
@@ -374,6 +382,7 @@ export function ProjectPage() {
             progress ? (readers ? "lg:row-span-2" : undefined) : "lg:col-span-3",
           )}
           guide="project-about"
+          scrolls
         >
           {data.protocol || data.notes ? (
             <ProjectTexts project={data} />

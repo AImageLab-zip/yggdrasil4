@@ -420,7 +420,7 @@ export function ProjectsPage() {
       .catch(() => undefined);
   }, [listed]);
   return (
-    <div className="mx-auto flex h-full w-full max-w-[120rem] flex-col gap-4">
+    <div className="mx-auto flex w-full frame:h-full max-w-[120rem] flex-col gap-4">
       <PageHeader title={<FormattedMessage {...messages.title} />} />
       {/* The list comes first in the DOM, as on screen from `lg` (keyboard order); narrower, Needs
           you is shown above it. One column that never grows wider than the screen. */}

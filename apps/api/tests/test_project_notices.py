@@ -34,6 +34,14 @@ async def test_a_suspension_and_an_archive_tell_the_admins_why(
     assert email["Subject"].endswith("is archived")
     assert "Reason: Ethics approval expired." in email["Text"]
 
+    # Members are shown the date and the reason with the project (audit CON-12).
+    [listed] = [
+        p for p in (await data.admin.get("/v1/projects")).json() if p["id"] == str(project_id)
+    ]
+    assert listed["statusChange"]["note"] == "Ethics approval expired."
+    shown = (await data.admin.get(data.url)).json()["statusChange"]
+    assert shown == listed["statusChange"]
+
     # Read-only tells nobody; the reason is still kept.
     assert (await superadmin.post(url, json={"status": "read-only"})).status_code == 200
     await run_mail_jobs(sessionmaker, notices.TASK)
@@ -47,6 +55,12 @@ async def test_a_suspension_and_an_archive_tell_the_admins_why(
     members_view = (await data.admin.get(f"{data.url}/audit", params={"limit": 1000})).json()
     assert any(e["note"] == "Ethics approval expired." for e in members_view)
     # Notes are hashed (encoding version 2); both chains still verify.
+    suspended = await superadmin.post(url, json={"status": "suspended", "reason": "Quota."})
+    assert suspended.status_code == 200, suspended.text
+    [listed] = [
+        p for p in (await data.admin.get("/v1/projects")).json() if p["id"] == str(project_id)
+    ]
+    assert (listed["status"], listed["statusChange"]["note"]) == ("suspended", "Quota.")
     async with sessionmaker() as db:
         assert (await audit.verify_chain(db, project_id)).valid
         assert (await audit.verify_chain(db, None)).valid

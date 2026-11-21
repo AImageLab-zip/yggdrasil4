@@ -7,6 +7,7 @@ import { buttonClasses, cn } from "@yggdrasil/ui";
 import {
   Download,
   FilePen,
+  ListTodo,
   type LucideIcon,
   Scale,
   Settings2,
@@ -56,6 +57,12 @@ const needDrafts = defineMessage<{ count: number }>({
   defaultMessage: "{count, plural, one {# draft to finish} other {# drafts to finish}}",
 });
 
+const needQueue = defineMessage<{ count: number }>({
+  id: "projects.need.queue",
+  defaultMessage:
+    "{count, plural, one {# item left in your queue} other {# items left in your queue}}",
+});
+
 const expiresOn = defineMessage<{ title: string; date: Date }>({
   id: "projects.need.expires",
   defaultMessage: "{title} · expires {date, date, medium}",
@@ -72,6 +79,7 @@ const NEED_ICONS: Record<NeedKind, LucideIcon> = {
   consensus: Scale,
   release: Download,
   drafts: FilePen,
+  queue: ListTodo,
   setup: Settings2,
 };
 
@@ -129,6 +137,17 @@ function NeedAction({ need }: { need: Need }) {
           <FormattedMessage {...messages.actionContinue} />
         </Link>
       );
+    case "queue":
+      return (
+        <Link
+          to="/projects/$projectId/workspace"
+          params={{ projectId }}
+          search={{ mode: "annotate" }}
+          className={linkClasses}
+        >
+          <FormattedMessage {...messages.actionContinue} />
+        </Link>
+      );
     case "setup":
       return (
         <Link
@@ -160,6 +179,7 @@ export function NeedItem({ need, inProject = false }: { need: Need; inProject?: 
     consensus: () => intl.formatMessage(needConsensus, values),
     release: () => intl.formatMessage(needRelease, values),
     drafts: () => intl.formatMessage(needDrafts, values),
+    queue: () => intl.formatMessage(needQueue, values),
     setup: () => intl.formatMessage(messages.needSetup),
   }[need.kind]();
   const date = need.kind === "release" && need.expires ? new Date(need.expires) : null;

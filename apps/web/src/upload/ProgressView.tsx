@@ -1,6 +1,7 @@
 /** The upload's progress: each patient, and each of its series with its state and progress. */
 import { ProgressBar } from "@yggdrasil/ui";
 import { TransferError } from "@yggdrasil/upload/retry";
+import { useRef } from "react";
 import { defineMessage, defineMessages, type IntlShape, useIntl } from "react-intl";
 import { ApiError } from "../api/client.ts";
 import { errorMessage } from "../errors.ts";
@@ -29,6 +30,29 @@ const storageMessage = defineMessage<{ status: number }>({
   id: "upload.error.storage",
   defaultMessage: "Storage refused (HTTP {status}).",
 });
+const remainingMessage = defineMessage<{ minutes: number; rate: number }>({
+  id: "upload.remaining",
+  defaultMessage:
+    "{minutes, plural, =0 {Under a minute left} one {About # minute left} other {About # minutes left}} · {rate, number} files/min",
+});
+
+/** How long the files left take at the pace of this page's run so far (5 s and 1 file on). */
+export function remaining(
+  start: { at: number; done: number },
+  now: number,
+  done: number,
+  total: number,
+): { minutes: number; rate: number } | null {
+  const elapsed = now - start.at;
+  const sent = done - start.done;
+  if (elapsed < 5_000 || sent <= 0 || done >= total) return null;
+  const perMs = sent / elapsed;
+  return {
+    minutes: Math.floor((total - done) / perMs / 60_000),
+    rate: Math.round(perMs * 60_000),
+  };
+}
+
 const assetsMessage = defineMessage<{ complete: number; assets: number }>({
   id: "upload.assets",
   defaultMessage: "{complete} of {assets, plural, one {# file} other {# files}}",
@@ -53,9 +77,17 @@ export interface ProgressViewProps {
    * after a reload), so a stopped upload shows how far it got.
    */
   readonly completed?: (seriesKey: string) => number;
+  /** The upload is running: the time left and the pace show. */
+  readonly running?: boolean;
 }
 
-export function ProgressView({ patients, series, patientStates, completed }: ProgressViewProps) {
+export function ProgressView({
+  patients,
+  series,
+  patientStates,
+  completed,
+  running = false,
+}: ProgressViewProps) {
   const intl = useIntl();
   const all = patients.flatMap((patient) => patient.studies.flatMap(included));
   const completeOf = (key: string) => series.get(key)?.complete ?? completed?.(key) ?? 0;
@@ -64,6 +96,12 @@ export function ProgressView({ patients, series, patientStates, completed }: Pro
     0,
   );
   const done = all.reduce((sum, { key }) => sum + completeOf(key), 0);
+  // The pace counts from when this page saw the run start (a resumed upload's earlier files
+  // went at another time).
+  const start = useRef<{ at: number; done: number } | null>(null);
+  if (!running) start.current = null;
+  else start.current ??= { at: Date.now(), done };
+  const left = start.current && remaining(start.current, Date.now(), done, total);
   return (
     <div className="flex flex-col gap-4">
       {total > 0 && (
@@ -75,6 +113,11 @@ export function ProgressView({ patients, series, patientStates, completed }: Pro
           showValue
           data-guide="upload-progress-overall"
         />
+      )}
+      {left && (
+        <p className="text-xs text-fg-muted tabular-nums" data-guide="upload-remaining">
+          {intl.formatMessage(remainingMessage, left)}
+        </p>
       )}
       <ol className="flex flex-col gap-4" data-guide="upload-progress">
         {patients.map((patient) => {

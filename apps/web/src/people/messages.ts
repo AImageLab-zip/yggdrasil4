@@ -19,6 +19,10 @@ export const messages = defineMessages({
   joinPerson: { id: "members.join.person", defaultMessage: "Person" },
   joinAsked: { id: "members.join.asked", defaultMessage: "Asked" },
   joinNone: { id: "members.join.none", defaultMessage: "No requests to join." },
+  joinNoneNext: {
+    id: "members.join.noneNext",
+    defaultMessage: "Demo visitors who ask to join appear here, to invite or dismiss.",
+  },
   joinNoProfile: { id: "members.join.noProfile", defaultMessage: "No profile yet" },
   joinDismiss: { id: "members.join.dismiss", defaultMessage: "Dismiss" },
   tableLabel: { id: "members.tableLabel", defaultMessage: "People in the project" },

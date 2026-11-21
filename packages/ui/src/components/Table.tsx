@@ -14,6 +14,7 @@ import {
   type TableProps as RACTableProps,
 } from "react-aria-components";
 import { type GuideProps, withClassName } from "../cn.ts";
+import { EmptyState } from "./EmptyState.tsx";
 
 export interface TableProps extends RACTableProps, GuideProps {}
 
@@ -59,7 +60,7 @@ export function Column({ className, children, ...props }: ColumnProps) {
               ? ArrowDown
               : ArrowUpDown;
         return (
-          <span className="inline-flex items-center gap-1">
+          <span className="inline-flex min-h-6 items-center gap-1">
             {content}
             <Icon
               aria-hidden
@@ -74,10 +75,29 @@ export function Column({ className, children, ...props }: ColumnProps) {
 
 export interface TableBodyProps<T> extends RACTableBodyProps<T>, GuideProps {}
 
-export function TableBody<T extends object>({ className, ...props }: TableBodyProps<T>) {
+/**
+ * The rows. An empty body shows `renderEmptyState`; text it returns becomes the shared compact
+ * {@link EmptyState}, so every table says it is empty the same way (pass an `EmptyState` with a
+ * description or an action to name the next step).
+ */
+export function TableBody<T extends object>({
+  className,
+  renderEmptyState,
+  ...props
+}: TableBodyProps<T>) {
   return (
     <RACTableBody
       {...props}
+      {...(renderEmptyState && {
+        renderEmptyState: (state) => {
+          const content = renderEmptyState(state);
+          return typeof content === "string" ? (
+            <EmptyState size="compact" title={content} className="items-center p-4" />
+          ) : (
+            content
+          );
+        },
+      })}
       className={withClassName(className, "data-empty:text-center data-empty:text-fg-muted")}
     />
   );

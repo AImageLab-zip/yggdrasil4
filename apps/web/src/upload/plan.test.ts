@@ -418,6 +418,27 @@ describe("generated pseudonyms", () => {
     ).toEqual(["MODENA-0002", "MODENA-0001", "MODENA-0003"]);
   });
 
+  it("never show a generated pseudonym without its counter after a mapping import (SETUP-37)", () => {
+    const index = new ProjectIndex();
+    const generated = withGeneratedPseudonyms(scan(), index, new Map(), undefined, "Bologna");
+    // A two-row file, one of whose real IDs is not in this upload.
+    const mapping = new Map([
+      ["MRN-1", "DERM-A"],
+      ["MRN-9", "DERM-B"],
+    ]);
+    const imported = withGeneratedPseudonyms(
+      applyMapping(generated, mapping),
+      index,
+      mapping,
+      undefined,
+      "Bologna",
+    );
+    expect(pseudonyms(imported)).toEqual(["DERM-A", "BOLOGNA-0001", "BOLOGNA-0002"]);
+    for (const patient of imported.filter((each) => each.pseudonymSource === "generated")) {
+      expect(patient.pseudonym).toMatch(/^BOLOGNA-\d{4}$/);
+    }
+  });
+
   it("are fixed when the upload starts, and a code another upload took is noticed", () => {
     const filled = withGeneratedPseudonyms(
       scan(),

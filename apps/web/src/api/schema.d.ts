@@ -1650,7 +1650,11 @@ export interface paths {
         delete: operations["me_delete_passkey"];
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Rename Passkey
+         * @description Rename one of the account's passkeys (its label only: nothing about keys changes).
+         */
+        patch: operations["me_rename_passkey"];
         trace?: never;
     };
     "/v1/me/profile": {
@@ -2539,8 +2543,8 @@ export interface paths {
          * List Sessions
          * @description An item's history: the sessions whose revisions touched the annotations on it, or that
          *     deleted one (of the patient, and of the study and series named; without one, none of that
-         *     level), newest first, with what each changed. Members who annotate see their own sessions;
-         *     admins and viewers everyone's. Only the annotations the caller may see count (site,
+         *     level), newest first, with what each changed. Admins see everyone's sessions, every other
+         *     member their own only. Only the annotations the caller may see count (site,
          *     independence).
          */
         get: operations["annotations_list_sessions"];
@@ -2822,7 +2826,8 @@ export interface paths {
         };
         /**
          * List Revisions
-         * @description Every revision, oldest first.
+         * @description Every revision, oldest first. Of another reader's annotation, only admins get the
+         *     earlier revisions written as drafts (the current one is what the annotation shows).
          */
         get: operations["annotations_list_revisions"];
         put?: never;
@@ -3032,9 +3037,8 @@ export interface paths {
         };
         /**
          * List Project Events
-         * @description The project's audit chain, oldest first (or newest first with `order=desc`). A member
-         *     limited to one site sees that site's events and the project-wide ones only (other sites'
-         *     objects and review reasons stay out).
+         * @description The project's audit chain, oldest first (or newest first with `order=desc`): who did what
+         *     and when, for the project's admins only.
          */
         get: operations["projects_list_project_events"];
         put?: never;
@@ -9676,6 +9680,14 @@ export interface components {
              */
             name?: string | null;
         };
+        /** PasskeyRename */
+        PasskeyRename: {
+            /**
+             * Name
+             * @description The passkey's new label in the account's list.
+             */
+            name: string;
+        };
         /** PatientIn */
         PatientIn: {
             /** Completion */
@@ -9819,7 +9831,7 @@ export interface components {
          * Permission
          * @enum {string}
          */
-        Permission: "project.read" | "usage.read" | "data.read" | "manifest.edit" | "members.manage" | "data.upload" | "annotations.write" | "annotations.consensus" | "processors.manage" | "jobs.run" | "data.export";
+        Permission: "project.read" | "audit.read" | "usage.read" | "data.read" | "manifest.edit" | "members.manage" | "data.upload" | "annotations.write" | "annotations.consensus" | "processors.manage" | "jobs.run" | "data.export";
         /**
          * PluginFileIn
          * @description A file of a package beside its module, by its name in the manifest's `files`.
@@ -10086,6 +10098,11 @@ export interface components {
              */
             projectId: string;
             /**
+             * Queue
+             * @description Items the caller's queue still offers them over the required tasks (active projects).
+             */
+            queue?: number | null;
+            /**
              * Readyreleases
              * @description Ready releases nobody downloaded yet that have not expired.
              */
@@ -10153,6 +10170,11 @@ export interface components {
             /** Slug */
             slug: string;
             status: components["schemas"]["ProjectStatus"];
+            /**
+             * @description For a member of a suspended, read-only or archived project: when the operator set that
+             *     status, and their note, if any (from the latest status event of the project's chain).
+             */
+            statusChange?: components["schemas"]["StatusChange-Output"] | null;
             /** Summary */
             summary: string;
             /** Title */
@@ -12010,7 +12032,7 @@ export interface components {
             x25519: string;
         };
         /** StatusChange */
-        StatusChange: {
+        "StatusChange-Input": {
             /**
              * Reason
              * @description Why, optional: kept in both audit chains (plaintext) and quoted in the admins' email
@@ -12023,6 +12045,16 @@ export interface components {
              *     was never active, the status it had (`restoreStatus`: `shell` or `keyed`).
              */
             status: components["schemas"]["ProjectStatus"];
+        };
+        /** StatusChange */
+        "StatusChange-Output": {
+            /** Note */
+            note: string | null;
+            /**
+             * Since
+             * Format: date-time
+             */
+            since: string;
         };
         /** StatusCounts */
         StatusCounts: {
@@ -14404,7 +14436,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["StatusChange"];
+                "application/json": components["schemas"]["StatusChange-Input"];
             };
         };
         responses: {
@@ -16414,6 +16446,50 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    me_rename_passkey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                passkey_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyRename"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyCredential"];
+                };
             };
             /** @description Client error */
             "4XX": {

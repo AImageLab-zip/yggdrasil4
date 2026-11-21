@@ -428,7 +428,12 @@ export async function closeOneWayToast(page: Page): Promise<void> {
 
 /** Opens the account menu and picks `item`. */
 export async function accountMenu(page: Page, email: string, item: string): Promise<void> {
-  await page.getByRole("button", { name: email }).click();
+  // The rail's button carries the email; the workspace's compact one is "Account".
+  await page
+    .getByRole("button", { name: email })
+    .or(page.getByRole("button", { name: "Account", exact: true }))
+    .first()
+    .click();
   await page.getByRole("menuitem", { name: item }).click();
 }
 

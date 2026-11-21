@@ -6,7 +6,7 @@ import { Outlet } from "@tanstack/react-router";
  */
 export function AdminLayout() {
   return (
-    <div className="mx-auto flex h-full w-full max-w-[120rem] flex-col" data-guide="console">
+    <div className="mx-auto flex w-full frame:h-full max-w-[120rem] flex-col" data-guide="console">
       <Outlet />
     </div>
   );

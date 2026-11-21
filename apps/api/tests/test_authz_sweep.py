@@ -190,6 +190,7 @@ GATES: dict[str, GateSpec] = {
     "me_register_passkey": Gate.SIGNED_IN,
     "me_start_passkey_confirmation": Gate.USER,
     "me_delete_passkey": Gate.PASSKEY_SESSION,
+    "me_rename_passkey": Gate.USER,
     "me_list_my_invitations": Gate.USER,
     "me_invitation_log": Gate.INVITEE,
     "me_get_keys": Gate.USER,
@@ -256,7 +257,8 @@ GATES: dict[str, GateSpec] = {
     "projects_update_project": P.MANIFEST_EDIT,
     "projects_list_log": P.PROJECT_READ,
     "projects_post_genesis": P.MEMBERS_MANAGE,
-    "projects_list_project_events": P.PROJECT_READ,
+    # Who did what and when, for admins only (owner decision on audit SEC-15).
+    "projects_list_project_events": P.AUDIT_READ,
     "projects_declare": P.MANIFEST_EDIT,
     "projects_list_manifests": P.PROJECT_READ,
     "projects_get_manifest": P.PROJECT_READ,

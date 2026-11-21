@@ -389,6 +389,30 @@ async def delete_passkey(passkey_id: uuid.UUID, auth: CurrentAuth, db: Session) 
     return Response(status_code=204)
 
 
+PasskeyName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
+
+
+class PasskeyRename(ApiModel):
+    name: PasskeyName
+    """The passkey's new label in the account's list."""
+
+
+@me_router.patch("/{passkey_id}")
+async def rename_passkey(
+    passkey_id: uuid.UUID, body: PasskeyRename, auth: CurrentAuth, db: Session
+) -> PasskeyCredential:
+    """Rename one of the account's passkeys (its label only: nothing about keys changes)."""
+    row = await db.scalar(
+        select(Passkey).where(Passkey.id == passkey_id, Passkey.user_id == auth.user.id)
+    )
+    if row is None:
+        raise ProblemError(404, "not-found", "No such passkey.")
+    row.name = body.name
+    await db.commit()
+    await db.refresh(row)
+    return PasskeyCredential.of(row, removable=await _may_remove(db, auth, row.id))
+
+
 # --- Sign-in ------------------------------------------------------------------------------------
 
 

@@ -34,6 +34,7 @@ import {
   SlidersHorizontal,
   UserMinus,
   UserRoundCog,
+  UserRoundPlus,
 } from "lucide-react";
 import { useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
@@ -626,7 +627,14 @@ export function JoinRequests({ projectId }: { projectId: string }) {
           <TableBody
             items={rows.map((row) => ({ ...row, id: row.userId }))}
             renderEmptyState={() => (
-              <p className="p-4 text-sm">{intl.formatMessage(messages.joinNone)}</p>
+              <EmptyState
+                size="compact"
+                icon={UserRoundPlus}
+                title={intl.formatMessage(messages.joinNone)}
+                description={intl.formatMessage(messages.joinNoneNext)}
+                className="items-center p-4"
+                data-guide="join-requests-empty"
+              />
             )}
           >
             {(row) => (

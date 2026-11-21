@@ -20,7 +20,6 @@ const messages = defineMessages({
   thisDevice: { id: "devices.thisDevice", defaultMessage: "This device" },
   methodOtp: { id: "devices.methodOtp", defaultMessage: "Email code" },
   methodPasskey: { id: "devices.methodPasskey", defaultMessage: "Passkey" },
-  unknownNetwork: { id: "devices.unknownNetwork", defaultMessage: "unknown" },
   revoke: { id: "devices.revoke", defaultMessage: "Revoke" },
   revoked: { id: "devices.revoked", defaultMessage: "Device signed out" },
   loading: { id: "devices.loading", defaultMessage: "Loading devices…" },
@@ -28,7 +27,6 @@ const messages = defineMessages({
   method: { id: "devices.method", defaultMessage: "Signed in with" },
   signedIn: { id: "devices.signedIn", defaultMessage: "Signed in" },
   lastActive: { id: "devices.lastActive", defaultMessage: "Last active" },
-  network: { id: "devices.network", defaultMessage: "Network" },
   actions: { id: "devices.actions", defaultMessage: "Actions" },
   signOutOthers: { id: "devices.signOutOthers", defaultMessage: "Sign out everywhere else" },
   signedOutOthers: {
@@ -46,8 +44,9 @@ const deviceMessage = defineMessage<{ browser: string; system: string }>({
 type DeviceSession = Schemas["DeviceSession"];
 
 /**
- * The browsers signed in to the account (spec §9): which one, how it signed in, when, from which
- * network; revoking one signs it out at its next request, and every other one at once.
+ * The browsers signed in to the account (spec §9): which one, how it signed in and when (the
+ * network prefix stays the operator's, in the console); revoking one signs it out at its next
+ * request, and every other one at once.
  */
 export function DevicesPage() {
   usePageGuide(TOURS.devices);
@@ -131,7 +130,6 @@ export function DevicesPage() {
               <Column className="max-sm:hidden">{intl.formatMessage(messages.method)}</Column>
               <Column className="max-lg:hidden">{intl.formatMessage(messages.signedIn)}</Column>
               <Column className="max-sm:hidden">{intl.formatMessage(messages.lastActive)}</Column>
-              <Column className="max-xl:hidden">{intl.formatMessage(messages.network)}</Column>
               <Column>
                 <span className="sr-only">{intl.formatMessage(messages.actions)}</span>
               </Column>
@@ -172,9 +170,6 @@ export function DevicesPage() {
                   <Cell className="whitespace-nowrap max-lg:hidden">{when(session.createdAt)}</Cell>
                   <Cell className="whitespace-nowrap max-sm:hidden">
                     {when(session.lastSeenAt)}
-                  </Cell>
-                  <Cell className="font-mono text-xs max-xl:hidden">
-                    {session.ipPrefix ?? intl.formatMessage(messages.unknownNetwork)}
                   </Cell>
                   <Cell className="pe-3 text-end">
                     {/* This browser signs out from the account's header. */}

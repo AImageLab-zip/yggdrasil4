@@ -78,6 +78,24 @@ export default defineConfig({
       "tesseract.js-core/tesseract-core-simd-lstm.js",
     ],
   },
+  build: {
+    rolldownOptions: {
+      output: {
+        // Icons and the router's hooks are many tiny modules: one chunk each instead of a file
+        // per icon or hook, which the first page would fetch one by one (audit X-49).
+        codeSplitting: {
+          groups: [
+            { name: "icons", test: /[\\/]lucide-react[\\/]/, priority: 2 },
+            {
+              name: "router",
+              test: /[\\/]@tanstack[\\/](react-router|router-core|history|react-store|store)[\\/]/,
+              priority: 2,
+            },
+          ],
+        },
+      },
+    },
+  },
   worker: { format: "es" },
   server: {
     host: "127.0.0.1",

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useSearch } from "@tanstack/react-router";
-import { Badge, Button, Dialog, DialogTrigger, Modal } from "@yggdrasil/ui";
+import { Link, useSearch } from "@tanstack/react-router";
+import { Badge, Button, buttonClasses, Dialog, DialogTrigger, Modal } from "@yggdrasil/ui";
 import { KeyRound, MonitorSmartphone, Plus } from "lucide-react";
 import type { ReactNode } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
@@ -19,7 +19,6 @@ import {
   trustThisDevice,
   withoutSlots,
 } from "../crypto/keys.ts";
-import { addPasskey as registerPasskey } from "../crypto/passkeys.ts";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
@@ -51,15 +50,6 @@ const messages = defineMessages({
   removed: { id: "security.removed", defaultMessage: "Removed" },
   cancel: { id: "security.cancel", defaultMessage: "Cancel" },
   addPasskey: { id: "security.addPasskey", defaultMessage: "Add a passkey" },
-  passkeyAdded: {
-    id: "security.passkeyAdded",
-    defaultMessage: "The passkey now opens your data",
-  },
-  passkeyUnsupported: {
-    id: "security.passkeyUnsupported",
-    defaultMessage:
-      "Passkey added. It can sign in but cannot open data (its authenticator lacks the feature).",
-  },
   trustDevice: { id: "security.trustDevice", defaultMessage: "Remember this browser" },
   trusted: { id: "security.trusted", defaultMessage: "This browser is remembered" },
   removeDevice: { id: "security.removeDevice", defaultMessage: "Forget this browser" },
@@ -104,21 +94,6 @@ export function SecurityPage() {
   };
   const fail = (error: unknown) => toasts.add({ title: errorMessage(intl, error), tone: "error" });
 
-  const addPasskey = useMutation({
-    mutationFn: async () => {
-      const { added } = await registerPasskey(queryClient, userId);
-      void queryClient.invalidateQueries({ queryKey: passkeysQuery.queryKey });
-      return added === "unlocks";
-    },
-    onSuccess: (canUnlock) =>
-      canUnlock
-        ? done(messages.passkeyAdded)()
-        : toasts.add(
-            { title: intl.formatMessage(messages.passkeyUnsupported), tone: "warn" },
-            { timeout: 10_000 },
-          ),
-    onError: fail,
-  });
   const trustDevice = useMutation({
     mutationFn: () => trustThisDevice(queryClient, userId),
     onSuccess: done(messages.trusted),
@@ -166,15 +141,14 @@ export function SecurityPage() {
         title={<FormattedMessage {...messages.slotsTitle} />}
         action={
           <div className="flex flex-wrap gap-2">
-            <Button
-              onPress={() => addPasskey.mutate()}
-              isPending={addPasskey.isPending}
-              className="h-7 px-2 text-xs"
+            <Link
+              to="/account/passkeys"
+              className={`${buttonClasses("secondary")} h-7 px-2 text-xs hover:bg-subtle focus-visible:focus-ring`}
               data-guide="security-add-passkey"
             >
               <Plus aria-hidden />
               <FormattedMessage {...messages.addPasskey} />
-            </Button>
+            </Link>
             {hasDevice ? (
               bundle.slots.length > 1 && (
                 <ConfirmRemove

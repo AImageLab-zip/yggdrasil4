@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { I18nProvider } from "react-aria-components";
 import { IntlProvider } from "react-intl";
 import { sessionEvents } from "./api/client.ts";
-import { meQuery, noteSessionEnded } from "./auth/session.ts";
+import { followSessionHint, meQuery, noteSessionEnded } from "./auth/session.ts";
 import { followLocks, keepsWorkBeforeLock, lockKeys } from "./crypto/keys.ts";
 import { FORMAT_LOCALES, messagesOf, useLocale } from "./i18n/index.ts";
 import { LocaleSync } from "./i18n/LocaleSwitch.tsx";
@@ -43,9 +43,11 @@ export function App() {
     sessionEvents.addEventListener("ended", ended);
     // Another tab locked the keys or signed out: wipe them here too.
     const unfollow = followLocks(queryClient);
+    const unhint = followSessionHint(queryClient);
     return () => {
       sessionEvents.removeEventListener("ended", ended);
       unfollow();
+      unhint();
     };
   }, [queryClient, router]);
 

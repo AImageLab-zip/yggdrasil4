@@ -10349,6 +10349,23 @@
         "title": "PasskeyRegistration",
         "type": "object"
       },
+      "PasskeyRename": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The passkey's new label in the account's list.",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "PasskeyRename",
+        "type": "object"
+      },
       "PatientIn": {
         "additionalProperties": false,
         "properties": {
@@ -10638,6 +10655,7 @@
       "Permission": {
         "enum": [
           "project.read",
+          "audit.read",
           "usage.read",
           "data.read",
           "manifest.edit",
@@ -11147,6 +11165,18 @@
             "title": "Projectid",
             "type": "string"
           },
+          "queue": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Items the caller's queue still offers them over the required tasks (active projects).",
+            "title": "Queue"
+          },
           "readyReleases": {
             "anyOf": [
               {
@@ -11292,6 +11322,17 @@
           },
           "status": {
             "$ref": "#/components/schemas/ProjectStatus"
+          },
+          "statusChange": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StatusChange-Output"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a member of a suspended, read-only or archived project: when the operator set that\nstatus, and their note, if any (from the latest status event of the project's chain)."
           },
           "summary": {
             "title": "Summary",
@@ -15080,7 +15121,7 @@
         "title": "StartOver",
         "type": "object"
       },
-      "StatusChange": {
+      "StatusChange-Input": {
         "additionalProperties": false,
         "properties": {
           "reason": {
@@ -15103,6 +15144,33 @@
         },
         "required": [
           "status"
+        ],
+        "title": "StatusChange",
+        "type": "object"
+      },
+      "StatusChange-Output": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          }
+        },
+        "required": [
+          "since",
+          "note"
         ],
         "title": "StatusChange",
         "type": "object"
@@ -19101,7 +19169,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/StatusChange"
+                "$ref": "#/components/schemas/StatusChange-Input"
               }
             }
           },
@@ -21747,6 +21815,68 @@
           }
         },
         "summary": "Delete Passkey",
+        "tags": [
+          "me"
+        ]
+      },
+      "patch": {
+        "description": "Rename one of the account's passkeys (its label only: nothing about keys changes).",
+        "operationId": "me_rename_passkey",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "passkey_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Passkey Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyRename"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyCredential"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Rename Passkey",
         "tags": [
           "me"
         ]
@@ -24645,7 +24775,7 @@
     },
     "/v1/projects/{project_id}/annotation-sessions": {
       "get": {
-        "description": "An item's history: the sessions whose revisions touched the annotations on it, or that\ndeleted one (of the patient, and of the study and series named; without one, none of that\nlevel), newest first, with what each changed. Members who annotate see their own sessions;\nadmins and viewers everyone's. Only the annotations the caller may see count (site,\nindependence).",
+        "description": "An item's history: the sessions whose revisions touched the annotations on it, or that\ndeleted one (of the patient, and of the study and series named; without one, none of that\nlevel), newest first, with what each changed. Admins see everyone's sessions, every other\nmember their own only. Only the annotations the caller may see count (site,\nindependence).",
         "operationId": "annotations_list_sessions",
         "parameters": [
           {
@@ -25849,7 +25979,7 @@
     },
     "/v1/projects/{project_id}/annotations/{annotation_id}/revisions": {
       "get": {
-        "description": "Every revision, oldest first.",
+        "description": "Every revision, oldest first. Of another reader's annotation, only admins get the\nearlier revisions written as drafts (the current one is what the annotation shows).",
         "operationId": "annotations_list_revisions",
         "parameters": [
           {
@@ -26723,7 +26853,7 @@
     },
     "/v1/projects/{project_id}/audit": {
       "get": {
-        "description": "The project's audit chain, oldest first (or newest first with `order=desc`). A member\nlimited to one site sees that site's events and the project-wide ones only (other sites'\nobjects and review reasons stay out).",
+        "description": "The project's audit chain, oldest first (or newest first with `order=desc`): who did what\nand when, for the project's admins only.",
         "operationId": "projects_list_project_events",
         "parameters": [
           {

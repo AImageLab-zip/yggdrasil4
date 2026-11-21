@@ -36,7 +36,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query, Response
 from pydantic import Field
-from sqlalchemy import select, tuple_
+from sqlalchemy import or_, select, tuple_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -927,11 +927,16 @@ async def list_revisions(
     db: Session,
     tombstones: Tombstones = False,
 ) -> list[RevisionOut]:
-    """Every revision, oldest first."""
+    """Every revision, oldest first. Of another reader's annotation, only admins get the
+    earlier revisions written as drafts (the current one is what the annotation shows)."""
     row = await _visible(db, access, auth, annotation_id, tombstones=tombstones)
-    revisions = await db.scalars(
-        select(AnnotationRevision)
-        .where(AnnotationRevision.annotation_id == row.id)
-        .order_by(AnnotationRevision.revision)
-    )
+    query = select(AnnotationRevision).where(AnnotationRevision.annotation_id == row.id)
+    if not independence.sees_everything(access) and row.author_user_id != auth.user.id:
+        query = query.where(
+            or_(
+                AnnotationRevision.status != RevisionStatus.DRAFT,
+                AnnotationRevision.revision == row.revision,
+            )
+        )
+    revisions = await db.scalars(query.order_by(AnnotationRevision.revision))
     return [_revision_out(row, revision) for revision in revisions]

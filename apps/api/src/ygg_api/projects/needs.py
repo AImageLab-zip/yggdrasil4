@@ -5,8 +5,9 @@ Every figure is read from plaintext columns (spec §4) and each is given only wh
 role allows it, as the project's own routes would: people waiting for the project key
 (`members.manage` and `usage.read`), failed jobs since a time (`processors.manage`), ready
 releases nobody downloaded (`data.export`), items waiting for a consensus
-(`annotations.consensus`, active projects) and the caller's drafts (`annotations.write`), within
-the caller's site scope. Nothing is decrypted.
+(`annotations.consensus`, active projects), the caller's drafts (`annotations.write`) and the
+items left in their queue (`annotations.write`, active projects), within the caller's site scope.
+Nothing is decrypted.
 
 Which waiting person needs a human confirmation stays the client's to decide, on its verified
 log: the server only counts those whose keys are set, so the client reviews only the projects
@@ -29,7 +30,7 @@ from ygg_api.annotations.models import (
     AnnotationStatus,
     TargetKind,
 )
-from ygg_api.annotations.progress import READER
+from ygg_api.annotations.progress import READER, queue_left
 from ygg_api.annotations.service import Scope, in_scope
 from ygg_api.auth.models import User
 from ygg_api.auth.sessions import CurrentAuth
@@ -70,6 +71,8 @@ class ProjectNeeds(ApiModel):
     """The caller's own drafts of the current manifest's tasks."""
     draft_item: uuid.UUID | None = None
     """Where the first of them is, when it is a worklist item."""
+    queue: int | None = None
+    """Items the caller's queue still offers them over the required tasks (active projects)."""
 
 
 def _item(kind: TargetKind | None, target_id: uuid.UUID | None) -> uuid.UUID | None:
@@ -270,5 +273,7 @@ async def list_needs(
         if has_data and Permission.ANNOTATIONS_WRITE in held and Permission.DATA_READ in held:
             task_ids = list(tasks.tasks_of(document))
             needs.drafts, needs.draft_item = await _drafts(db, scope, auth.user.id, task_ids)
+            if project.status is ProjectStatus.ACTIVE:
+                needs.queue = await queue_left(db, project, scope.site, auth.user.id, document)
         result.append(needs)
     return result

@@ -18,7 +18,15 @@ type AnnotationRow = Schemas["AnnotationOut"];
 type TaskProgress = Schemas["TaskProgress"];
 
 /** Kinds of items, in the order the box lists them. */
-export const NEED_KINDS = ["keys", "jobs", "consensus", "release", "drafts", "setup"] as const;
+export const NEED_KINDS = [
+  "keys",
+  "jobs",
+  "consensus",
+  "release",
+  "drafts",
+  "queue",
+  "setup",
+] as const;
 export type NeedKind = (typeof NEED_KINDS)[number];
 
 /** One line of the box: what, in which project, how many, and where to act. */
@@ -233,9 +241,13 @@ export async function taskRows(projectId: string, task: string): Promise<Annotat
 
 /**
  * The lines of the box, besides invitations, for `projects` (Home's, or one project's page).
+ * With `queue` (a project's own page), also the items left in the member's queue.
  * `loading` while an answer is still awaited; a failed answer leaves its lines out.
  */
-export function useNeeds(projects: readonly Project[]): { needs: Need[]; loading: boolean } {
+export function useNeeds(
+  projects: readonly Project[],
+  { queue = false }: { readonly queue?: boolean } = {},
+): { needs: Need[]; loading: boolean } {
   const since = useMemo(() => weekAgo().instant, []);
   const found = useQuery(needsQuery(since));
   const byId = useMemo(() => new Map(projects.map((p) => [p.id, p] as const)), [projects]);
@@ -283,6 +295,7 @@ export function useNeeds(projects: readonly Project[]): { needs: Need[]; loading
       const item = row.draftItem ?? undefined;
       needs.push({ kind: "drafts", project, count: row.drafts, ...(item && { item }) });
     }
+    if (queue && row.queue != null) needs.push({ kind: "queue", project, count: row.queue });
   }
   for (const project of projects.filter(canSetUp)) needs.push({ kind: "setup", project, count: 1 });
 

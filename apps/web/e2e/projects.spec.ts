@@ -87,13 +87,9 @@ test("a seeded member opens the project and sees its decrypted texts and secret"
 
   await expectNoViolations(page);
 
-  // The audit chain stays in the API, out of the UI.
+  // The audit chain is out of the UI, and in the API for admins only.
   const projectId = new URL(page.url()).pathname.split("/")[2];
-  const audit = (await (await page.request.get(`/v1/projects/${projectId}/audit`)).json()) as {
-    action: string;
-  }[];
-  expect(audit.filter((event) => event.action === "project.create")).toHaveLength(1);
-  expect(audit.filter((event) => event.action === "secret.update")).toHaveLength(1);
+  expect((await page.request.get(`/v1/projects/${projectId}/audit`)).status()).toBe(403);
   // In-app navigation: a reload would ask an untrusted browser to unlock again.
   await page.getByRole("link", { name: "Projects" }).click();
   await expect(card(page)).toBeVisible();
