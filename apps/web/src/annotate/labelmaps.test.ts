@@ -640,6 +640,7 @@ describe("the brush kept on this device", () => {
       ranged: true,
       range: { lower: 300 },
       tolerance: 100,
+      toleranceShare: 0.08,
       reach: 30,
     });
     // Earlier region growing kept its range but had no switch: off, it grows by the tolerance.
@@ -647,6 +648,10 @@ describe("the brush kept on this device", () => {
     expect(storedBrush()).toMatchObject({ mode: "grow", ranged: false, range: { lower: 1 } });
     localStorage.setItem("ygg-brush", JSON.stringify({ tolerance: 5000, reach: 1 }));
     expect(storedBrush()).toMatchObject({ tolerance: 100, reach: 30 });
+    localStorage.setItem("ygg-brush", JSON.stringify({ toleranceShare: 0.2 }));
+    expect(storedBrush()).toMatchObject({ toleranceShare: 0.2 });
+    localStorage.setItem("ygg-brush", JSON.stringify({ toleranceShare: 3 }));
+    expect(storedBrush()).toMatchObject({ toleranceShare: 0.08 });
     localStorage.removeItem("ygg-brush");
   });
 });

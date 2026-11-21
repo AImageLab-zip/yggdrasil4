@@ -944,7 +944,11 @@ function VolumeViews({
       setStatus({ kind: "ready", modality: volume.modality, hounsfield: volume.hounsfield });
       // Annotations lie on the series' geometry: volume 0's when it holds several (§7).
       const geometry = canonical === undefined ? volume.geometry : canonical;
-      const shown = { hounsfield: volume.hounsfield, volumeId: volume.volumeId };
+      const shown = {
+        hounsfield: volume.hounsfield,
+        volumeId: volume.volumeId,
+        span: volume.span,
+      };
       setShapeViews(
         new Map(
           [...viewports].map(([key, viewport]): [string, ShapeView] => [
@@ -967,6 +971,7 @@ function VolumeViews({
                   at: (world: Vec3) => sampleVolume(shown.volumeId, world),
                   step: Math.min(...(geometry?.spacing ?? [1])),
                 },
+                span: shown.span(),
               }),
               half: () => {
                 // A volume dropped from the cache (the keys locked) leaves the viewport no data

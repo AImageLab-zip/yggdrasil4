@@ -46,6 +46,7 @@ import {
   type BrushMode,
   bounded,
   DEFAULT_TOLERANCE,
+  DEFAULT_TOLERANCE_SHARE,
   FILL_MODES,
   interpolateMasks,
   interpolateSlices,
@@ -59,6 +60,7 @@ import {
   type RangeBound,
   type SegmentationTool,
   type ShownLabelmap,
+  ShownValues,
   type UndoStack,
   type ValueRange,
 } from "@yggdrasil/viewer-shell";
@@ -166,8 +168,11 @@ export const BRUSH_SIZES = { min: 1, max: 100, initial: 10 } as const;
 /** How far growing in 3D reaches from the voxel pressed, in millimetres. */
 export const GROW_REACH = { min: 5, max: 200, initial: 30 } as const;
 
-/** The tolerance of growing without a range (± the value pressed, in the image's values). */
+/** The tolerance of growing without a range on a CT (± the value pressed, in Hounsfield units). */
 export const GROW_TOLERANCE = { min: 0, max: 1000, initial: DEFAULT_TOLERANCE } as const;
+
+/** The same on other images, as a share of the image's value range (spec §12). */
+export const GROW_TOLERANCE_SHARE = { min: 0, max: 1, initial: DEFAULT_TOLERANCE_SHARE } as const;
 
 /** Delay from the last stroke to saving the mask. */
 const SAVE_DELAY_MS = 1500;
@@ -1062,8 +1067,10 @@ export interface BrushSettings {
    */
   readonly ranged: boolean;
   readonly range: ValueRange;
-  /** Growing without a range: ± this much around the value pressed. */
+  /** Growing without a range on a CT: ± this many Hounsfield units around the value pressed. */
   readonly tolerance: number;
+  /** Growing without a range on other images: ± this share of the image's value range. */
+  readonly toleranceShare: number;
   /** Region growing on volumes in 3D, within `reach` (otherwise in the slice). */
   readonly grow3d: boolean;
   /** How far growing in 3D reaches from the voxel pressed, in millimetres. */
@@ -1107,6 +1114,8 @@ export interface WorkspaceLabelmaps {
   setPicking(bound: RangeBound | null): void;
   /** The image value under the pointer while the brush is armed, as the viewers report it. */
   readonly pointer: PointerValue;
+  /** What the viewers know of the values of the image the brush is on (its range). */
+  readonly values: ShownValues;
   /** The open series' geometry once its viewer laid it out (null: it shows no volume). */
   readonly geometry: VolumeGeometry | null | undefined;
   /**
@@ -1250,6 +1259,7 @@ export function storedBrush(): BrushSettings {
     ranged: false,
     range: {},
     tolerance: GROW_TOLERANCE.initial,
+    toleranceShare: GROW_TOLERANCE_SHARE.initial,
     grow3d: false,
     reach: GROW_REACH.initial,
     follow: true,
@@ -1274,6 +1284,8 @@ export function storedBrush(): BrushSettings {
       ranged: threshold || value?.ranged === true,
       range: { ...(lower !== undefined && { lower }), ...(upper !== undefined && { upper }) },
       tolerance: within(value?.tolerance, GROW_TOLERANCE) ?? defaults.tolerance,
+      toleranceShare:
+        within(value?.toleranceShare, GROW_TOLERANCE_SHARE) ?? defaults.toleranceShare,
       grow3d: value?.grow3d === true,
       reach: within(value?.reach, GROW_REACH) ?? defaults.reach,
       follow: value?.follow !== false,
@@ -1355,6 +1367,7 @@ export function useWorkspaceLabelmaps({
   // A bound being picked from the image, until the press that sets it (not remembered).
   const [picking, setPicking] = useState<RangeBound | null>(null);
   const [pointer] = useState(() => new PointerValue());
+  const [values] = useState(() => new ShownValues());
   const [opacity, setOpacityState] = useState(storedOpacity);
   useEffect(() => storeOpacity(opacity), [opacity]);
   // Masks the reader showed or hid. Otherwise processors' proposals show, as their shapes do,
@@ -1632,6 +1645,7 @@ export function useWorkspaceLabelmaps({
       size: brush.size,
       range: brush.ranged && (brush.mode === "brush" || brush.mode === "grow") ? brush.range : null,
       tolerance: brush.tolerance,
+      toleranceShare: brush.toleranceShare,
       grow3d: brush.grow3d,
       reach: brush.reach,
       picking: brush.mode === "brush" || brush.mode === "grow" ? picking : null,
@@ -1805,6 +1819,7 @@ export function useWorkspaceLabelmaps({
       setPicking(null);
     },
     pointer,
+    values,
   };
 
   const setVisible = (key: string, visible: boolean) =>
@@ -1824,6 +1839,7 @@ export function useWorkspaceLabelmaps({
     picking: segmentationTool?.picking ?? null,
     setPicking,
     pointer,
+    values,
     geometry,
     geometryOf,
     onImage,

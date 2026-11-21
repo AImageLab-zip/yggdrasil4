@@ -57,6 +57,8 @@ export interface ValueSource {
   };
   /** Otherwise the value at a world position, sampled every `step` millimetres (volumes). */
   readonly world?: { readonly at: (world: Vec3) => number | undefined; readonly step: number };
+  /** The image's value range, its highest value less its lowest; undefined: not known. */
+  readonly span?: number | undefined;
 }
 
 /** Rounded for storage: six significant digits, which no viewer measures beyond. */

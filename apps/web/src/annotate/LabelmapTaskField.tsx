@@ -17,7 +17,14 @@
 import { useAnnotationServices } from "@yggdrasil/plugin-api";
 import type { Name, Task } from "@yggdrasil/specs";
 import { Button, Checkbox, NumberField, Slider, ToggleButton, Tooltip } from "@yggdrasil/ui";
-import { type RangeBound, ToolAction, ToolButton } from "@yggdrasil/viewer-shell";
+import {
+  growTolerance,
+  type RangeBound,
+  scaledTolerance,
+  ToolAction,
+  ToolButton,
+  toleranceStep,
+} from "@yggdrasil/viewer-shell";
 import { Box, Copy, Eye, EyeOff, Pipette } from "lucide-react";
 import { type ReactNode, useRef, useState, useSyncExternalStore } from "react";
 import { Input, NumberField as RACNumberField } from "react-aria-components";
@@ -1095,6 +1102,60 @@ export function LabelmapTaskField({
 }
 
 /**
+ * Region grow's tolerance without a range (spec §12): in Hounsfield units on a CT, from 0 to 1000
+ * (100 until set); on other images, from 0 to the image's value range (8 % of it until set), kept
+ * as a share of the range so that it suits the next image too.
+ */
+function ToleranceSlider({
+  labelmaps,
+  label,
+  hounsfield,
+  compact = false,
+}: {
+  labelmaps: WorkspaceLabelmaps;
+  label: string;
+  /** The image's values are Hounsfield units, as the pointer last read them. */
+  hounsfield: boolean;
+  /** Annotation mode's panel: one row. */
+  compact?: boolean;
+}) {
+  const { brush } = labelmaps;
+  const values = useSyncExternalStore(labelmaps.values.subscribe, labelmaps.values.get);
+  const layout = compact ? ({ layout: "row", className: "px-3" } as const) : {};
+  if (scaledTolerance(values)) {
+    const { span } = values;
+    return (
+      <Slider
+        {...layout}
+        label={label}
+        minValue={0}
+        maxValue={span}
+        step={toleranceStep(span)}
+        formatOptions={{ maximumFractionDigits: 2 }}
+        value={growTolerance(brush, values)}
+        onChange={(tolerance) =>
+          labelmaps.setBrush({ toleranceShare: Math.min(1, Math.max(0, tolerance / span)) })
+        }
+        data-guide="labelmap-tolerance"
+      />
+    );
+  }
+  return (
+    <Slider
+      {...layout}
+      label={label}
+      {...((values?.hounsfield ?? hounsfield) && { unit: "HU" })}
+      minValue={GROW_TOLERANCE.min}
+      maxValue={GROW_TOLERANCE.max}
+      step={1}
+      value={brush.tolerance}
+      onChange={(tolerance) => labelmaps.setBrush({ tolerance })}
+      data-guide="labelmap-tolerance"
+    />
+  );
+}
+
+/**
  * The value range of the brush and of region growing (spec §12): "Only within a value range" and,
  * when on, From and To, each typed or picked on the image (its pipette, then a click on the image;
  * Escape cancels). Off, growing takes the value clicked ± the tolerance. The value under the
@@ -1205,17 +1266,11 @@ function ValueRangeSettings({
           </>
         )}
         {!brush.ranged && brush.mode === "grow" && (
-          <Slider
-            layout="row"
+          <ToleranceSlider
+            labelmaps={labelmaps}
             label={intl.formatMessage(messages.toleranceShort)}
-            {...(unit === "hu" && { unit: "HU" })}
-            minValue={GROW_TOLERANCE.min}
-            maxValue={GROW_TOLERANCE.max}
-            step={1}
-            value={brush.tolerance}
-            onChange={(tolerance) => labelmaps.setBrush({ tolerance })}
-            className="px-3"
-            data-guide="labelmap-tolerance"
+            hounsfield={unit === "hu"}
+            compact
           />
         )}
         {(brush.ranged || brush.mode === "grow") && (
@@ -1260,15 +1315,10 @@ function ValueRangeSettings({
         </>
       )}
       {!brush.ranged && brush.mode === "grow" && (
-        <Slider
+        <ToleranceSlider
+          labelmaps={labelmaps}
           label={intl.formatMessage(messages.tolerance)}
-          {...(unit === "hu" && { unit: "HU" })}
-          minValue={GROW_TOLERANCE.min}
-          maxValue={GROW_TOLERANCE.max}
-          step={1}
-          value={brush.tolerance}
-          onChange={(tolerance) => labelmaps.setBrush({ tolerance })}
-          data-guide="labelmap-tolerance"
+          hounsfield={unit === "hu"}
         />
       )}
       {(brush.ranged || brush.mode === "grow") && (
