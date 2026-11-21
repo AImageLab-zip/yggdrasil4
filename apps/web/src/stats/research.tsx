@@ -56,6 +56,8 @@ const messages = defineMessages({
   readings: { id: "stats.humanAi.readings", defaultMessage: "Readings" },
   unchanged: { id: "stats.humanAi.unchanged", defaultMessage: "Kept unchanged" },
   meanDice: { id: "stats.humanAi.meanDice", defaultMessage: "Mean Dice with the proposal" },
+  dismissed: { id: "stats.humanAi.dismissed", defaultMessage: "AI proposals dismissed" },
+  dismissals: { id: "stats.humanAi.dismissals", defaultMessage: "Dismissals" },
   processors: {
     id: "stats.humanAi.processors",
     defaultMessage: "Processors against readers",
@@ -419,6 +421,26 @@ export function HumanAiSection({
                               maximumFractionDigits: 2,
                             })}
                       </Cell>
+                    </Row>
+                  )}
+                </TableBody>
+              </Table>
+            )}
+            {t.dismissal && (
+              <Table aria-label={title(intl.formatMessage(messages.dismissed))}>
+                <TableHeader>
+                  <Column id="dismissed" isRowHeader>
+                    {intl.formatMessage(messages.dismissed)}
+                  </Column>
+                  <Column id="dismissals" className="text-end">
+                    {intl.formatMessage(messages.dismissals)}
+                  </Column>
+                </TableHeader>
+                <TableBody items={[{ id: "dismissal", d: t.dismissal }]}>
+                  {({ d }) => (
+                    <Row id="dismissal">
+                      <Cell className={number}>{`${n(d.dismissed)} / ${n(d.proposals)}`}</Cell>
+                      <Cell className={number}>{n(d.readers)}</Cell>
                     </Row>
                   )}
                 </TableBody>

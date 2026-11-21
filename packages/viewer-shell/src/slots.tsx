@@ -6,7 +6,15 @@
 import type { ModalityPlugin, ViewerAsset, ViewerData, ViewerView } from "@yggdrasil/plugin-api";
 import type { Target } from "@yggdrasil/specs";
 import { ToggleButton } from "@yggdrasil/ui";
-import { Box, Grid2x2, Layers, LayoutPanelLeft, type LucideIcon, Square } from "lucide-react";
+import {
+  Box,
+  Columns2,
+  Grid2x2,
+  Layers,
+  LayoutPanelLeft,
+  type LucideIcon,
+  Square,
+} from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { Group, ToggleButtonGroup } from "react-aria-components";
 import { createPortal } from "react-dom";
@@ -26,6 +34,8 @@ const layoutNames = defineMessages({
   "3d": { id: "viewerShell.layout.rendering", defaultMessage: "3D" },
   plane: { id: "viewerShell.layout.plane", defaultMessage: "One plane" },
   stack: { id: "viewerShell.layout.stack", defaultMessage: "Image by image" },
+  single: { id: "viewerShell.layout.single", defaultMessage: "One image" },
+  "side-by-side": { id: "viewerShell.layout.sideBySide", defaultMessage: "Side by side" },
 });
 const LAYOUT_ICONS: Record<keyof typeof layoutNames, LucideIcon> = {
   mpr: LayoutPanelLeft,
@@ -33,6 +43,8 @@ const LAYOUT_ICONS: Record<keyof typeof layoutNames, LucideIcon> = {
   "3d": Box,
   plane: Square,
   stack: Layers,
+  single: Square,
+  "side-by-side": Columns2,
 };
 const isKnownLayout = (id: string): id is keyof typeof layoutNames => id in layoutNames;
 
@@ -45,6 +57,8 @@ const LAYOUT_KEYS: Partial<Record<keyof typeof layoutNames, string>> = {
   "mpr-3d": "shift+t",
   "3d": "shift+v",
   plane: "shift+s",
+  single: "shift+s",
+  "side-by-side": "shift+w",
 };
 
 /** A layout's key, while its switch shows: picks the layout. */

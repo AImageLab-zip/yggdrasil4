@@ -9,7 +9,7 @@
 import { parseTimePosition } from "@yggdrasil/plugin-api";
 import { Menu, MenuItem, MenuTrigger, Tooltip } from "@yggdrasil/ui";
 import { annotationFrames, frameAt, timecode, useShortcut } from "@yggdrasil/viewer-shell";
-import { Gauge, Hash, Pause, Play, Repeat, StepBack, StepForward } from "lucide-react";
+import { Gauge, Hash, LocateFixed, Pause, Play, Repeat, StepBack, StepForward } from "lucide-react";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import {
   Input,
@@ -23,6 +23,9 @@ import {
 import { defineMessage, defineMessages, useIntl } from "react-intl";
 import { PhaseTimeline } from "./PhaseTimeline.tsx";
 import type { Playback } from "./playback.ts";
+
+/** Goes to the annotation frame nearest the one shown. */
+export const NEAREST_KEY = "shift+f";
 
 const messages = defineMessages({
   group: { id: "video.group", defaultMessage: "Video player" },
@@ -191,6 +194,17 @@ export function VideoBar({
           label: intl.formatMessage(messages.next),
           group,
           run: () => step(1),
+        }
+      : null,
+  );
+  useShortcut(
+    controls && nearest !== undefined
+      ? {
+          id: "video.nearest",
+          keys: NEAREST_KEY,
+          label: intl.formatMessage(messages.nearest),
+          group,
+          run: () => void playback.seek(nearest),
         }
       : null,
   );
@@ -443,13 +457,18 @@ export function VideoBar({
           </TextField>
         )}
         {nearest !== undefined && controls && (
-          <RACButton
-            onPress={() => void playback.seek(nearest)}
-            className="h-7 rounded-control border border-amber-300/70 px-2 text-xs text-white outline-none hover:bg-white/10 data-focus-visible:focus-ring"
-            data-guide="video-nearest"
-          >
-            {intl.formatMessage(messages.nearest)}
-          </RACButton>
+          // An icon, as every workspace control: its name and key are in the tooltip.
+          <Tooltip content={`${intl.formatMessage(messages.nearest)} (Shift+F)`}>
+            <RACButton
+              aria-label={intl.formatMessage(messages.nearest)}
+              aria-keyshortcuts="Shift+F"
+              onPress={() => void playback.seek(nearest)}
+              className={`${button} border border-amber-300/70`}
+              data-guide="video-nearest"
+            >
+              <LocateFixed aria-hidden className="size-4" />
+            </RACButton>
+          </Tooltip>
         )}
         {frameRate && (
           <p className="ms-auto truncate text-xs text-white/80" data-guide="video-rate-note">

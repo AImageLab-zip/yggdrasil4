@@ -781,6 +781,44 @@ async def test_jobs_of_other_runs_keep_their_proposals(bench: Bench) -> None:  #
     assert forbidden.status_code == 403
 
 
+async def test_members_dismiss_proposals(bench: Bench) -> None:  # noqa: F811
+    proc = await bench.register()
+    series, assets = await bench.series_with_assets(1)
+    target = series_target(series)
+    run = await claimed(bench, proc, series, [series, *assets])
+    asset_id = await run.upload(target)
+    result = run.result(target, [asset_id])
+    assert (await run.results(result)).status_code == 200
+    await run.finish()
+    proposal = str(result["id"])
+
+    url = f"{bench.url}/proposal-dismissals"
+    annotator = bench.lab.annotator.http
+    assert (await annotator.get(url)).json() == {"annotations": []}
+    dismissed = await annotator.put(f"{url}/{proposal}")
+    assert dismissed.status_code == 204, dismissed.text
+    # Again: nothing changes.
+    assert (await annotator.put(f"{url}/{proposal}")).status_code == 204
+    assert (await annotator.get(url)).json() == {"annotations": [proposal]}
+    assert (await bench.admin.get(url)).json() == {"annotations": []}
+    counts = await bench.admin.get(f"{url}/counts")
+    assert counts.json() == {"counts": [{"annotation": proposal, "readers": 1}]}
+    assert (await annotator.get(f"{url}/counts")).status_code == 403
+    assert (await bench.admin.put(f"{url}/{proposal}")).status_code == 204
+    counts = await bench.admin.get(f"{url}/counts")
+    assert counts.json()["counts"] == [{"annotation": proposal, "readers": 2}]
+    actions = await bench.actions()
+    assert actions.count("annotation.dismiss") == 2
+
+    missing = await annotator.put(f"{url}/{uuid.uuid7()}")
+    assert (missing.status_code, problem_type(missing)) == (404, "not-found")
+
+    back = await annotator.delete(f"{url}/{proposal}")
+    assert back.status_code == 204
+    assert (await annotator.get(url)).json() == {"annotations": []}
+    assert "annotation.restore" in await bench.actions()
+
+
 async def test_auto_accept(bench: Bench) -> None:  # noqa: F811
     document = json.loads(processors_manifest(VERSION + 1))
     document["tasks"] = [

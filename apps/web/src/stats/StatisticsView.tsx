@@ -51,6 +51,7 @@ import {
 import { StatTile } from "../admin/charts.tsx";
 import { authorUnverified, type OpenedAnnotation, taskIdOf } from "../annotate/api.ts";
 import { consensusOf, opinionsOf } from "../annotate/consensus.ts";
+import { dismissalCountsQuery } from "../annotate/dismissed.ts";
 import { apiIo, labelmapTasks } from "../annotate/labelmaps.ts";
 import { assistOffered, randomisedTasks } from "../annotate/research.ts";
 import { seriesAssetsQuery } from "../data/assets.ts";
@@ -78,6 +79,7 @@ import type {
 import { effortStats, ownLogQuery, projectLogQuery } from "./effort.ts";
 import {
   correctionPlace,
+  dismissals,
   finalCorrections,
   knownAnswerOf,
   repeatsOf,
@@ -487,6 +489,15 @@ export function StatisticsView({ project, manifest, userId, tab, onTab }: ViewPr
       live = false;
     };
   }, [manifest, opened, project.id]);
+  // How many members dismissed each processor proposal (members who read usage).
+  const dismissalCounts = useQuery({
+    ...dismissalCountsQuery(project.id),
+    enabled: permissions.includes("usage.read"),
+  });
+  const dismissed = useMemo(
+    () => (dismissalCounts.data && opened ? dismissals(opened, dismissalCounts.data) : undefined),
+    [dismissalCounts.data, opened],
+  );
   const input = useMemo(
     () =>
       base
@@ -494,10 +505,16 @@ export function StatisticsView({ project, manifest, userId, tab, onTab }: ViewPr
             ...base,
             masks,
             maskExtents,
-            ...(base.research && { research: { ...base.research, arms } }),
+            ...(base.research && {
+              research: {
+                ...base.research,
+                arms,
+                ...(dismissed && { dismissals: dismissed }),
+              },
+            }),
           }
         : undefined,
-    [base, masks, maskExtents, arms],
+    [base, masks, maskExtents, arms, dismissed],
   );
   // The process log: the annotation effort, everyone's for admins who export, else a member's
   // own (the server gives them their sessions' batches only; the page keeps their visits only).

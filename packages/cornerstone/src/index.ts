@@ -6,3 +6,4 @@ export {
   StackViewer,
   VolumeViewer,
 } from "./lazy.tsx";
+export { SideBySideViewer, sideBySideSuits } from "./SideBySide.tsx";

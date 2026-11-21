@@ -1,6 +1,6 @@
 {
   "id": "ygg.image2d",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "name": "2D images",
   "description": "X-ray, panoramic, cephalometric and mammography images, and clinical photos.",
   "icon": "image",
@@ -54,7 +54,7 @@
       "clean-graphics"
     ]
   },
-  "layouts": ["single"],
+  "layouts": ["single", "side-by-side"],
   "annotationTypes": [
     "ygg.classification.single@1",
     "ygg.classification.multi@1",

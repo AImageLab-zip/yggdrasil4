@@ -577,6 +577,12 @@ export interface InputProps<Body, Config> {
    * pass none, and controls without items need not call it.
    */
   readonly onItemFocus?: (item: string | undefined) => void;
+  /**
+   * Answers processors propose for this field (1.13.0): the control marks what they propose on
+   * the question itself (the option a proposal picks), without answering. Taking a proposal is
+   * the host's. Hosts before 1.13.0 pass none, and controls may ignore it.
+   */
+  readonly proposed?: readonly Body[];
 }
 
 /** Props of a type's `display` (1.8.0): an answer, read only. */

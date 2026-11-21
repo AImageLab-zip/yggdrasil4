@@ -65,9 +65,19 @@ export interface ConfidenceLevel {
   readonly known?: Figure;
 }
 
+/** The task's processor proposals that members dismissed (spec §6). */
+export interface DismissalStats {
+  readonly proposals: number;
+  /** Proposals at least one member dismissed. */
+  readonly dismissed: number;
+  /** Dismissals in all: a proposal two members dismissed counts twice. */
+  readonly readers: number;
+}
+
 export interface HumanAiTask {
   readonly task: string;
   readonly adoption?: AdoptionStats;
+  readonly dismissal?: DismissalStats;
   /** Each processor against the human readers (their consensus, or pooled pairs). */
   readonly processors: readonly ReaderFigures[];
   /** Each reader, processors included, against the known answers. */
@@ -497,6 +507,15 @@ export function humanAiStats(input: StatsInput, filters: Filters): HumanAiTask[]
       ),
       input.masks,
     );
+    const proposals = (research.dismissals ?? []).filter((d) => d.task === task.id);
+    const dismissal: DismissalStats | undefined =
+      proposals.length === 0 || !proposals.some((d) => d.readers > 0)
+        ? undefined
+        : {
+            proposals: proposals.length,
+            dismissed: proposals.filter((d) => d.readers > 0).length,
+            readers: proposals.reduce((sum, d) => sum + d.readers, 0),
+          };
     const processors = processorFigures(task, readings, consensus, input).filter(
       ({ reader }) => visible(reader) || (filters.reader !== undefined && isHuman(filters.reader)),
     );
@@ -536,6 +555,7 @@ export function humanAiStats(input: StatsInput, filters: Filters): HumanAiTask[]
     const repeatTargets = new Set(repeats.map((o) => o.target)).size;
     if (
       adoption ||
+      dismissal ||
       processors.length > 0 ||
       knownRows.length > 0 ||
       arms.length > 0 ||
@@ -545,6 +565,7 @@ export function humanAiStats(input: StatsInput, filters: Filters): HumanAiTask[]
       out.push({
         task: task.id,
         ...(adoption && { adoption }),
+        ...(dismissal && { dismissal }),
         processors,
         known: knownRows,
         knownTargets,

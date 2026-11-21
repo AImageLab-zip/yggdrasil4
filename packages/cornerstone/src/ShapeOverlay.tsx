@@ -124,7 +124,8 @@ const messages = defineMessages({
   },
   notAnnotated: {
     id: "shapes.notAnnotated",
-    defaultMessage: "Not an annotation frame: Page Up or Page Down goes to one.",
+    defaultMessage:
+      "Not an annotation frame: Shift+F goes to the nearest, Page Up or Page Down to the next.",
   },
   noSpace: {
     id: "shapes.noSpace",

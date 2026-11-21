@@ -22,6 +22,7 @@ import type { AssetParent } from "../upload/sealing.ts";
 import { itemStagesQuery, type OpenedAnnotation } from "./api.ts";
 import { maskComplete, masksComplete, shapesDone } from "./completion.ts";
 import { DictationPanel } from "./DictationPanel.tsx";
+import { useDismissedProposals } from "./dismissed.ts";
 import { LabelmapTaskField } from "./LabelmapTaskField.tsx";
 import type { WorkspaceLabelmaps } from "./labelmaps.ts";
 import type { LeaveHooks } from "./leave.ts";
@@ -270,6 +271,12 @@ export function AnnotateSection({
   });
   const stageOf = (task: Task, targetId: string) =>
     stages.data?.find((stage) => stage.task === task.id && stage.targetId === targetId);
+  const dismissed = useDismissedProposals(projectId);
+  /** The answers of readable proposals the reader has not dismissed. */
+  const proposedAnswers = (proposals: readonly OpenedAnnotation[]) =>
+    proposals.flatMap(({ row, body }) =>
+      body === undefined || dismissed.ids.has(row.id) ? [] : [body],
+    );
   // The panel's services, with file storage on this section's target.
   const outer = useAnnotationServices();
   const services = useMemo(() => ({ ...outer, attach }), [outer, attach]);
@@ -630,6 +637,10 @@ export function AnnotateSection({
           values={values}
           onChange={(_, value) => onChange(key, task, value)}
           {...(onItemFocus && { onItemFocus: (_, item) => onItemFocus(key, item) })}
+          // Processors' answers, marked on the question (the reader's dismissed ones left out).
+          proposed={{
+            [task.id]: proposedAnswers(processorProposals(annotations, task.id, targetId)),
+          }}
           registry={registry}
           context={context}
           showMissing={showMissing}
@@ -649,6 +660,7 @@ export function AnnotateSection({
           />
         )}
         <Proposals
+          projectId={projectId}
           task={task}
           proposals={processorProposals(annotations, task.id, targetId)}
           registry={registry}
@@ -659,6 +671,7 @@ export function AnnotateSection({
         />
         {!nested && (
           <Proposals
+            projectId={projectId}
             task={task}
             proposals={correctable(
               annotations,
@@ -816,6 +829,7 @@ export function AnnotateSection({
                   />
                 )}
                 <Proposals
+                  projectId={projectId}
                   task={task}
                   proposals={processorProposals(annotations, task.id, section.target.id)}
                   registry={registry}
@@ -874,6 +888,7 @@ export function AnnotateSection({
                   renderProposals={(extra) => (
                     <>
                       <Proposals
+                        projectId={projectId}
                         task={task}
                         proposals={proposals}
                         registry={registry}
@@ -884,6 +899,7 @@ export function AnnotateSection({
                         {...extra}
                       />
                       <Proposals
+                        projectId={projectId}
                         task={task}
                         proposals={readings}
                         registry={registry}

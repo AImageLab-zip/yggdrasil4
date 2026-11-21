@@ -88,6 +88,20 @@ export function useViewerCell(): ViewerCell {
   return useContext(CellContext);
 }
 
+/**
+ * Gives the viewers inside it their cell: a viewer that lays out several viewers of its own
+ * (pictures side by side) makes one of them active, as a hanging protocol does.
+ */
+export function ViewerCellProvider({
+  value,
+  children,
+}: {
+  value: ViewerCell;
+  children: ReactNode;
+}) {
+  return <CellContext.Provider value={value}>{children}</CellContext.Provider>;
+}
+
 /** A series a protocol may hang. */
 export interface HangingSeries {
   readonly id: string;

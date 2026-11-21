@@ -44,6 +44,17 @@ describe("single choice input", () => {
 });
 
 describe("clearing an optional answer", () => {
+  test("marks the options processors propose, without answering", () => {
+    const onChange = renderInput(
+      singleChoice,
+      { options: [...options] },
+      { proposed: [{ choice: "nevus" }] },
+    );
+    expect(screen.getByRole("radio", { name: /^Nevus ?Proposed by a processor$/ })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Melanoma" })).toBeTruthy();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   test("a Clear button empties an optional single choice or ordinal answer", async () => {
     const user = userEvent.setup();
     const onChange = renderInput(

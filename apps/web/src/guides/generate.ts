@@ -12,6 +12,7 @@ import {
   INTERPOLATE_KEY,
   MODE_KEYS,
   NEXT_KEY,
+  PAINT_OVER_KEY,
   SMART_SEGMENT_KEY,
   TOOL_KEYS,
 } from "../annotate/keys.ts";
@@ -207,6 +208,12 @@ export function taskSteps(
       ...(image ? [] : step("labelmap-range", [message("task.brushOptions")], { within })),
       // On a volume the labels painted follow the slice shown.
       ...(image ? [] : step("slice-scope", [message("task.sliceScope")], { within })),
+      // Whether a stroke replaces other classes: the reader's toggle, or the task's setting.
+      ...step("palette-paint-over", [
+        (task.config as { paintOverLocked?: unknown } | undefined)?.paintOverLocked === true
+          ? message("task.paintOverLocked")
+          : message("task.paintOver", { key: keyText(PAINT_OVER_KEY) }),
+      ]),
       ...(image
         ? []
         : step("palette-interpolate", [

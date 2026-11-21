@@ -32,6 +32,8 @@ export function renderInput<Body, Config>(
     services?: AnnotationServices;
     /** The control's reports of the item it is on (1.10.0). */
     onItemFocus?: (item: string | undefined) => void;
+    /** Answers processors propose (1.13.0). */
+    proposed?: readonly Body[];
     intl?: TestIntl;
   } = {},
 ) {
@@ -55,6 +57,7 @@ export function renderInput<Body, Config>(
         errorMessage={options.errorMessage}
         text={testText}
         {...(options.onItemFocus && { onItemFocus: options.onItemFocus })}
+        {...(options.proposed && { proposed: options.proposed })}
       />
     );
   };

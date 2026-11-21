@@ -92,6 +92,24 @@ describe("generated tours", () => {
     );
   });
 
+  it("point at Paint over other classes, with its key unless the task sets it", () => {
+    const line = (tour: string[]) => tour.filter((l) => l.startsWith("palette-paint-over"));
+    expect(line(readable(workspaceTour({ ...options, manifest: brain })))).toEqual([
+      "palette-paint-over | Paint over other classes (Shift+B): off, painting and erasing leave other classes as they are; on, they replace them.",
+    ]);
+    const locked = {
+      ...brain,
+      tasks: brain.tasks.map((task) =>
+        task.type.startsWith("ygg.segmentation.labelmap")
+          ? { ...task, config: { ...(task.config as object), paintOverLocked: true } }
+          : task,
+      ),
+    } as Manifest;
+    expect(line(readable(workspaceTour({ ...options, manifest: locked })))).toEqual([
+      "palette-paint-over | Paint over other classes is set by the task: on, painting and erasing replace other classes; off, they leave them as they are.",
+    ]);
+  });
+
   it("follow the tasks on screen, and give a tool's key to the first task it arms", () => {
     const point = { id: "a", name: "A", type: "ygg.geometry.point@1", level: "series" as const };
     const tasks = [

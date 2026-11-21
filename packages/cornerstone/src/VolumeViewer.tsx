@@ -55,7 +55,15 @@ import {
   RotateCcw,
   ZoomIn,
 } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   ListBox,
   ListBoxItem,
@@ -97,9 +105,11 @@ import {
   edgeLabels,
   NEAREST_FROM,
   scaleBar,
+  sliceThickness,
   stackFraction,
   type WindowPreset,
   windowPresets,
+  zoomPercent,
 } from "./stack.ts";
 import { exposeRenderingSurfaces, exposeVolume } from "./testHooks.ts";
 import { showGrey, useRenderingSurfaces } from "./volumeRendering.ts";
@@ -231,6 +241,14 @@ const scaleValue = defineMessage<{ mm: number }>({
   id: "volumeViewer.scale",
   defaultMessage: "{mm} mm",
 });
+const thicknessValue = defineMessage<{ mm: number }>({
+  id: "volumeViewer.thickness",
+  defaultMessage: "{mm} mm thick",
+});
+const zoomValue = defineMessage<{ zoom: number }>({
+  id: "volumeViewer.zoomValue",
+  defaultMessage: "{zoom}%",
+});
 const windowChange = defineMessage<{ preset: string }>({
   id: "volumeViewer.windowChange",
   defaultMessage: "Window: {preset}",
@@ -264,6 +282,10 @@ interface Overlay {
   readonly edges?: ReturnType<typeof edgeLabels>;
   /** The zoom and pan, as the address keeps them. */
   readonly camera?: ShownCamera;
+  /** The distance between this view's slices, in millimetres. */
+  readonly thickness?: number;
+  /** The zoom in percent: 100 is one voxel per CSS pixel. */
+  readonly zoom?: number;
 }
 
 type Status =
@@ -575,6 +597,7 @@ function VolumeViews({
   const slices = keys.length > 0;
   const root = useRef<HTMLDivElement>(null);
   useCtrlWheel(root);
+  const tall = useTallPlanes(root, mpr && !threeD);
   const elements = useRef(new Map<string, HTMLDivElement>());
   const renderingElement = useRef<HTMLDivElement>(null);
   const session = useRef<Session | null>(null);
@@ -866,6 +889,12 @@ function VolumeViews({
         const range = viewport.getProperties()?.voiRange;
         const window = range && utilities.windowLevel.toWindowLevel(range.lower, range.upper);
         const element = elements.current.get(key);
+        const data = viewport.getImageData();
+        const thickness =
+          data && camera.viewPlaneNormal
+            ? sliceThickness(data.direction, data.spacing, camera.viewPlaneNormal)
+            : undefined;
+        const zoom = zoomPercent(spacing, mmPerPixel);
         setOverlays((previous) => ({
           ...previous,
           [key]: {
@@ -878,6 +907,8 @@ function VolumeViews({
             },
             scale: scaleBar(mmPerPixel, (element?.clientWidth ?? 0) / 4),
             camera: shownCamera(viewport),
+            ...(thickness !== undefined && { thickness }),
+            ...(zoom !== undefined && { zoom }),
             edges:
               camera.viewUp && camera.viewPlaneNormal
                 ? edgeLabels(camera.viewUp as Vec3, camera.viewPlaneNormal as Vec3)
@@ -996,8 +1027,14 @@ function VolumeViews({
       const { volumeId } = volume;
       setSampler(() => (world: Vec3) => sampleVolume(volumeId, world));
       labelmapLayer.current?.geometry(target.id, geometry);
-      void volume.loaded.then(() => {
-        if (!closed) setComplete(true);
+      const taken = volume;
+      void volume.loaded.then(async () => {
+        // Slices another viewer of this volume failed to load are requested again.
+        const missing = taken.refetch?.();
+        if (missing) await missing;
+        if (closed) return;
+        setComplete(true);
+        if (missing) for (const viewport of viewports.values()) viewport.render();
       });
     })().catch((error: unknown) => {
       if (closed) return;
@@ -1105,13 +1142,33 @@ function VolumeViews({
       viewport.render();
     }
   }, [ready, slab]);
+  /**
+   * Try again: when the views are up and only some slices failed, only those are requested
+   * again (the others stay); otherwise the views open afresh.
+   */
+  const retry = useCallback(() => {
+    const current = session.current;
+    const missing = loadFailed ? current?.volume.refetch?.() : undefined;
+    if (!current || !missing) {
+      onRetry();
+      return;
+    }
+    setLoadFailed(false);
+    setLoadCause(undefined);
+    setComplete(false);
+    void missing.then(() => {
+      if (session.current !== current) return;
+      setComplete(true);
+      for (const viewport of current.viewports.values()) viewport.render();
+    });
+  }, [loadFailed, onRetry]);
   // A load that failed is tried again by itself once the connection is back.
   const failedLoad = (status.kind === "error" && status.message === "failed") || loadFailed;
   useEffect(() => {
     if (!failedLoad) return;
-    window.addEventListener("online", onRetry);
-    return () => window.removeEventListener("online", onRetry);
-  }, [failedLoad, onRetry]);
+    window.addEventListener("online", retry);
+    return () => window.removeEventListener("online", retry);
+  }, [failedLoad, retry]);
 
   // The rendering shows the scan in grey and the shown masks of the series as surfaces (the
   // owner's review of 10 November 2026: the scan always shows, there is no toggle).
@@ -1402,7 +1459,11 @@ function VolumeViews({
         mpr && "grid-cols-2 grid-rows-2 gap-px bg-bark-900",
         // Until the first image, only the spinner: no pane borders, crosshairs or overlays.
         status.kind === "loading" && `bg-black ${LOADING_ONLY}`,
+        // A tall, narrow viewer (a tablet in portrait, beside the task panel): the axial plane
+        // across the top, the other two below, rather than three thin columns of image.
+        tall && "grid-rows-[3fr_2fr]",
       )}
+      data-tall={tall || undefined}
       data-guide="volume-viewer"
       data-layout={layout}
       data-state={status.kind}
@@ -1499,7 +1560,7 @@ function VolumeViews({
           className={cn(
             // A size container: a narrow view drops its window and scale texts (`Overlays`).
             "@container relative min-h-0 min-w-0 bg-black outline-none focus-visible:focus-ring focus-visible:outline-offset-[-2px]",
-            mpr && !threeD && key === "axial" && "row-span-2",
+            mpr && !threeD && key === "axial" && (tall ? "col-span-2" : "row-span-2"),
           )}
           // Focusable: the focused view is the current one, which the arrow keys and the other
           // viewer keys (the shell's shortcuts) act on (spec §12).
@@ -1527,7 +1588,12 @@ function VolumeViews({
                   })
                 : intl.formatMessage(planeNames[key === "plane" ? plane : (key as Plane)])
             }
-            className="absolute inset-0 [&_canvas]:cursor-crosshair"
+            // A volume that failed shows its message alone: no black field crossed by the
+            // crosshair lines of views with nothing to show.
+            className={cn(
+              "absolute inset-0 [&_canvas]:cursor-crosshair",
+              status.kind === "error" && "invisible",
+            )}
             data-guide="volume-canvas"
           />
           <LabelmapOverlay
@@ -1543,7 +1609,7 @@ function VolumeViews({
             drafts={drafts}
           />
           <AssistOverlay view={shapeViews.get(key) ?? null} seriesId={target.id} />
-          {ready && overlays[key] && <Overlays overlay={overlays[key]} />}
+          {ready && overlays[key] && <Overlays overlay={overlays[key]} slab={slab} />}
         </section>
       ))}
       <ShapeKeys seriesId={target.id} drafts={drafts} enabled={controls} />
@@ -1573,7 +1639,7 @@ function VolumeViews({
         >
           {intl.formatMessage(messages.someFailed)}
           {loadCause && ` ${intl.formatMessage(causeMessages[loadCause])}`}{" "}
-          <Button variant="ghost" className="ms-2" onPress={onRetry}>
+          <Button variant="ghost" className="ms-2" onPress={retry}>
             {intl.formatMessage(messages.retry)}
           </Button>
         </p>
@@ -1614,15 +1680,51 @@ function VolumeViews({
   );
 }
 
+/** How much taller than wide the three planes' area is before the axial plane goes on top. */
+export const TALL_RATIO = 1.25;
+
 /**
- * The corner texts a view narrower than 16rem leaves out (its container's width): the window and
- * the scale, which would run into the slice counter. The plane, the slice and the orientation stay.
+ * Whether the three planes' area (`element`, while `enabled`) is tall and narrow, kept current as
+ * it resizes: the planes then stack the axial plane above the other two. The layout stays the
+ * one the manifest and the address chose; only its arrangement follows the room.
+ */
+function useTallPlanes(element: RefObject<HTMLElement | null>, enabled: boolean): boolean {
+  const [tall, setTall] = useState(false);
+  useEffect(() => {
+    const node = element.current;
+    if (!enabled || !node || typeof ResizeObserver === "undefined") {
+      setTall(false);
+      return;
+    }
+    const observer = new ResizeObserver(([entry]) => {
+      if (!entry) return;
+      const { width, height } = entry.contentRect;
+      setTall(width > 0 && height > width * TALL_RATIO);
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [element, enabled]);
+  return tall;
+}
+
+/**
+ * The corner texts a view narrower than 16rem leaves out (its container's width): the window, the
+ * scale, the thickness and the zoom, which would run into the slice counter. The plane, the slice
+ * and the orientation stay.
  */
 const NARROW_HIDDEN = "@max-[16rem]:hidden";
 
-function Overlays({ overlay }: { overlay: Overlay }) {
+function Overlays({ overlay, slab }: { overlay: Overlay; slab: Slab | null }) {
   const intl = useIntl();
-  const { plane, index, count, voi, scale, edges } = overlay;
+  const { plane, index, count, voi, scale, edges, zoom } = overlay;
+  // A slab shows its own thickness, not the slices'.
+  const thickness = slab?.thickness ?? overlay.thickness;
+  const details = [
+    thickness === undefined ? "" : intl.formatMessage(thicknessValue, { mm: thickness }),
+    zoom === undefined ? "" : intl.formatMessage(zoomValue, { zoom }),
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const text =
     "pointer-events-none absolute font-mono text-xs text-white/90 [text-shadow:0_0_2px_black,0_0_1px_black,1px_1px_0_black,-1px_-1px_0_black]";
   return (
@@ -1634,12 +1736,16 @@ function Overlays({ overlay }: { overlay: Overlay }) {
       >
         {intl.formatMessage(planeNames[plane])}
       </p>
-      <p
-        className={`${text} start-2 bottom-2 max-w-[calc(50%-0.75rem)] truncate`}
-        data-guide="volume-position"
-      >
-        {intl.formatMessage(position, { index: index + 1, count })}
-      </p>
+      <div className={`${text} start-2 bottom-2 flex max-w-[calc(50%-0.75rem)] flex-col`}>
+        {details && (
+          <p className={`${NARROW_HIDDEN} truncate`} data-guide="volume-details">
+            {details}
+          </p>
+        )}
+        <p className="truncate" data-guide="volume-position">
+          {intl.formatMessage(position, { index: index + 1, count })}
+        </p>
+      </div>
       {voi && (
         <p
           className={`${text} ${NARROW_HIDDEN} end-2 bottom-2 max-w-[calc(50%-0.75rem)] truncate`}

@@ -2927,6 +2927,8 @@
           "annotation.delete",
           "annotation.undelete",
           "annotation.publish",
+          "annotation.dismiss",
+          "annotation.restore",
           "annotation.archive",
           "annotation.migrate",
           "annotation-session.start",
@@ -4534,6 +4536,63 @@
           "remaining"
         ],
         "title": "DiscardOut",
+        "type": "object"
+      },
+      "DismissalCount": {
+        "additionalProperties": false,
+        "properties": {
+          "annotation": {
+            "format": "uuid",
+            "title": "Annotation",
+            "type": "string"
+          },
+          "readers": {
+            "description": "How many members dismissed the proposal.",
+            "title": "Readers",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "annotation",
+          "readers"
+        ],
+        "title": "DismissalCount",
+        "type": "object"
+      },
+      "DismissalCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "counts": {
+            "items": {
+              "$ref": "#/components/schemas/DismissalCount"
+            },
+            "title": "Counts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "counts"
+        ],
+        "title": "DismissalCounts",
+        "type": "object"
+      },
+      "Dismissed": {
+        "additionalProperties": false,
+        "properties": {
+          "annotations": {
+            "description": "The caller's dismissed proposals, live ones only.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Annotations",
+            "type": "array"
+          }
+        },
+        "required": [
+          "annotations"
+        ],
+        "title": "Dismissed",
         "type": "object"
       },
       "Download": {
@@ -31475,6 +31534,226 @@
         "summary": "Wrap Key",
         "tags": [
           "processors"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/proposal-dismissals": {
+      "get": {
+        "description": "The proposals the caller dismissed.",
+        "operationId": "annotations_list_dismissed",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Dismissed"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "List Dismissed",
+        "tags": [
+          "annotations"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/proposal-dismissals/counts": {
+      "get": {
+        "description": "Per proposal, how many members dismissed it (none: not listed).",
+        "operationId": "annotations_dismissal_counts",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DismissalCounts"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Dismissal Counts",
+        "tags": [
+          "annotations"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/proposal-dismissals/{annotation_id}": {
+      "delete": {
+        "description": "Bring a dismissed proposal back; one not dismissed changes nothing.",
+        "operationId": "annotations_bring_back",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "annotation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Annotation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Bring Back",
+        "tags": [
+          "annotations"
+        ]
+      },
+      "put": {
+        "description": "Dismiss a processor's proposal the caller sees; dismissing it again changes nothing.",
+        "operationId": "annotations_dismiss",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "annotation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Annotation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Dismiss",
+        "tags": [
+          "annotations"
         ]
       }
     },
