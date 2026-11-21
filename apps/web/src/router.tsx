@@ -19,6 +19,7 @@ import { safeRedirect } from "./auth/redirect.ts";
 import { meQuery } from "./auth/session.ts";
 import { GuideProvider } from "./guides/GuideContext.tsx";
 import { parsePeopleSearch } from "./people/search.ts";
+import { pluginsReady } from "./pluginsReady.ts";
 import { parseJobsSearch } from "./processors/search.ts";
 import { parseProjectsSearch } from "./projects/home.ts";
 import type { GatedPage } from "./projects/SetupFirst.tsx";
@@ -31,8 +32,8 @@ import type { TitleKey } from "./shell/titles.ts";
 import { parseStatsSearch } from "./stats/tabs.ts";
 import { isStep, type StepId } from "./wizard/steps.ts";
 import { parseUrlFormFilters, type UrlFormFilters } from "./workspace/formFilters.ts";
+import { STATUS_FILTERS, type StatusFilter } from "./workspace/statusFilter.ts";
 import { type CellView, parseCells, parseView } from "./workspace/viewAddress.ts";
-import { STATUS_FILTERS, type StatusFilter } from "./workspace/work.ts";
 
 /**
  * A project page that needs an active project: while the project is still set up (spec §8), the
@@ -140,6 +141,8 @@ const appRoute = createRoute({
     if (me.passkeyRequired && location.pathname !== "/account/passkeys") {
       throw redirect({ to: "/account/passkeys" });
     }
+    // The installation's catalog plugins join the registry before any signed-in page reads it.
+    await pluginsReady();
   },
   // The signed-in shell (rail, menus, dialogs) is its own chunk: the public pages (sign-in,
   // request, download) do not load it (audit X-49).

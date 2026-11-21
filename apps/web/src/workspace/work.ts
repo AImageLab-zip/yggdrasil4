@@ -16,6 +16,7 @@ import {
   taskRows,
 } from "../projects/needs.ts";
 import { progressQuery } from "../projects/progress.ts";
+import type { StatusFilter } from "./statusFilter.ts";
 
 type WorkItem = Schemas["WorkItem"];
 
@@ -99,9 +100,7 @@ export function rowWork(
   return rows;
 }
 
-/** The worklist's status filter. */
-export const STATUS_FILTERS = ["todo", "draft", "done", "consensus"] as const;
-export type StatusFilter = (typeof STATUS_FILTERS)[number];
+export { STATUS_FILTERS, type StatusFilter } from "./statusFilter.ts";
 
 /** Whether a row's own item matches the filter. */
 export function matches(

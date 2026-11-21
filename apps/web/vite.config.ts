@@ -82,10 +82,14 @@ export default defineConfig({
     rolldownOptions: {
       output: {
         // Icons and the router's hooks are many tiny modules: one chunk each instead of a file
-        // per icon or hook, which the first page would fetch one by one (audit X-49).
+        // per icon or hook, which the first page would fetch one by one (audit X-49). The icons
+        // the first screen shows are a chunk of their own, so it does not load every page's.
         codeSplitting: {
           groups: [
-            { name: "icons", test: /[\\/]lucide-react[\\/]/, priority: 2 },
+            { name: "icons", test: /[\\/]lucide-react[\\/]/, tags: ["$initial"], priority: 3 },
+            { name: "page-icons", test: /[\\/]lucide-react[\\/]/, priority: 2 },
+            // The first screen's other libraries: one chunk instead of a file per shared module.
+            { name: "libs", test: /[\\/]node_modules[\\/]/, tags: ["$initial"], priority: 1 },
             {
               name: "router",
               test: /[\\/]@tanstack[\\/](react-router|router-core|history|react-store|store)[\\/]/,

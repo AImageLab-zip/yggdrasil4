@@ -3,7 +3,7 @@
  * and the generated tours of `generate.ts`), so every message a tour may use is declared here for
  * the catalog. `tours.test.ts` checks that each ID a tour names exists.
  */
-import { defineMessage, defineMessages, type MessageDescriptor } from "react-intl";
+import { defineMessages, type MessageDescriptor } from "react-intl";
 
 /** The messages of the built-in page tours (`tours/*.json`). */
 const pageTours = defineMessages({
@@ -1453,22 +1453,4 @@ export const TOUR_MESSAGES: ReadonlyMap<string, MessageDescriptor> = new Map(
   ]),
 );
 
-/** The walkthrough's own controls and the offers of first-run and "what's new" tours. */
-export const guideMessages = defineMessages({
-  guide: { id: "guide.button", defaultMessage: "Guide" },
-  next: { id: "guide.next", defaultMessage: "Next" },
-  previous: { id: "guide.previous", defaultMessage: "Previous" },
-  done: { id: "guide.done", defaultMessage: "Done" },
-  close: { id: "guide.close", defaultMessage: "Close the guide" },
-  firstRun: { id: "guide.offer.firstRun", defaultMessage: "New here?" },
-  take: { id: "guide.offer.take", defaultMessage: "Take the tour" },
-  whatsNew: { id: "guide.offer.whatsNew", defaultMessage: "What's new" },
-  show: { id: "guide.offer.show", defaultMessage: "Show me" },
-  dismiss: { id: "guide.offer.dismiss", defaultMessage: "No thanks" },
-});
-
-/** The walkthrough's progress, with Driver.js's placeholders as values. */
-export const progressMessage = defineMessage<{ current: string; total: string }>({
-  id: "guide.progress",
-  defaultMessage: "{current} of {total}",
-});
+export { guideMessages, progressMessage } from "./labels.ts";

@@ -30,7 +30,15 @@ import {
   TabPanel,
   Tabs,
 } from "@yggdrasil/ui";
-import { BarChart3 } from "lucide-react";
+import {
+  BarChart3,
+  Database,
+  type LucideIcon,
+  NotebookText,
+  Scale,
+  Tags,
+  Timer,
+} from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   defineMessage,
@@ -115,6 +123,14 @@ const tabMessages = defineMessages({
   effort: { id: "stats.tab.effort", defaultMessage: "Effort" },
   methods: { id: "stats.tab.methods", defaultMessage: "Methods" },
 });
+
+const tabIcons: Record<StatsTab, LucideIcon> = {
+  dataset: Database,
+  labels: Tags,
+  agreement: Scale,
+  effort: Timer,
+  methods: NotebookText,
+};
 
 /** A tab's panel: what is left of the window, scrolling on its own. */
 const TAB_PANEL = "flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto pe-1 data-inert:hidden";
@@ -857,8 +873,10 @@ export function StatisticsView({ project, manifest, userId, tab, onTab }: ViewPr
     !permissions.includes("annotations.consensus") &&
     manifest.tasks.some((task) => (task.readers ?? 1) > 1 && task.independent !== false);
 
-  return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3">
+  // The filters and their state lines sit under the tab row (as on every tabbed page); before
+  // the first result there is no tab row, and they head the page.
+  const filterBar = (
+    <>
       <section
         aria-label={intl.formatMessage(messages.filters)}
         className="flex flex-wrap items-end gap-2 rounded-panel border border-line bg-surface p-3"
@@ -989,6 +1007,12 @@ export function StatisticsView({ project, manifest, userId, tab, onTab }: ViewPr
           <FormattedMessage {...messages.partial} />
         </p>
       )}
+    </>
+  );
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
+      {!result && filterBar}
       {result && (
         <Tabs
           selectedKey={tab}
@@ -999,12 +1023,17 @@ export function StatisticsView({ project, manifest, userId, tab, onTab }: ViewPr
           className="min-h-0 flex-1"
         >
           <TabList aria-label={intl.formatMessage(messages.tabs)} data-guide="stats-tabs">
-            {STATS_TABS.map((id) => (
-              <Tab key={id} id={id} data-guide={`stats-tab-${id}`}>
-                {intl.formatMessage(tabMessages[id])}
-              </Tab>
-            ))}
+            {STATS_TABS.map((id) => {
+              const Icon = tabIcons[id];
+              return (
+                <Tab key={id} id={id} data-guide={`stats-tab-${id}`}>
+                  <Icon aria-hidden />
+                  {intl.formatMessage(tabMessages[id])}
+                </Tab>
+              );
+            })}
           </TabList>
+          <div className="flex flex-col gap-3 pt-3">{filterBar}</div>
           <TabPanel id="dataset" className={TAB_PANEL} shouldForceMount>
             <section className="flex flex-col gap-4" data-guide="stats-dataset">
               <h2 className="sr-only">

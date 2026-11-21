@@ -21,7 +21,17 @@ import {
   Tabs,
   TextField,
 } from "@yggdrasil/ui";
-import { Ban, KeyRound, LogOut, Play, ShieldCheck, Trash2, UserX } from "lucide-react";
+import {
+  Ban,
+  FolderKanban,
+  KeyRound,
+  LogOut,
+  MonitorSmartphone,
+  Play,
+  ShieldCheck,
+  Trash2,
+  UserX,
+} from "lucide-react";
 import { type ReactNode, useState } from "react";
 import {
   defineMessage,
@@ -966,12 +976,15 @@ export function AdminUserPage() {
         <Tabs className="flex min-h-0 flex-col rounded-panel border border-line bg-surface px-3 pt-1">
           <TabList aria-label={intl.formatMessage(messages.sections)}>
             <Tab id="projects" data-guide="console-user-tab-projects">
+              <FolderKanban aria-hidden />
               <FormattedMessage {...messages.memberships} />
             </Tab>
             <Tab id="passkeys" data-guide="console-user-tab-passkeys">
+              <KeyRound aria-hidden />
               <FormattedMessage {...messages.passkeys} />
             </Tab>
             <Tab id="sessions" data-guide="console-user-tab-sessions">
+              <MonitorSmartphone aria-hidden />
               <FormattedMessage {...messages.sessions} />
             </Tab>
           </TabList>

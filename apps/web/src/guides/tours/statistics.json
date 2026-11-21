@@ -10,18 +10,18 @@
       ]
     },
     {
-      "anchor": "stats-filters",
-      "body": [
-        {
-          "message": "guide.statistics.filters"
-        }
-      ]
-    },
-    {
       "anchor": "stats-tabs",
       "body": [
         {
           "message": "guide.stats.tabs"
+        }
+      ]
+    },
+    {
+      "anchor": "stats-filters",
+      "body": [
+        {
+          "message": "guide.statistics.filters"
         }
       ]
     },

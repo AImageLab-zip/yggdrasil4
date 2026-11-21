@@ -4,7 +4,8 @@
  * by `node scripts/messages.ts check`).
  *
  * Catalog plugins bring their own catalogs (`docs/architecture.md` §36): the loader adds them
- * (`addPluginMessages`) before the app renders, and `messagesOf` merges them under the app's
+ * (`addPluginMessages`) before the first signed-in page renders, and `messagesOf` merges them
+ * under the app's
  * messages, so what the app shows for a plugin and the plugin's own components translate through
  * the same React Intl. Their IDs lie under the plugin's package ID, so they meet no app ID, and
  * they never enter `en.json`, `it.json` or the catalog checks.
@@ -79,7 +80,10 @@ export function addPluginMessages(
     pluginCatalogs.set(tag, into);
   }
   merged.clear();
+  for (const listener of messageListeners) listener();
 }
+
+const messageListeners = new Set<() => void>();
 
 /** For tests: forget the catalog plugins' messages. */
 export function resetPluginMessagesForTests(): void {
@@ -112,6 +116,17 @@ export function messagesOf(locale: Locale): Record<string, string> {
     merged.set(locale, messages);
   }
   return messages;
+}
+
+/** `messagesOf(locale)`, re-rendering when a catalog plugin adds its messages. */
+export function useMessages(locale: Locale): Record<string, string> {
+  return useSyncExternalStore(
+    (listener) => {
+      messageListeners.add(listener);
+      return () => messageListeners.delete(listener);
+    },
+    () => messagesOf(locale),
+  );
 }
 
 export function isLocale(value: unknown): value is Locale {
