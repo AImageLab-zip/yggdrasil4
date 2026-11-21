@@ -67,7 +67,7 @@ test("a request is approved and its requester sets the project up", async ({ bro
   await expect(requester.getByRole("checkbox", { name: "MR" })).toBeChecked();
   await requester.getByRole("textbox", { name: "Other modalities or formats" }).fill("Ultrasound");
   await requester.getByRole("textbox", { name: "Estimated data volume" }).fill("40 patients");
-  await requester.getByRole("textbox", { name: "Number of annotators" }).fill("3");
+  await requester.getByRole("textbox", { name: "Number of readers" }).fill("3");
   await requester.locator('[data-guide="request-ethics"]').getByText("Under review").click();
   await requester.getByRole("textbox", { name: "Expected duration" }).fill("18 months");
   await requester

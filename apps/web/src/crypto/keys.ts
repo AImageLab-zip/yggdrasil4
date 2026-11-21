@@ -45,6 +45,33 @@ function dropDeadWorker(dead: Worker): void {
   worker = undefined;
 }
 
+/**
+ * How long a worker's first answer may take on the `attempt`-th start before it counts as never
+ * loaded: a module import that fails does not always fire the worker's `error` event.
+ */
+const FIRST_ANSWER_MS = 4000;
+
+/** The worker's status, failing as `worker-failed` when a worker that never answered stays silent. */
+function firstStatus(attempt: number): Promise<KeyStatus> {
+  const status = keyWorker().status();
+  const current = thread;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      if (current && !current.answered) reject(new RpcError("worker-failed", "no answer"));
+    }, FIRST_ANSWER_MS * attempt);
+    status.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
 /** A call that failed because the worker never loaded, worth starting it again. */
 function workerNeverLoaded(error: unknown): boolean {
   return error instanceof RpcError && error.code === "worker-failed" && !thread?.answered;
@@ -119,7 +146,7 @@ export const keysQuery = (userId: string) =>
 export const keyStatusQuery = queryOptions({
   queryKey: ["keys", "status"],
   queryFn: (): Promise<KeyStatus> =>
-    retryWithBackoff(() => keyWorker().status(), {
+    retryWithBackoff(firstStatus, {
       retryable: workerNeverLoaded,
       onRetry: () => {
         if (thread) dropDeadWorker(thread.worker);

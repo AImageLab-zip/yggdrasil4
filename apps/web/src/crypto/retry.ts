@@ -19,12 +19,12 @@ const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, 
 
 /** `load()`, tried again with exponential backoff while it fails retryably; the last error otherwise. */
 export async function retryWithBackoff<T>(
-  load: () => Promise<T>,
+  load: (attempt: number) => Promise<T>,
   { attempts = 4, baseMs = 500, retryable = () => true, onRetry, sleep = wait }: RetryOptions = {},
 ): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     try {
-      return await load();
+      return await load(attempt);
     } catch (error) {
       if (attempt >= attempts || !retryable(error)) throw error;
       onRetry?.(error, attempt);

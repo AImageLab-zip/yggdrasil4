@@ -42,10 +42,11 @@ describe("retrying with backoff", () => {
  * A worker whose module fails to load the first `failures` times (as `net::ERR_NETWORK_CHANGED`
  * does), then answers every call with `{ unlocked: false }`.
  */
-function fakeWorkers(failures: number) {
+function fakeWorkers(failures: number, silent = 0) {
   const started: FakeWorker[] = [];
   class FakeWorker extends EventTarget {
     readonly fails = started.length < failures;
+    readonly silent = started.length < silent;
     terminated = false;
     constructor() {
       super();
@@ -53,6 +54,7 @@ function fakeWorkers(failures: number) {
     }
     postMessage(request: { id: number }) {
       setTimeout(() => {
+        if (this.silent) return;
         if (this.fails) this.dispatchEvent(new Event("error"));
         else {
           const data = { id: request.id, ok: true, value: { unlocked: false } };
@@ -85,6 +87,17 @@ describe("the crypto worker's start", () => {
     expect(started).toHaveLength(3);
     // The dead workers were ended; the one that answered stays.
     expect(started.map((worker) => worker.terminated)).toEqual([true, true, false]);
+  });
+
+  it("starts again a worker that never answers, as when a failed import fires no error", async () => {
+    vi.useFakeTimers();
+    const { FakeWorker, started } = fakeWorkers(0, 1);
+    vi.stubGlobal("Worker", FakeWorker);
+    const { keyStatusQuery } = await import("./keys.ts");
+    const status = new QueryClient().fetchQuery(keyStatusQuery);
+    await vi.advanceTimersByTimeAsync(4000 + 500 + 10);
+    await expect(status).resolves.toEqual({ unlocked: false });
+    expect(started.map((worker) => worker.terminated)).toEqual([true, false]);
   });
 
   it("gives up after a few tries, and starts again when asked", async () => {

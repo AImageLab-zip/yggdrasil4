@@ -1091,7 +1091,7 @@ test("guides: first-run offers, the project's role, and the workspace tour in th
   const projectSteps = await walkGuide(page);
   expect(projectSteps[0]).toEqual({
     anchor: "project-role",
-    text: "As an admin you set the project up, invite members and follow their work.",
+    text: "As an admin you set the project up, invite people and follow their work.",
   });
   expect(projectSteps.map((step) => step.anchor)).toContain("project-workspace");
   expect(projectSteps.map((step) => step.anchor)).not.toContain("project-setup");
