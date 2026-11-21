@@ -1,15 +1,17 @@
 /** Tours (data) to the walkthrough's steps (text), in the reader's language. */
 import type { Tour, TourText } from "@yggdrasil/specs";
 import type { GuideLabels, GuideStep } from "@yggdrasil/ui";
-import type { IntlShape } from "react-intl";
-import { guideMessages, progressMessage, TOUR_MESSAGES } from "./messages.ts";
+import type { IntlShape, MessageDescriptor } from "react-intl";
+import { guideMessages, progressMessage } from "./labels.ts";
 
 /** A tour text: a catalog message with its values, or the project's own text as written. */
 export function tourText(intl: IntlShape, text: TourText): string {
   if ("text" in text) return text.text;
-  const descriptor = TOUR_MESSAGES.get(text.message);
+  // Tours name catalog messages (`messages.ts`, extracted into the catalog), read here by ID.
   // `tours.test.ts` keeps unknown IDs out of the built-in tours; show the ID rather than nothing.
-  return descriptor ? intl.formatMessage(descriptor, text.values) : text.message;
+  if (!(text.message in intl.messages)) return text.message;
+  const descriptor: MessageDescriptor = { id: text.message };
+  return intl.formatMessage(descriptor, text.values);
 }
 
 export function resolveTour(intl: IntlShape, tour: Tour): GuideStep[] {

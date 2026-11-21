@@ -1,7 +1,8 @@
 /**
  * Plugins from the installation's plugin catalog (`docs/architecture.md` §36): third-party
- * modality plugins and annotation types a superadmin enabled. The app loads them once, before it
- * renders, into the same registry as the built-ins (`plugins.ts`).
+ * modality plugins and annotation types a superadmin enabled. The app loads them once, before its
+ * first signed-in page renders (`pluginsReady.ts`), into the same registry as the built-ins
+ * (`plugins.ts`).
  *
  * Each plugin is one ES module served from this origin (`script-src 'self'`; nothing is
  * evaluated from text). A `<link rel="modulepreload">` with the catalog's integrity fetches it,

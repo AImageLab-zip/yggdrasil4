@@ -21,7 +21,7 @@ import {
 } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { meQuery } from "../auth/session.ts";
-import { guideMessages } from "./messages.ts";
+import { guideMessages } from "./labels.ts";
 import { concatTours, guideLabels, resolveTour } from "./resolve.ts";
 import {
   type GuideRemote,
