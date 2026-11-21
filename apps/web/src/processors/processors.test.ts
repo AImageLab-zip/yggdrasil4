@@ -454,3 +454,16 @@ describe("run again", () => {
     expect(parametersOf("{")).toBeUndefined();
   });
 });
+
+describe("pipeline zoom", () => {
+  it("fits the graph's width, never above 1, and steps", async () => {
+    const { fitScale, stepZoom } = await import("./PipelineView.tsx");
+    expect(fitScale(800, 1200)).toBe(1);
+    expect(fitScale(1600, 1200)).toBe(0.75);
+    expect(fitScale(10_000, 1200)).toBe(0.4);
+    expect(stepZoom(0.75, 1)).toBe(0.8);
+    expect(stepZoom(0.75, -1)).toBe(0.67);
+    expect(stepZoom(1.5, 1)).toBe(1.5);
+    expect(stepZoom(0.4, -1)).toBe(0.4);
+  });
+});
