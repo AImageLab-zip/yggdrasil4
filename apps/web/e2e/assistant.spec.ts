@@ -195,6 +195,10 @@ test("an admin describes the project, then changes and translates the draft", as
   await test.step("the steps show the draft", async () => {
     await page.goto(`/projects/${project.id}/setup?step=tasks`);
     await unlockHere(page);
+    // The step lists the tasks and edits the one selected (list plus detail).
+    const row = page.getByRole("option", { name: /^Quality of life/ });
+    await expect(row).toBeVisible({ timeout: 30_000 });
+    await row.click();
     await expect.poll(() => inputValues(page), { timeout: 30_000 }).toContain("Quality of life");
   });
 
@@ -386,7 +390,7 @@ test("an admin polishes the methods paragraph, then asks for help from the works
   let paragraph = "";
 
   await test.step("the dialog marks the AI before anything goes out", async () => {
-    await expect(methods).toContainText("2 annotators took part.", { timeout: 60_000 });
+    await expect(methods).toContainText("2 readers took part.", { timeout: 60_000 });
     paragraph = (await methods.textContent()) ?? "";
     await polish.getByRole("button", { name: "Polish" }).click();
     await expect(polish).toContainText("AI assistant (e2e-stub)");

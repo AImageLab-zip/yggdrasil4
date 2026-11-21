@@ -54,7 +54,8 @@ export interface NextItemButtonProps {
   onReturn?: (id: string) => void;
   /**
    * The targets on screen (the item, its image): a queue answer naming one of them (optional work
-   * left on the item on screen, met from the start of the queue) moves past it once.
+   * left on the item on screen, met from the start of the queue) moves past it once. A second
+   * reading of the item on screen (`reading` 2) is not that item's work: it opens.
    */
   shown?: readonly string[];
 }
@@ -93,7 +94,9 @@ export function NextItemButton({
       void session.flush();
       const first = await nextItem(projectId, queueAfter);
       const found =
-        first && shown.includes(first.target.id) ? await nextItem(projectId, first.after) : first;
+        first && first.reading !== 2 && shown.includes(first.target.id)
+          ? await nextItem(projectId, first.after)
+          : first;
       setQueue({ busy: false, empty: found === null });
       if (found) onOpen(found);
     } catch (error) {

@@ -2,6 +2,7 @@
  * Window presets of the viewer's Image group (spec §12): one dropdown, the image's own window
  * first, the one applied ticked, and Invert beside it.
  */
+import { utilities } from "@cornerstonejs/core";
 import { Menu, MenuItem, MenuTrigger, Tooltip } from "@yggdrasil/ui";
 import { ToolButton, useShortcut } from "@yggdrasil/viewer-shell";
 import {
@@ -53,6 +54,19 @@ export function presetName(intl: IntlShape, id: string): string {
 export interface ShownWindow {
   readonly width: number;
   readonly center: number;
+}
+
+/**
+ * A view's range as a window to keep (the workspace's address), unrounded but for a thousandth:
+ * opened again, it gives back the same range, where the overlay's rounded one may not.
+ */
+export function exactWindow(range: { lower: number; upper: number }): ShownWindow {
+  const { windowWidth, windowCenter } = utilities.windowLevel.toWindowLevel(
+    range.lower,
+    range.upper,
+  );
+  const thousandths = (value: number) => Math.round(value * 1000) / 1000;
+  return { width: thousandths(windowWidth), center: thousandths(windowCenter) };
 }
 
 /**

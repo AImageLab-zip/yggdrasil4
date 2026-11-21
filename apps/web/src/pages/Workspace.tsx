@@ -1821,8 +1821,18 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                         entries={entries}
                         volume={volume}
                         onVolume={(next) =>
-                          void navigate({
-                            search: { item, asset, ...(next > 0 && { volume: next }) },
+                          // Another volume opens on its own window (the viewer resets it), so the
+                          // address drops the last one's; it keeps the slice and a second reading.
+                          void routeNavigate({
+                            search: (previous) => {
+                              if (previous.item !== item) return previous;
+                              const { asset: _a, volume: _v, w: _w, l: _l, ...rest } = previous;
+                              return {
+                                ...rest,
+                                ...(asset !== undefined && { asset }),
+                                ...(next > 0 && { volume: next }),
+                              };
+                            },
                             replace: true,
                           })
                         }

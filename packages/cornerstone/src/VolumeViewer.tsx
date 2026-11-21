@@ -102,6 +102,7 @@ import { showGrey, useRenderingSurfaces } from "./volumeRendering.ts";
 import { loadVolume, type Volume, type VolumeErrorCode, VolumeLoadError } from "./volumes.ts";
 import {
   appliedPreset,
+  exactWindow,
   IMAGE_WINDOW,
   InvertButton,
   presetName,
@@ -1037,11 +1038,16 @@ function VolumeViews({
   const mainCenter = mainOverlay?.voi?.center;
   useEffect(() => {
     if (!ready || mainSlice === undefined) return;
-    reportView.current?.({
-      slice: mainSlice + 1,
-      ...(mainWidth !== undefined &&
-        mainCenter !== undefined && { window: { width: mainWidth, center: mainCenter } }),
-    });
+    // The window as the view has it, not as the overlay rounds it: the address opens on the
+    // same range again.
+    const main = keys[0] === undefined ? undefined : session.current?.viewports.get(keys[0]);
+    const range = main?.getProperties()?.voiRange;
+    const window = range
+      ? exactWindow(range)
+      : mainWidth !== undefined && mainCenter !== undefined
+        ? { width: mainWidth, center: mainCenter }
+        : undefined;
+    reportView.current?.({ slice: mainSlice + 1, ...(window && { window }) });
   }, [ready, mainSlice, mainWidth, mainCenter]);
   // The slab (a projection through a thickness) of the slice views, kept across layouts.
   // Views no slab ever touched keep Cornerstone's own rendering (a reset slab thickness is not
