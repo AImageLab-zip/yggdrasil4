@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, cn, IconButton } from "@yggdrasil/ui";
 import { RefreshCw, Wrench, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -9,10 +9,13 @@ import {
   type IntlShape,
   useIntl,
 } from "react-intl";
+import type { Me } from "../api/client.ts";
+import { meQuery } from "../auth/session.ts";
 import {
   type Banner,
   bannerState,
   dismiss,
+  dismissForAccount,
   isOutage,
   maintenanceQuery,
   readDismissed,
@@ -147,6 +150,11 @@ function Content({ banner, onDismiss }: { banner: Banner; onDismiss: (id: string
                 {...(banner.kind === "starting" ? messages.starting : messages.inProgress)}
               />
             )}
+            {banner.note && (
+              <span className="ms-2 font-medium" data-guide="maintenance-note">
+                {banner.note}
+              </span>
+            )}
           </p>
           {banner.kind === "scheduled" && banner.dismissible && (
             <IconButton
@@ -167,7 +175,21 @@ function Content({ banner, onDismiss }: { banner: Banner; onDismiss: (id: string
  */
 export function MaintenanceBanner() {
   const query = useQuery(maintenanceQuery);
-  const [dismissed, setDismissed] = useState(readDismissed);
+  const queryClient = useQueryClient();
+  const me = useQuery(meQuery).data;
+  const [tabDismissed, setDismissed] = useState(readDismissed);
+  // A signed-in account's dismissal holds on every device; a visitor's for the tab.
+  const dismissed = me?.maintenanceDismissed
+    ? new Set([...tabDismissed, me.maintenanceDismissed])
+    : tabDismissed;
+  const onDismiss = (id: string) => {
+    setDismissed(dismiss(id));
+    if (me && !me.passkeyRequired) {
+      const next: Me = { ...me, maintenanceDismissed: id };
+      queryClient.setQueryData(meQuery.queryKey, next);
+      dismissForAccount(id).catch(() => undefined);
+    }
+  };
   const firstVersion = useRef<string | undefined>(undefined);
   if (query.data && firstVersion.current === undefined) firstVersion.current = query.data.version;
   const now = useNow(30_000);
@@ -199,7 +221,7 @@ export function MaintenanceBanner() {
             banner.kind === "new-version" ? "bg-info/10 text-info-fg" : "bg-warn/10 text-warn-fg",
           )}
         >
-          <Content banner={banner} onDismiss={(id) => setDismissed(dismiss(id))} />
+          <Content banner={banner} onDismiss={onDismiss} />
         </div>
       )}
     </div>

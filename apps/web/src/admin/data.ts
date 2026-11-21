@@ -25,6 +25,7 @@ export type InstanceHealth = Schemas["InstanceHealth"];
 export type ProjectStatus = Schemas["ProjectStatus"];
 export type Quotas = Schemas["Quotas"];
 export type ProjectRequest = Schemas["ProjectRequestOut"];
+export type ProjectRequestDetail = Schemas["ProjectRequestDetail"];
 export type RequestStatus = Schemas["RequestStatus"];
 export type AdminUser = Schemas["AdminUser"];
 export type AdminUserDetail = Schemas["AdminUserDetail"];
@@ -884,6 +885,20 @@ export async function cancelMaintenance(
 ): Promise<AdminMaintenanceWindow> {
   const window = unwrap(
     await api.POST("/v1/admin/maintenance/{window_id}/cancel", {
+      params: { path: { window_id: windowId } },
+    }),
+  );
+  await maintenanceChanged(queryClient);
+  return window;
+}
+
+/** End now: a window in progress, or one whose start has passed, is done. */
+export async function endMaintenance(
+  queryClient: QueryClient,
+  windowId: string,
+): Promise<AdminMaintenanceWindow> {
+  const window = unwrap(
+    await api.POST("/v1/admin/maintenance/{window_id}/end", {
       params: { path: { window_id: windowId } },
     }),
   );

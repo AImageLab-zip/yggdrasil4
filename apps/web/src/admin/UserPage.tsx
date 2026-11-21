@@ -146,7 +146,12 @@ const messages = defineMessages({
   grantTitle: { id: "admin.user.grantTitle", defaultMessage: "Make superadmin?" },
   grantText: {
     id: "admin.user.grantText",
-    defaultMessage: "Full console access. No project data unless invited. Needs a passkey.",
+    defaultMessage:
+      "Full console access. No project data unless invited. Every superadmin is emailed.",
+  },
+  grantNoPasskey: {
+    id: "admin.user.grantNoPasskey",
+    defaultMessage: "No passkey yet: they must set one up at their next sign-in.",
   },
   grantEmail: { id: "admin.user.grantEmail", defaultMessage: "Type the account's email" },
   grantEmailHelp: {
@@ -354,6 +359,11 @@ function SuperadminDialog({ user, close }: { user: AdminUserDetail; close: () =>
       <p className="text-sm">
         <FormattedMessage {...(grant ? messages.grantText : messages.revokeText)} />
       </p>
+      {grant && user.passkeys.length === 0 && (
+        <p className="text-sm" data-guide="console-superadmin-no-passkey">
+          <FormattedMessage {...messages.grantNoPasskey} />
+        </p>
+      )}
       {grant && (
         <TextField
           label={intl.formatMessage(messages.grantEmail)}

@@ -18,6 +18,7 @@ import {
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
+import { OperatorContact } from "../shell/OperatorContact.tsx";
 import { toasts } from "../toasts.ts";
 
 const messages = defineMessages({
@@ -296,9 +297,12 @@ export function PasskeysPage() {
           />
         )}
         {!required && passkeys.data?.some((passkey) => !passkey.removable) && (
-          <p className="text-sm text-fg-muted">
-            <FormattedMessage {...messages.notRemovable} />
-          </p>
+          <div className="flex flex-col gap-1">
+            <p className="text-sm text-fg-muted">
+              <FormattedMessage {...messages.notRemovable} />
+            </p>
+            <OperatorContact />
+          </div>
         )}
         {passkeys.data && passkeys.data.length > 0 && (
           <ul

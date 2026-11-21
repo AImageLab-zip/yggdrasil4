@@ -39,6 +39,7 @@ import { LanguageButton } from "../i18n/LocaleSwitch.tsx";
 import { AboutButton } from "../shell/AboutDialog.tsx";
 import { DevelopedBy, InstitutionName } from "../shell/Credit.tsx";
 import { LegalLink, LegalLinks, useLegalLinks } from "../shell/LegalLinks.tsx";
+import { OperatorContact } from "../shell/OperatorContact.tsx";
 import { toasts } from "../toasts.ts";
 
 type Ethics = Schemas["EthicsStatus"];
@@ -673,6 +674,7 @@ export function RequestProjectPage() {
           <p className="text-sm text-fg-muted">
             <FormattedMessage {...messages.closed} />
           </p>
+          <OperatorContact />
           <p className="text-sm">
             <Link
               to="/sign-in"

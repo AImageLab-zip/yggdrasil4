@@ -16,6 +16,8 @@ export const FAST_POLL = 15_000;
 const SOON = 2 * MINUTE;
 /** A scheduled window this close can no longer be dismissed. */
 const UNDISMISSABLE = 10 * MINUTE;
+/** A scheduled window shows from this long before its start (owner, 21 Nov 2026). */
+export const BANNER_LEAD = 24 * 60 * MINUTE;
 
 /** Whether a failed poll looks like the platform being down (not a bug in the request). */
 export function isOutage(error: unknown): boolean {
@@ -48,9 +50,10 @@ export type Banner =
       readonly startsAt: string;
       readonly durationMinutes: number;
       readonly dismissible: boolean;
+      readonly note?: string;
     }
-  | { readonly kind: "starting" }
-  | { readonly kind: "in-progress" }
+  | { readonly kind: "starting"; readonly note?: string }
+  | { readonly kind: "in-progress"; readonly note?: string }
   | { readonly kind: "new-version" };
 
 export interface BannerInput {
@@ -60,7 +63,7 @@ export interface BannerInput {
   readonly failing: boolean;
   /** The first version seen in this page load. */
   readonly firstVersion: string | undefined;
-  /** Scheduled windows the user dismissed (this tab). */
+  /** Scheduled windows the user dismissed (this tab, and the account's on any device). */
   readonly dismissed: ReadonlySet<string>;
   readonly now: number;
 }
@@ -76,20 +79,22 @@ export function bannerState({
   now,
 }: BannerInput): Banner {
   const window = status?.window;
+  const note = window?.note ? { note: window.note } : {};
   // The platform went away while a window was due: that is the maintenance.
-  if (failing) return imminent(status, now) ? { kind: "in-progress" } : NONE;
-  if (window?.state === "in-progress") return { kind: "in-progress" };
+  if (failing) return imminent(status, now) ? { kind: "in-progress", ...note } : NONE;
+  if (window?.state === "in-progress") return { kind: "in-progress", ...note };
   if (window) {
     const lead = Date.parse(window.startsAt) - now;
-    if (lead <= 0) return { kind: "starting" };
+    if (lead <= 0) return { kind: "starting", ...note };
     const dismissible = lead >= UNDISMISSABLE;
-    if (!dismissible || !dismissed.has(window.id))
+    if (lead <= BANNER_LEAD && (!dismissible || !dismissed.has(window.id)))
       return {
         kind: "scheduled",
         id: window.id,
         startsAt: window.startsAt,
         durationMinutes: window.durationMinutes,
         dismissible,
+        ...note,
       };
   }
   if (status && firstVersion !== undefined && status.version !== firstVersion)
@@ -137,6 +142,14 @@ export function dismiss(id: string): Set<string> {
     // Storage refused: dismissed for this page only.
   }
   return next;
+}
+
+/**
+ * The account remembers a dismissal on every device (`PUT /v1/me/maintenance-dismissal`); a
+ * failure leaves the tab's dismissal only.
+ */
+export async function dismissForAccount(windowId: string): Promise<void> {
+  await api.PUT("/v1/me/maintenance-dismissal", { body: { windowId } });
 }
 
 /** The open window and the API version, polled on every page (signed in or not). */

@@ -12,7 +12,7 @@ import {
   TableHeader,
   TextField,
 } from "@yggdrasil/ui";
-import { CalendarClock, CalendarX, Play } from "lucide-react";
+import { CalendarClock, CalendarX, CircleStop, Play } from "lucide-react";
 import { type FormEvent, type ReactNode, useMemo, useState } from "react";
 import { Form } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
@@ -25,6 +25,7 @@ import {
   activityQuery,
   adminMaintenanceQuery,
   cancelMaintenance,
+  endMaintenance,
   type MaintenanceState,
   rescheduleMaintenance,
   scheduleMaintenance,
@@ -38,7 +39,7 @@ const MAX_DURATION = 240;
 const messages = defineMessages({
   intro: {
     id: "admin.maintenance.intro",
-    defaultMessage: "Users see a banner once a window is scheduled.",
+    defaultMessage: "Users see a banner from 24 hours before the start.",
   },
   loading: { id: "admin.maintenance.loading", defaultMessage: "Loading maintenance windows…" },
   openHeading: { id: "admin.maintenance.openHeading", defaultMessage: "Open window" },
@@ -54,6 +55,19 @@ const messages = defineMessages({
     id: "admin.maintenance.reasonHelp",
     defaultMessage: "Optional. Operators only.",
   },
+  note: { id: "admin.maintenance.note", defaultMessage: "Note for users" },
+  noteHelp: {
+    id: "admin.maintenance.noteHelp",
+    defaultMessage: "Optional. Shown in the banner.",
+  },
+  endNow: { id: "admin.maintenance.endNow", defaultMessage: "End now" },
+  endTitle: { id: "admin.maintenance.endTitle", defaultMessage: "End maintenance now?" },
+  endText: {
+    id: "admin.maintenance.endText",
+    defaultMessage: "The banner disappears for every user.",
+  },
+  ended: { id: "admin.maintenance.ended", defaultMessage: "Maintenance ended." },
+  soonTitle: { id: "admin.maintenance.soonTitle", defaultMessage: "Schedule maintenance soon?" },
   by: { id: "admin.maintenance.by", defaultMessage: "Scheduled by" },
   deploy: { id: "admin.maintenance.deploy", defaultMessage: "Deploy" },
   none: { id: "admin.maintenance.none", defaultMessage: "None" },
@@ -93,7 +107,7 @@ const messages = defineMessages({
   overdueNote: {
     id: "admin.maintenance.overdueNote",
     defaultMessage:
-      "Its start has passed and no deploy began it. Users see “Maintenance starting” until you start or cancel it.",
+      "No deploy began it. Users see “Maintenance starting” until you end or cancel it; it expires 30 minutes after its expected end.",
   },
   quiet: { id: "admin.maintenance.quiet", defaultMessage: "Quiet times" },
 });
@@ -106,6 +120,17 @@ const overdueSince = defineMessage<{ when: string }>({
 const quietChip = defineMessage<{ when: string; average: string }>({
   id: "admin.maintenance.quietChip",
   defaultMessage: "{when} ({average} online on average)",
+});
+
+const onlineNow = defineMessage<{ count: number }>({
+  id: "admin.maintenance.onlineNow",
+  defaultMessage:
+    "{count, plural, =0 {Nobody is online now.} one {# person is online now.} other {# people are online now.}}",
+});
+
+const soonText = defineMessage<{ when: string }>({
+  id: "admin.maintenance.soonText",
+  defaultMessage: "It starts {when}. Users get little warning.",
 });
 
 const startNowText = defineMessage<{ when: string }>({
@@ -129,6 +154,7 @@ export const stateMessages = defineMessages({
   done: { id: "admin.maintenance.state.done", defaultMessage: "Done" },
   failed: { id: "admin.maintenance.state.failed", defaultMessage: "Failed" },
   cancelled: { id: "admin.maintenance.state.cancelled", defaultMessage: "Cancelled" },
+  missed: { id: "admin.maintenance.state.missed", defaultMessage: "Missed" },
 }) satisfies Record<MaintenanceState, unknown>;
 
 const stateTones: Record<MaintenanceState, BadgeTone> = {
@@ -137,6 +163,7 @@ const stateTones: Record<MaintenanceState, BadgeTone> = {
   done: "ok",
   failed: "error",
   cancelled: "neutral",
+  missed: "error",
 };
 
 function StateBadge({ state, overdue = false }: { state: MaintenanceState; overdue?: boolean }) {
@@ -170,6 +197,26 @@ function startPhrase(
   return window.state === "scheduled"
     ? formatWhenPhrase(intl, window.startsAt, new Date(now))
     : formatWhen(intl, window.startsAt, "");
+}
+
+/** Starting within the hour: scheduling it asks first, with who is online. */
+const SOON = 60 * 60_000;
+
+/** "N people are online now", from the activity's list (capped by the server). */
+function OnlineNow() {
+  const intl = useIntl();
+  const activity = useQuery(activityQuery);
+  if (!activity.data) return null;
+  return (
+    <p className="text-sm font-medium" data-guide="console-maintenance-online">
+      {intl.formatMessage(onlineNow, { count: activity.data.online.length })}
+    </p>
+  );
+}
+
+/** A window that has begun, or whose start has passed: End now applies. */
+function isStarted(window: AdminMaintenanceWindow, now: number): boolean {
+  return window.state === "in-progress" || Date.parse(window.startsAt) <= now;
 }
 
 /** A start more than a minute ago (the server allows a minute of clock skew). */
@@ -264,6 +311,7 @@ function StartNowDialog({ window, close }: { window: AdminMaintenanceWindow; clo
           values={{ when: formatWhenPhrase(intl, window.startsAt, new Date()) }}
         />
       </p>
+      <OnlineNow />
       <Failure error={start.error} />
       <Footer close={close}>
         <Button variant="danger" onPress={() => start.mutate()} isPending={start.isPending}>
@@ -322,17 +370,81 @@ function WhenFields({
   );
 }
 
+function NoteField({
+  value,
+  onChange,
+  className,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  className?: string;
+}) {
+  const intl = useIntl();
+  return (
+    <TextField
+      className={className}
+      label={intl.formatMessage(messages.note)}
+      description={intl.formatMessage(messages.noteHelp)}
+      value={value}
+      onChange={onChange}
+      maxLength={280}
+      data-guide="console-maintenance-note"
+    />
+  );
+}
+
+function SoonDialog({
+  startsAt,
+  confirm,
+  isPending,
+  error,
+  close,
+}: {
+  startsAt: Date;
+  confirm: () => void;
+  isPending: boolean;
+  error: unknown;
+  close: () => void;
+}) {
+  const intl = useIntl();
+  return (
+    <ActionDialog
+      title={intl.formatMessage(messages.soonTitle)}
+      isOpen
+      close={close}
+      alert
+      guide="console-maintenance-soon-dialog"
+    >
+      <p className="text-sm">
+        {intl.formatMessage(soonText, {
+          when: formatWhenPhrase(intl, startsAt.toISOString(), new Date()),
+        })}
+      </p>
+      <OnlineNow />
+      <Failure error={error} />
+      <Footer close={close}>
+        <Button variant="danger" onPress={confirm} isPending={isPending}>
+          <CalendarClock aria-hidden />
+          <FormattedMessage {...messages.schedule} />
+        </Button>
+      </Footer>
+    </ActionDialog>
+  );
+}
+
 function ChangeDialog({ window, close }: { window: AdminMaintenanceWindow; close: () => void }) {
   const intl = useIntl();
   const queryClient = useQueryClient();
   const toast = useToast();
   const [start, setStart] = useState(() => toLocalInput(new Date(window.startsAt)));
   const [duration, setDuration] = useState(window.durationMinutes);
+  const [note, setNote] = useState(window.note);
   const change = useMutation({
     mutationFn: (startsAt: Date) =>
       rescheduleMaintenance(queryClient, window.id, {
         startsAt: startsAt.toISOString(),
         durationMinutes: duration,
+        note: note.trim(),
       }),
     onSuccess: () => {
       toast(messages.changed);
@@ -353,6 +465,7 @@ function ChangeDialog({ window, close }: { window: AdminMaintenanceWindow; close
     >
       <Form onSubmit={onSubmit} className="flex flex-col gap-3">
         <WhenFields start={start} onStart={setStart} duration={duration} onDuration={setDuration} />
+        <NoteField value={note} onChange={setNote} />
         <Failure error={change.error} />
         <Footer close={close}>
           <Button type="submit" variant="primary" isPending={change.isPending}>
@@ -398,13 +511,46 @@ function CancelDialog({ window, close }: { window: AdminMaintenanceWindow; close
   );
 }
 
+function EndDialog({ window, close }: { window: AdminMaintenanceWindow; close: () => void }) {
+  const intl = useIntl();
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const end = useMutation({
+    mutationFn: () => endMaintenance(queryClient, window.id),
+    onSuccess: () => {
+      toast(messages.ended);
+      close();
+    },
+  });
+  return (
+    <ActionDialog
+      title={intl.formatMessage(messages.endTitle)}
+      isOpen
+      close={close}
+      guide="console-maintenance-end-dialog"
+    >
+      <p className="text-sm">
+        <FormattedMessage {...messages.endText} />
+      </p>
+      <Failure error={end.error} />
+      <Footer close={close}>
+        <Button variant="primary" onPress={() => end.mutate()} isPending={end.isPending}>
+          <CircleStop aria-hidden />
+          <FormattedMessage {...messages.endNow} />
+        </Button>
+      </Footer>
+    </ActionDialog>
+  );
+}
+
 function OpenWindow({ window }: { window: AdminMaintenanceWindow }) {
   const intl = useIntl();
   const now = useNow(30_000);
-  const [open, setOpen] = useState<"start" | "change" | "cancel" | null>(null);
+  const [open, setOpen] = useState<"start" | "change" | "cancel" | "end" | null>(null);
   const close = () => setOpen(null);
   const scheduled = window.state === "scheduled";
   const overdue = isOverdue(window, now);
+  const started = isStarted(window, now);
   return (
     <section
       aria-labelledby="admin-maintenance-open"
@@ -436,16 +582,24 @@ function OpenWindow({ window }: { window: AdminMaintenanceWindow }) {
             <span className="text-fg-muted">{intl.formatMessage(messages.none)}</span>
           )}
         </Fact>
+        {window.note && <Fact label={intl.formatMessage(messages.note)}>{window.note}</Fact>}
         <Fact label={intl.formatMessage(messages.by)}>
           {window.createdByEmail ?? intl.formatMessage(messages.deploy)}
         </Fact>
       </dl>
       {scheduled ? (
         <div className="flex flex-wrap gap-2" data-guide="console-maintenance-actions">
-          <Button onPress={() => setOpen("start")}>
-            <Play aria-hidden />
-            <FormattedMessage {...messages.startNow} />
-          </Button>
+          {started ? (
+            <Button onPress={() => setOpen("end")} data-guide="console-maintenance-end">
+              <CircleStop aria-hidden />
+              <FormattedMessage {...messages.endNow} />
+            </Button>
+          ) : (
+            <Button onPress={() => setOpen("start")}>
+              <Play aria-hidden />
+              <FormattedMessage {...messages.startNow} />
+            </Button>
+          )}
           <Button onPress={() => setOpen("change")}>
             <CalendarClock aria-hidden />
             <FormattedMessage {...messages.change} />
@@ -456,10 +610,17 @@ function OpenWindow({ window }: { window: AdminMaintenanceWindow }) {
           </Button>
         </div>
       ) : (
-        <p className="text-sm text-fg-muted">
-          <FormattedMessage {...messages.inProgressNote} />
-        </p>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button onPress={() => setOpen("end")} data-guide="console-maintenance-end">
+            <CircleStop aria-hidden />
+            <FormattedMessage {...messages.endNow} />
+          </Button>
+          <p className="text-sm text-fg-muted">
+            <FormattedMessage {...messages.inProgressNote} />
+          </p>
+        </div>
       )}
+      {open === "end" && <EndDialog window={window} close={close} />}
       {open === "start" && <StartNowDialog window={window} close={close} />}
       {open === "change" && <ChangeDialog window={window} close={close} />}
       {open === "cancel" && <CancelDialog window={window} close={close} />}
@@ -476,19 +637,28 @@ function ScheduleForm({ at }: { at: string | undefined }) {
   );
   const [duration, setDuration] = useState(10);
   const [reason, setReason] = useState("");
+  const [note, setNote] = useState("");
+  const [soon, setSoon] = useState<Date | null>(null);
   const schedule = useMutation({
     mutationFn: (startsAt: Date) =>
       scheduleMaintenance(queryClient, {
         startsAt: startsAt.toISOString(),
         durationMinutes: duration,
         reason: reason.trim(),
+        note: note.trim(),
       }),
-    onSuccess: () => toast(messages.scheduled),
+    onSuccess: () => {
+      setSoon(null);
+      toast(messages.scheduled);
+    },
   });
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
     const startsAt = fromLocalInput(start);
-    if (startsAt && !isPast(startsAt) && duration >= 1) schedule.mutate(startsAt);
+    if (!startsAt || isPast(startsAt) || duration < 1) return;
+    // A window within the hour gives users little warning: ask first.
+    if (startsAt.getTime() - Date.now() < SOON) setSoon(startsAt);
+    else schedule.mutate(startsAt);
   };
   return (
     <section
@@ -516,8 +686,9 @@ function ScheduleForm({ at }: { at: string | undefined }) {
           onChange={setReason}
           maxLength={500}
         />
+        <NoteField className="2xl:col-span-2" value={note} onChange={setNote} />
         <div className="2xl:col-span-2">
-          <Failure error={schedule.error} />
+          <Failure error={soon ? null : schedule.error} />
         </div>
         <Button
           type="submit"
@@ -529,6 +700,15 @@ function ScheduleForm({ at }: { at: string | undefined }) {
           <FormattedMessage {...messages.schedule} />
         </Button>
       </Form>
+      {soon && (
+        <SoonDialog
+          startsAt={soon}
+          confirm={() => schedule.mutate(soon)}
+          isPending={schedule.isPending}
+          error={schedule.error}
+          close={() => setSoon(null)}
+        />
+      )}
     </section>
   );
 }
