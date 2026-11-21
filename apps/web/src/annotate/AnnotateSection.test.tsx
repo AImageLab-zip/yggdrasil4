@@ -108,6 +108,8 @@ const noLabelmaps = (session: AnnotationSession): WorkspaceLabelmaps => ({
   arm: () => {},
   disarm: () => {},
   setBrush: () => {},
+  paintOver: () => ({ on: false, locked: false }),
+  setPaintOver: () => {},
   opacity: 0.55,
   setOpacity: () => {},
   labelDisplay: () => ({ visible: true, opacity: 1 }),

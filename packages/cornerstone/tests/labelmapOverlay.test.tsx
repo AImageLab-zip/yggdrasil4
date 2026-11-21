@@ -504,6 +504,8 @@ describe("painting 2D masks over a stack view", () => {
         mode: "brush",
         size: 1,
         range: {},
+        // These cases paint over pixel [0, 0]'s label 2 ("Paint over other classes" on).
+        paintOver: true,
         ...tool,
       },
       opacity: 0.55,
@@ -679,6 +681,28 @@ describe("painting 2D masks over a stack view", () => {
     const click = paint({ mode: "rectangle" }, [[3, 3]]);
     expect(click.painted(1)).toEqual([]);
     expect(click.strokes).toHaveLength(0);
+  });
+
+  it("keeps other classes unless the tool paints over them, in every mode", () => {
+    // Pixel [0, 0] holds 2: off, the brush, the fills and growing leave it, the eraser too.
+    const keep = { paintOver: false };
+    expect(paint({ ...keep, size: 3 }, [[3, 3]]).painted(2)).toEqual([[0, 0]]);
+    expect(
+      paint({ ...keep, mode: "rectangle" }, [
+        [1, 1],
+        [5, 5],
+      ]).painted(2),
+    ).toEqual([[0, 0]]);
+    const everywhere: PixelSampler = () => 100;
+    const grown = paint({ ...keep, mode: "grow", range: { lower: 50, upper: 150 } }, [[3, 3]], {
+      sample: everywhere,
+    });
+    expect(grown.painted(2)).toEqual([[0, 0]]);
+    expect(grown.painted(1)).toHaveLength(11);
+    expect(paint({ ...keep, mode: "eraser", size: 3 }, [[1, 1]]).painted(2)).toEqual([[0, 0]]);
+    // On: replaced, and erased.
+    expect(paint({ size: 3 }, [[3, 3]]).painted(2)).toEqual([]);
+    expect(paint({ mode: "eraser", size: 3 }, [[1, 1]]).painted(2)).toEqual([]);
   });
 
   it("leaves the pointer to the viewer when the armed mask is not the image's on screen", () => {

@@ -12,6 +12,7 @@ vi.mock("@yggdrasil/cornerstone/labelmap", async (importOriginal) => {
 });
 
 import {
+  configuredPaintOver,
   type LabelmapIo,
   LabelmapStore,
   labelmapSelector,
@@ -653,5 +654,23 @@ describe("the brush kept on this device", () => {
     localStorage.setItem("ygg-brush", JSON.stringify({ toleranceShare: 3 }));
     expect(storedBrush()).toMatchObject({ toleranceShare: 0.08 });
     localStorage.removeItem("ygg-brush");
+  });
+});
+
+describe("paint over other classes", () => {
+  const task = (config: Record<string, unknown>) =>
+    ({ id: "seg", type: "ygg.segmentation.labelmap@1", config }) as unknown as Task;
+
+  it("keeps other classes unless the task's config says otherwise", () => {
+    expect(configuredPaintOver(undefined)).toEqual({ on: false, locked: false });
+    expect(configuredPaintOver(task({ labels: [] }))).toEqual({ on: false, locked: false });
+    expect(configuredPaintOver(task({ labels: [], paintOver: true }))).toEqual({
+      on: true,
+      locked: false,
+    });
+    expect(configuredPaintOver(task({ labels: [], paintOverLocked: true }))).toEqual({
+      on: false,
+      locked: true,
+    });
   });
 });

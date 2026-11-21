@@ -1,0 +1,8 @@
+{
+  "labels": [
+    { "id": "liver", "name": "Liver", "color": "#E5484D" },
+    { "id": "lesion", "name": "Lesion", "color": "#0091FF" }
+  ],
+  "paintOver": true,
+  "paintOverLocked": true
+}

@@ -105,17 +105,48 @@ export interface LabelmapDiff {
   readonly after: LabelmapVoxels;
 }
 
-/** Collects the voxels an edit changes, keeping each one's first value. */
+/**
+ * The overlap rule of a write to a mask (spec §12, "Paint over other classes"): the current class
+ * (`value`, the label being painted or erased) and whether the write replaces other classes.
+ */
+export interface WriteRule {
+  readonly value: number;
+  /** On: a write replaces whatever is there. Off: it changes only empty voxels and `value`'s. */
+  readonly paintOver: boolean;
+}
+
+/**
+ * Whether a write under `rule` may change a voxel now holding `old`: always when it paints over
+ * other classes; otherwise only an empty voxel or one of the current class, so painting never
+ * replaces, and erasing never removes, another class.
+ */
+export function writable(rule: WriteRule | undefined, old: number): boolean {
+  return !rule || rule.paintOver || old === 0 || old === rule.value;
+}
+
+/** The write rule of an armed tool: its label, and whether it paints over other classes. */
+export function ruleOf(tool: Pick<SegmentationTool, "value" | "paintOver">): WriteRule {
+  return { value: tool.value, paintOver: tool.paintOver === true };
+}
+
+/**
+ * Collects the voxels an edit changes, keeping each one's first value. With a write rule, `set`
+ * leaves alone the voxels the rule keeps (another class's, when it does not paint over them).
+ */
 export class LabelmapEdit {
   private readonly before = new Map<number, number>();
 
-  constructor(readonly labelmap: Labelmap) {}
+  constructor(
+    readonly labelmap: Labelmap,
+    readonly rule?: WriteRule,
+  ) {}
 
-  /** Sets voxel `index` to `value`; returns whether it changed. */
+  /** Sets voxel `index` to `value` unless the rule keeps it; returns whether it changed. */
   set(index: number, value: number): boolean {
     const { voxels } = this.labelmap;
     const old = voxels[index] ?? 0;
     if (old === value) return false;
+    if (!writable(this.rule, old)) return false;
     if (!this.before.has(index)) this.before.set(index, old);
     voxels[index] = value;
     return true;
@@ -329,13 +360,15 @@ export interface SliceInterpolation {
  * Slice interpolation (spec §12): along index axis `axis`, fills the slices between two slices
  * that hold `value` with a shape blended from theirs (shape-based interpolation: the signed
  * distance maps of the two outlines, weighted by how near each slice is). Only background voxels
- * are filled; other labels are left alone. Returns the change, applied, or null when there was
+ * are filled and other labels are left alone, unless `paintOver` (the reader's "Paint over other
+ * classes"): then the blended shape replaces them too. Returns the change, applied, or null when there was
  * nothing to fill (the label on fewer than two slices, or no empty slice between them).
  */
 export function interpolateSlices(
   labelmap: Labelmap,
   value: number,
   axis: 0 | 1 | 2,
+  paintOver = false,
 ): SliceInterpolation | null {
   const { dimensions, spacing } = labelmap.geometry;
   const [u, v] = ([0, 1, 2] as const).filter((a) => a !== axis) as [0 | 1 | 2, 0 | 1 | 2];
@@ -363,7 +396,7 @@ export function interpolateSlices(
     const inside = sliceOf(s);
     if (inside) labelled.push({ s, inside });
   }
-  const edit = new LabelmapEdit(labelmap);
+  const edit = new LabelmapEdit(labelmap, { value, paintOver });
   const steps: [number, number] = [spacing[u], spacing[v]];
   let previous: { s: number; distance: Float64Array } | undefined;
   let filled = 0;
@@ -380,7 +413,7 @@ export function interpolateSlices(
             const n = x + w * y;
             const d = (1 - weight) * (previous.distance[n] ?? 0) + weight * (distance[n] ?? 0);
             const index = at(x, y, t);
-            if (d > 0 && voxels[index] === 0 && edit.set(index, value)) any = true;
+            if (d > 0 && edit.set(index, value)) any = true;
           }
         }
         if (any) {
@@ -402,14 +435,16 @@ export function interpolateSlices(
  * Interpolation between two masks of one pixel grid (spec §12: a video's frames, each its own 2D
  * mask): fills each mask of `between` with the shape blended from where `a` (weight 0) and `b`
  * (weight 1) hold `value`, by the same signed distance maps as slice interpolation. Only
- * background pixels are filled; other labels are left alone. Returns each mask's change, applied,
- * or null; null for all when `a` or `b` does not hold `value` or a mask lies on another grid.
+ * background pixels are filled and other labels are left alone, unless `paintOver`. Returns each
+ * mask's change, applied, or null; null for all when `a` or `b` does not hold `value` or a mask
+ * lies on another grid.
  */
 export function interpolateMasks(
   a: Labelmap,
   b: Labelmap,
   value: number,
   between: readonly { readonly labelmap: Labelmap; readonly weight: number }[],
+  paintOver = false,
 ): (LabelmapDiff | null)[] | null {
   const [w, h, d] = a.geometry.dimensions;
   const n = w * h * d;
@@ -435,10 +470,10 @@ export function interpolateMasks(
   const distanceA = signedDistance(insideA, w, h, steps);
   const distanceB = signedDistance(insideB, w, h, steps);
   return between.map(({ labelmap, weight }) => {
-    const edit = new LabelmapEdit(labelmap);
+    const edit = new LabelmapEdit(labelmap, { value, paintOver });
     for (let index = 0; index < n; index++) {
       const blended = (1 - weight) * (distanceA[index] ?? 0) + weight * (distanceB[index] ?? 0);
-      if (blended > 0 && labelmap.voxels[index] === 0) edit.set(index, value);
+      if (blended > 0) edit.set(index, value);
     }
     const diff = edit.finish();
     if (diff) labelmap.changed();
@@ -768,6 +803,12 @@ export interface SegmentationTool {
    * painted voxel nearest the stroke's centre), so they show what it painted.
    */
   readonly follow?: boolean;
+  /**
+   * "Paint over other classes" (spec §12): every write of the tool (brush, fills, grow) replaces
+   * whatever the voxels hold. Off or absent, it changes only empty voxels and those of its label,
+   * and the eraser erases only its label (`ruleOf`, `LabelmapEdit`).
+   */
+  readonly paintOver?: boolean;
 }
 
 export interface LabelmapLayer {
