@@ -483,8 +483,10 @@ function StackView({
             ),
           index,
           count: imageIds.length,
+          // An 8-bit picture's whole range is no window worth reading ("W 255 L 128"): shown
+          // once the reader changes it.
           voi:
-            window && !image?.color
+            window && !image?.color && !(range && wholeByte(range))
               ? { width: Math.round(window.windowWidth), center: Math.round(window.windowCenter) }
               : undefined,
           scale: hasSpacing ? scaleBar(worldPerPixel, host.clientWidth / 4) : undefined,
@@ -1225,6 +1227,11 @@ export function pixelValue(
   const stored = data[at];
   if (stored === undefined) return undefined;
   return image.preScale?.scaled ? stored : stored * (image.slope ?? 1) + (image.intercept ?? 0);
+}
+
+/** Whether a window is an 8-bit picture's whole range, 0 to 255, as it opens. */
+export function wholeByte(range: { readonly lower: number; readonly upper: number }): boolean {
+  return Math.round(range.lower) === 0 && [255, 256].includes(Math.round(range.upper));
 }
 
 /** The index in the stack of the first image (frame) of asset `assetId`. */

@@ -1,5 +1,6 @@
 import { utilities } from "@cornerstonejs/core";
 import { describe, expect, it } from "vitest";
+import { wholeByte } from "../src/StackViewer.tsx";
 import { windowPresets } from "../src/stack.ts";
 import { voxelRange } from "../src/volumeFile.ts";
 import { appliedPreset, exactWindow } from "../src/WindowPresets.tsx";
@@ -58,5 +59,14 @@ describe("exactWindow", () => {
       const { width, center } = exactWindow({ lower, upper });
       expect(utilities.windowLevel.toLowHighRange(width, center)).toEqual({ lower, upper });
     }
+  });
+});
+
+describe("wholeByte", () => {
+  it("is an 8-bit picture's opening window, not a window someone chose", () => {
+    expect(wholeByte({ lower: 0, upper: 255 })).toBe(true);
+    expect(wholeByte({ lower: 0, upper: 256 })).toBe(true);
+    expect(wholeByte({ lower: 20, upper: 200 })).toBe(false);
+    expect(wholeByte({ lower: -160, upper: 240 })).toBe(false);
   });
 });
