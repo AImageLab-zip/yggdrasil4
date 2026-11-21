@@ -54,10 +54,12 @@ import { KEYED, keyWorker } from "../crypto/keys.ts";
 import { seriesAssetsQuery } from "../data/assets.ts";
 import { errorMessage } from "../errors.ts";
 import type { FieldContext } from "../fields/check.ts";
+import { contactText } from "../processors/Contact.tsx";
 import { ProcessorNamesProvider } from "../processors/names.tsx";
+import { isSilent } from "../processors/pipeline.ts";
 import { startReadyJobs } from "../processors/trigger.ts";
 import { isVisitor, type Project, projectKeysQuery } from "../projects/data.ts";
-import { membersQuery } from "../projects/members.ts";
+import { membersQuery, readerNames } from "../projects/members.ts";
 import { toasts } from "../toasts.ts";
 import type { AssetParent } from "../upload/sealing.ts";
 import { AnnotateSection, type TaskStatus } from "./AnnotateSection.tsx";
@@ -167,6 +169,14 @@ const messages = defineMessages({
   interpolateNote: {
     id: "tasks.interpolateNote",
     defaultMessage: "Fills slices between two painted slices.",
+  },
+  interpolateNeedsLabel: {
+    id: "tasks.interpolateNeedsLabel",
+    defaultMessage: "Pick a label and paint first.",
+  },
+  interpolateNeedsSeries: {
+    id: "tasks.interpolateNeedsSeries",
+    defaultMessage: "Only for masks on a series with several slices.",
   },
   nothingToInterpolate: {
     id: "tasks.nothingToInterpolate",
@@ -1045,6 +1055,12 @@ export function TaskPanel({
     smartTargets.find(({ task }) => task.id === smartTask) ??
     smartTargets.find(({ task }) => task.id === labelmaps.tool?.taskId) ??
     smartTargets[0];
+  // Before it is armed, the button says when no processor has been heard of for a while.
+  const smartProcessors = smartTarget ? (assist?.processorsFor(smartTarget.task.id) ?? []) : [];
+  const smartSilent =
+    smartProcessors.length > 0 && smartProcessors.every(({ processor }) => isSilent(processor));
+  const smartNote =
+    smartSilent && smartProcessors[0] ? contactText(intl, smartProcessors[0].processor) : undefined;
   const toggleSmart = () => {
     if (!assist || !smartTarget) return;
     if (smartTask !== undefined) assist.disarm();
@@ -1212,11 +1228,9 @@ export function TaskPanel({
       : levelName.asset;
   };
 
-  // Authors without an email get a number, in the order they appear.
-  const emails = useMemo(
-    () => new Map((members.data ?? []).map((member) => [member.userId, member.email])),
-    [members.data],
-  );
+  // Authors by their profile name, else their email; those not listed get a number, in the order
+  // they appear.
+  const names = useMemo(() => readerNames(members.data ?? []), [members.data]);
   const readers = useMemo(() => {
     const numbers = new Map<string, number>();
     for (const { row } of annotations.data ?? []) {
@@ -1326,7 +1340,7 @@ export function TaskPanel({
         annotations={annotations.data ?? []}
         registry={registry}
         userId={userId}
-        emails={emails}
+        names={names}
         readers={readers}
         canDecide={canDecide}
         canPublish={canPublish}
@@ -1478,13 +1492,25 @@ export function TaskPanel({
               if (labelmaps.tool && labelmaps.brush.mode === mode) return;
               brushShortcut(mode)?.run();
             }}
-            interpolate={interpolates ? interpolate : null}
+            interpolate={
+              interpolates
+                ? interpolate
+                : intl.formatMessage(
+                    brushTarget && brushTarget.task.level !== "series"
+                      ? messages.interpolateNeedsSeries
+                      : messages.interpolateNeedsLabel,
+                  )
+            }
             shapeKinds={TOOL_KINDS.flatMap((kind) => {
               const target = toolTask(kind);
               return target ? [{ kind, armed: shapes.tool?.taskId === target.task.id }] : [];
             })}
             onShape={(kind) => toolShortcut(kind)?.run()}
-            smart={smartTarget ? { armed: smartTask !== undefined } : null}
+            smart={
+              smartTarget
+                ? { armed: smartTask !== undefined, ...(smartNote && { note: smartNote }) }
+                : null
+            }
             onSmart={toggleSmart}
           />
         )}
@@ -1585,12 +1611,15 @@ function TaskTools({
   /** The brush of the current labelmap task (its armed mode, if armed), if any. */
   brush: { mode: keyof typeof MODE_KEYS | null } | undefined;
   onBrush: (mode: keyof typeof MODE_KEYS) => void;
-  /** Fills the slices between the armed label's painted ones; null when it cannot. */
-  interpolate: (() => void) | null;
+  /** Fills the slices between the armed label's painted ones; why it cannot, when it cannot. */
+  interpolate: (() => void) | string;
   shapeKinds: readonly { kind: ShapeKind; armed: boolean }[];
   onShape: (kind: ShapeKind) => void;
-  /** Smart segment, armed or not; null when the current task does not offer it. */
-  smart: { armed: boolean } | null;
+  /**
+   * Smart segment, armed or not, and, when its processor has gone silent, since when; null when
+   * the current task does not offer it.
+   */
+  smart: { armed: boolean; note?: string } | null;
   onSmart: () => void;
 }) {
   const intl = useIntl();
@@ -1616,10 +1645,16 @@ function TaskTools({
           <ToolAction
             icon={Layers}
             label={intl.formatMessage(messages.interpolate)}
-            note={intl.formatMessage(messages.interpolateNote)}
+            note={
+              typeof interpolate === "string"
+                ? interpolate
+                : intl.formatMessage(messages.interpolateNote)
+            }
             keys={INTERPOLATE_KEY.toUpperCase()}
-            isDisabled={interpolate === null}
-            onPress={() => interpolate?.()}
+            isDisabled={typeof interpolate === "string"}
+            onPress={() => {
+              if (typeof interpolate === "function") interpolate();
+            }}
             data-guide="palette-interpolate"
           />
         </ToolbarGroup>
@@ -1653,6 +1688,7 @@ function TaskTools({
             icon={WandSparkles}
             label={intl.formatMessage(smartSegmentMessages.tool)}
             keys={SMART_SEGMENT_KEY.toUpperCase()}
+            {...(smart.note && { note: smart.note })}
             isSelected={smart.armed}
             onChange={onSmart}
             data-guide="palette-smart-segment"

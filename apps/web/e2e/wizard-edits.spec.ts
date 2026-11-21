@@ -128,6 +128,7 @@ test("published manifests are edited as the next version and checked for orphans
   await expect(changes.locator('[data-guide="changes-tasks"]')).toContainText("Nodule (nodule)");
   await expectNoViolations(page);
   await page.locator('[data-guide="manifest-publish"]').click();
+  await page.locator('[data-guide="manifest-publish-confirm"]').click();
   const dialog = page.getByRole("dialog", { name: "Migrate annotations" });
   await expect(dialog.locator('[data-guide="migration-groups"]')).toContainText(
     "Nodule (nodule): 1 annotation",
@@ -153,6 +154,7 @@ test("published manifests are edited as the next version and checked for orphans
   await expect(page.locator('[data-guide="changes-tasks"]')).toContainText("Cyst (cyst)");
   await expect(page.locator('[data-guide="changes-tasks"]')).toContainText("Unsure (unsure)");
   await page.locator('[data-guide="manifest-publish"]').click();
+  await page.locator('[data-guide="manifest-publish-confirm"]').click();
   await expect(page.locator('[data-guide="manifest-published"]')).toContainText(
     "Version 2 is live and published.",
   );
@@ -175,6 +177,7 @@ test("published manifests are edited as the next version and checked for orphans
   await goToStep(page, "review", "Review and publish");
   await expect(page.locator('[data-guide="changes-tasks"]')).toContainText("Finding (finding)");
   await page.locator('[data-guide="manifest-publish"]').click();
+  await page.locator('[data-guide="manifest-publish-confirm"]').click();
   await expect(dialog.locator('[data-guide="migration-groups"]')).toContainText(
     "Removed: 1 annotation is archived",
   );
@@ -191,6 +194,7 @@ test("published manifests are edited as the next version and checked for orphans
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toHaveCount(0);
   await page.locator('[data-guide="manifest-publish"]').click();
+  await page.locator('[data-guide="manifest-publish-confirm"]').click();
   await expect(dialog.locator('[data-guide="migration-groups"]')).toContainText(
     "Removed: 2 annotations are archived",
   );
@@ -300,6 +304,7 @@ test("form answers are mapped; code displays and unused task types are editable"
   await idh.getByRole("button", { name: "Remove Unknown" }).click();
   await goToStep(page, "review", "Review and publish");
   await page.locator('[data-guide="manifest-publish"]').click();
+  await page.locator('[data-guide="manifest-publish-confirm"]').click();
   const dialog = page.getByRole("dialog", { name: "Migrate annotations" });
   await expect(dialog.locator('[data-guide="migration-groups"]')).toContainText("IDH status");
   await expect(dialog.locator('[data-guide="migration-groups"]')).toContainText(
@@ -329,6 +334,7 @@ test("form answers are mapped; code displays and unused task types are editable"
   await expectNoViolations(page);
   await goToStep(page, "review", "Review and publish");
   await page.locator('[data-guide="manifest-publish"]').click();
+  await page.locator('[data-guide="manifest-publish-confirm"]').click();
   await expect(page.locator('[data-guide="manifest-published"]')).toContainText(
     "Version 3 is live and published.",
   );
@@ -352,6 +358,7 @@ test("form answers are mapped; code displays and unused task types are editable"
   );
   await goToStep(page, "review", "Review and publish");
   await page.locator('[data-guide="manifest-publish"]').click();
+  await page.locator('[data-guide="manifest-publish-confirm"]').click();
   await expect(dialog.locator('[data-guide="migration-groups"]')).toContainText(
     "Type, level, modality or region changed: 1 annotation is archived",
   );

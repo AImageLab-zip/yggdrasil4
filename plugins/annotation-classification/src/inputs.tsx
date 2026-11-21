@@ -10,6 +10,7 @@ import type {
   ClassificationSingleConfig,
 } from "@yggdrasil/specs";
 import {
+  Button,
   Checkbox,
   CheckboxGroup,
   Kbd,
@@ -27,6 +28,11 @@ import { NumberKeys, numberKey } from "./NumberKeys.tsx";
 export const messages = defineMessages({
   yes: { id: "classification.yes", defaultMessage: "Yes" },
   no: { id: "classification.no", defaultMessage: "No" },
+});
+
+const clearMessage = defineMessage<{ label: string }>({
+  id: "classification.clear",
+  defaultMessage: "Clear {label}",
 });
 
 const boundMessages = {
@@ -73,6 +79,25 @@ function OptionText({ name, index }: { name: string; index: number }) {
   );
 }
 
+/**
+ * Clears an optional one-of answer: a radio list cannot be pressed off, and a pressed-off toggle
+ * is not something a reader finds. Shown only while there is an answer to clear.
+ */
+function Clear<B, C>({ label, value, required, disabled, onChange }: InputProps<B, C>) {
+  const intl = useIntl();
+  if (required || disabled || value === undefined) return null;
+  return (
+    <Button
+      variant="ghost"
+      className="mt-1 h-7 px-2 text-xs text-fg-muted"
+      onPress={() => onChange(undefined)}
+      data-guide="classification-clear"
+    >
+      {intl.formatMessage(clearMessage, { label })}
+    </Button>
+  );
+}
+
 /** The single key of a toggle group's selection, or `undefined` when it is empty. */
 const selected = (keys: Selection) => (keys === "all" ? undefined : [...keys][0]?.toString());
 
@@ -96,6 +121,7 @@ export function SingleChoiceInput(
           </Radio>
         ))}
       </RadioGroup>
+      <Clear {...props} />
     </NumberKeys>
   );
 }
@@ -200,6 +226,7 @@ export function OrdinalScaleInput(
             </Radio>
           ))}
         </RadioGroup>
+        <Clear {...props} />
       </NumberKeys>
     );
   }
@@ -221,6 +248,7 @@ export function OrdinalScaleInput(
           </ToggleButton>
         ))}
       </ToggleButtonGroup>
+      <Clear {...props} />
     </NumberKeys>
   );
 }

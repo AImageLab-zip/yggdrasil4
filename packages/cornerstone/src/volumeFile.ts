@@ -882,6 +882,11 @@ const LOWEST_HU = -3100;
  */
 export function voxelRange(scalars: ArrayLike<number>): {
   readonly range: [number, number];
+  /**
+   * The 1st to 99th percentile of the values, from a sample of them: the opening window of a
+   * file that is not CT (its range would be set by a few bright or dark voxels).
+   */
+  readonly window: [number, number];
   readonly hounsfield: boolean;
 } {
   let [min, max] = [Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY];
@@ -895,5 +900,24 @@ export function voxelRange(scalars: ArrayLike<number>): {
   }
   const hounsfield =
     scalars.length > 0 && min >= LOWEST_HU && min <= airHigh && air * 1000 >= scalars.length;
-  return { range: [min, max], hounsfield };
+  return { range: [min, max], window: percentiles(scalars, min, max), hounsfield };
+}
+
+/** How many values `percentiles` sorts at most. */
+const PERCENTILE_SAMPLE = 1 << 16;
+
+/** The 1st and 99th percentiles of `scalars` from an even sample of them; `[min, max]` at worst. */
+function percentiles(scalars: ArrayLike<number>, min: number, max: number): [number, number] {
+  const stride = Math.max(1, Math.floor(scalars.length / PERCENTILE_SAMPLE));
+  const sample: number[] = [];
+  for (let i = 0; i < scalars.length; i += stride) {
+    const value = scalars[i] as number;
+    if (Number.isFinite(value)) sample.push(value);
+  }
+  if (sample.length === 0) return [min, max];
+  const sorted = Float64Array.from(sample).sort();
+  const at = (share: number) =>
+    sorted[Math.min(sorted.length - 1, Math.floor(share * (sorted.length - 1)))] as number;
+  const [low, high] = [at(0.01), at(0.99)];
+  return high > low ? [low, high] : [min, max];
 }

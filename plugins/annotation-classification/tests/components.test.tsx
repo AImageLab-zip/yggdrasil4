@@ -43,6 +43,25 @@ describe("single choice input", () => {
   });
 });
 
+describe("clearing an optional answer", () => {
+  test("a Clear button empties an optional single choice or ordinal answer", async () => {
+    const user = userEvent.setup();
+    const onChange = renderInput(
+      singleChoice,
+      { options: [...options] },
+      { initial: { choice: "nevus" } },
+    );
+    await user.click(screen.getByRole("button", { name: "Clear Field" }));
+    expect(onChange).toHaveBeenLastCalledWith(undefined);
+    expect(screen.queryByRole("button", { name: "Clear Field" })).toBeNull();
+  });
+
+  test("none for a required or unanswered field", () => {
+    renderInput(ordinalScale, { scale: [...scale] }, { required: true, initial: { level: "2" } });
+    expect(screen.queryByRole("button", { name: "Clear Field" })).toBeNull();
+  });
+});
+
 describe("multiple choice input", () => {
   test("toggles with Space and number keys; an empty selection is unanswered", async () => {
     const user = userEvent.setup();
@@ -139,6 +158,12 @@ describe("options editor", () => {
     const ids = screen.getAllByRole("textbox", { name: "ID" });
     expect((ids[2] as HTMLInputElement).value).toBe("option-3");
     await user.type(screen.getAllByRole("textbox", { name: "Name" })[2] as HTMLElement, "Other");
+    // A new option's ID follows its name until an ID is typed; the others keep theirs.
+    expect((ids[2] as HTMLInputElement).value).toBe("other");
+    await user.type(screen.getAllByRole("textbox", { name: "Name" })[0] as HTMLElement, "s");
+    expect((ids[0] as HTMLInputElement).value).toBe("melanoma");
+    await user.clear(screen.getAllByRole("textbox", { name: "Name" })[0] as HTMLElement);
+    await user.type(screen.getAllByRole("textbox", { name: "Name" })[0] as HTMLElement, "Melanoma");
     await user.clear(ids[2] as HTMLElement);
     await user.type(ids[2] as HTMLElement, "nevus");
     expect(screen.getByText("This ID is already used.")).toBeTruthy();

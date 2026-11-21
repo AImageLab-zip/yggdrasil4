@@ -357,10 +357,14 @@ test("upload a video, step through its frames, draw at one frame per second, mar
     await showTask(page, "Instruments");
     await viewer.hover();
     await page.keyboard.press("o");
-    await expect(page.getByText("Go to an annotated frame.")).toBeVisible();
+    await expect(
+      page.getByText("Not an annotation frame: Page Up or Page Down goes to one."),
+    ).toBeVisible();
     await page.keyboard.press("PageDown");
     await expectFrame(page, 10);
-    await expect(page.getByText("Go to an annotated frame.")).toHaveCount(0);
+    await expect(
+      page.getByText("Not an annotation frame: Page Up or Page Down goes to one."),
+    ).toHaveCount(0);
     await drag(page, [10, 10], [40, 30]);
     await expect
       .poll(async () => (await drawnShapes(page, "stack")).shapes.map((s) => s.selector.frame))
@@ -609,8 +613,9 @@ test("upload a video, step through its frames, draw at one frame per second, mar
     await page.reload();
     await unlockHere(page);
     await viewerReady(page);
-    await expectFrame(page, 0);
-    expect((await drawnShapes(page, "stack")).shapes).toEqual([]);
+    // The address kept the frame the player showed (from 1), so the reload opens on it.
+    expect(new URL(page.url()).searchParams.get("frame")).toBe("11");
+    await expectFrame(page, 10);
     await showTask(page, "Questions");
     const field = page.locator('[data-guide="task-phases"]');
     await expect(field.locator('[data-guide="temporal-interval-span"]')).toHaveText(

@@ -350,7 +350,8 @@ test("a split task gives each item its reader, listed on the People page", async
   await expect(loads.getByRole("listitem")).toHaveCount(2);
   for (const reader of [first, second]) {
     const email = reader.email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    await expect(loads.getByText(new RegExp(`^${email}: [23] items, 1 done$`))).toBeVisible();
+    // Two readers of the same name: each named with their email.
+    await expect(loads.getByText(new RegExp(`\\(${email}\\): [23] items, 1 done$`))).toBeVisible();
   }
   await expectNoViolations(page);
   await page.context().close();

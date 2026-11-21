@@ -24,10 +24,6 @@ const messages = defineMessages({
   hex: { id: "labelColours.hex", defaultMessage: "Hexadecimal" },
   palette: { id: "labelColours.palette", defaultMessage: "Palette" },
   reset: { id: "labelColours.reset", defaultMessage: "Project colour" },
-  device: {
-    id: "labelColours.device",
-    defaultMessage: "This device only.",
-  },
 });
 
 const colourOf = defineMessage<{ name: string }>({
@@ -90,7 +86,6 @@ function Colours({ projectId, taskId, labels, text, initial }: ColoursProps & { 
       >
         {intl.formatMessage(messages.reset)}
       </Button>
-      <p className="max-w-52 text-xs text-fg-muted">{intl.formatMessage(messages.device)}</p>
     </>
   );
 }

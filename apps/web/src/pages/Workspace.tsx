@@ -10,7 +10,14 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import type { ModalityPlugin, ViewerData, ViewerView } from "@yggdrasil/plugin-api";
 import type { Manifest, ManifestModality } from "@yggdrasil/specs";
-import { buttonClasses, cn, EmptyState, LoadProgressContext, Spinner } from "@yggdrasil/ui";
+import {
+  buttonClasses,
+  cn,
+  EmptyState,
+  LoadProgressContext,
+  Spinner,
+  Tooltip,
+} from "@yggdrasil/ui";
 import {
   AssistLayerContext,
   COMPACT_QUERY,
@@ -44,7 +51,7 @@ import {
   MessagesSquare,
 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Button as RACButton } from "react-aria-components";
+import { Focusable, Button as RACButton } from "react-aria-components";
 import {
   defineMessage,
   defineMessages,
@@ -68,6 +75,7 @@ import { type LabelmapIo, labelmapSelector, useWorkspaceLabelmaps } from "../ann
 import { LeaveHooks } from "../annotate/leave.ts";
 import { useAutosaveLifecycle } from "../annotate/lifecycle.ts";
 import { NextItemButton } from "../annotate/NextItemButton.tsx";
+import { OverlaysControl } from "../annotate/Overlays.tsx";
 import { useWorkspacePhases } from "../annotate/phases.ts";
 import { annotationFrameRate, PlayerPosition, timeAxisServices } from "../annotate/player.ts";
 import {
@@ -94,7 +102,6 @@ import {
   sectionsOf,
 } from "../annotate/tasks.ts";
 import { storeTransform, transformOf } from "../annotate/transform.ts";
-import { ApiError } from "../api/client.ts";
 import { HelpButton } from "../assistant/HelpDialog.tsx";
 import { meQuery } from "../auth/session.ts";
 import { onLock } from "../crypto/keys.ts";
@@ -102,6 +109,7 @@ import { assetGeometry, assetLoader, seriesAssetsQuery } from "../data/assets.ts
 import type { ProjectIndex, StudyEntry } from "../data/projectIndex.ts";
 import { projectIndexQuery } from "../data/sync.ts";
 import { errorMessage } from "../errors.ts";
+import { FieldRenderer } from "../fields/FieldRenderer.tsx";
 import { useGuideUntaken, usePageGuide, useStartGuide } from "../guides/GuideContext.tsx";
 import { workspaceTour } from "../guides/generate.ts";
 import { useTourOptions } from "../guides/hooks.ts";
@@ -112,7 +120,6 @@ import { useChaining } from "../processors/useChaining.ts";
 import { isVisitor, type Project, projectQuery, sitesQuery } from "../projects/data.ts";
 import { DemoBanner } from "../projects/demo.tsx";
 import { usePublishedManifest } from "../projects/manifest.ts";
-import { ProjectForgotten } from "../projects/ProjectForgotten.tsx";
 import { StatusNotice } from "../projects/StatusNotice.tsx";
 import { AccountMenu } from "../shell/Layout.tsx";
 import { usePhone } from "../shell/phone.tsx";
@@ -144,10 +151,6 @@ const route = getRouteApi("/app/keys/projects/$projectId/workspace");
 
 const messages = defineMessages({
   loading: { id: "workspace.loading", defaultMessage: "Loading the project…" },
-  notFound: {
-    id: "workspace.notFound",
-    defaultMessage: "Project not found or no access.",
-  },
   back: { id: "workspace.back", defaultMessage: "Projects" },
   breadcrumb: { id: "workspace.breadcrumb", defaultMessage: "Open item" },
   decrypting: { id: "workspace.decrypting", defaultMessage: "Decrypting index…" },
@@ -168,6 +171,7 @@ const messages = defineMessages({
     id: "workspace.noDataUpload",
     defaultMessage: "No data yet. Upload the first patients to start.",
   },
+  noDataDemo: { id: "workspace.noDataDemo", defaultMessage: "This demo has no images yet." },
   uploadData: { id: "workspace.uploadData", defaultMessage: "Upload data" },
   noViewer: {
     id: "workspace.noViewer",
@@ -187,12 +191,22 @@ const messages = defineMessages({
   spacing: { id: "workspace.spacing", defaultMessage: "Spacing" },
   thickness: { id: "workspace.sliceThickness", defaultMessage: "Slice thickness" },
   scanner: { id: "workspace.scanner", defaultMessage: "Scanner" },
+  site: { id: "workspace.site", defaultMessage: "Site" },
+  derivedFrom: { id: "workspace.derivedFrom", defaultMessage: "Made from" },
   noItem: { id: "workspace.noItem", defaultMessage: "Nothing open." },
   noItemNext: {
     id: "workspace.noItemNext",
     defaultMessage: "Pick an item in the worklist.",
   },
   viewOnly: { id: "workspace.viewOnly", defaultMessage: "View only" },
+  closedReadOnly: {
+    id: "workspace.closedReadOnly",
+    defaultMessage: "This project is read-only: annotation is closed.",
+  },
+  closedArchived: {
+    id: "workspace.closedArchived",
+    defaultMessage: "This project is archived: annotation is closed.",
+  },
   viewOnlyHint: {
     id: "workspace.viewOnlyHint",
     defaultMessage: "Your role views this project; it does not annotate.",
@@ -268,6 +282,9 @@ function useAnnotationSession(
   return state;
 }
 
+/** How long the player's frame stays before the address takes it. */
+const FRAME_ADDRESS_MS = 400;
+
 /** A message centred on the viewer canvas. */
 function CanvasNote({ children, alert = false }: { children: ReactNode; alert?: boolean }) {
   return (
@@ -294,12 +311,15 @@ function ViewerArea({
   onLayout,
   hanging,
   canUpload,
+  visitor,
 }: {
   projectId: string;
   /** A study's hanging protocol and its cells' views, as the address keeps them. */
   hanging: HangingAddress;
   /** The member may upload now: the empty project offers Upload. */
   canUpload: boolean;
+  /** A visitor of a demo project: the empty project is a demo with nothing in it yet. */
+  visitor: boolean;
   /** The open series' view as the address keeps it (`slice`, `w`, `l`), and its changes. */
   view: ViewerView | undefined;
   onView: (view: ViewerView) => void;
@@ -356,7 +376,13 @@ function ViewerArea({
         data-guide="workspace-empty"
       >
         <p role="status" className="max-w-sm text-sm text-fg-muted">
-          <FormattedMessage {...(canUpload ? messages.noDataUpload : messages.noData)} />
+          <FormattedMessage
+            {...(visitor
+              ? messages.noDataDemo
+              : canUpload
+                ? messages.noDataUpload
+                : messages.noData)}
+          />
         </p>
         {canUpload && (
           <Link
@@ -682,11 +708,20 @@ function SeriesViewer({
 
 /** What is open, above the tasks: one row per fact, each on one line. */
 function ItemSummary({
+  projectId,
   located,
   entries,
+  index,
+  manifest,
+  siteName,
 }: {
+  projectId: string;
   located: Located;
   entries: ReadonlyMap<string, ManifestModality>;
+  index: ProjectIndex | undefined;
+  manifest: Manifest | undefined;
+  /** A site's name by ID, when the member may list sites. */
+  siteName: (id: string) => string | undefined;
 }) {
   const intl = useIntl();
   const incompleteText = useIncompleteText();
@@ -706,6 +741,8 @@ function ItemSummary({
   const rows: [string, string, boolean][] = [
     [intl.formatMessage(messages.patient), patient.meta.pseudonym, true],
   ];
+  const site = siteName(patient.siteId);
+  if (site) rows.push([intl.formatMessage(messages.site), site, false]);
   if (study) {
     const name = studyName(study) ?? intl.formatMessage(studyMessage, { number: study.ordinal });
     rows.push([
@@ -755,6 +792,11 @@ function ItemSummary({
       .join(" ");
     if (scanner) rows.push([intl.formatMessage(messages.scanner), scanner, false]);
   }
+  // The series it was made from (a processor's output), and the patient's clinical form.
+  const source = series?.meta.derivedFrom && index?.series.get(series.meta.derivedFrom.series);
+  const form = manifest?.structure?.clinicalForm ?? [];
+  const answers = patient.meta.form ?? {};
+  const answered = form.filter((field) => answers[field.id] !== undefined);
   return (
     <section className="flex flex-col" data-guide="item-summary">
       {compact && (
@@ -777,7 +819,37 @@ function ItemSummary({
             </dd>
           </div>
         ))}
+        {source && (
+          <div className="flex h-7.5 items-center gap-2 border-b border-line px-3 text-[0.8125rem]">
+            <dt className="w-21 shrink-0 truncate text-fg-muted">
+              <FormattedMessage {...messages.derivedFrom} />
+            </dt>
+            <dd className="min-w-0 flex-1 truncate">
+              <Link
+                to="/projects/$projectId/workspace"
+                params={{ projectId }}
+                search={{ item: source.id }}
+                className="rounded-control underline outline-none focus-visible:focus-ring"
+                data-guide="item-derived-from"
+              >
+                {seriesName(entries, source)}
+              </Link>
+            </dd>
+          </div>
+        )}
       </dl>
+      {answered.length > 0 && (
+        <div className="border-b border-line px-3 py-2" data-guide="item-form">
+          <FieldRenderer
+            fields={answered.map((field) => ({ ...field, showIf: undefined, required: false }))}
+            values={answers}
+            onChange={() => {}}
+            registry={registry}
+            asText
+            density="compact"
+          />
+        </div>
+      )}
     </section>
   );
 }
@@ -830,15 +902,19 @@ function TopBar({
         // 24 px, the study and series to nothing), the pseudonym never.
         className="contents whitespace-nowrap"
       >
-        <Link
-          to="/projects/$projectId"
-          params={{ projectId: project.id }}
-          className="block h-6 min-w-6 shrink truncate rounded-control text-[0.8125rem] leading-6 text-fg-muted outline-none hover:text-fg focus-visible:focus-ring"
-          title={project.title}
-          data-guide="workspace-project"
-        >
-          {project.title}
-        </Link>
+        {/* The app's tooltip, not a native title: keyboard users see the cut-off name too. */}
+        <Tooltip content={project.title} placement="bottom" delay={300}>
+          <Focusable>
+            <Link
+              to="/projects/$projectId"
+              params={{ projectId: project.id }}
+              className="block h-6 min-w-6 shrink truncate rounded-control text-[0.8125rem] leading-6 text-fg-muted outline-none hover:text-fg focus-visible:focus-ring"
+              data-guide="workspace-project"
+            >
+              {project.title}
+            </Link>
+          </Focusable>
+        </Tooltip>
         {patient && (
           <>
             <ChevronRight aria-hidden className="size-3.5 shrink-0 text-fg-muted rtl:rotate-180" />
@@ -1042,6 +1118,15 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   // views only: no annotation mode below `sm` (the address keeps it for a wider window).
   const small = usePhone();
   const annotating = canWrite && !small && urlMode === "annotate";
+  // A reader whose project the operator closed sees Annotate unavailable, with the reason.
+  const closed =
+    !canWrite &&
+    permissions.includes("annotations.write") &&
+    (project.status === "read-only" || project.status === "archived")
+      ? intl.formatMessage(
+          project.status === "read-only" ? messages.closedReadOnly : messages.closedArchived,
+        )
+      : undefined;
   // Admins record consensuses (permission `annotations.consensus`).
   const decides = project.status === "active" && permissions.includes("annotations.consensus");
   // The worklist's marks: the member's own work, and the items waiting for a consensus.
@@ -1340,13 +1425,36 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     player.set(null);
     setSeek(undefined);
   }, [player, seriesId]);
-  // A frame in the address (a hard example of a video's frame): the player goes there once the
-  // video is ready. Any other move drops it from the address.
+  // A frame in the address (a hard example of a video's frame, a copied link): the player goes
+  // there once the video is ready. The address then follows the player (`followFrame`).
+  // The frame the address asked for, until the player shows it: the address waits for it.
+  const addressFrame = useRef<number | null>(null);
   useEffect(() => {
     // The address counts frames from 1, as the player shows them.
-    if (seriesId && frame !== undefined)
-      setSeek({ seriesId, frame: frame - 1, nonce: ++seeks.current });
-  }, [seriesId, frame]);
+    if (!seriesId || frame === undefined) return;
+    // The address only caught up with the player: nothing to seek.
+    if (player.at(seriesId)?.frame === frame - 1) return;
+    addressFrame.current = frame - 1;
+    setSeek({ seriesId, frame: frame - 1, nonce: ++seeks.current });
+  }, [seriesId, frame, player]);
+  // The player's frame in the address (replaced, never pushed), once it stays for a moment: a
+  // reload or a copied link opens the same frame, without an address change per frame played.
+  const frameTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(frameTimer.current), []);
+  const followFrame = (shown: number) => {
+    if (addressFrame.current !== null) {
+      if (shown !== addressFrame.current) return;
+      addressFrame.current = null;
+    }
+    clearTimeout(frameTimer.current);
+    frameTimer.current = setTimeout(() => {
+      void routeNavigate({
+        search: (previous) =>
+          previous.frame === shown + 1 ? previous : { ...previous, frame: shown + 1 },
+        replace: true,
+      });
+    }, FRAME_ADDRESS_MS);
+  };
   const media = useMemo(
     () =>
       player.services(seriesId, (frame) => {
@@ -1423,13 +1531,26 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   useEffect(() => {
     if (armedKey) logProcess({ type: "tool", ...(armedRef.current ?? { tool: "none" }) });
   }, [armedKey]);
-  const labelmapLayer =
-    assist.shownLabelmaps.length > 0
-      ? { ...labelmaps.layer, labelmaps: [...labelmaps.layer.labelmaps, ...assist.shownLabelmaps] }
+  // The toolbar's Overlays switch: every mask and shape drawn over the image, or none.
+  const [overlaysShown, setOverlaysShown] = useState(true);
+  const shownMasks = [...labelmaps.layer.labelmaps, ...assist.shownLabelmaps];
+  const shownShapes = assist.shownShape
+    ? [...shapes.layer.shapes, assist.shownShape]
+    : shapes.layer.shapes;
+  // Shown while the open series has something to overlay (layers hold the open series' shapes).
+  const seriesOverlays =
+    series !== undefined &&
+    (shownMasks.some(({ seriesId }) => seriesId === series.id) || shownShapes.length > 0);
+  const labelmapLayer = !overlaysShown
+    ? { ...labelmaps.layer, labelmaps: [] }
+    : assist.shownLabelmaps.length > 0
+      ? { ...labelmaps.layer, labelmaps: shownMasks }
       : labelmaps.layer;
-  const shapeLayer = assist.shownShape
-    ? { ...shapes.layer, shapes: [...shapes.layer.shapes, assist.shownShape] }
-    : shapes.layer;
+  const shapeLayer = !overlaysShown
+    ? { ...shapes.layer, shapes: [] }
+    : assist.shownShape
+      ? { ...shapes.layer, shapes: shownShapes }
+      : shapes.layer;
   // Recordings: the signal tasks' marks in the waveform viewer, its cursor for the panel.
   const signals = useWorkspaceSignals({
     session,
@@ -1476,6 +1597,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
         // A step or a jump of the reader's, in the process log (annotation mode holds the frame).
         logFrame(player.at(position.seriesId), position);
         player.set(position);
+        followFrame(position.frame);
       },
       // Annotation mode holds a video's frame (spec §12).
       ...(annotating && { locked: true }),
@@ -1619,6 +1741,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
         id: "info",
         icon: Info,
         label: intl.formatMessage(railMessages.info),
+        keys: "shift+i",
         "data-guide": "rail-info",
       },
     ];
@@ -1631,6 +1754,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
           id: "answers",
           icon: ListChecks,
           label: intl.formatMessage(railMessages.answers),
+          keys: "shift+n",
           "data-guide": "rail-answers",
         });
       }
@@ -1639,6 +1763,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
           id: "opinions",
           icon: MessagesSquare,
           label: intl.formatMessage(railMessages.opinions),
+          keys: "shift+p",
           "data-guide": "rail-opinions",
         });
       }
@@ -1648,6 +1773,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
         id: "guidelines",
         icon: BookOpen,
         label: intl.formatMessage(railMessages.guidelines),
+        keys: "shift+e",
         "data-guide": "rail-guidelines",
       });
     }
@@ -1656,6 +1782,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
         id: "history",
         icon: History,
         label: intl.formatMessage(railMessages.history),
+        keys: "shift+h",
         "data-guide": "rail-history",
       });
     }
@@ -1755,7 +1882,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                           manifest={manifest}
                           index={index.data}
                           located={located}
-                          viewOnly={!canWrite}
+                          viewOnly={!canWrite && closed === undefined}
                           sync={
                             canWrite &&
                             !visitor && (
@@ -1830,7 +1957,16 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                           item={open}
                           taskPage={taskPage}
                           onTaskPage={onTaskPage}
-                          summary={<ItemSummary located={located} entries={entries} />}
+                          summary={
+                            <ItemSummary
+                              projectId={project.id}
+                              located={located}
+                              entries={entries}
+                              index={index.data}
+                              manifest={manifest}
+                              siteName={(id) => sites.data?.find((site) => site.id === id)?.name}
+                            />
+                          }
                           session={session}
                           sync={sync}
                           unsaved={unsaved}
@@ -1886,6 +2022,10 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                       undo={undo}
                       onGuide={() => startGuide()}
                       guideUntaken={guideUntaken}
+                      {...(closed !== undefined &&
+                        !small && {
+                          annotate: { active: false, onChange: setAnnotating, closed },
+                        })}
                       {...(canWrite &&
                         !small && {
                           annotate: {
@@ -1911,12 +2051,22 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                           },
                         })}
                     >
+                      {seriesOverlays && (
+                        <OverlaysControl
+                          shown={overlaysShown}
+                          onShown={setOverlaysShown}
+                          opacity={labelmaps.opacity}
+                          onOpacity={labelmaps.setOpacity}
+                          masks={shownMasks.length > 0}
+                        />
+                      )}
                       <ViewerArea
                         projectId={project.id}
                         canUpload={
                           project.status === "active" &&
                           !!project.membership?.permissions.includes("data.upload")
                         }
+                        visitor={visitor}
                         index={index.data}
                         item={item ?? lostItem ?? undefined}
                         onOpenItem={(id) => void navigate({ search: { item: id } })}
@@ -1963,7 +2113,7 @@ export function WorkspacePage() {
   const project = useQuery(projectQuery(projectId));
   const me = useQuery(meQuery);
   if (project.data && me.data) return <Workspace project={project.data} userId={me.data.id} />;
-  const notFound = project.error instanceof ApiError && project.error.status === 404;
+  // A project that is gone or out of reach never gets here: the route's gate shows that state.
   return (
     <main className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-6">
       <Link
@@ -1974,15 +2124,14 @@ export function WorkspacePage() {
         <FormattedMessage {...messages.back} />
       </Link>
       {project.isError ? (
-        <p role="alert" className="text-sm text-error-fg" data-guide="project-not-found">
-          {notFound ? intl.formatMessage(messages.notFound) : errorMessage(intl, project.error)}
+        <p role="alert" className="text-sm text-error-fg">
+          {errorMessage(intl, project.error)}
         </p>
       ) : (
         <p role="status" className="text-sm text-fg-muted">
           <FormattedMessage {...messages.loading} />
         </p>
       )}
-      {notFound && <ProjectForgotten projectId={projectId} />}
     </main>
   );
 }

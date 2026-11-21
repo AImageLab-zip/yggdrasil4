@@ -67,6 +67,7 @@ import { defineMessage, defineMessages, type IntlShape, useIntl } from "react-in
 import { AssistOverlay } from "./AssistOverlay.tsx";
 import { applyCamera, type ShownCamera, shownCamera } from "./camera.ts";
 import { followSize, renderingEngine, startCornerstone } from "./engine.ts";
+import { causeMessages, type FailureCause, failureCause } from "./failure.ts";
 import {
   add,
   cross,
@@ -266,7 +267,12 @@ interface Overlay {
 type Status =
   | { kind: "loading" }
   | { kind: "ready"; modality?: string; hounsfield: boolean }
-  | { kind: "error"; message: "failed" | "unsupported" | "sheared" };
+  | {
+      kind: "error";
+      message: "failed" | "unsupported" | "sheared";
+      /** Why a failed load failed, when the error says (`failureCause`). */
+      cause?: FailureCause | undefined;
+    };
 
 /** One viewer's Cornerstone state, while it is open. */
 interface Session {
@@ -584,6 +590,7 @@ function VolumeViews({
   armed.current = annotationTool !== null;
   const [plane, setPlane] = useState<Plane>("axial");
   const [loadFailed, setLoadFailed] = useState(false);
+  const [loadCause, setLoadCause] = useState<FailureCause | undefined>();
   const [slab, setSlab] = useState<Slab | null>(null);
   /** Every slice is in; DICOM slices keep streaming in after the views appear. */
   const [complete, setComplete] = useState(false);
@@ -616,6 +623,7 @@ function VolumeViews({
     setStatus({ kind: "loading" });
     setComplete(false);
     setLoadFailed(false);
+    setLoadCause(undefined);
     const id = ++viewers;
     const toolGroupId = `ygg-volume-${id}-tools`;
     const syncId = `ygg-volume-${id}-voi`;
@@ -916,7 +924,10 @@ function VolumeViews({
       }
       listen(eventTarget, Enums.Events.IMAGE_LOAD_ERROR, ((event: CustomEvent) => {
         const imageId = String(event.detail?.imageId ?? "");
-        if (assets.some(({ id }) => imageId.startsWith(`ygg:${id}`))) setLoadFailed(true);
+        if (assets.some(({ id }) => imageId.startsWith(`ygg:${id}`))) {
+          setLoadFailed(true);
+          setLoadCause(failureCause(event.detail?.error));
+        }
       }) as EventListener);
 
       const main = keys[0] === undefined ? undefined : viewports.get(keys[0]);
@@ -991,6 +1002,7 @@ function VolumeViews({
       setStatus({
         kind: "error",
         message: errorOf(error instanceof VolumeLoadError ? error.code : undefined),
+        cause: failureCause(error),
       });
     });
 
@@ -1477,7 +1489,8 @@ function VolumeViews({
             planeNames[overlays[key]?.plane ?? (key === "plane" ? plane : (key as Plane))],
           )}
           className={cn(
-            "relative min-h-0 min-w-0 bg-black outline-none focus-visible:focus-ring focus-visible:outline-offset-[-2px]",
+            // A size container: a narrow view drops its window and scale texts (`Overlays`).
+            "@container relative min-h-0 min-w-0 bg-black outline-none focus-visible:focus-ring focus-visible:outline-offset-[-2px]",
             mpr && !threeD && key === "axial" && "row-span-2",
           )}
           // Focusable: the focused view is the current one, which the arrow keys and the other
@@ -1540,7 +1553,8 @@ function VolumeViews({
           className="absolute inset-x-0 top-0 bg-surface px-3 py-1 text-sm text-warn-fg"
           data-guide="volume-load-failed"
         >
-          {intl.formatMessage(messages.someFailed)}{" "}
+          {intl.formatMessage(messages.someFailed)}
+          {loadCause && ` ${intl.formatMessage(causeMessages[loadCause])}`}{" "}
           <Button variant="ghost" className="ms-2" onPress={onRetry}>
             {intl.formatMessage(messages.retry)}
           </Button>
@@ -1568,12 +1582,25 @@ function VolumeViews({
             action: <Button onPress={onRetry}>{intl.formatMessage(messages.retry)}</Button>,
           })}
         >
-          {intl.formatMessage(messages[status.message])}
+          {[
+            intl.formatMessage(messages[status.message]),
+            status.message === "failed" && status.cause
+              ? intl.formatMessage(causeMessages[status.cause])
+              : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
         </Note>
       )}
     </div>
   );
 }
+
+/**
+ * The corner texts a view narrower than 16rem leaves out (its container's width): the window and
+ * the scale, which would run into the slice counter. The plane, the slice and the orientation stay.
+ */
+const NARROW_HIDDEN = "@max-[16rem]:hidden";
 
 function Overlays({ overlay }: { overlay: Overlay }) {
   const intl = useIntl();
@@ -1597,7 +1624,7 @@ function Overlays({ overlay }: { overlay: Overlay }) {
       </p>
       {voi && (
         <p
-          className={`${text} end-2 bottom-2 max-w-[calc(50%-0.75rem)] truncate`}
+          className={`${text} ${NARROW_HIDDEN} end-2 bottom-2 max-w-[calc(50%-0.75rem)] truncate`}
           data-guide="volume-voi"
         >
           {intl.formatMessage(windowValue, voi)}
@@ -1605,7 +1632,7 @@ function Overlays({ overlay }: { overlay: Overlay }) {
       )}
       {scale && (
         <div
-          className={`${text} bottom-8 end-2 flex flex-col items-end gap-0.5`}
+          className={`${text} ${NARROW_HIDDEN} bottom-8 end-2 flex flex-col items-end gap-0.5`}
           data-guide="volume-scale"
         >
           <span>{intl.formatMessage(scaleValue, { mm: scale.mm })}</span>

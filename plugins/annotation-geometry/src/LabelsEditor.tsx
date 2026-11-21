@@ -2,6 +2,7 @@ import type { ConfigEditorProps, TextLookup } from "@yggdrasil/plugin-api";
 import type { Label } from "@yggdrasil/specs";
 import { Button, Checkbox, IconButton, nextLabelColor, TextField } from "@yggdrasil/ui";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
+import { useRef } from "react";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
 
 const messages = defineMessages({
@@ -52,6 +53,44 @@ const rowMessages = {
 
 /** `localId` and `color` in `specs/common`. */
 const LOCAL_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+
+/** An ID made from a name: ASCII letters and digits joined by dashes, at most 48 long. */
+function slugOf(name: string): string {
+  return name
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48)
+    .replace(/-+$/, "");
+}
+
+/**
+ * The ID a row takes when its name changes to `name` (as the wizard's tasks and form fields do):
+ * it follows the name while the ID is automatic, that is the row was added here, or it still has
+ * no name and its counter ID (`<prefix>-<n>`; a published row always has a name). Undefined when
+ * the ID stays. `automatic` holds the automatic IDs of the rows added here.
+ */
+function idFollowingName(
+  row: { readonly id: string; readonly name: unknown },
+  name: string,
+  prefix: string,
+  used: readonly string[],
+  automatic: Set<string>,
+): string | undefined {
+  const blank = row.name === "" && new RegExp(`^${prefix}-\\d+$`).test(row.id);
+  if (!automatic.has(row.id) && !blank) return undefined;
+  const base = slugOf(name);
+  if (base === "") return undefined;
+  const taken = new Set(used.filter((other) => other !== row.id));
+  let next = base;
+  for (let n = 2; taken.has(next); n++) next = `${base}-${n}`;
+  if (next === row.id) return undefined;
+  automatic.delete(row.id);
+  automatic.add(next);
+  return next;
+}
 const COLOR = /^#[0-9A-F]{6}$/;
 
 export interface LabelsEditorProps {
@@ -87,6 +126,8 @@ function requiredLabels(
  */
 export function LabelsEditor({ labels, onChange: changed, text, required }: LabelsEditorProps) {
   const intl = useIntl();
+  // The IDs of labels added here, which follow their names until an ID is typed.
+  const automatic = useRef(new Set<string>()).current;
   const neededIds = required?.ids;
   const isNeeded = (id: string) => neededIds === undefined || neededIds.includes(id);
   /**
@@ -114,6 +155,18 @@ export function LabelsEditor({ labels, onChange: changed, text, required }: Labe
       labels.map((label, i) => (i === index ? { ...label, ...change } : label)),
       asBefore,
     );
+  const rename = (index: number, name: string) => {
+    const label = labels[index];
+    if (!label) return;
+    const id = idFollowingName(
+      label,
+      name,
+      "label",
+      labels.map((l) => l.id),
+      automatic,
+    );
+    update(index, id ? { name, id } : { name });
+  };
   const setCode = (index: number, change: { system?: string; code?: string; display?: string }) => {
     const label = labels[index];
     if (!label) return;
@@ -142,6 +195,7 @@ export function LabelsEditor({ labels, onChange: changed, text, required }: Labe
     let n = labels.length + 1;
     while (used.has(`label-${n}`)) n++;
     const color = nextLabelColor(labels.map((l) => l.color));
+    automatic.add(`label-${n}`);
     onChange([...labels, { id: `label-${n}`, name: "", color }], asBefore);
   };
   const idError = (index: number, id: string) => {
@@ -174,7 +228,7 @@ export function LabelsEditor({ labels, onChange: changed, text, required }: Labe
                 <TextField
                   label={intl.formatMessage(messages.name)}
                   value={name}
-                  onChange={(value) => update(index, { name: value })}
+                  onChange={(value) => rename(index, value)}
                   isRequired
                   validationBehavior="aria"
                   className="min-w-32 flex-[2]"
@@ -182,7 +236,11 @@ export function LabelsEditor({ labels, onChange: changed, text, required }: Labe
                 <TextField
                   label={intl.formatMessage(messages.id)}
                   value={label.id}
-                  onChange={(id) => update(index, { id })}
+                  onChange={(id) => {
+                    // A typed ID is the admin's own: it no longer follows the name.
+                    automatic.delete(label.id);
+                    update(index, { id });
+                  }}
                   mono
                   isRequired
                   isInvalid={error !== undefined}

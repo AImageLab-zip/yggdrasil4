@@ -122,7 +122,7 @@ const messages = defineMessages({
   },
   notAnnotated: {
     id: "shapes.notAnnotated",
-    defaultMessage: "Go to an annotated frame.",
+    defaultMessage: "Not an annotation frame: Page Up or Page Down goes to one.",
   },
   noSpace: {
     id: "shapes.noSpace",

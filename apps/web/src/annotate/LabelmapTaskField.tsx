@@ -40,7 +40,13 @@ import {
 } from "./labelmaps.ts";
 import { FieldRow, PanelNote, PanelSection, Segmented } from "./PanelSection.tsx";
 import type { ProposalsProps } from "./Proposals.tsx";
-import { NothingOnSlice, SliceScope, useMaskSlice, useSliceScope } from "./SliceScope.tsx";
+import {
+  NothingOnSlice,
+  SliceScope,
+  useMaskCounts,
+  useMaskSlice,
+  useSliceScope,
+} from "./SliceScope.tsx";
 import { type AnnotationSession, editable, type SlotState } from "./session.ts";
 
 const messages = defineMessages({
@@ -332,6 +338,8 @@ export function LabelmapTaskField({
     store.labelmap(slotKey) ??
     null;
   const onSlice = useMaskSlice(onSeries ? mask : null, onSeries ? sliceScope.slice : null);
+  // An image's mask: its labels' areas follow the strokes, not the copy saved after them.
+  const live = useMaskCounts(onSeries ? null : mask);
 
   let place: string | null = null;
   if (!onSeries) {
@@ -497,9 +505,13 @@ export function LabelmapTaskField({
         : null;
     const sliceCount = (labelId: string) =>
       onSlice?.counts.get(entry.labels.findIndex(({ id }) => id === labelId) + 1) ?? 0;
-    // Labels painted: on the saved mask, or, on the slice shown, in the strokes not saved yet.
+    // Labels painted: on the saved mask, or, on the slice shown or the image, in the strokes not
+    // saved yet.
     const painted = new Set([
       ...segments.map(({ label }) => label),
+      ...(live
+        ? entry.labels.filter((_, index) => (live.get(index + 1) ?? 0) > 0).map(({ id }) => id)
+        : []),
       ...(followsSlice
         ? entry.labels.filter(({ id }) => sliceCount(id) > 0).map(({ id }) => id)
         : []),
@@ -513,6 +525,10 @@ export function LabelmapTaskField({
         return slicePixel === null
           ? intl.formatMessage(volumeMessage, { value: count, unit: "px" })
           : intl.formatMessage(volumeMessage, { value: count * slicePixel, unit: "mm²" });
+      }
+      if (live) {
+        const count = live.get(entry.labels.findIndex(({ id }) => id === labelId) + 1) ?? 0;
+        return count === 0 ? "–" : sizeText(intl, count, voxelSize, onSeries);
       }
       const count = voxels.get(labelId);
       return count === undefined ? "…" : sizeText(intl, count, voxelSize, onSeries);

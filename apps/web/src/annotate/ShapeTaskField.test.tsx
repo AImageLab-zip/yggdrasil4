@@ -255,6 +255,16 @@ describe("geometry tasks in the panel", () => {
     expect(layer.current?.shapes[0]?.selector).toEqual(point(1));
     await expectNoAxeViolations();
 
+    // Delete on a row deletes its shape, from the list alone (the last row, as reported).
+    const rows = container.querySelectorAll('[data-guide="shape-select"]');
+    (rows[1] as HTMLElement).focus();
+    await user.keyboard("{Delete}");
+    await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(1));
+    act(() => {
+      undo.undo();
+    });
+    await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(2));
+
     // Leaving annotation mode submits both shapes (explicit submission); no chip says so.
     act(() => leave.run());
     await waitFor(

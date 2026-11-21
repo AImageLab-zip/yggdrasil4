@@ -11,7 +11,15 @@
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Badge, type BadgeTone, Button, buttonClasses, TextArea } from "@yggdrasil/ui";
+import {
+  Badge,
+  type BadgeTone,
+  Button,
+  buttonClasses,
+  Dialog,
+  Modal,
+  TextArea,
+} from "@yggdrasil/ui";
 import { PanelsTopLeft, Send, Upload, UserPlus } from "lucide-react";
 import { useState } from "react";
 import {
@@ -38,6 +46,7 @@ import { STEPS } from "./steps.ts";
 
 const messages = defineMessages({
   note: { id: "wizard.review.note", defaultMessage: "Note to the project's people (emailed)" },
+  cancel: { id: "wizard.review.cancel", defaultMessage: "Cancel" },
   summaryTitle: { id: "wizard.review.summaryTitle", defaultMessage: "Summary" },
   title: { id: "wizard.review.title", defaultMessage: "Title" },
   sites: { id: "wizard.review.sites", defaultMessage: "Sites" },
@@ -134,6 +143,17 @@ const unregisteredMessage = defineMessage<{ count: number }>({
   id: "wizard.review.unregistered",
   defaultMessage:
     "{count, plural, one {A processor} other {# processors}} of the manifest {count, plural, one {is} other {are}} not registered yet: register {count, plural, one {it} other {them}} on the Processors page.",
+});
+
+const confirmTitle = defineMessage<{ version: number }>({
+  id: "wizard.review.confirmTitle",
+  defaultMessage: "Publish version {version}?",
+});
+
+const confirmBody = defineMessage<{ version: number; note: string }>({
+  id: "wizard.review.confirmBody",
+  defaultMessage:
+    "Everyone in the project moves to version {version} and gets an email{note, select, none {} other { with your note}}.",
 });
 
 const publishedMessage = defineMessage<{ version: number }>({
@@ -511,6 +531,8 @@ function Publish({ wizard }: { wizard: WizardState }) {
   const { project } = wizard;
   const version = (project.manifestVersion ?? 0) + 1;
   const [survey, setSurvey] = useState<Survey | null>(null);
+  // Version 2 or later changes the members' work: a confirmation first.
+  const [confirming, setConfirming] = useState(false);
   // Entries whose processor this installation runs but publishing could not register.
   const [unregistered, setUnregistered] = useState<string[]>([]);
   // Version 2 or later is emailed to the members, with this note (autosaved with the draft).
@@ -616,7 +638,7 @@ function Publish({ wizard }: { wizard: WizardState }) {
             variant="primary"
             isDisabled={!ready || blocking.length > 0 || unchanged || siteNeeded}
             isPending={send.isPending}
-            onPress={() => send.mutate()}
+            onPress={() => (wizard.base !== undefined ? setConfirming(true) : send.mutate())}
             data-guide="manifest-publish"
           >
             <Send aria-hidden />
@@ -624,6 +646,37 @@ function Publish({ wizard }: { wizard: WizardState }) {
           </Button>
         </div>
       )}
+      <Modal isOpen={confirming} onOpenChange={setConfirming} data-guide="manifest-confirm">
+        <Dialog title={intl.formatMessage(confirmTitle, { version })}>
+          {({ close }) => (
+            <div className="flex flex-col gap-4">
+              <p className="text-sm">
+                {intl.formatMessage(confirmBody, {
+                  version,
+                  note: note.trim() === "" ? "none" : "some",
+                })}
+              </p>
+              <div className="flex justify-end gap-2">
+                <Button variant="ghost" onPress={close}>
+                  <FormattedMessage {...messages.cancel} />
+                </Button>
+                <Button
+                  variant="primary"
+                  autoFocus
+                  onPress={() => {
+                    close();
+                    send.mutate();
+                  }}
+                  data-guide="manifest-publish-confirm"
+                >
+                  <Send aria-hidden />
+                  {intl.formatMessage(publishMessage, { version })}
+                </Button>
+              </div>
+            </div>
+          )}
+        </Dialog>
+      </Modal>
       {survey && (
         <MigrationDialog
           wizard={wizard}

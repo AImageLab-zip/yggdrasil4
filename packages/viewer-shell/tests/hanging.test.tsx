@@ -205,6 +205,22 @@ describe("HangingView", () => {
     await expectNoAxeViolations();
   });
 
+  test("double-clicking a cell enlarges it over the others, and again puts it back", async () => {
+    render(<Study protocol="quad" />);
+    const cells = screen
+      .getAllByRole("region")
+      .filter((cell) => cell.dataset.guide === "hanging-cell");
+    const t2 = cells[2];
+    if (!t2) throw new Error("no T2 cell");
+    await userEvent.dblClick(t2);
+    expect(t2.dataset.enlarged).toBe("true");
+    expect(t2.dataset.active).toBe("true");
+    // The others keep their viewers underneath.
+    expect(cells[0]?.textContent).toContain("plane viewer of s-t1");
+    await userEvent.dblClick(t2);
+    expect(t2.dataset.enlarged).toBeUndefined();
+  });
+
   test("switches protocols; the single protocol shows the first sequence alone", async () => {
     render(<Study />);
     // Without a manifest choice, the descriptor's first protocol that fills its cells.

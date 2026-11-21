@@ -34,7 +34,19 @@ import {
   useVideoLayer,
   useViewerCell,
 } from "@yggdrasil/viewer-shell";
-import { ChevronDown, ChevronUp, Contrast, Hand, RotateCcw, Search, ZoomIn } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronUp,
+  Contrast,
+  FlipHorizontal2,
+  Hand,
+  Ratio,
+  RotateCcw,
+  RotateCw,
+  Search,
+  Shrink,
+  ZoomIn,
+} from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ToggleButtonGroup } from "react-aria-components";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
@@ -42,6 +54,7 @@ import { AssistOverlay } from "./AssistOverlay.tsx";
 import { Calibration } from "./Calibration.tsx";
 import { applyCamera, type ShownCamera, shownCamera } from "./camera.ts";
 import { followSize, renderingEngine, startCornerstone } from "./engine.ts";
+import { causeMessages, type FailureCause, failureCause } from "./failure.ts";
 import { dicomVolume } from "./geometry.ts";
 import { ImageLabelmapOverlay, type PixelSampler } from "./LabelmapOverlay.tsx";
 import { FrameLoadError, imageIdOf, registerSource, releaseAsset, videoTrackOf } from "./loader.ts";
@@ -100,6 +113,14 @@ const messages = defineMessages({
   zoomNote: { id: "stackViewer.zoomNote", defaultMessage: "Ctrl+wheel to zoom" },
   magnify: { id: "stackViewer.magnify", defaultMessage: "Magnifier" },
   reset: { id: "stackViewer.reset", defaultMessage: "Reset the view" },
+  rotate: { id: "stackViewer.rotate", defaultMessage: "Rotate the view" },
+  flip: { id: "stackViewer.flip", defaultMessage: "Mirror the view" },
+  fit: { id: "stackViewer.fit", defaultMessage: "Fit to the view" },
+  actualSize: { id: "stackViewer.actualSize", defaultMessage: "Actual size (1:1)" },
+  viewOnlyNote: {
+    id: "stackViewer.viewOnlyNote",
+    defaultMessage: "On this screen only: the picture is unchanged.",
+  },
   previous: { id: "stackViewer.previous", defaultMessage: "Previous image" },
   next: { id: "stackViewer.next", defaultMessage: "Next image" },
   loading: { id: "stackViewer.loading", defaultMessage: "Loading the images…" },
@@ -146,6 +167,9 @@ const windowChange = defineMessage<{ preset: string }>({
   id: "stackViewer.windowChange",
   defaultMessage: "Window: {preset}",
 });
+
+/** The corner texts a viewer narrower than 16rem leaves out: the window and the scale. */
+const NARROW_HIDDEN = "@max-[16rem]:hidden";
 
 const SUPPORTED = new Set([
   "application/dicom",
@@ -226,6 +250,7 @@ function StackView({
   const [tool, setTool] = useState<Tool>("window-level");
   /** An image other than the first one shown failed to load or decode. */
   const [loadFailed, setLoadFailed] = useState(false);
+  const [loadCause, setLoadCause] = useState<FailureCause | undefined>();
   const [shapeView, setShapeView] = useState<ShapeView | null>(null);
   const [sampler, setSampler] = useState<PixelSampler | null>(null);
   const drafts = useMemo(() => new Drafts(), []);
@@ -483,8 +508,10 @@ function StackView({
             ),
           index,
           count: imageIds.length,
+          // An 8-bit picture's whole range is no window worth reading ("W 255 L 128"): shown
+          // once the reader changes it.
           voi:
-            window && !image?.color
+            window && !image?.color && !(range && wholeByte(range))
               ? { width: Math.round(window.windowWidth), center: Math.round(window.windowCenter) }
               : undefined,
           scale: hasSpacing ? scaleBar(worldPerPixel, host.clientWidth / 4) : undefined,
@@ -552,7 +579,10 @@ function StackView({
         joined?.navigate(planes?.[index]?.centre ?? null, stackFraction(index, imageIds.length));
       });
       listen(eventTarget, Enums.Events.IMAGE_LOAD_ERROR, ((event: CustomEvent) => {
-        if (imageIds.includes(event.detail?.imageId)) setLoadFailed(true);
+        if (imageIds.includes(event.detail?.imageId)) {
+          setLoadFailed(true);
+          setLoadCause(failureCause(event.detail?.error));
+        }
       }) as EventListener);
 
       // The image the workspace asks for (the address' `asset`) comes first, so the first image
@@ -926,6 +956,52 @@ function StackView({
     );
   };
 
+  // The reader's own view of a picture (spec §12): turned, mirrored, fitted or at one screen pixel
+  // per image pixel. Camera changes only, undoable, never stored: the picture's display transform
+  // (`PictureTransform`) is the uploaders' and every reader's.
+  const rotateView = () =>
+    change(
+      intl.formatMessage(messages.rotate),
+      (viewport) => {
+        const { rotation = 0 } = viewport.getViewPresentation();
+        viewport.setViewPresentation({ rotation: (rotation + 90) % 360 });
+      },
+      { camera: true },
+    );
+  const flipView = () =>
+    change(
+      intl.formatMessage(messages.flip),
+      (viewport) => {
+        const { flipHorizontal = false } = viewport.getViewPresentation();
+        viewport.setViewPresentation({ flipHorizontal: !flipHorizontal });
+      },
+      { camera: true },
+    );
+  const fitView = () =>
+    change(
+      intl.formatMessage(messages.fit),
+      (viewport) => {
+        const presentation = viewport.getViewPresentation();
+        viewport.resetCamera();
+        viewport.setViewPresentation({
+          rotation: presentation.rotation ?? 0,
+          flipHorizontal: presentation.flipHorizontal ?? false,
+        });
+      },
+      { camera: true },
+    );
+  const actualSize = () =>
+    change(
+      intl.formatMessage(messages.actualSize),
+      (viewport) => {
+        // The view's height in world units over two, for one image pixel per CSS pixel.
+        const spacing = viewport.getImageData()?.spacing?.[1] ?? 1;
+        const height = viewport.element.clientHeight;
+        if (height > 0) viewport.setCamera({ parallelScale: (height * spacing) / 2 });
+      },
+      { camera: true },
+    );
+
   const step = (delta: number) => {
     const viewport = viewportRef.current;
     if (!viewport) return;
@@ -1028,7 +1104,8 @@ function StackView({
       aria-label={intl.formatMessage(messages.group)}
       // biome-ignore lint/a11y/noNoninteractiveTabindex: the viewport takes the keyboard focus (spec §12)
       tabIndex={0}
-      className="absolute inset-0 outline-none focus-visible:focus-ring focus-visible:outline-offset-[-2px]"
+      // A size container: a narrow viewer drops its window and scale texts (`NARROW_HIDDEN`).
+      className="@container absolute inset-0 outline-none focus-visible:focus-ring focus-visible:outline-offset-[-2px]"
       data-guide="stack-viewer"
       data-state={status.kind}
     >
@@ -1099,6 +1176,32 @@ function StackView({
           />
           {!colour && <InvertButton inverted={inverted} onChange={invert} guide="stack" />}
           <ToolAction
+            icon={RotateCw}
+            label={intl.formatMessage(messages.rotate)}
+            note={intl.formatMessage(messages.viewOnlyNote)}
+            onPress={rotateView}
+            data-guide="stack-rotate"
+          />
+          <ToolAction
+            icon={FlipHorizontal2}
+            label={intl.formatMessage(messages.flip)}
+            note={intl.formatMessage(messages.viewOnlyNote)}
+            onPress={flipView}
+            data-guide="stack-flip"
+          />
+          <ToolAction
+            icon={Shrink}
+            label={intl.formatMessage(messages.fit)}
+            onPress={fitView}
+            data-guide="stack-fit"
+          />
+          <ToolAction
+            icon={Ratio}
+            label={intl.formatMessage(messages.actualSize)}
+            onPress={actualSize}
+            data-guide="stack-actual-size"
+          />
+          <ToolAction
             icon={RotateCcw}
             label={intl.formatMessage(messages.reset)}
             onPress={resetView}
@@ -1166,7 +1269,8 @@ function StackView({
           className="absolute inset-x-0 top-0 bg-surface px-3 py-1 text-sm text-warn-fg"
           data-guide="stack-load-failed"
         >
-          {intl.formatMessage(overlay.count === 1 ? messages.failedOne : messages.someFailed)}{" "}
+          {intl.formatMessage(overlay.count === 1 ? messages.failedOne : messages.someFailed)}
+          {loadCause && ` ${intl.formatMessage(causeMessages[loadCause])}`}{" "}
           <Button variant="ghost" className="ms-2" onPress={onRetry}>
             {intl.formatMessage(messages.retry)}
           </Button>
@@ -1227,6 +1331,11 @@ export function pixelValue(
   return image.preScale?.scaled ? stored : stored * (image.slope ?? 1) + (image.intercept ?? 0);
 }
 
+/** Whether a window is an 8-bit picture's whole range, 0 to 255, as it opens. */
+export function wholeByte(range: { readonly lower: number; readonly upper: number }): boolean {
+  return Math.round(range.lower) === 0 && [255, 256].includes(Math.round(range.upper));
+}
+
 /** The index in the stack of the first image (frame) of asset `assetId`. */
 function firstImageOf(assets: readonly ViewerAsset[], assetId: string): number {
   return Math.max(
@@ -1252,7 +1361,7 @@ function Overlays({ overlay, video }: { overlay: Overlay; video: boolean }) {
       </p>
       {voi && (
         <p
-          className={`${text} end-2 bottom-2 max-w-[calc(50%-0.75rem)] truncate`}
+          className={`${text} ${NARROW_HIDDEN} end-2 bottom-2 max-w-[calc(50%-0.75rem)] truncate`}
           data-guide="stack-voi"
         >
           {intl.formatMessage(windowValue, voi)}
@@ -1260,7 +1369,7 @@ function Overlays({ overlay, video }: { overlay: Overlay; video: boolean }) {
       )}
       {scale && (
         <div
-          className={`${text} bottom-8 end-2 flex flex-col items-end gap-0.5`}
+          className={`${text} ${NARROW_HIDDEN} bottom-8 end-2 flex flex-col items-end gap-0.5`}
           data-guide="stack-scale"
         >
           <span>{intl.formatMessage(scaleValue, { mm: scale.mm })}</span>

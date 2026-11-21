@@ -34,7 +34,10 @@ export interface Volume {
    * as such (`voxelRange`). CT window presets and the 3D view's bone window apply.
    */
   readonly hounsfield: boolean;
-  /** The value range of a NIfTI or NRRD file, its initial window (DICOM has its own). */
+  /**
+   * The initial window of a NIfTI or NRRD file (DICOM has its own): its value range on CT, else
+   * the 1st to 99th percentile of its values.
+   */
   readonly range?: Types.VOIRange;
   /** How many volumes the file holds (a 4D NIfTI file's, volume-v1.md §7); 1 for DICOM. */
   readonly volumes: number;
@@ -279,7 +282,9 @@ async function local(asset: ViewerAsset, read: ViewerData["read"], index: number
   });
   // A local volume's texture is uploaded only for frames marked as changed.
   (volume as unknown as { invalidate(): void }).invalidate();
-  const [lower, upper] = reply.range;
+  // The opening window: a CT's whole range (its presets follow), else the 1st to 99th percentile,
+  // which a few outlying voxels do not wash out.
+  const [lower, upper] = reply.hounsfield ? reply.range : reply.window;
   const releaseVolume = () => {
     if (cache.getVolume(volumeId)) cache.removeVolumeLoadObject(volumeId);
     for (const imageId of volume.imageIds) uncacheImage(imageId);

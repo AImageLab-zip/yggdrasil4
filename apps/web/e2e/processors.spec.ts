@@ -559,6 +559,7 @@ test("wizard: an entry and a task from the descriptor, registered without choosi
   // Published, the entry is registered with the file chosen above, kept encrypted on this
   // device: the dialog offers it, hash-checked, and asks only for the keys.
   await page.locator('[data-guide="manifest-publish"]').click();
+  await page.locator('[data-guide="manifest-publish-confirm"]').click();
   await expect(page.locator('[data-guide="manifest-published"]')).toContainText(
     "Version 2 is live and published.",
   );
@@ -845,6 +846,7 @@ test("catalog: a superadmin offers a processor; a project adds, registers and ru
   await expect(card.getByRole("radio", { name: /On upload/ })).toBeChecked();
   await page.locator('[data-guide="wizard-step-review"]').click();
   await page.locator('[data-guide="manifest-publish"]').click();
+  await page.locator('[data-guide="manifest-publish-confirm"]').click();
   await expect(page.locator('[data-guide="manifest-published"]')).toContainText(
     "Version 2 is live and published.",
   );
@@ -959,6 +961,7 @@ test("catalog: a processor the installation runs is registered by publishing and
   await offered.locator('[data-guide="wizard-catalog-add"]').click();
   await page.locator('[data-guide="wizard-step-review"]').click();
   await page.locator('[data-guide="manifest-publish"]').click();
+  await page.locator('[data-guide="manifest-publish-confirm"]').click();
   await expect(page.locator('[data-guide="manifest-published"]')).toContainText(
     "Version 2 is live and published.",
   );

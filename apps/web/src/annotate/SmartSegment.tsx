@@ -13,6 +13,8 @@ import { useEffect, useState } from "react";
 import { ToggleButtonGroup } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { selectKey } from "../i18n/index.ts";
+import { contactText } from "../processors/Contact.tsx";
+import { isSilent } from "../processors/pipeline.ts";
 import { useAssist } from "./assist.ts";
 import { PanelSection } from "./PanelSection.tsx";
 
@@ -123,6 +125,8 @@ export function SmartSegment({
   if (!on) return null;
   const { status, proposal, result } = assist;
   const chosen = processors.find((p) => p.processor.id === on.processorId);
+  // A processor not heard of for minutes is not running: say so at once, not after the wait.
+  const silent = chosen !== undefined && isSilent(chosen.processor);
 
   let line: string | null = null;
   if (status) {
@@ -167,8 +171,9 @@ export function SmartSegment({
             )}
           </span>
         </div>
-        {waitedLong && status?.kind === "waiting" && (
+        {(waitedLong || silent) && status?.kind === "waiting" && (
           <p role="status" className="text-xs text-warn-fg" data-guide="smart-segment-no-processor">
+            {chosen && silent && `${contactText(intl, chosen.processor)}. `}
             <FormattedMessage {...messages.noProcessor} />
           </p>
         )}

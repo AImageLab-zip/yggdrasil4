@@ -25,6 +25,27 @@ export function memberName(member: Pick<Member, "givenName" | "familyName">): st
   return name || null;
 }
 
+/**
+ * Members as their work names them (opinions, assignment loads): their profile name, else their
+ * email; a name two members share is followed by the email, so their work stays apart.
+ */
+export function readerNames(
+  members: readonly Pick<Member, "userId" | "givenName" | "familyName" | "email">[],
+): Map<string, string> {
+  const counts = new Map<string, number>();
+  for (const member of members) {
+    const name = memberName(member);
+    if (name) counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  return new Map(
+    members.map((member) => {
+      const name = memberName(member);
+      if (!name) return [member.userId, member.email];
+      return [member.userId, (counts.get(name) ?? 0) > 1 ? `${name} (${member.email})` : name];
+    }),
+  );
+}
+
 /** As `initials` takes it: the member's profile names and email (an empty name stays out). */
 export function memberProfile(member: Pick<Member, "givenName" | "familyName" | "email">) {
   return {
