@@ -5,8 +5,8 @@
 only: not part of the signed bundle change (specs/ygg1 §11.5), and listed in spec §4 (User
 account). Existing slots have none.
 
-Revision ID: 0070
-Revises: 0067
+Revision ID: 0072
+Revises: 0071
 Create Date: 2026-11-21 18:00:00.000000
 """
 
@@ -15,8 +15,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0070"
-down_revision: str | None = "0067"
+revision: str = "0072"
+down_revision: str | None = "0071"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
