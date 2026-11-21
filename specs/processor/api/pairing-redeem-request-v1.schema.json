@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:ygg:schema:processor:api:pairing-redeem-request:1",
   "title": "PairingRedeemRequest",
-  "description": "`POST /v1/processors/pairings/redeem` (since 1.56.0): a processor or export worker run by another institution enters the pairing code a project admin made, with its descriptor file and public keys (`processor/api-v1.md` §4.2). Answered with a `pairing-redeem-response`, 404 `invalid-code`, 409 `wrong-kind`, 422 `descriptor-invalid` or 429 `rate-limited`.",
+  "description": "`POST /v1/processors/pairings/redeem` (since 1.57.0): a processor or export worker run by another institution enters the pairing code a project admin made, with its descriptor file and public keys (`processor/api-v1.md` §4.2). Answered with a `pairing-redeem-response`, 404 `invalid-code`, 409 `wrong-kind`, 422 `descriptor-invalid` or 429 `rate-limited`.",
   "type": "object",
   "required": ["code", "kind", "descriptorBytes", "publicKeys"],
   "properties": {

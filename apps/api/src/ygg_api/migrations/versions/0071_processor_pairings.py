@@ -6,8 +6,8 @@ public keys the processor sent with it, the registration the admin made from the
 project's root handed back. Plaintext metadata (spec §4, Processor pairing row); expired rows are
 deleted. Numbered after the other packages' 0066 and 0067: renumber on integration.
 
-Revision ID: 0068
-Revises: 0065
+Revision ID: 0071
+Revises: 0070
 Create Date: 2026-11-21 03:00:00.000000
 """
 
@@ -16,8 +16,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0068"
-down_revision: str | None = "0065"
+revision: str = "0071"
+down_revision: str | None = "0070"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

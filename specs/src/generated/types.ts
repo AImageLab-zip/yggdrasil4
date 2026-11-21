@@ -3320,7 +3320,7 @@ export interface OutputTask {
   plugin?: PluginRef;
 }
 /**
- * `POST /v1/processors/pairings/{pairingId}/collect` (since 1.56.0): the processor of a pairing collects its registration, against a claim signed with the key it sent with the code (specs/ygg1 §6.6). Answered with a `pairing-collect-response`, 401 `invalid-claim`, 404 or 409 `processor-revoked`.
+ * `POST /v1/processors/pairings/{pairingId}/collect` (since 1.57.0): the processor of a pairing collects its registration, against a claim signed with the key it sent with the code (specs/ygg1 §6.6). Answered with a `pairing-collect-response`, 401 `invalid-claim`, 404 or 409 `processor-revoked`.
  */
 export interface PairingCollectRequest {
   /**
@@ -3333,7 +3333,7 @@ export interface PairingCollectRequest {
   signature: Base64;
 }
 /**
- * Response to `POST /v1/processors/pairings/{pairingId}/collect` (since 1.56.0): `entered` while the admin has not registered the processor, then `connected` with its registration ID, a new token and the project's root.
+ * Response to `POST /v1/processors/pairings/{pairingId}/collect` (since 1.57.0): `entered` while the admin has not registered the processor, then `connected` with its registration ID, a new token and the project's root.
  */
 export interface PairingCollectResponse {
   status: "entered" | "connected";
@@ -3353,7 +3353,7 @@ export interface PairingCollectResponse {
   root?: Base64 | null;
 }
 /**
- * `POST /v1/processors/pairings/redeem` (since 1.56.0): a processor or export worker run by another institution enters the pairing code a project admin made, with its descriptor file and public keys (`processor/api-v1.md` §4.2). Answered with a `pairing-redeem-response`, 404 `invalid-code`, 409 `wrong-kind`, 422 `descriptor-invalid` or 429 `rate-limited`.
+ * `POST /v1/processors/pairings/redeem` (since 1.57.0): a processor or export worker run by another institution enters the pairing code a project admin made, with its descriptor file and public keys (`processor/api-v1.md` §4.2). Answered with a `pairing-redeem-response`, 404 `invalid-code`, 409 `wrong-kind`, 422 `descriptor-invalid` or 429 `rate-limited`.
  */
 export interface PairingRedeemRequest {
   /**
@@ -3378,7 +3378,7 @@ export interface ProcessorPublicKeys {
   ed25519: PublicKey;
 }
 /**
- * Response to `POST /v1/processors/pairings/redeem` (since 1.56.0).
+ * Response to `POST /v1/processors/pairings/redeem` (since 1.57.0).
  */
 export interface PairingRedeemResponse {
   /**

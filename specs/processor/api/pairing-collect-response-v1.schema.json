@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:ygg:schema:processor:api:pairing-collect-response:1",
   "title": "PairingCollectResponse",
-  "description": "Response to `POST /v1/processors/pairings/{pairingId}/collect` (since 1.56.0): `entered` while the admin has not registered the processor, then `connected` with its registration ID, a new token and the project's root.",
+  "description": "Response to `POST /v1/processors/pairings/{pairingId}/collect` (since 1.57.0): `entered` while the admin has not registered the processor, then `connected` with its registration ID, a new token and the project's root.",
   "type": "object",
   "required": ["status", "expiresAt", "project"],
   "properties": {

@@ -115,7 +115,7 @@ A processor that holds no token can collect the tokens of its registrations itse
 - **Tokens.** The response lists, for each active registration whose `processor` record names both keys and that `known` does not list, its ID, its project and a new token; the token before it stops working at once, as on rotation. `active` lists every active registration of the keys, so the processor drops a known one that is missing (revoked). A processor keeps its tokens and lists them in `known`, so that a claim rotates only the tokens it does not hold.
 - **Trust.** A claim proves the processor's keys to the server, not the server to the processor. A registration collected this way comes with no root (§2, Pinning): the processor trusts that project's log on first use, pins it, and refuses any later log that does not extend it. Grants made for the real project open only under its real root (specs/ygg1 §6.1).
 
-### 4.2 Pairing codes (since 1.56.0)
+### 4.2 Pairing codes (since 1.57.0)
 
 A processor or export worker that another institution runs joins a project with a short code that one of its admins makes and reads to its operator, instead of the descriptor, keys, token and root travelling by hand.
 
