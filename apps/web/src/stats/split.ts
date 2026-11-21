@@ -6,6 +6,8 @@
  * counts, and the member may save the assignment as a CSV file on their device.
  */
 
+import { formulaLike } from "@yggdrasil/upload/mapping";
+
 export type Split = "train" | "validation" | "test";
 
 export const SPLITS: readonly Split[] = ["train", "validation", "test"];
@@ -74,7 +76,12 @@ export function splitPatients(
   return out;
 }
 
-/** A CSV field, quoted when it holds a comma, a quote or a line break. */
+/**
+ * A CSV field, quoted when it holds a comma, a quote or a line break. A formula-like value (or one
+ * already starting with the apostrophe) gets an apostrophe in front, so a spreadsheet opens it as
+ * text, as the mapping file and the export's tables do.
+ */
 export function csvField(value: string): string {
-  return /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
+  const text = formulaLike(value) || value.startsWith("'") ? `'${value}` : value;
+  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }

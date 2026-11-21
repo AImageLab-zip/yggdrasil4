@@ -35,5 +35,9 @@ describe("the dataset split", () => {
   it("quotes CSV fields only when needed", () => {
     expect(csvField("plain")).toBe("plain");
     expect(csvField('a,"b"')).toBe('"a,""b"""');
+    expect(csvField("=1+1")).toBe("'=1+1");
+    expect(csvField(" @x")).toBe("' @x");
+    expect(csvField("'quoted")).toBe("''quoted");
+    expect(csvField('=HYPERLINK("a",B2)')).toBe('"\'=HYPERLINK(""a"",B2)"');
   });
 });
