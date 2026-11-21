@@ -10,7 +10,14 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import type { ModalityPlugin, ViewerData, ViewerView } from "@yggdrasil/plugin-api";
 import type { Manifest, ManifestModality } from "@yggdrasil/specs";
-import { buttonClasses, cn, EmptyState, LoadProgressContext, Spinner } from "@yggdrasil/ui";
+import {
+  buttonClasses,
+  cn,
+  EmptyState,
+  LoadProgressContext,
+  Spinner,
+  Tooltip,
+} from "@yggdrasil/ui";
 import {
   AssistLayerContext,
   COMPACT_QUERY,
@@ -44,7 +51,7 @@ import {
   MessagesSquare,
 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Button as RACButton } from "react-aria-components";
+import { Focusable, Button as RACButton } from "react-aria-components";
 import {
   defineMessage,
   defineMessages,
@@ -94,7 +101,6 @@ import {
   sectionsOf,
 } from "../annotate/tasks.ts";
 import { storeTransform, transformOf } from "../annotate/transform.ts";
-import { ApiError } from "../api/client.ts";
 import { HelpButton } from "../assistant/HelpDialog.tsx";
 import { meQuery } from "../auth/session.ts";
 import { onLock } from "../crypto/keys.ts";
@@ -112,7 +118,6 @@ import { useChaining } from "../processors/useChaining.ts";
 import { isVisitor, type Project, projectQuery, sitesQuery } from "../projects/data.ts";
 import { DemoBanner } from "../projects/demo.tsx";
 import { usePublishedManifest } from "../projects/manifest.ts";
-import { ProjectForgotten } from "../projects/ProjectForgotten.tsx";
 import { StatusNotice } from "../projects/StatusNotice.tsx";
 import { AccountMenu } from "../shell/Layout.tsx";
 import { usePhone } from "../shell/phone.tsx";
@@ -144,10 +149,6 @@ const route = getRouteApi("/app/keys/projects/$projectId/workspace");
 
 const messages = defineMessages({
   loading: { id: "workspace.loading", defaultMessage: "Loading the project…" },
-  notFound: {
-    id: "workspace.notFound",
-    defaultMessage: "Project not found or no access.",
-  },
   back: { id: "workspace.back", defaultMessage: "Projects" },
   breadcrumb: { id: "workspace.breadcrumb", defaultMessage: "Open item" },
   decrypting: { id: "workspace.decrypting", defaultMessage: "Decrypting index…" },
@@ -168,6 +169,7 @@ const messages = defineMessages({
     id: "workspace.noDataUpload",
     defaultMessage: "No data yet. Upload the first patients to start.",
   },
+  noDataDemo: { id: "workspace.noDataDemo", defaultMessage: "This demo has no images yet." },
   uploadData: { id: "workspace.uploadData", defaultMessage: "Upload data" },
   noViewer: {
     id: "workspace.noViewer",
@@ -294,12 +296,15 @@ function ViewerArea({
   onLayout,
   hanging,
   canUpload,
+  visitor,
 }: {
   projectId: string;
   /** A study's hanging protocol and its cells' views, as the address keeps them. */
   hanging: HangingAddress;
   /** The member may upload now: the empty project offers Upload. */
   canUpload: boolean;
+  /** A visitor of a demo project: the empty project is a demo with nothing in it yet. */
+  visitor: boolean;
   /** The open series' view as the address keeps it (`slice`, `w`, `l`), and its changes. */
   view: ViewerView | undefined;
   onView: (view: ViewerView) => void;
@@ -356,7 +361,13 @@ function ViewerArea({
         data-guide="workspace-empty"
       >
         <p role="status" className="max-w-sm text-sm text-fg-muted">
-          <FormattedMessage {...(canUpload ? messages.noDataUpload : messages.noData)} />
+          <FormattedMessage
+            {...(visitor
+              ? messages.noDataDemo
+              : canUpload
+                ? messages.noDataUpload
+                : messages.noData)}
+          />
         </p>
         {canUpload && (
           <Link
@@ -830,15 +841,19 @@ function TopBar({
         // 24 px, the study and series to nothing), the pseudonym never.
         className="contents whitespace-nowrap"
       >
-        <Link
-          to="/projects/$projectId"
-          params={{ projectId: project.id }}
-          className="block h-6 min-w-6 shrink truncate rounded-control text-[0.8125rem] leading-6 text-fg-muted outline-none hover:text-fg focus-visible:focus-ring"
-          title={project.title}
-          data-guide="workspace-project"
-        >
-          {project.title}
-        </Link>
+        {/* The app's tooltip, not a native title: keyboard users see the cut-off name too. */}
+        <Tooltip content={project.title} placement="bottom" delay={300}>
+          <Focusable>
+            <Link
+              to="/projects/$projectId"
+              params={{ projectId: project.id }}
+              className="block h-6 min-w-6 shrink truncate rounded-control text-[0.8125rem] leading-6 text-fg-muted outline-none hover:text-fg focus-visible:focus-ring"
+              data-guide="workspace-project"
+            >
+              {project.title}
+            </Link>
+          </Focusable>
+        </Tooltip>
         {patient && (
           <>
             <ChevronRight aria-hidden className="size-3.5 shrink-0 text-fg-muted rtl:rotate-180" />
@@ -1917,6 +1932,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                           project.status === "active" &&
                           !!project.membership?.permissions.includes("data.upload")
                         }
+                        visitor={visitor}
                         index={index.data}
                         item={item ?? lostItem ?? undefined}
                         onOpenItem={(id) => void navigate({ search: { item: id } })}
@@ -1963,7 +1979,7 @@ export function WorkspacePage() {
   const project = useQuery(projectQuery(projectId));
   const me = useQuery(meQuery);
   if (project.data && me.data) return <Workspace project={project.data} userId={me.data.id} />;
-  const notFound = project.error instanceof ApiError && project.error.status === 404;
+  // A project that is gone or out of reach never gets here: the route's gate shows that state.
   return (
     <main className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-6">
       <Link
@@ -1974,15 +1990,14 @@ export function WorkspacePage() {
         <FormattedMessage {...messages.back} />
       </Link>
       {project.isError ? (
-        <p role="alert" className="text-sm text-error-fg" data-guide="project-not-found">
-          {notFound ? intl.formatMessage(messages.notFound) : errorMessage(intl, project.error)}
+        <p role="alert" className="text-sm text-error-fg">
+          {errorMessage(intl, project.error)}
         </p>
       ) : (
         <p role="status" className="text-sm text-fg-muted">
           <FormattedMessage {...messages.loading} />
         </p>
       )}
-      {notFound && <ProjectForgotten projectId={projectId} />}
     </main>
   );
 }
