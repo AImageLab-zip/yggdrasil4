@@ -278,6 +278,9 @@ function useAnnotationSession(
   return state;
 }
 
+/** How long the player's frame stays before the address takes it. */
+const FRAME_ADDRESS_MS = 400;
+
 /** A message centred on the viewer canvas. */
 function CanvasNote({ children, alert = false }: { children: ReactNode; alert?: boolean }) {
   return (
@@ -1372,13 +1375,36 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     player.set(null);
     setSeek(undefined);
   }, [player, seriesId]);
-  // A frame in the address (a hard example of a video's frame): the player goes there once the
-  // video is ready. Any other move drops it from the address.
+  // A frame in the address (a hard example of a video's frame, a copied link): the player goes
+  // there once the video is ready. The address then follows the player (`followFrame`).
+  // The frame the address asked for, until the player shows it: the address waits for it.
+  const addressFrame = useRef<number | null>(null);
   useEffect(() => {
     // The address counts frames from 1, as the player shows them.
-    if (seriesId && frame !== undefined)
-      setSeek({ seriesId, frame: frame - 1, nonce: ++seeks.current });
-  }, [seriesId, frame]);
+    if (!seriesId || frame === undefined) return;
+    // The address only caught up with the player: nothing to seek.
+    if (player.at(seriesId)?.frame === frame - 1) return;
+    addressFrame.current = frame - 1;
+    setSeek({ seriesId, frame: frame - 1, nonce: ++seeks.current });
+  }, [seriesId, frame, player]);
+  // The player's frame in the address (replaced, never pushed), once it stays for a moment: a
+  // reload or a copied link opens the same frame, without an address change per frame played.
+  const frameTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(frameTimer.current), []);
+  const followFrame = (shown: number) => {
+    if (addressFrame.current !== null) {
+      if (shown !== addressFrame.current) return;
+      addressFrame.current = null;
+    }
+    clearTimeout(frameTimer.current);
+    frameTimer.current = setTimeout(() => {
+      void routeNavigate({
+        search: (previous) =>
+          previous.frame === shown + 1 ? previous : { ...previous, frame: shown + 1 },
+        replace: true,
+      });
+    }, FRAME_ADDRESS_MS);
+  };
   const media = useMemo(
     () =>
       player.services(seriesId, (frame) => {
@@ -1508,6 +1534,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
         // A step or a jump of the reader's, in the process log (annotation mode holds the frame).
         logFrame(player.at(position.seriesId), position);
         player.set(position);
+        followFrame(position.frame);
       },
       // Annotation mode holds a video's frame (spec §12).
       ...(annotating && { locked: true }),
