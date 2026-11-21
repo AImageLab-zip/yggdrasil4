@@ -77,14 +77,9 @@ test("a seeded member opens the project and sees its decrypted texts and secret"
     "Synthetic demo protocol",
   );
   await expect(page.locator('[data-guide="project-notes"]')).toContainText("Seeded by make seed");
-  // Keys and signed history are folded away until opened.
-  await expect(page.locator('[data-guide="project-secret"]')).toBeHidden();
+  // Keys and signed history are folded away until opened; project secrets are for admins.
   await page.locator('[data-guide="project-details"] summary').click();
-  const secret = page.locator('[data-guide="project-secret"]').filter({ hasText: "deid-uid" });
-  // Masked until shown.
-  await expect(secret.locator("code")).not.toHaveText(/[0-9a-f]{64}/);
-  await secret.getByRole("button", { name: "Show" }).click();
-  await expect(secret.locator("code")).toHaveText(/^[0-9a-f]{64}$/);
+  await expect(page.locator('[data-guide="project-secrets"]')).toHaveCount(0);
   await expect(page.locator('[data-guide="log-status"]')).toContainText(
     /\d+ records verified\. Origin [0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4}\. Key version 1; 1 key held\./,
   );

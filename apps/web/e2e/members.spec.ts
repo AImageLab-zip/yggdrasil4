@@ -38,19 +38,13 @@ async function openMembers(page: Page, project: FreshProject): Promise<void> {
 const memberRow = (page: Page, email: string) =>
   page.getByRole("grid", { name: "Project members" }).getByRole("row").filter({ hasText: email });
 
-/** The project's secret as a member's app decrypts it on the overview. */
-async function expectSecret(page: Page, project: FreshProject): Promise<void> {
+/**
+ * Proof that a member holds the key: the app decrypts the project's protocol on the overview
+ * (project secrets are for admins).
+ */
+async function expectKey(page: Page, project: FreshProject): Promise<void> {
   await page.getByRole("link", { name: project.title }).click();
-  const details = page.locator('[data-guide="project-details"]');
-  if (!(await details.evaluate((element) => (element as HTMLDetailsElement).open))) {
-    await details.locator("summary").click();
-  }
-  const secret = page.locator('[data-guide="project-secret"]').filter({ hasText: "deid-uid" });
-  // Masked until shown: decrypted only then.
-  const show = secret.getByRole("button", { name: "Show" });
-  await expect(secret.getByRole("button", { name: /^(Show|Hide)$/ })).toBeVisible();
-  if (await show.isVisible()) await show.click();
-  await expect(secret.locator("code")).toHaveText(project.secret);
+  await expect(page.locator('[data-guide="project-protocol"]')).toContainText(project.protocol);
 }
 
 test("an invitee gets the key from the admin's app on its next load", async ({ browser }) => {
@@ -92,7 +86,7 @@ test("an invitee gets the key from the admin's app on its next load", async ({ b
   await expect(admin.locator('[data-guide="two-admins"]')).toHaveCount(0);
 
   await invitee.reload();
-  await expectSecret(invitee, project);
+  await expectKey(invitee, project);
 });
 
 test("an open project's invitee gets the key from the server, no admin's app needed", async ({
@@ -124,7 +118,7 @@ test("an open project's invitee gets the key from the server, no admin's app nee
   await setUpKeys(invitee);
   await expect.poll(types).toContain("escrow-admission");
   await invitee.reload();
-  await expectSecret(invitee, project);
+  await expectKey(invitee, project);
 });
 
 test("a changed key waits for the admin to confirm the safety code", async ({ browser }) => {
@@ -200,7 +194,7 @@ test("a changed key waits for the admin to confirm the safety code", async ({ br
   ).toHaveCount(2);
 
   await member.reload();
-  await expectSecret(member, project);
+  await expectKey(member, project);
 });
 
 test("a member who starts over waits for the safety code; the other session and the mailbox are told", async ({
@@ -259,7 +253,7 @@ test("a member who starts over waits for the safety code; the other session and 
   await expect(rotate).toBeHidden();
 
   await phone.reload();
-  await expectSecret(phone, project);
+  await expectKey(phone, project);
 });
 
 test("a removal rotates the key; the others still decrypt", async ({ browser }) => {
@@ -322,7 +316,7 @@ test("a removal rotates the key; the others still decrypt", async ({ browser }) 
 
   // The remaining member opens epoch 2 and, through the chain, the secret of epoch 1.
   await staying.reload();
-  await expectSecret(staying, project);
+  await expectKey(staying, project);
   await expect(staying.locator('[data-guide="log-status"]')).toContainText(
     "Key version 2; 2 keys held.",
   );

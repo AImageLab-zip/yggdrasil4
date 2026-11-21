@@ -2,7 +2,8 @@
 key of the de-identification UID mapping (spec §7). The server stores each as `EncryptedText`
 whose ciphertext is a `project-secret` small object, and never opens it.
 
-Admins set them (`manifest.edit`); every member who reads data can read them. Clients create a
+Admins set them (`manifest.edit`). Admins and members who upload (`data.upload`, which needs the
+de-identification key) read them; other members do not (owner's decision, 21 November 2026). Clients create a
 secret with ``POST …/secrets/{name}``, which answers 409 ``secret-exists`` when it is there
 already: two admins creating one at once keep the first, and the second reads and uses it.
 ``PUT`` replaces, for deliberate rotation only: it changes what the secret derives, so
@@ -44,10 +45,17 @@ class SecretOut(ApiModel):
 router = APIRouter(prefix="/projects/{project_id}/secrets", tags=["projects"])
 
 
-@router.get("")
+READERS = frozenset({Permission.MANIFEST_EDIT, Permission.DATA_UPLOAD})
+"""The permissions, any of which lets a member read the secrets. By role and flags, not by
+status, so an admin still reads them while the project is read-only or archived."""
+
+
+@router.get("", responses={403: {"description": "Only admins and uploaders read secrets"}})
 async def list_secrets(
     access: Annotated[ProjectAccess, allowed(Permission.DATA_READ)], db: Session
 ) -> list[SecretOut]:
+    if not READERS & access.permissions:
+        raise ProblemError(403, "forbidden", "Only admins and uploaders read project secrets.")
     secrets = await db.scalars(
         select(ProjectSecret)
         .where(ProjectSecret.project_id == access.project.id)
