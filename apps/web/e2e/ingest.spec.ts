@@ -134,6 +134,11 @@ test("ingests a multi-sequence MRI study: grouped, assigned, reviewed, uploaded"
   await expect(flair.locator('[data-guide="upload-review-summary"]')).toContainText(
     "SOPInstanceUID",
   );
+  // The field lists are behind Details, under plain groups.
+  await expect(flair.locator('[data-guide="upload-review-groups"]')).toContainText(
+    "Image identifiers",
+  );
+  await flair.locator('[data-guide="upload-review-details"] > summary').click();
   await flair.locator('[data-guide="upload-review-files"] summary').click();
   await expect(flair.locator('[data-guide="upload-review-files"]')).toContainText("image-");
   await expectNoViolations(page);

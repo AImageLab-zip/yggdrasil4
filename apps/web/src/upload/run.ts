@@ -235,9 +235,7 @@ export class UploadRun {
     for (const key of this.written) {
       if (!key.startsWith("study:")) continue;
       const id = this.ids.get(key);
-      const underNew = [...patients.keys()].some((patient) =>
-        key.startsWith(`study:${patient}/`),
-      );
+      const underNew = [...patients.keys()].some((patient) => key.startsWith(`study:${patient}/`));
       if (id && !underNew) studies.push(id);
     }
     return { patients: [...patients.values()], studies };

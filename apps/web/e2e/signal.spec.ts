@@ -184,6 +184,7 @@ test("upload an ECG record, mark intervals and events, reload", async ({ page },
     await expect(status).toHaveAttribute("data-phase", "review");
     const reviewed = page.locator('[data-guide="upload-review-series"]');
     await expect(reviewed).toHaveAttribute("data-state", "done", { timeout: 60_000 });
+    await reviewed.locator('[data-guide="upload-review-details"] > summary').click();
     await reviewed.locator('[data-guide="upload-review-files"] summary').click();
     await expect(reviewed).toContainText("comments");
     await expect(reviewed).toContainText("record name");

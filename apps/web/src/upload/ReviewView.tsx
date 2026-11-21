@@ -42,6 +42,7 @@ const messages = defineMessages({
   },
   exclude: { id: "upload.review.exclude", defaultMessage: "Leave this series out" },
   files: { id: "upload.review.files", defaultMessage: "Changes per file" },
+  details: { id: "upload.review.details", defaultMessage: "Details" },
   failed: { id: "upload.review.failed", defaultMessage: "Cannot be de-identified:" },
   cleaned: {
     id: "upload.review.cleaned",
@@ -242,6 +243,54 @@ export function flagMessage(intl: IntlShape, flag: string): string {
   return message ? intl.formatMessage(message) : intl.formatMessage(unknownFlagMessage, { flag });
 }
 
+/** Plain groups of the fields de-identification changes, in the order the review lists them. */
+export const FIELD_GROUPS = ["names", "dates", "places", "uids", "private", "other"] as const;
+export type FieldGroup = (typeof FIELD_GROUPS)[number];
+
+const groupMessage = defineMessage<{ group: FieldGroup; count: number }>({
+  id: "upload.review.group",
+  defaultMessage:
+    "{group, select, names {Names and IDs} dates {Dates and times} places {Device and institution} uids {Image identifiers} private {Private tags} other {Other fields}} ({count, number})",
+});
+
+const groupsMessage = defineMessage<{ groups: string }>({
+  id: "upload.review.groups",
+  defaultMessage: "Removed or replaced: {groups}.",
+});
+
+/**
+ * The plain group of a changed field, by its DICOM keyword (or tag), or another format's field
+ * name: what an uploader asks first is whether names, dates and places went.
+ */
+export function fieldGroup(field: string): FieldGroup {
+  if (/^[0-9A-Fa-f]{8}$/.test(field)) {
+    // A tag without a keyword: private when its group is odd.
+    return Number.parseInt(field.slice(3, 4), 16) % 2 === 1 ? "private" : "other";
+  }
+  if (/UID$/.test(field)) return "uids";
+  if (/(Date|Time|DateTime|Age)$/.test(field) || /^(Date|Time|tIME)/.test(field)) return "dates";
+  if (/Institution|Station|Device|Manufacturer|Department|Address|Location|Site/.test(field)) {
+    return "places";
+  }
+  if (/Name|ID$|IDs$|Number$|Patient|Physician|Operator|Person|Author|Owner|Comment/.test(field)) {
+    return "names";
+  }
+  return "other";
+}
+
+/** How many distinct changed fields fall in each group, in {@link FIELD_GROUPS} order. */
+export function groupCounts(fields: Iterable<string>): [FieldGroup, number][] {
+  const counts = new Map<FieldGroup, number>();
+  for (const field of new Set(fields)) {
+    const group = fieldGroup(field);
+    counts.set(group, (counts.get(group) ?? 0) + 1);
+  }
+  return FIELD_GROUPS.flatMap((group) => {
+    const count = counts.get(group);
+    return count ? [[group, count] as [FieldGroup, number]] : [];
+  });
+}
+
 /** The fields changed in any asset of the series, by action, in the order first seen. */
 function summarize(assets: readonly AssetReview[]): Map<AssetChange["action"], string[]> {
   const byAction = new Map<AssetChange["action"], Set<string>>();
@@ -358,17 +407,16 @@ function SeriesCard({
             <FormattedMessage {...messages.nothing} />
           </p>
         ) : (
-          <ul className="flex flex-col gap-1 text-sm" data-guide="upload-review-summary">
-            {[...summary].map(([action, fields]) => (
-              <li key={action} className="break-words">
-                {intl.formatMessage(summaryMessage, {
-                  action: intl.formatMessage(actionMessages[action]),
-                  count: fields.length,
-                  fields: fields.join(", "),
-                })}
-              </li>
-            ))}
-          </ul>
+          <p className="text-sm" data-guide="upload-review-groups">
+            {intl.formatMessage(groupsMessage, {
+              groups: intl.formatList(
+                groupCounts([...summary.values()].flat()).map(([group, count]) =>
+                  intl.formatMessage(groupMessage, { group, count }),
+                ),
+                { type: "conjunction" },
+              ),
+            })}
+          </p>
         )}
         {cleaned.length > 0 && (
           <div className="flex flex-col gap-1 text-sm" data-guide="upload-review-cleaned">
@@ -384,7 +432,27 @@ function SeriesCard({
             </ul>
           </div>
         )}
-        <FileChanges assets={review.assets} />
+        {summary.size > 0 && (
+          <details className="text-sm" data-guide="upload-review-details">
+            <summary className="min-h-6 cursor-pointer rounded-control py-0.5 text-fg-muted outline-none focus-visible:focus-ring">
+              <FormattedMessage {...messages.details} />
+            </summary>
+            <div className="mt-2 flex flex-col gap-2 ps-3">
+              <ul className="flex flex-col gap-1" data-guide="upload-review-summary">
+                {[...summary].map(([action, fields]) => (
+                  <li key={action} className="break-words">
+                    {intl.formatMessage(summaryMessage, {
+                      action: intl.formatMessage(actionMessages[action]),
+                      count: fields.length,
+                      fields: fields.join(", "),
+                    })}
+                  </li>
+                ))}
+              </ul>
+              <FileChanges assets={review.assets} />
+            </div>
+          </details>
+        )}
       </>
     );
   }
