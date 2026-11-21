@@ -2585,7 +2585,7 @@
   "processors.pipeline.empty": "Ancora nessun processore",
   "processors.pipeline.emptyMember": "Gli amministratori del progetto li aggiungono e li registrano.",
   "processors.pipeline.emptyNext": "Aggiungi un processore in Impostazioni, poi registralo.",
-  "processors.pipeline.fit": "Adatta alla larghezza",
+  "processors.pipeline.fit": "Adatta alla vista",
   "processors.pipeline.from": "Da {names}.",
   "processors.pipeline.intro": "Seleziona una scheda per i dettagli.",
   "processors.pipeline.kind.interactive": "In un’attività",

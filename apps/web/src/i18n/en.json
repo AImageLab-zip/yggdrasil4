@@ -2585,7 +2585,7 @@
   "processors.pipeline.empty": "No processors yet",
   "processors.pipeline.emptyMember": "The project's admins add and register them.",
   "processors.pipeline.emptyNext": "Add a processor in Settings, then register it.",
-  "processors.pipeline.fit": "Fit to width",
+  "processors.pipeline.fit": "Fit to the view",
   "processors.pipeline.from": "From {names}.",
   "processors.pipeline.intro": "Select a card for details.",
   "processors.pipeline.kind.interactive": "In a task",

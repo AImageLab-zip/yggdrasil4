@@ -18,12 +18,14 @@ import { expectNoViolations } from "./axe.ts";
 import { API_PORT } from "./env.ts";
 import { type E2eDescriptor, FreshProject } from "./fresh.ts";
 import {
+  expectNoSidewaysScroll,
   expectSynced,
   showAnswers,
   signInWithOtp,
   submitByLeaving,
   unlockHere,
   unlockWithDeviceKey,
+  verticalScrollers,
 } from "./helpers.ts";
 import { openSeries, uploadPhantom } from "./phantom.ts";
 import { LOCAL_SERVICES_ARGS } from "./viewer.ts";
@@ -187,6 +189,18 @@ test("stacked processors: a confirmed segmentation starts the classifier that re
     await expect(page.locator('[data-node="task:teeth"]')).toHaveAttribute("aria-selected", "true");
     await expect(inspector.locator("h3")).toHaveText("Teeth");
     await expectNoViolations(page);
+    // The pipeline and its card panel fill the window: nothing scrolls, sideways or down.
+    await page.locator('[data-node="processor:burden"]').click();
+    for (const [width, height] of [
+      [1280, 800],
+      [1440, 900],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await expect(inspector.locator("h3")).toHaveText("Segmentation burden");
+      await expectNoSidewaysScroll(page);
+      await expect.poll(() => verticalScrollers(page)).toEqual([]);
+    }
+    await page.setViewportSize({ width: 1280, height: 720 });
   });
 
   await test.step("the Processors page shows the chain and what the classifier waits for", async () => {

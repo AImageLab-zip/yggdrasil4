@@ -15,6 +15,7 @@ import { useInfiniteQuery, useQueries, useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import type { Manifest, ProcessorDescriptor } from "@yggdrasil/specs";
 import { Button, cn, EmptyState, IconButton, ToggleButton } from "@yggdrasil/ui";
+import { useMediaQuery } from "@yggdrasil/viewer-shell";
 import {
   Activity,
   AlertTriangle,
@@ -83,7 +84,7 @@ const messages = defineMessages({
   live: { id: "processors.pipeline.live", defaultMessage: "Live" },
   zoomIn: { id: "processors.pipeline.zoomIn", defaultMessage: "Zoom in" },
   zoomOut: { id: "processors.pipeline.zoomOut", defaultMessage: "Zoom out" },
-  fit: { id: "processors.pipeline.fit", defaultMessage: "Fit to width" },
+  fit: { id: "processors.pipeline.fit", defaultMessage: "Fit to the view" },
   loading: { id: "processors.pipeline.loading", defaultMessage: "Loading the pipeline…" },
   empty: { id: "processors.pipeline.empty", defaultMessage: "No processors yet" },
   emptyNext: {
@@ -205,18 +206,27 @@ export function useDescriptorChecks(projectId: string): {
   return { verified, checks };
 }
 
-/** A callback ref and the width of the element it holds, followed as it resizes. */
-function useWidth(): [(element: HTMLElement | null) => void, number] {
-  const [width, setWidth] = useState(0);
+/** A callback ref and the inner size of the element it holds, followed as it resizes. */
+function useSize(): [(element: HTMLElement | null) => void, { width: number; height: number }] {
+  const [size, setSize] = useState({ width: 0, height: 0 });
   const ref = useCallback((element: HTMLElement | null) => {
     if (!element) return;
-    setWidth(element.clientWidth);
-    const observer = new ResizeObserver(() => setWidth(element.clientWidth));
+    const measure = () =>
+      setSize((previous) =>
+        previous.width === element.clientWidth && previous.height === element.clientHeight
+          ? previous
+          : { width: element.clientWidth, height: element.clientHeight },
+      );
+    measure();
+    const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  return [ref, width];
+  return [ref, size];
 }
+
+/** The app's frame (`frame:` in the design system): the canvas has the height left to it. */
+const FRAME_QUERY = "(min-width: 64rem) and (min-height: 700px)";
 
 /** Midnight seven days ago, stable through a day so the query key holds. */
 function weekAgo(): string {
@@ -491,9 +501,13 @@ export function PipelineView({
   const { verified, checks } = useDescriptorChecks(project.id);
   const jobs = useJobCounts(project.id);
   const [live, setLive] = useState(false);
-  // Null: fit the graph to the canvas's width (and follow it); else a chosen zoom.
+  // Null: fit the graph to the canvas (and follow it); else a chosen zoom.
   const [zoom, setZoom] = useState<number | null>(null);
-  const [canvas, available] = useWidth();
+  const [canvas, room] = useSize();
+  const available = room.width;
+  // In the frame the canvas's height is the window's, so the graph fits it too; elsewhere the
+  // canvas grows with the graph and only its width bounds the fit.
+  const framed = useMediaQuery(FRAME_QUERY);
   const { direction } = useLocale();
   const canManage =
     project.status === "active" && !!project.membership?.permissions.includes("processors.manage");
@@ -562,7 +576,9 @@ export function PipelineView({
   const geo = geometry(columns, available);
   const width = PAD * 2 + columns * geo.card + (columns - 1) * geo.gap;
   const height = HEAD + pipeline.slots * PITCH - ROW_GAP + PAD;
-  const fit = fitScale(width, available);
+  const fit = framed
+    ? Math.min(fitScale(width, available), fitScale(height, room.height))
+    : fitScale(width, available);
   const scale = zoom ?? fit;
   const selectedNode = selected === null ? undefined : placed.get(selected)?.node;
 
@@ -624,7 +640,10 @@ export function PipelineView({
   };
 
   return (
-    <section className="flex min-w-0 flex-col gap-3" data-guide="pipeline">
+    <section
+      className="flex min-w-0 flex-col gap-3 frame:min-h-0 frame:flex-1"
+      data-guide="pipeline"
+    >
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <p className="min-w-0 flex-1 text-sm text-fg-muted">
           <FormattedMessage {...messages.intro} />
@@ -687,10 +706,12 @@ export function PipelineView({
         )}
       </div>
 
-      <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_20rem] 2xl:grid-cols-[minmax(0,1fr)_23rem]">
-        <div className="flex min-w-0 flex-col gap-3">
+      {/* In the app's frame the canvas takes the height left and the card panel beside it fits
+          it; otherwise the page scrolls and neither panel does. */}
+      <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_20rem] 2xl:grid-cols-[minmax(0,1fr)_23rem] frame:min-h-0 frame:flex-1 frame:grid-rows-[minmax(0,1fr)]">
+        <div className="flex min-w-0 flex-col gap-3 frame:min-h-0">
           <div
-            className="relative min-h-80 max-h-[calc(100dvh-18rem)] overflow-auto rounded-panel border border-line bg-canvas"
+            className="relative min-h-80 max-h-[calc(100dvh-18rem)] overflow-auto rounded-panel border border-line bg-canvas frame:max-h-none frame:min-h-0 frame:flex-1"
             style={{
               backgroundImage: "radial-gradient(var(--ygg-line) 1px, transparent 1px)",
               backgroundSize: "18px 18px",

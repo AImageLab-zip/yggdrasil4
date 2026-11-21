@@ -6,7 +6,7 @@
  */
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { Badge, PageHeader, Tab, TabList, TabPanel, Tabs } from "@yggdrasil/ui";
+import { Badge, cn, PageHeader, Tab, TabList, TabPanel, Tabs } from "@yggdrasil/ui";
 import { ListChecks, Plug, Workflow } from "lucide-react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { meQuery } from "../auth/session.ts";
@@ -99,6 +99,8 @@ function Page({ projectId }: { projectId: string }) {
         subtitle={<FormattedMessage {...messages.help} />}
       />
       <Tabs
+        // The pipeline fills the window (`frame:`): its canvas and card panel, no page scroll.
+        className="frame:min-h-0 frame:flex-1"
         selectedKey={view}
         onSelectionChange={(key) => {
           const next = PROCESSOR_VIEWS.find((v) => v === key);
@@ -120,7 +122,10 @@ function Page({ projectId }: { projectId: string }) {
             <FormattedMessage {...messages.connections} />
           </Tab>
         </TabList>
-        <TabPanel id="pipeline" className="pt-4">
+        <TabPanel
+          id="pipeline"
+          className="flex flex-col pt-4 frame:min-h-0 frame:flex-1 frame:pb-0"
+        >
           <PipelineView
             project={project.data}
             manifest={manifest}
@@ -144,8 +149,14 @@ function Page({ projectId }: { projectId: string }) {
 export function ProcessorsPage() {
   usePageGuide(TOURS.processors);
   const { projectId } = route.useParams();
+  const pipeline = (route.useSearch().view ?? "pipeline") === "pipeline";
   return (
-    <div className="mx-auto flex w-full max-w-[110rem] flex-col gap-4">
+    <div
+      className={cn(
+        "mx-auto flex w-full max-w-[110rem] flex-col gap-4",
+        pipeline && "frame:h-full",
+      )}
+    >
       <Page projectId={projectId} />
     </div>
   );
