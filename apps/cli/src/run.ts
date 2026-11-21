@@ -536,6 +536,7 @@ export async function runUpload(
               encMeta: project.sealMeta(seriesId, meta, studyId),
               // A flagged series reaches the upload only with `--include-flagged`.
               deidReceipt: { ...withPixelCheck(described.receipt, "cli", true) },
+              ...(scanned.assets.length > 0 && { expectedAssets: scanned.assets.length }),
             },
           }),
         ),

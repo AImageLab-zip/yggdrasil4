@@ -56,7 +56,16 @@ function seedIndex(): ProjectIndex {
     "series",
     [
       { ...series, id: "se1", modality: "ct", assetCount: 12, totalBytes: 1, deidReceipt: null },
-      { ...series, id: "se2", modality: "mri", assetCount: 0, totalBytes: 0, deidReceipt: null },
+      {
+        ...series,
+        id: "se2",
+        modality: "mri",
+        assetCount: 0,
+        // An upload that stopped before its first image.
+        expectedAssets: 3,
+        totalBytes: 0,
+        deidReceipt: null,
+      },
     ] as ListedRow[],
     [
       { id: "se1", meta: { kind: "series", description: "CT chest" }, revision: 0 },
@@ -261,7 +270,7 @@ describe("Worklist", () => {
       "CT chestct · 1212 images",
     );
     const empty = within(tree).getByRole("row", { name: /MR T1/ });
-    expect(empty.textContent).toBe("MR T1mri · 0No images");
+    expect(empty.textContent).toBe("MR T1Incomplete: 0 of 3 images uploadedmri · 0No images");
     await userEvent.click(empty);
     expect(onSelect).toHaveBeenCalledWith("se2");
     await expectNoAxeViolations();

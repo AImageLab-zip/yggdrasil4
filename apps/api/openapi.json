@@ -13084,6 +13084,20 @@
             "$ref": "#/components/schemas/EncMeta",
             "description": "Description, acquisition parameters, the de-identified header."
           },
+          "expectedAssets": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The source assets the upload will write: until that many are complete, the series is\nan incomplete upload, marked as such and left out of the reader's queue.",
+            "title": "Expectedassets"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -13184,6 +13198,18 @@
           },
           "encMeta": {
             "$ref": "#/components/schemas/EncMeta"
+          },
+          "expectedAssets": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The source assets its upload stated; more than `assetCount`: an incomplete upload.",
+            "title": "Expectedassets"
           },
           "id": {
             "format": "uuid",

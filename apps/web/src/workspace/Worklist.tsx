@@ -26,6 +26,7 @@ import {
   type UrlFormFilters,
   withUrlFilter,
 } from "./formFilters.ts";
+import { IncompleteBadge } from "./IncompleteUpload.tsx";
 import { modalityName, seriesName, studyMessage, studyName } from "./names.ts";
 import type { RowWork, StatusFilter } from "./work.ts";
 import { ancestorKeys, locate, type WorklistNode, worklistTree } from "./worklist.ts";
@@ -380,6 +381,7 @@ export function Worklist({
             {processorName && (
               <DerivedBadge index={index} entry={entry} processorName={processorName} />
             )}
+            <IncompleteBadge series={entry} />
             {/* The modality and count yield before the name does. */}
             <span
               className="ms-auto min-w-0 shrink-[100] truncate font-mono text-[0.6875rem] text-fg-muted tabular-nums"

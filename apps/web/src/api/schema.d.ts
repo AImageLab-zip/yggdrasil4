@@ -10867,6 +10867,12 @@ export interface components {
             /** @description Description, acquisition parameters, the de-identified header. */
             encMeta: components["schemas"]["EncMeta"];
             /**
+             * Expectedassets
+             * @description The source assets the upload will write: until that many are complete, the series is
+             *     an incomplete upload, marked as such and left out of the reader's queue.
+             */
+            expectedAssets?: number | null;
+            /**
              * Id
              * Format: uuid
              */
@@ -10920,6 +10926,11 @@ export interface components {
              */
             derivedFrom?: string | null;
             encMeta: components["schemas"]["EncMeta"];
+            /**
+             * Expectedassets
+             * @description The source assets its upload stated; more than `assetCount`: an incomplete upload.
+             */
+            expectedAssets?: number | null;
             /**
              * Id
              * Format: uuid

@@ -4657,6 +4657,8 @@
   "workspace.bytesRead": "{loaded} di {total}",
   "workspace.decrypting": "Decifratura indice…",
   "workspace.imageCount": "Immagini",
+  "workspace.incomplete.badge": "Incompleta",
+  "workspace.incomplete.count": "{count} di {expected, plural, one {# immagine caricata} other {# immagini caricate}}",
   "workspace.item": "Elemento aperto",
   "workspace.loading": "Caricamento del progetto…",
   "workspace.matrix": "Matrice",
