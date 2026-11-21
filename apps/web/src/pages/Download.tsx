@@ -16,13 +16,7 @@ import { Button, Lockup, TextField } from "@yggdrasil/ui";
 import { Download } from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { Form } from "react-aria-components";
-import {
-  defineMessage,
-  defineMessages,
-  FormattedMessage,
-  type MessageTag,
-  useIntl,
-} from "react-intl";
+import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { formatBytes } from "../admin/format.ts";
 import type { Schemas } from "../api/client.ts";
 import { instanceQuery } from "../api/instance.ts";

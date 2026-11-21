@@ -16,7 +16,6 @@ import { type ReactNode, useState } from "react";
 import {
   defineMessage,
   defineMessages,
-  FormattedDate,
   FormattedMessage,
   type MessageDescriptor,
   useIntl,
