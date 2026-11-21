@@ -81,7 +81,7 @@ export function startCornerstone(): Promise<void> {
  * handled as they say, and the images render.
  */
 function quietLibraryLogs(): void {
-  logging.log.getLogger("validation.dcmjs").setLevel("silent");
+  logging.getRootLogger("validation.dcmjs").setLevel("silent");
   logging.coreLog.getLogger("utilities", "getClosestImageId").setLevel("error");
 }
 

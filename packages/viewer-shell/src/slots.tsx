@@ -11,7 +11,7 @@ import { type ReactNode, useId, useState } from "react";
 import { Group, ToggleButtonGroup } from "react-aria-components";
 import { createPortal } from "react-dom";
 import { defineMessages, type IntlShape, useIntl } from "react-intl";
-import { type ToolbarSection, useShell } from "./context.ts";
+import { type ToolbarSection, useShell, useShortcut } from "./context.ts";
 import { useViewerCell } from "./hanging.tsx";
 import { ToolButton } from "./ToolButton.tsx";
 
@@ -35,6 +35,29 @@ const LAYOUT_ICONS: Record<keyof typeof layoutNames, LucideIcon> = {
   stack: Layers,
 };
 const isKnownLayout = (id: string): id is keyof typeof layoutNames => id in layoutNames;
+
+/**
+ * The known layouts' keys (listed in the cheat sheet). Shift and a letter: the digits are the
+ * window presets', and the plain letters the tools' and planes'.
+ */
+const LAYOUT_KEYS: Partial<Record<keyof typeof layoutNames, string>> = {
+  mpr: "shift+m",
+  "mpr-3d": "shift+t",
+  "3d": "shift+v",
+  plane: "shift+s",
+};
+
+/** A layout's key, while its switch shows: picks the layout. */
+function LayoutKey({ id, group, onPick }: { id: string; group: string; onPick: () => void }) {
+  const intl = useIntl();
+  const keys = isKnownLayout(id) ? LAYOUT_KEYS[id] : undefined;
+  useShortcut(
+    keys && isKnownLayout(id)
+      ? { id: `layout.${id}`, keys, label: intl.formatMessage(layoutNames[id]), group, run: onPick }
+      : null,
+  );
+  return null;
+}
 
 /** A layout's name for people: the known ones' names, another plugin's layout its ID. */
 export function layoutLabel(intl: IntlShape, id: string): string {
@@ -180,6 +203,16 @@ export function ViewerSlot({
   if (layout === undefined || !Viewer) return fallback;
   return (
     <>
+      {layouts.length > 1 &&
+        !shared &&
+        layouts.map((id) => (
+          <LayoutKey
+            key={`key-${id}`}
+            id={id}
+            group={intl.formatMessage(messages.layouts)}
+            onPick={() => setChosen(id)}
+          />
+        ))}
       {layouts.length > 1 && !shared && (
         <ToolbarGroup
           label={intl.formatMessage(messages.layouts)}
@@ -204,6 +237,7 @@ export function ViewerSlot({
                   id={id}
                   icon={LAYOUT_ICONS[id]}
                   label={intl.formatMessage(layoutNames[id])}
+                  shortcut={`layout.${id}`}
                   data-guide={`viewer-layout-${id}`}
                 />
               ) : (

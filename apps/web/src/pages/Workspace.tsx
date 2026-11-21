@@ -1678,6 +1678,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
         id: "info",
         icon: Info,
         label: intl.formatMessage(railMessages.info),
+        keys: "shift+i",
         "data-guide": "rail-info",
       },
     ];
@@ -1690,6 +1691,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
           id: "answers",
           icon: ListChecks,
           label: intl.formatMessage(railMessages.answers),
+          keys: "shift+n",
           "data-guide": "rail-answers",
         });
       }
@@ -1698,6 +1700,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
           id: "opinions",
           icon: MessagesSquare,
           label: intl.formatMessage(railMessages.opinions),
+          keys: "shift+p",
           "data-guide": "rail-opinions",
         });
       }
@@ -1707,6 +1710,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
         id: "guidelines",
         icon: BookOpen,
         label: intl.formatMessage(railMessages.guidelines),
+        keys: "shift+e",
         "data-guide": "rail-guidelines",
       });
     }
@@ -1715,6 +1719,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
         id: "history",
         icon: History,
         label: intl.formatMessage(railMessages.history),
+        keys: "shift+h",
         "data-guide": "rail-history",
       });
     }

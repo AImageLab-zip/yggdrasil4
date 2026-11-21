@@ -114,7 +114,11 @@ function Shell(props: Partial<WorkspaceShellProps> & { children?: ReactNode }) {
           <About />
         </>
       }
-      rail={{ items: [{ id: "info", icon: Info, label: "Info" }], open, onOpenChange: setOpen }}
+      rail={{
+        items: [{ id: "info", icon: Info, label: "Info", keys: "shift+i" }],
+        open,
+        onOpenChange: setOpen,
+      }}
       {...props}
     >
       {props.children ?? (
@@ -187,6 +191,11 @@ describe("WorkspaceShell", () => {
     await userEvent.click(screen.getByRole("button", { name: "Show the worklist" }));
     expect(zone("workspace-worklist")?.hidden).toBe(false);
     await userEvent.click(screen.getByRole("button", { name: "Close the panel" }));
+    expect(zone("rail-panel")).toBeNull();
+    // Its key opens the side bar's panel and closes it again.
+    await userEvent.keyboard("{Shift>}I{/Shift}");
+    expect(zone("rail-panel")).not.toBeNull();
+    await userEvent.keyboard("{Shift>}I{/Shift}");
     expect(zone("rail-panel")).toBeNull();
   });
 
