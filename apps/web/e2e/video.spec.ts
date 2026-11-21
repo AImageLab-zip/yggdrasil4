@@ -56,6 +56,9 @@ import {
   viewerHook,
 } from "./viewer.ts";
 
+const NOT_ANNOTATED =
+  "Not an annotation frame: Shift+F goes to the nearest, Page Up or Page Down to the next.";
+
 const MANIFEST = JSON.stringify({
   manifestVersion: 1,
   modalities: [
@@ -357,14 +360,14 @@ test("upload a video, step through its frames, draw at one frame per second, mar
     await showTask(page, "Instruments");
     await viewer.hover();
     await page.keyboard.press("o");
+    await expect(page.getByText(NOT_ANNOTATED)).toBeVisible();
+    // The nearest annotation frame is one icon (or Shift+F) away.
     await expect(
-      page.getByText("Not an annotation frame: Page Up or Page Down goes to one."),
+      page.getByRole("button", { name: "Go to the nearest annotation frame" }),
     ).toBeVisible();
     await page.keyboard.press("PageDown");
     await expectFrame(page, 10);
-    await expect(
-      page.getByText("Not an annotation frame: Page Up or Page Down goes to one."),
-    ).toHaveCount(0);
+    await expect(page.getByText(NOT_ANNOTATED)).toHaveCount(0);
     await drag(page, [10, 10], [40, 30]);
     await expect
       .poll(async () => (await drawnShapes(page, "stack")).shapes.map((s) => s.selector.frame))

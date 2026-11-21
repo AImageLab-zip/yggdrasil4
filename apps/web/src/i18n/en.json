@@ -3108,7 +3108,7 @@
   "shapes.noBoxes": "Boxes need an axis-aligned view.",
   "shapes.none": "No shapes yet.",
   "shapes.noSpace": "No patient coordinates: shapes can't be placed.",
-  "shapes.notAnnotated": "Not an annotation frame: Page Up or Page Down goes to one.",
+  "shapes.notAnnotated": "Not an annotation frame: Shift+F goes to the nearest, Page Up or Page Down to the next.",
   "shapes.onView": "{count, plural, one {# shape} other {# shapes}}: {names}",
   "shapes.outOfView": "Out of view from here",
   "shapes.outside": "Out of view",

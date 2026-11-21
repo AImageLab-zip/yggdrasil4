@@ -3108,7 +3108,7 @@
   "shapes.noBoxes": "I box richiedono una vista allineata agli assi.",
   "shapes.none": "Ancora nessuna forma.",
   "shapes.noSpace": "Nessuna coordinata paziente: impossibile posizionare forme.",
-  "shapes.notAnnotated": "Non è un fotogramma di annotazione: Pagina su o Pagina giù porta a uno.",
+  "shapes.notAnnotated": "Non è un fotogramma di annotazione: Maiusc+F porta al più vicino, Pagina su o Pagina giù al successivo.",
   "shapes.onView": "{count, plural, one {# forma} other {# forme}}: {names}",
   "shapes.outOfView": "Fuori vista da qui",
   "shapes.outside": "Fuori vista",
