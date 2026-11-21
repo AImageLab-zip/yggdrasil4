@@ -49,18 +49,19 @@ const messages = defineMessages({
   noName: { id: "snapshots.new.noName", defaultMessage: "Name required." },
 });
 
-const madeMessage = defineMessage<{ name: string; count: number }>({
+const madeMessage = defineMessage<{ name: string; patients: number; annotations: number }>({
   id: "snapshots.new.made",
-  defaultMessage: "Snapshot {name} sealed ({count, plural, one {# object} other {# objects}}).",
+  defaultMessage:
+    "Snapshot {name} sealed: {patients, plural, one {# patient} other {# patients}}, {annotations, plural, one {# annotation} other {# annotations}}.",
 });
 const leftOutMessage = defineMessage<{ count: number }>({
   id: "snapshots.new.leftOut",
   defaultMessage:
-    "{count, plural, one {# object failed verification and was left out.} other {# objects failed verification and were left out.}}",
+    "{count, plural, one {# item could not be checked and was left out.} other {# items could not be checked and were left out.}}",
 });
 const phaseMessages = defineMessages({
-  collect: { id: "snapshots.phase.collect", defaultMessage: "Checking objects" },
-  entries: { id: "snapshots.phase.entries", defaultMessage: "Listing objects" },
+  collect: { id: "snapshots.phase.collect", defaultMessage: "Checking the data" },
+  entries: { id: "snapshots.phase.entries", defaultMessage: "Listing the data" },
   seal: { id: "snapshots.phase.seal", defaultMessage: "Signing the snapshot" },
 });
 
@@ -181,7 +182,8 @@ export function NewSnapshot({ project }: { project: Project }) {
           <p className="font-semibold text-ok-fg">
             {intl.formatMessage(madeMessage, {
               name: made.name,
-              count: made.result.scope.inputs.length,
+              patients: made.result.scope.counts.patient,
+              annotations: made.result.scope.counts.annotation,
             })}
           </p>
           {made.result.scope.leftOut.length > 0 && (

@@ -248,6 +248,12 @@
             "title": "Updatedat",
             "type": "string"
           },
+          "usedBy": {
+            "default": 0,
+            "description": "Projects with an active registration of this descriptor file. An entry no project uses\ncan be deleted at once, offered or not.",
+            "title": "Usedby",
+            "type": "integer"
+          },
           "withdrawnAt": {
             "anyOf": [
               {
@@ -429,6 +435,18 @@
       "AdminMember": {
         "additionalProperties": false,
         "properties": {
+          "displayName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The account's given and family names, when it gave them.",
+            "title": "Displayname"
+          },
           "email": {
             "title": "Email",
             "type": "string"
@@ -2973,11 +2991,14 @@
           "plugin.disable",
           "plugin.remove",
           "instance.terms-notice",
+          "instance.backup",
           "maintenance.schedule",
           "maintenance.reschedule",
           "maintenance.cancel",
           "maintenance.end",
-          "maintenance.missed"
+          "maintenance.missed",
+          "feedback.close",
+          "feedback.reopen"
         ],
         "title": "AuditAction",
         "type": "string"
@@ -3073,6 +3094,29 @@
           "hash"
         ],
         "title": "AuditEventOut",
+        "type": "object"
+      },
+      "BackupHealth": {
+        "additionalProperties": false,
+        "properties": {
+          "lastAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When `ygg-admin backup` last completed, if it ever did.",
+            "title": "Lastat"
+          }
+        },
+        "required": [
+          "lastAt"
+        ],
+        "title": "BackupHealth",
         "type": "object"
       },
       "BundledClaim": {
@@ -6194,6 +6238,52 @@
         "title": "ExportStatus",
         "type": "string"
       },
+      "ExportWorkerHealth": {
+        "additionalProperties": false,
+        "description": "The hosting server's export worker.",
+        "properties": {
+          "seenAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seenat"
+          },
+          "status": {
+            "description": "`off`: no instance token is set, so none runs; `not-seen`: none asked for work lately.",
+            "enum": [
+              "ok",
+              "not-seen",
+              "off"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "status",
+          "seenAt",
+          "version"
+        ],
+        "title": "ExportWorkerHealth",
+        "type": "object"
+      },
       "ExportWorkerInstance": {
         "additionalProperties": false,
         "description": "What admins' clients need to register the hosting server's export worker.",
@@ -7096,6 +7186,9 @@
       "InstanceHealth": {
         "additionalProperties": false,
         "properties": {
+          "backup": {
+            "$ref": "#/components/schemas/BackupHealth"
+          },
           "checkedAt": {
             "format": "date-time",
             "title": "Checkedat",
@@ -7107,6 +7200,9 @@
           "email": {
             "$ref": "#/components/schemas/EmailHealth"
           },
+          "exportWorker": {
+            "$ref": "#/components/schemas/ExportWorkerHealth"
+          },
           "migrations": {
             "$ref": "#/components/schemas/MigrationState"
           },
@@ -7114,7 +7210,7 @@
             "$ref": "#/components/schemas/QueueHealth"
           },
           "status": {
-            "description": "`degraded` when any probe failed, no worker is alive or migrations are pending.",
+            "description": "`degraded` when any probe failed, no worker is alive, the export worker is configured\nbut not seen, or migrations are pending.",
             "enum": [
               "ok",
               "degraded"
@@ -7124,6 +7220,9 @@
           },
           "storage": {
             "$ref": "#/components/schemas/HealthProbe"
+          },
+          "storageUse": {
+            "$ref": "#/components/schemas/StorageUse"
           },
           "version": {
             "title": "Version",
@@ -7136,8 +7235,11 @@
           "checkedAt",
           "database",
           "storage",
+          "storageUse",
           "queue",
+          "exportWorker",
           "email",
+          "backup",
           "migrations"
         ],
         "title": "InstanceHealth",
@@ -8313,6 +8415,18 @@
             },
             "title": "Parts",
             "type": "array"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The title of the project the release comes from (plaintext, spec \u00a74), so whoever was\ngiven the link can tell what it is; the release's own title is sealed for the admins.",
+            "title": "Project"
           },
           "size": {
             "description": "All parts together, in bytes.",
@@ -15254,6 +15368,28 @@
         "title": "StorageShare",
         "type": "object"
       },
+      "StorageUse": {
+        "additionalProperties": false,
+        "description": "What the projects store, against what their quotas allow (the storage service reports no\ncapacity of its own).",
+        "properties": {
+          "allocatedBytes": {
+            "description": "Every project's storage quota, together.",
+            "title": "Allocatedbytes",
+            "type": "integer"
+          },
+          "usedBytes": {
+            "description": "Live assets and export archives on the host, every project.",
+            "title": "Usedbytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "usedBytes",
+          "allocatedBytes"
+        ],
+        "title": "StorageUse",
+        "type": "object"
+      },
       "StoredAssetMeta": {
         "additionalProperties": false,
         "description": "An asset's encrypted metadata as stored; `enc` is empty for assets a processor wrote,\nsince the processor API carries none (the referencing annotation's body describes them).",
@@ -16839,7 +16975,7 @@
     },
     "/v1/admin/audit": {
       "get": {
-        "description": "The instance chain without encrypted reasons: superadmin actions, project creation and\ndeletion, project requests and user changes.",
+        "description": "The instance chain without encrypted reasons: superadmin actions, project creation and\ndeletion, project requests and user changes; optionally only some actions, one actor, one\nobject or a time range.",
         "operationId": "admin_list_instance_chain",
         "parameters": [
           {
@@ -16900,6 +17036,105 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "description": "Only these actions (repeat the parameter for several): the `AuditAction` values and a status change's `project.<status>`.",
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "maxLength": 64,
+                    "pattern": "^[a-z0-9-]+\\.[a-z0-9-]+$",
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only these actions (repeat the parameter for several): the `AuditAction` values and a status change's `project.<status>`.",
+              "title": "Action"
+            }
+          },
+          {
+            "description": "Only this actor's events.",
+            "in": "query",
+            "name": "actor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this actor's events.",
+              "title": "Actor"
+            }
+          },
+          {
+            "description": "Only events about this object.",
+            "in": "query",
+            "name": "object",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only events about this object.",
+              "title": "Object"
+            }
+          },
+          {
+            "description": "Only events at or after this time.",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only events at or after this time.",
+              "title": "Since"
+            }
+          },
+          {
+            "description": "Only events before this time.",
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only events before this time.",
+              "title": "Until"
             }
           }
         ],
@@ -17095,7 +17330,7 @@
     },
     "/v1/admin/feedback/{feedback_id}": {
       "patch": {
-        "description": "Close or reopen feedback, or keep the GitHub issue opened from it.",
+        "description": "Close or reopen feedback, or keep the GitHub issue opened from it. A close or a reopen\nis recorded in the instance chain.",
         "operationId": "admin_update_feedback",
         "parameters": [
           {
@@ -17159,7 +17394,7 @@
     },
     "/v1/admin/health": {
       "get": {
-        "description": "Probe the database, storage and SMTP server; report the job queue and migrations.",
+        "description": "Probe the database, storage and SMTP server; report storage use, the job queue, the\nexport worker, the last backup and migrations.",
         "operationId": "admin_instance_health",
         "responses": {
           "200": {
@@ -17950,7 +18185,7 @@
     },
     "/v1/admin/processor-catalog/{entry_id}": {
       "delete": {
-        "description": "Delete a withdrawn entry for good (409 `catalog-offered` while it is on offer: withdraw\nit first). Projects that registered its processor keep their own registration and copy of\nits descriptor; nothing else refers to the entry.",
+        "description": "Delete an entry for good: a withdrawn one, or one no project uses (409 `catalog-offered`\nfor an entry on offer that a project registered: withdraw it first). Projects that registered\nits processor keep their own registration and copy of its descriptor; nothing else refers to\nthe entry.",
         "operationId": "admin_delete_catalog_entry",
         "parameters": [
           {
@@ -18905,7 +19140,7 @@
     },
     "/v1/admin/projects/{project_id}/audit": {
       "get": {
-        "description": "A project's audit chain without encrypted reasons; also for a deleted project.",
+        "description": "A project's audit chain without encrypted reasons; also for a deleted project. Filters as\nthe instance chain's.",
         "operationId": "admin_list_project_chain",
         "parameters": [
           {
@@ -18976,6 +19211,105 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "description": "Only these actions (repeat the parameter for several): the `AuditAction` values and a status change's `project.<status>`.",
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "maxLength": 64,
+                    "pattern": "^[a-z0-9-]+\\.[a-z0-9-]+$",
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only these actions (repeat the parameter for several): the `AuditAction` values and a status change's `project.<status>`.",
+              "title": "Action"
+            }
+          },
+          {
+            "description": "Only this actor's events.",
+            "in": "query",
+            "name": "actor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this actor's events.",
+              "title": "Actor"
+            }
+          },
+          {
+            "description": "Only events about this object.",
+            "in": "query",
+            "name": "object",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only events about this object.",
+              "title": "Object"
+            }
+          },
+          {
+            "description": "Only events at or after this time.",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only events at or after this time.",
+              "title": "Since"
+            }
+          },
+          {
+            "description": "Only events before this time.",
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only events before this time.",
+              "title": "Until"
             }
           }
         ],

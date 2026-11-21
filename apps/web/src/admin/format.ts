@@ -1,4 +1,5 @@
 import { defineMessage, type IntlShape } from "react-intl";
+import { formatDateTime } from "../i18n/DateTime.tsx";
 
 const UNITS = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"] as const;
 
@@ -29,5 +30,5 @@ export function formatWhen(
   value: string | null | undefined,
   never: string,
 ): string {
-  return value ? intl.formatDate(value, { dateStyle: "medium", timeStyle: "short" }) : never;
+  return value ? formatDateTime(intl, value) : never;
 }

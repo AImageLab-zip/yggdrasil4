@@ -8,14 +8,12 @@ import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { PageHeader } from "@yggdrasil/ui";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
-import { ApiError } from "../api/client.ts";
 import { meQuery } from "../auth/session.ts";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
 import { projectQuery } from "../projects/data.ts";
 import { usePublishedManifest } from "../projects/manifest.ts";
-import { ProjectForgotten } from "../projects/ProjectForgotten.tsx";
 import { NotFoundInLayout } from "../shell/RouteStates.tsx";
 import { StatisticsView } from "../stats/StatisticsView.tsx";
 
@@ -37,14 +35,7 @@ function Page({ projectId }: { projectId: string }) {
   const me = useQuery(meQuery);
   const intl = useIntl();
   const manifest = usePublishedManifest(project.data);
-  if (project.error instanceof ApiError && project.error.status === 404) {
-    return (
-      <>
-        <NotFoundInLayout />
-        <ProjectForgotten projectId={projectId} />
-      </>
-    );
-  }
+  // A project the account cannot read never gets here: the route's gate shows it unavailable.
   if (project.isError) {
     return (
       <p role="alert" className="text-sm text-error-fg">

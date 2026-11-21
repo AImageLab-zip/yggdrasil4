@@ -13,7 +13,6 @@ import { buttonClasses, PageHeader, PageState, Tab, TabList, TabPanel, Tabs } fr
 import { Archive, ArrowLeft, Camera, Lock, PackageOpen } from "lucide-react";
 import { useState } from "react";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
-import { ApiError } from "../api/client.ts";
 import { errorMessage } from "../errors.ts";
 import { ExportsList } from "../export/ExportsList.tsx";
 import { NewExport } from "../export/NewExport.tsx";
@@ -23,7 +22,6 @@ import { TOURS } from "../guides/tours.ts";
 import { type Project, projectQuery } from "../projects/data.ts";
 import { hasData } from "../projects/home.ts";
 import { usePublishedManifest } from "../projects/manifest.ts";
-import { ProjectForgotten } from "../projects/ProjectForgotten.tsx";
 import { ArchiveView } from "../releases/ArchiveView.tsx";
 import { RELEASE_VIEWS, type ReleaseView } from "../releases/search.ts";
 import { usePhoneReadOnly } from "../shell/phone.tsx";
@@ -252,14 +250,7 @@ function Loaded({ projectId }: { projectId: string }) {
   const search = route.useSearch();
   const view: ReleaseView = search.view ?? "releases";
   useViewGuide(view);
-  if (project.error instanceof ApiError && project.error.status === 404) {
-    return (
-      <>
-        <NotFoundInLayout />
-        <ProjectForgotten projectId={projectId} />
-      </>
-    );
-  }
+  // A project the account cannot read never gets here: the route's gate shows it unavailable.
   if (project.isError) {
     return (
       <p role="alert" className="text-sm text-error-fg">

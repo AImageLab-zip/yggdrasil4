@@ -16,6 +16,7 @@ import {
   parsePublicKeys,
   sha256,
 } from "./descriptor.ts";
+import { invalidDescriptorText } from "./descriptorText.ts";
 import { keptFor } from "./keptDescriptors.ts";
 import { proposerName } from "./names.tsx";
 import { initialValues, parameterForm, parameterProblems, parseStrings } from "./parameters.ts";
@@ -61,6 +62,13 @@ describe("descriptors", () => {
     expect(await parseDescriptor(new TextEncoder().encode("{"))).toEqual({ code: "not-json" });
     const invalid = await parseDescriptor(new TextEncoder().encode('{"id": "x"}'));
     expect(isProblem(invalid) && invalid.code).toBe("invalid");
+    // Every problem, in plain words.
+    if (!isProblem(invalid) || invalid.code !== "invalid") throw new Error("not refused");
+    const intl = createIntl({ locale: "en", messages: {} });
+    const text = invalidDescriptorText(intl, invalid.problems);
+    expect(text).toMatch(/^This descriptor cannot be used: /);
+    expect(text).toContain("inputs is missing");
+    expect(invalid.problems.filter((p) => p.kind === "missing").length).toBeGreaterThan(1);
   });
 
   it("reads the operator's public keys", () => {
@@ -187,7 +195,7 @@ describe("parameters", () => {
     expect(threshold).toEqual({
       kind: "form",
       fields: [
-        { key: "threshold", kind: "number", label: "threshold", required: false, default: 300 },
+        { key: "threshold", kind: "number", label: "Threshold", required: false, default: 300 },
       ],
     });
     expect(initialValues(threshold)).toEqual({ threshold: 300 });
@@ -434,5 +442,37 @@ describe("job targets and proposal names", () => {
     expect(proposerName(intl, verified, { row, signer: "reg" }, new Set(["reg"]))).toMatch(
       /\(removed processor\)$/,
     );
+  });
+});
+
+describe("run again", () => {
+  it("starts from the job's parameters", async () => {
+    const { parametersOf } = await import("./RunDialog.tsx");
+    expect(parametersOf('{"threshold": 3}')).toEqual({ threshold: 3 });
+    expect(parametersOf("")).toBeUndefined();
+    expect(parametersOf("[1]")).toBeUndefined();
+    expect(parametersOf("{")).toBeUndefined();
+  });
+});
+
+describe("pipeline zoom", () => {
+  it("fits the graph's width, never above 1, and steps", async () => {
+    const { fitScale, stepZoom } = await import("./PipelineView.tsx");
+    expect(fitScale(800, 1200)).toBe(1);
+    expect(fitScale(1600, 1200)).toBe(0.75);
+    expect(fitScale(10_000, 1200)).toBe(0.4);
+    expect(stepZoom(0.75, 1)).toBe(0.8);
+    expect(stepZoom(0.75, -1)).toBe(0.67);
+    expect(stepZoom(1.5, 1)).toBe(1.5);
+    expect(stepZoom(0.4, -1)).toBe(0.4);
+  });
+});
+
+describe("parameter labels", () => {
+  it("are words when the schema has no title", async () => {
+    const { keyLabel } = await import("./parameters.ts");
+    expect(keyLabel("threshold")).toBe("Threshold");
+    expect(keyLabel("min_size")).toBe("Min size");
+    expect(keyLabel("maxIterations")).toBe("Max iterations");
   });
 });

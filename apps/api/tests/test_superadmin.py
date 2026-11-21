@@ -28,7 +28,7 @@ from test_data import (
 from test_processors import FULL, Bench, bench  # noqa: F401
 from test_projects import problem_type
 
-from ygg_api import audit, jobs
+from ygg_api import admin, audit, jobs
 from ygg_api.auth.sessions import get_app_settings
 from ygg_api.data.models import Asset
 from ygg_api.instance import purge
@@ -303,6 +303,7 @@ async def test_projects_table_and_detail(
     emails = {item["email"]: item for item in body["members"]}
     annotator = emails[team.annotator.email]
     assert (annotator["role"], annotator["state"]) == ("annotator", "active")
+    assert "displayName" in annotator
     assert annotator["lastSignInAt"] is not None and annotator["lastSeenAt"] is not None
     assert emails[team.third.email]["flags"] == {"canUpload": False, "canRunProcessors": False}
     processors = {item["entryId"]: item for item in body["processors"]}
@@ -677,6 +678,29 @@ async def test_instance_health(
             heads = health["migrations"]["heads"]
             await db.execute(text("UPDATE alembic_version SET version_num = :v"), {"v": heads[0]})
             await db.commit()
+
+
+async def test_health_reports_storage_use_the_export_worker_and_the_last_backup(
+    app: FastAPI, superadmin: httpx2.AsyncClient, settings: Settings
+) -> None:
+    health = (await superadmin.get("/v1/admin/health")).json()
+    use = health["storageUse"]
+    assert use["usedBytes"] >= 0 and use["allocatedBytes"] >= 0
+    assert health["exportWorker"]["status"] in ("ok", "not-seen")
+    before = health["backup"]["lastAt"]
+
+    await admin.record_backup(settings)
+    health = (await superadmin.get("/v1/admin/health")).json()
+    assert health["backup"]["lastAt"] is not None and health["backup"]["lastAt"] != before
+
+    app.dependency_overrides[get_app_settings] = lambda: settings.model_copy(
+        update={"export_worker_token": None}
+    )
+    try:
+        health = (await superadmin.get("/v1/admin/health")).json()
+    finally:
+        app.dependency_overrides.pop(get_app_settings)
+    assert health["exportWorker"] == {"status": "off", "seenAt": None, "version": None}
 
 
 async def test_health_reports_an_unreachable_smtp_server(

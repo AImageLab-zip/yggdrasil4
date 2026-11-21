@@ -29,23 +29,29 @@ export function App() {
     // The session ended under a signed-in page: drop everything and let the route guard send
     // the user to sign-in. On a cold start nobody is signed in yet and the guard handles it.
     // Locking first keeps the work on screen in its device drafts.
-    const onEnded = async () => {
+    const onEnded = async (byOperator: boolean) => {
       const keptWork = keepsWorkBeforeLock();
+      // An operator's end is told even on a cold start (the browser still had the session),
+      // before the sign-in page can appear.
+      if (byOperator) noteSessionEnded(keptWork, true);
       await lockKeys(queryClient, "sign-out").catch(() => {});
       if (!queryClient.getQueryData(meQuery.queryKey)) return;
       // The sign-in page then says why it appeared.
-      noteSessionEnded(keptWork);
+      if (!byOperator) noteSessionEnded(keptWork);
       queryClient.clear();
       queryClient.setQueryData(meQuery.queryKey, null);
       void router.invalidate();
     };
-    const ended = () => void onEnded();
+    const ended = () => void onEnded(false);
+    const endedByOperator = () => void onEnded(true);
     sessionEvents.addEventListener("ended", ended);
+    sessionEvents.addEventListener("ended-by-operator", endedByOperator);
     // Another tab locked the keys or signed out: wipe them here too.
     const unfollow = followLocks(queryClient);
     const unhint = followSessionHint(queryClient);
     return () => {
       sessionEvents.removeEventListener("ended", ended);
+      sessionEvents.removeEventListener("ended-by-operator", endedByOperator);
       unfollow();
       unhint();
     };

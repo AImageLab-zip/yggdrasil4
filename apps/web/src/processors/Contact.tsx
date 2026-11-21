@@ -4,6 +4,7 @@
  */
 import { Badge } from "@yggdrasil/ui";
 import { defineMessage, defineMessages, type IntlShape, useIntl } from "react-intl";
+import { formatDateTime } from "../i18n/DateTime.tsx";
 import type { Processor } from "./api.ts";
 import { isSilent } from "./pipeline.ts";
 
@@ -44,7 +45,7 @@ export function ContactBadge({ processor }: { processor: Processor }) {
       tone={silent ? "warn" : "ok"}
       data-guide="processor-contact"
       {...(processor.lastSeenAt && {
-        title: intl.formatDate(processor.lastSeenAt, { dateStyle: "medium", timeStyle: "short" }),
+        title: formatDateTime(intl, processor.lastSeenAt),
       })}
     >
       {contactText(intl, processor)}

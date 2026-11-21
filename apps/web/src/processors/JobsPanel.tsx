@@ -4,7 +4,7 @@
  * can cancel them.
  */
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getRouteApi } from "@tanstack/react-router";
+import { getRouteApi, Link } from "@tanstack/react-router";
 import {
   Badge,
   type BadgeTone,
@@ -27,6 +27,7 @@ import {
 import type { ProjectIndex } from "../data/projectIndex.ts";
 import { projectIndexQuery } from "../data/sync.ts";
 import { errorMessage } from "../errors.ts";
+import { DateTime } from "../i18n/DateTime.tsx";
 import type { Project } from "../projects/data.ts";
 import { toasts } from "../toasts.ts";
 import {
@@ -45,6 +46,7 @@ import {
 import { contactText } from "./Contact.tsx";
 import { useRegisteredNames } from "./names.tsx";
 import { isSilent } from "./pipeline.ts";
+import { RerunButton } from "./RunDialog.tsx";
 import type { JobsSearch } from "./search.ts";
 import { targetParts } from "./targets.ts";
 
@@ -98,7 +100,15 @@ const messages = defineMessages({
     defaultMessage: "Clear filters to see more.",
   },
   older: { id: "processors.jobs.older", defaultMessage: "Show older jobs" },
+  processorColumn: { id: "processors.jobs.processorColumn", defaultMessage: "Processor" },
+  targetsColumn: { id: "processors.jobs.targetsColumn", defaultMessage: "On" },
+  createdColumn: { id: "processors.jobs.createdColumn", defaultMessage: "Created" },
+  statusColumn: { id: "processors.jobs.statusColumn", defaultMessage: "Status" },
+  actionsColumn: { id: "processors.jobs.actionsColumn", defaultMessage: "Actions" },
 });
+
+/** Jobs that ended without results: Run again. */
+const AGAIN: ReadonlySet<JobStatus> = new Set(["failed", "expired", "cancelled"]);
 
 const processorChoiceMessage = defineMessage<{ name: string; entry: string; status: string }>({
   id: "processors.jobs.processorChoice",
@@ -300,6 +310,7 @@ function JobDetails({ project, job, userId }: { project: Project; job: Job; user
             {log.data.lines.map(({ seq, time, opened }) => (
               <li key={seq} className="flex gap-2" data-guide="job-log-line">
                 <span className="shrink-0 text-fg-muted">
+                  {/* date: own format (log lines to the second) */}
                   <FormattedDate value={time} timeStyle="medium" />
                 </span>
                 <span className="min-w-0 break-words">
@@ -361,7 +372,16 @@ function JobDetails({ project, job, userId }: { project: Project; job: Job; user
 /** The targets shown on a row; the rest are counted. */
 const SHOWN_TARGETS = 2;
 
-function TargetName({ index, target }: { index: ProjectIndex | undefined; target: Target }) {
+function TargetName({
+  index,
+  target,
+  projectId,
+}: {
+  index: ProjectIndex | undefined;
+  target: Target;
+  /** Names it as a link to the item in the workspace. */
+  projectId?: string | undefined;
+}) {
   const intl = useIntl();
   const parts = index && targetParts(index, target);
   if (!parts) {
@@ -377,8 +397,8 @@ function TargetName({ index, target }: { index: ProjectIndex | undefined; target
       : typeof parts.study === "string"
         ? parts.study
         : intl.formatMessage(studyOrdinalMessage, { ordinal: parts.study.ordinal });
-  return (
-    <span className="min-w-0 truncate" data-guide="job-target" data-target={target.id}>
+  const name = (
+    <>
       <span className="font-medium" data-guide="job-target-patient">
         {parts.patient}
       </span>
@@ -390,18 +410,46 @@ function TargetName({ index, target }: { index: ProjectIndex | undefined; target
             {part}
           </span>
         ))}
-    </span>
+    </>
+  );
+  if (projectId === undefined) {
+    return (
+      <span className="min-w-0 truncate" data-guide="job-target" data-target={target.id}>
+        {name}
+      </span>
+    );
+  }
+  return (
+    <Link
+      to="/projects/$projectId/workspace"
+      params={{ projectId }}
+      search={{ item: target.id }}
+      className="min-w-0 truncate rounded-control underline-offset-2 outline-none hover:underline focus-visible:focus-ring"
+      data-guide="job-target"
+      data-target={target.id}
+    >
+      {name}
+    </Link>
   );
 }
 
-export function JobTargets({ job, index }: { job: Job; index: ProjectIndex | undefined }) {
+export function JobTargets({
+  job,
+  index,
+  projectId,
+}: {
+  job: Job;
+  index: ProjectIndex | undefined;
+  /** Targets link to the workspace. */
+  projectId?: string | undefined;
+}) {
   const intl = useIntl();
   const shown = job.targets.slice(0, SHOWN_TARGETS);
   const more = job.targets.length - shown.length;
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-x-2 text-sm" data-guide="job-targets">
       {shown.map((target) => (
-        <TargetName key={target.id} index={index} target={target} />
+        <TargetName key={target.id} index={index} target={target} projectId={projectId} />
       ))}
       {more > 0 && (
         <span className="text-fg-muted">
@@ -587,43 +635,88 @@ export function JobsPanel({ project, userId }: { project: Project; userId: strin
           />
         )
       ) : (
-        <ul className="flex flex-col gap-2" data-guide="jobs-list">
-          {items.map((job) => {
-            const expanded = open === job.id;
-            return (
-              <li
-                key={job.id}
-                className="flex flex-col gap-2 rounded-control border border-line p-3"
-                data-guide="job-row"
-                data-job={job.id}
-              >
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <Button
-                    variant="ghost"
-                    onPress={() => setOpen(expanded ? null : job.id)}
-                    aria-expanded={expanded}
-                    data-guide="job-toggle"
-                  >
-                    {expanded ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
-                    <span className="font-medium">
-                      {nameOf(
-                        byId.get(job.processor),
-                        intl.formatMessage(messages.unknownProcessor),
-                      )}
-                    </span>
-                  </Button>
-                  <span className="text-sm text-fg-muted">
-                    <FormattedDate value={job.created} dateStyle="medium" timeStyle="short" />
+        // A dense table; a job's details open in a row of their own under it, and each job is
+        // a tbody, so the row and its details stay one group.
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm" data-guide="jobs-list">
+            <thead className="border-b border-line-strong text-xs text-fg-muted">
+              <tr>
+                <th scope="col" className="px-3 py-2 text-start font-medium">
+                  <FormattedMessage {...messages.processorColumn} />
+                </th>
+                <th scope="col" className="px-3 py-2 text-start font-medium">
+                  <FormattedMessage {...messages.targetsColumn} />
+                </th>
+                <th scope="col" className="px-3 py-2 text-start font-medium max-md:hidden">
+                  <FormattedMessage {...messages.createdColumn} />
+                </th>
+                <th scope="col" className="px-3 py-2 text-start font-medium">
+                  <FormattedMessage {...messages.statusColumn} />
+                </th>
+                <th scope="col" className="px-3 py-2">
+                  <span className="sr-only">
+                    <FormattedMessage {...messages.actionsColumn} />
                   </span>
-                  <JobTargets job={job} index={index.data} />
-                  <span className="flex-1" />
-                  <JobStatusBadge status={job.status} />
-                </div>
-                {expanded && <JobDetails project={project} job={job} userId={userId} />}
-              </li>
-            );
-          })}
-        </ul>
+                </th>
+              </tr>
+            </thead>
+            {items.map((job) => {
+              const expanded = open === job.id;
+              return (
+                <tbody
+                  key={job.id}
+                  className="border-b border-line last:border-0"
+                  data-guide="job-row"
+                  data-job={job.id}
+                >
+                  <tr className="hover:bg-subtle">
+                    <td className="px-1 py-1">
+                      <Button
+                        variant="ghost"
+                        onPress={() => setOpen(expanded ? null : job.id)}
+                        aria-expanded={expanded}
+                        data-guide="job-toggle"
+                      >
+                        {expanded ? (
+                          <ChevronDown aria-hidden />
+                        ) : (
+                          <ChevronRight aria-hidden className="rtl:-scale-x-100" />
+                        )}
+                        <span className="font-medium">
+                          {nameOf(
+                            byId.get(job.processor),
+                            intl.formatMessage(messages.unknownProcessor),
+                          )}
+                        </span>
+                      </Button>
+                    </td>
+                    <td className="max-w-96 px-3 py-1">
+                      <JobTargets job={job} index={index.data} projectId={project.id} />
+                    </td>
+                    <td className="px-3 py-1 whitespace-nowrap text-fg-muted max-md:hidden">
+                      <DateTime value={job.created} />
+                    </td>
+                    <td className="px-3 py-1">
+                      <JobStatusBadge status={job.status} />
+                    </td>
+                    <td className="px-1 py-1 text-end">
+                      {AGAIN.has(job.status) && (
+                        <RerunButton project={project} job={job} index={index.data} />
+                      )}
+                    </td>
+                  </tr>
+                  {expanded && (
+                    <tr>
+                      <td colSpan={5} className="px-3 pb-3">
+                        <JobDetails project={project} job={job} userId={userId} />
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              );
+            })}
+          </table>
+        </div>
       )}
       {jobs.hasNextPage && (
         <Button

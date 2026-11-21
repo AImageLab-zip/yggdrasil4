@@ -1,5 +1,5 @@
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { getRouteApi, useNavigate } from "@tanstack/react-router";
+import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import {
   Badge,
   Button,
@@ -16,16 +16,25 @@ import {
   TableHeader,
   TabPanel,
   Tabs,
+  TextField,
   ToggleButton,
   ToggleButtonGroup,
 } from "@yggdrasil/ui";
 import { Info, TriangleAlert } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
-import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import {
+  defineMessage,
+  defineMessages,
+  FormattedMessage,
+  type IntlShape,
+  useIntl,
+} from "react-intl";
 import { ApiError } from "../api/client.ts";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
+import { formatDateTime } from "../i18n/DateTime.tsx";
+import { modalityName } from "../pluginText.ts";
 import { AccessBadge } from "../processors/ProcessorBadges.tsx";
 import { DemoBadge } from "../projects/demo.tsx";
 import { EncryptionBadge, RoleName, StatusBadge } from "../projects/ProjectBadges.tsx";
@@ -67,6 +76,24 @@ const operatorsSee = defineMessage({
   defaultMessage: "Operators see usage and membership only, never images, annotations or keys.",
 });
 
+/** The app's plugins, loaded apart from the console (only Storage by modality names them). */
+const pluginsQuery = {
+  queryKey: ["plugins", "registry"],
+  queryFn: async () => (await import("../plugins.ts")).registry,
+  staleTime: Number.POSITIVE_INFINITY,
+};
+
+/** A modality plugin's name from its reference (`ygg.volume@1`); attachments have none. */
+function pluginName(
+  intl: IntlShape,
+  registry: { modality(ref: string): Parameters<typeof modalityName>[1] | undefined } | undefined,
+  ref: string,
+): string {
+  if (!ref) return intl.formatMessage(messages.attachments);
+  const plugin = registry?.modality(ref);
+  return plugin ? modalityName(intl, plugin) : ref;
+}
+
 const messages = defineMessages({
   back: { id: "admin.project.back", defaultMessage: "Projects" },
   loading: { id: "admin.project.loading", defaultMessage: "Loading the project…" },
@@ -102,11 +129,15 @@ const messages = defineMessages({
   tasks: { id: "admin.project.tasks", defaultMessage: "Task completion" },
   noTasks: { id: "admin.project.noTasks", defaultMessage: "No published tasks." },
   derived: { id: "admin.project.derived", defaultMessage: "derived" },
+  attachments: { id: "admin.project.attachments", defaultMessage: "Attachments" },
   source: { id: "admin.project.source", defaultMessage: "source" },
   thumbnail: { id: "admin.project.thumbnail", defaultMessage: "thumbnails" },
   example: { id: "admin.project.example", defaultMessage: "example images" },
   banner: { id: "admin.project.banner", defaultMessage: "banner" },
   email: { id: "admin.project.email", defaultMessage: "Email" },
+  person: { id: "admin.project.person", defaultMessage: "Person" },
+  searchMembers: { id: "admin.project.searchMembers", defaultMessage: "Search by name or email" },
+  noMemberMatch: { id: "admin.project.noMemberMatch", defaultMessage: "Nobody matches." },
   role: { id: "admin.project.role", defaultMessage: "Role" },
   state: { id: "admin.project.state", defaultMessage: "State" },
   joined: { id: "admin.project.joined", defaultMessage: "Joined" },
@@ -234,14 +265,13 @@ function Usage({
     intl.formatNumber(usage.processors),
     intl.formatNumber(quotas.processors),
   );
+  const plugins = useQuery(pluginsQuery);
   const storage = project.storageByModality.map((share) => ({
     key: `${share.modality}/${share.role}`,
     label: (
       <span>
-        <span className="font-mono">{share.modality}</span>{" "}
-        <span className="text-fg-muted">
-          {share.plugin} · {intl.formatMessage(messages[share.role])}
-        </span>
+        {pluginName(intl, plugins.data, share.plugin)}{" "}
+        <span className="text-fg-muted">· {intl.formatMessage(messages[share.role])}</span>
       </span>
     ),
     value: share.bytes,
@@ -403,57 +433,105 @@ function Usage({
   );
 }
 
+/** Members whose name or email holds `text` (case-insensitive). */
+export function matchMembers<T extends { email: string; displayName?: string | null }>(
+  members: readonly T[],
+  text: string,
+): T[] {
+  const q = text.trim().toLocaleLowerCase();
+  if (!q) return [...members];
+  return members.filter((member) =>
+    `${member.displayName ?? ""} ${member.email}`.toLocaleLowerCase().includes(q),
+  );
+}
+
 function Members({ project }: { project: AdminProjectDetail }) {
   const intl = useIntl();
   const sites = new Map(project.sites.map((site) => [site.id, site.name]));
   const never = intl.formatMessage(messages.never);
+  const [text, setText] = useState("");
+  const shown = matchMembers(project.members, text);
   return (
-    <div className="overflow-x-auto">
-      <Table aria-label={intl.formatMessage(messages.members)} data-guide="console-members">
-        <TableHeader>
-          <Column isRowHeader>{intl.formatMessage(messages.email)}</Column>
-          <Column>{intl.formatMessage(messages.role)}</Column>
-          <Column>{intl.formatMessage(messages.state)}</Column>
-          <Column>{intl.formatMessage(messages.site)}</Column>
-          <Column>{intl.formatMessage(messages.joined)}</Column>
-          <Column>{intl.formatMessage(messages.lastSignIn)}</Column>
-          <Column>{intl.formatMessage(messages.lastSeen)}</Column>
-        </TableHeader>
-        <TableBody
-          items={project.members.map((member) => ({ ...member, id: member.userId }))}
-          renderEmptyState={() => intl.formatMessage(messages.noMembers)}
-        >
-          {(member) => (
-            <Row id={member.userId}>
-              <Cell>{member.email}</Cell>
-              <Cell>
-                <RoleName role={member.role} />
-              </Cell>
-              <Cell>
-                <Badge tone={member.state === "awaiting_key" ? "warn" : "neutral"}>
-                  <FormattedMessage {...membershipStates[member.state]} />
-                </Badge>
-              </Cell>
-              <Cell>
-                {member.siteId
-                  ? (sites.get(member.siteId) ?? (
-                      <span className="font-mono text-xs" title={member.siteId}>
-                        {shortId(member.siteId)}
-                      </span>
-                    ))
-                  : intl.formatMessage(messages.allSites)}
-              </Cell>
-              <Cell className="whitespace-nowrap">{formatWhen(intl, member.joinedAt, never)}</Cell>
-              <Cell className="whitespace-nowrap">
-                {formatWhen(intl, member.lastSignInAt, never)}
-              </Cell>
-              <Cell className="whitespace-nowrap">
-                {formatWhen(intl, member.lastSeenAt, never)}
-              </Cell>
-            </Row>
-          )}
-        </TableBody>
-      </Table>
+    <div className="flex flex-col gap-3">
+      {project.members.length > 5 && (
+        <TextField
+          label={intl.formatMessage(messages.searchMembers)}
+          value={text}
+          onChange={setText}
+          type="search"
+          className="w-72 max-w-full"
+          data-guide="console-member-search"
+        />
+      )}
+      <div className="overflow-x-auto">
+        <Table aria-label={intl.formatMessage(messages.members)} data-guide="console-members">
+          <TableHeader>
+            <Column isRowHeader>{intl.formatMessage(messages.person)}</Column>
+            <Column>{intl.formatMessage(messages.role)}</Column>
+            <Column>{intl.formatMessage(messages.state)}</Column>
+            <Column>{intl.formatMessage(messages.site)}</Column>
+            <Column>{intl.formatMessage(messages.joined)}</Column>
+            <Column>{intl.formatMessage(messages.lastSignIn)}</Column>
+            <Column>{intl.formatMessage(messages.lastSeen)}</Column>
+          </TableHeader>
+          <TableBody
+            items={shown.map((member) => ({ ...member, id: member.userId }))}
+            renderEmptyState={() =>
+              intl.formatMessage(text.trim() ? messages.noMemberMatch : messages.noMembers)
+            }
+          >
+            {(member) => (
+              <Row id={member.userId}>
+                <Cell>
+                  {/* The name over the email, one link to the account. */}
+                  <Link
+                    to="/admin/users/$userId"
+                    params={{ userId: member.userId }}
+                    className="flex min-w-48 flex-col rounded-control underline-offset-2 outline-none hover:underline focus-visible:focus-ring"
+                  >
+                    {member.displayName && (
+                      <span className="font-medium">{member.displayName}</span>
+                    )}
+                    <span
+                      className={
+                        member.displayName ? "text-xs break-all text-fg-muted" : "font-medium"
+                      }
+                    >
+                      {member.email}
+                    </span>
+                  </Link>
+                </Cell>
+                <Cell>
+                  <RoleName role={member.role} />
+                </Cell>
+                <Cell>
+                  <Badge tone={member.state === "awaiting_key" ? "warn" : "neutral"}>
+                    <FormattedMessage {...membershipStates[member.state]} />
+                  </Badge>
+                </Cell>
+                <Cell>
+                  {member.siteId
+                    ? (sites.get(member.siteId) ?? (
+                        <span className="font-mono text-xs" title={member.siteId}>
+                          {shortId(member.siteId)}
+                        </span>
+                      ))
+                    : intl.formatMessage(messages.allSites)}
+                </Cell>
+                <Cell className="whitespace-nowrap">
+                  {formatWhen(intl, member.joinedAt, never)}
+                </Cell>
+                <Cell className="whitespace-nowrap">
+                  {formatWhen(intl, member.lastSignInAt, never)}
+                </Cell>
+                <Cell className="whitespace-nowrap">
+                  {formatWhen(intl, member.lastSeenAt, never)}
+                </Cell>
+              </Row>
+            )}
+          </TableBody>
+        </Table>
+      </div>
     </div>
   );
 }
@@ -582,7 +660,9 @@ function Audit({ project }: { project: AdminProjectDetail }) {
   const chain = useInfiniteQuery(projectAuditQuery(project.id));
   const names = useMemo(() => {
     const map = new Map<string, string>([[project.id, project.slug]]);
-    for (const member of project.members) map.set(member.userId, member.email);
+    for (const member of project.members) {
+      map.set(member.userId, member.displayName ?? member.email);
+    }
     for (const p of project.processors) map.set(p.id, p.name ?? shortId(p.id));
     for (const site of project.sites) map.set(site.id, site.name);
     return map;
@@ -707,7 +787,7 @@ export function AdminProjectPage() {
       }
       help={intl.formatMessage(facts, {
         slug: project.slug,
-        created: intl.formatDate(project.createdAt, { dateStyle: "medium" }),
+        created: formatDateTime(intl, project.createdAt, "date"),
         version:
           project.manifestVersion === null
             ? intl.formatMessage(unpublished)

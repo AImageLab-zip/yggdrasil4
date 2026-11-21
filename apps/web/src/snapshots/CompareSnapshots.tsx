@@ -20,6 +20,7 @@ import {
 import { useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { errorMessage } from "../errors.ts";
+import { formatDateTime } from "../i18n/DateTime.tsx";
 import type { Project } from "../projects/data.ts";
 import {
   checkedSnapshotQuery,
@@ -75,7 +76,7 @@ function Option({ project, row }: { project: Project; row: SnapshotRow }) {
     <>
       {intl.formatMessage(optionMessage, {
         name: notes.data?.name ?? row.id.slice(0, 8),
-        when: intl.formatDate(row.sealed ?? row.created, { dateStyle: "medium" }),
+        when: formatDateTime(intl, row.sealed ?? row.created, "date"),
       })}
     </>
   );
@@ -205,12 +206,15 @@ export function CompareSnapshots({
   return (
     <section
       className={cn(
-        "flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto rounded-panel border border-line bg-surface p-4",
+        "flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto rounded-panel border border-line bg-surface p-4 outline-none focus-visible:focus-ring",
         className,
       )}
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: the panel scrolls, so it scrolls by keyboard too
+      tabIndex={0}
+      aria-labelledby="snapshots-compare-title"
       data-guide="snapshots-compare"
     >
-      <h2 className="text-sm font-semibold">
+      <h2 id="snapshots-compare-title" className="text-sm font-semibold">
         <FormattedMessage {...messages.title} />
       </h2>
       {before === undefined || after === undefined ? (

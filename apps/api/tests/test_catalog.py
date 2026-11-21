@@ -109,10 +109,13 @@ async def test_superadmins_add_edit_and_withdraw_entries(
 async def test_withdrawn_entries_are_deleted_for_good(
     superadmin: httpx2.AsyncClient, sign_in: SignIn
 ) -> None:
+    unused = await add(superadmin)
+    assert unused["usedBy"] == 0
+    # No project uses it: deleted at once, without withdrawing it first.
+    deleted = await superadmin.delete(f"{ADMIN}/{unused['id']}")
+    assert deleted.status_code == 204, deleted.text
     entry = await add(superadmin)
     url = f"{ADMIN}/{entry['id']}"
-    offered = await superadmin.delete(url)
-    assert (offered.status_code, problem_type(offered)) == (409, "catalog-offered")
     assert (await superadmin.post(f"{url}/withdraw")).status_code == 200
     deleted = await superadmin.delete(url)
     assert deleted.status_code == 204, deleted.text
@@ -126,7 +129,9 @@ async def test_withdrawn_entries_are_deleted_for_good(
     events = [
         event for event in await instance_actions(superadmin) if event[0].startswith("processor-")
     ]
-    assert events[:3] == [
+    assert events[:5] == [
+        ("processor-catalog.add", unused["id"]),
+        ("processor-catalog.delete", unused["id"]),
         ("processor-catalog.add", entry["id"]),
         ("processor-catalog.withdraw", entry["id"]),
         ("processor-catalog.delete", entry["id"]),

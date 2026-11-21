@@ -61,15 +61,18 @@ const FILLS = ["bg-subtle", "bg-ash-400", "bg-ash-500", "bg-ash-600", "bg-ash-70
 /** A day of the week (`Date.getDay()`), named in the locale. */
 function weekdayName(intl: IntlShape, day: number, weekday: "long" | "short"): string {
   // 4 January 2026 was a Sunday.
+  // date: own format (the heat map's axes: weekdays and hours)
   return intl.formatDate(new Date(2026, 0, 4 + day, 12), { weekday });
 }
 
 /** An hour on the axis: "6 AM", "18". */
 function axisLabel(intl: IntlShape, hour: number): string {
+  // date: own format (an axis hour)
   return intl.formatTime(new Date(2026, 0, 4, hour), { hour: "numeric" });
 }
 
 function hourLabel(intl: IntlShape, hour: number): string {
+  // date: own format (an hour of the heat map)
   return intl.formatTime(new Date(2026, 0, 4, hour), { hour: "2-digit", minute: "2-digit" });
 }
 

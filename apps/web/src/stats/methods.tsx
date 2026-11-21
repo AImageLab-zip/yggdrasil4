@@ -19,6 +19,7 @@ import {
   useIntl,
 } from "react-intl";
 import { saveToDevice } from "../data/save.ts";
+import { formatDateTime } from "../i18n/DateTime.tsx";
 import { selectKey } from "../i18n/index.ts";
 import type { Project } from "../projects/data.ts";
 import type { Count, DatasetStats, Figure, Measure, TaskStats } from "./compute.ts";
@@ -385,12 +386,12 @@ export function taskSentences(intl: IntlShape, facts: MethodsFacts, entry: Metho
 function sourceSentence(intl: IntlShape, source: MethodsSource): string {
   if (source.kind === "current") {
     return intl.formatMessage(sourceCurrent, {
-      date: intl.formatDate(source.at, { dateStyle: "long" }),
+      date: formatDateTime(intl, source.at, "long"),
     });
   }
   return intl.formatMessage(sourceSnapshot, {
     name: source.name,
-    date: intl.formatDate(source.sealed, { dateStyle: "long" }),
+    date: formatDateTime(intl, source.sealed, "long"),
     consensus: source.consensus ? "yes" : "no",
   });
 }
@@ -417,28 +418,37 @@ const effortMessage = defineMessage<{ visits: number; readers: number; median: s
 });
 
 /**
- * The methods paragraph: the data, then each task, the effort, then how intervals and software
- * were used.
+ * The methods text, a paragraph per topic: the data; the tasks; the readers' effort; how
+ * intervals and software were used. Topics with nothing to say are left out.
  */
-export function methodsParagraph(intl: IntlShape, facts: MethodsFacts): string {
-  const sentences = [sourceSentence(intl, facts.source)];
-  if (facts.filtered) sentences.push(intl.formatMessage(text.filtered));
-  sentences.push(datasetText(intl, facts));
-  for (const entry of facts.tasks) sentences.push(...taskSentences(intl, facts, entry));
-  if (facts.effort && facts.effort.visits > 0) {
-    sentences.push(
-      intl.formatMessage(effortMessage, {
-        visits: facts.effort.visits,
-        readers: facts.effort.readers,
-        median: durationText(intl, facts.effort.median),
-      }),
-    );
-  }
+export function methodsParagraphs(intl: IntlShape, facts: MethodsFacts): string[] {
+  const data = [sourceSentence(intl, facts.source)];
+  if (facts.filtered) data.push(intl.formatMessage(text.filtered));
+  data.push(datasetText(intl, facts));
+  const tasks = facts.tasks.flatMap((entry) => taskSentences(intl, facts, entry));
+  const effort =
+    facts.effort && facts.effort.visits > 0
+      ? [
+          intl.formatMessage(effortMessage, {
+            visits: facts.effort.visits,
+            readers: facts.effort.readers,
+            median: durationText(intl, facts.effort.median),
+          }),
+        ]
+      : [];
+  const methods: string[] = [];
   if (facts.tasks.some(({ stats }) => mainFigure(stats)?.low !== undefined)) {
-    sentences.push(intl.formatMessage(text.intervals));
+    methods.push(intl.formatMessage(text.intervals));
   }
-  sentences.push(intl.formatMessage(text.software));
-  return sentences.join(" ");
+  methods.push(intl.formatMessage(text.software));
+  return [data, tasks, effort, methods]
+    .filter((sentences) => sentences.length > 0)
+    .map((sentences) => sentences.join(" "));
+}
+
+/** The methods text as one string, its paragraphs apart by a blank line (for copying). */
+export function methodsParagraph(intl: IntlShape, facts: MethodsFacts): string {
+  return methodsParagraphs(intl, facts).join("\n\n");
 }
 
 /** Markdown text, with what would break a line or a table cell escaped. */
@@ -572,7 +582,7 @@ export function datasetCard(intl: IntlShape, facts: MethodsFacts, now: number): 
     "",
     "---",
     "",
-    md(intl.formatMessage(cardFooter, { date: intl.formatDate(now, { dateStyle: "long" }) })),
+    md(intl.formatMessage(cardFooter, { date: formatDateTime(intl, now, "long") })),
     "",
   );
   return lines.join("\n");
@@ -591,7 +601,8 @@ export function MethodsSection({
 }) {
   const intl = useIntl();
   const [copied, setCopied] = useState(false);
-  const paragraph = methodsParagraph(intl, facts);
+  const paragraphs = methodsParagraphs(intl, facts);
+  const paragraph = paragraphs.join("\n\n");
   const save = () => {
     const bytes = new TextEncoder().encode(datasetCard(intl, facts, Date.now()));
     void saveToDevice(new Uint8Array(bytes), fileName, "text/markdown");
@@ -630,12 +641,14 @@ export function MethodsSection({
       <p className="text-xs text-fg-muted">
         <FormattedMessage {...text.note} />
       </p>
-      <p
-        className="max-w-prose rounded-control border border-line bg-surface p-3 text-sm"
+      <div
+        className="flex max-w-prose flex-col gap-2 rounded-control border border-line bg-surface p-3 text-sm"
         data-guide="stats-methods-text"
       >
-        {paragraph}
-      </p>
+        {paragraphs.map((text) => (
+          <p key={text}>{text}</p>
+        ))}
+      </div>
       {project && <PolishParagraph project={project} paragraph={paragraph} />}
     </section>
   );

@@ -254,6 +254,7 @@ function QuietTimes({ onPick }: { onPick: (at: Date) => void }) {
             <Button variant="ghost" className="text-xs" onPress={() => onPick(slot.start)}>
               <CalendarClock aria-hidden />
               {intl.formatMessage(quietChip, {
+                // date: own format (a quiet slot: its weekday matters)
                 when: intl.formatDate(slot.start, {
                   weekday: "short",
                   day: "numeric",

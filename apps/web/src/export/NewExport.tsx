@@ -26,7 +26,7 @@ import {
   Tree,
   TreeItem,
 } from "@yggdrasil/ui";
-import { Info, PackageOpen, ShieldAlert } from "lucide-react";
+import { ChevronDown, Info, PackageOpen, ShieldAlert } from "lucide-react";
 import { type ReactNode, type Ref, useEffect, useMemo, useRef, useState } from "react";
 import { Collection, type Key, type Selection } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
@@ -36,6 +36,7 @@ import { KEYED } from "../crypto/keys.ts";
 import type { ProjectIndex } from "../data/projectIndex.ts";
 import { projectIndexQuery } from "../data/sync.ts";
 import { errorMessage } from "../errors.ts";
+import { formatDateTime } from "../i18n/DateTime.tsx";
 import { registry } from "../plugins.ts";
 import {
   asText,
@@ -405,6 +406,11 @@ const registeredOnMessage = defineMessage<{ name: string; date: string }>({
   defaultMessage: "{name}, registered {date}",
 });
 
+const optionsSummary = defineMessage<{ worker: string; formats: string; days: number }>({
+  id: "export.new.optionsSummary",
+  defaultMessage: "{worker} · {formats} · {days, plural, one {# day} other {# days}}",
+});
+
 function addDays(days: number): Date {
   return new Date(Date.now() + days * 86_400_000);
 }
@@ -444,21 +450,44 @@ function Section({
   );
 }
 
-/** A titled group of the New release form. */
+/**
+ * A titled group of the New release form. With `summary`, it is folded until opened, its title
+ * followed by what it holds now (the defaults suit most releases).
+ */
 function Group({
   title,
   guide,
+  summary,
   children,
 }: {
   title: ReactNode;
   guide: string;
+  summary?: ReactNode;
   children: ReactNode;
 }) {
+  const heading = (
+    <h3 className="text-xs font-semibold tracking-wide text-fg-muted uppercase">{title}</h3>
+  );
+  if (summary === undefined) {
+    return (
+      <div className="flex flex-col gap-2" data-guide={guide}>
+        {heading}
+        {children}
+      </div>
+    );
+  }
   return (
-    <div className="flex flex-col gap-2" data-guide={guide}>
-      <h3 className="text-xs font-semibold tracking-wide text-fg-muted uppercase">{title}</h3>
-      {children}
-    </div>
+    <details className="group" data-guide={guide}>
+      <summary className="flex w-fit max-w-full cursor-pointer list-none items-center gap-2 rounded-control outline-none focus-visible:focus-ring [&::-webkit-details-marker]:hidden">
+        <ChevronDown
+          aria-hidden
+          className="size-4 shrink-0 -rotate-90 text-fg-muted transition-transform group-open:rotate-0 rtl:rotate-90 rtl:group-open:rotate-0"
+        />
+        {heading}
+        <span className="min-w-0 truncate text-xs text-fg-muted group-open:hidden">{summary}</span>
+      </summary>
+      <div className="mt-2 flex flex-col gap-2">{children}</div>
+    </details>
   );
 }
 
@@ -773,7 +802,7 @@ export function Disclosure({
   protectLink?: boolean;
 }) {
   const intl = useIntl();
-  const date = intl.formatDate(addDays(days), { dateStyle: "long" });
+  const date = formatDateTime(intl, addDays(days), "long");
   const name =
     check?.status === "verified" ? check.descriptor.name : workerDescriptorOf(worker).name;
   const bundled = operatorRuns(worker, check);
@@ -1399,7 +1428,21 @@ export function NewExport({
         </Group>
       )}
 
-      <Group title={<FormattedMessage {...messages.options} />} guide="export-options">
+      <Group
+        title={<FormattedMessage {...messages.options} />}
+        guide="export-options"
+        summary={intl.formatMessage(optionsSummary, {
+          worker: worker ? workerDescriptorOf(worker).name : "–",
+          formats: intl.formatList(
+            formats.map((format) => {
+              const name = formatName(format);
+              return name ? intl.formatMessage(name) : format;
+            }),
+            { type: "unit" },
+          ),
+          days: form.days,
+        })}
+      >
         <Select
           label={intl.formatMessage(messages.worker)}
           selectedKey={worker?.id ?? null}
@@ -1413,7 +1456,7 @@ export function NewExport({
             const label = twin
               ? intl.formatMessage(registeredOnMessage, {
                   name,
-                  date: intl.formatDate(w.created, { dateStyle: "medium", timeStyle: "short" }),
+                  date: formatDateTime(intl, w.created),
                 })
               : name;
             return (
@@ -1423,11 +1466,6 @@ export function NewExport({
             );
           })}
         </Select>
-        {check.data && check.data.status !== "verified" && (
-          <p role="alert" className="text-sm text-error-fg">
-            <FormattedMessage {...messages.unverified} />
-          </p>
-        )}
 
         {descriptor && (
           <CheckboxGroup
@@ -1510,6 +1548,13 @@ export function NewExport({
           <Radio value="pseudonyms">{intl.formatMessage(messages.namesPseudonyms)}</Radio>
         </RadioGroup>
       </Group>
+
+      {/* Outside the folded options, so it shows while they are closed. */}
+      {check.data && check.data.status !== "verified" && (
+        <p role="alert" className="text-sm text-error-fg">
+          <FormattedMessage {...messages.unverified} />
+        </p>
+      )}
 
       <Group title={<FormattedMessage {...messages.nameAndCard} />} guide="export-name">
         <fieldset className="flex flex-col gap-2" data-guide="export-card">

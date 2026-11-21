@@ -88,6 +88,9 @@ const facts: MethodsFacts = {
 describe("the methods paragraph", () => {
   it("states the data, the design, independence, options and agreement with its interval", () => {
     const text = methodsParagraph(intl, facts);
+    // A paragraph per topic: data, tasks, (effort), methods.
+    expect(text.split("\n\n").length).toBeGreaterThanOrEqual(3);
+    expect(text.split("\n\n")[0]).toContain("dataset snapshot v1.0");
     expect(text).toContain("dataset snapshot v1.0, sealed on October 1, 2026");
     expect(text).toContain("a recorded consensus replaces the readings it combines");
     expect(text).toContain(

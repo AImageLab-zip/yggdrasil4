@@ -8,7 +8,9 @@ import { Badge, Button, Cell, Column, Row, Table, TableBody, TableHeader } from 
 import { Download, LockKeyhole } from "lucide-react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { errorMessage } from "../errors.ts";
+import { DateTime } from "../i18n/DateTime.tsx";
 import { toasts } from "../toasts.ts";
+import { actionLabel } from "./auditActions.ts";
 import { actorQuery, downloadAuditExport } from "./data.ts";
 
 const messages = defineMessages({
@@ -142,10 +144,14 @@ export function AuditTable({
             {(event) => (
               <Row id={event.id} data-guide="console-audit-row">
                 <Cell className="font-mono text-xs text-fg-muted tabular-nums">{event.seq}</Cell>
-                <Cell className="whitespace-nowrap">
-                  {intl.formatDate(event.occurredAt, { dateStyle: "medium", timeStyle: "medium" })}
+                <Cell>
+                  <DateTime value={event.occurredAt} />
                 </Cell>
-                <Cell className="font-mono text-xs">{event.action}</Cell>
+                <Cell>
+                  {actionLabel(intl, event.action) ?? (
+                    <span className="font-mono text-xs">{event.action}</span>
+                  )}
+                </Cell>
                 <Cell>
                   {event.actorId === null ? (
                     intl.formatMessage(messages.system)

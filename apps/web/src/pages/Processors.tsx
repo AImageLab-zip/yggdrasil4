@@ -9,7 +9,6 @@ import { getRouteApi } from "@tanstack/react-router";
 import { Badge, PageHeader, Tab, TabList, TabPanel, Tabs } from "@yggdrasil/ui";
 import { ListChecks, Plug, Workflow } from "lucide-react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
-import { ApiError } from "../api/client.ts";
 import { meQuery } from "../auth/session.ts";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
@@ -21,7 +20,6 @@ import { ProcessorsPanel } from "../processors/ProcessorsPanel.tsx";
 import { PROCESSOR_VIEWS, type ProcessorView } from "../processors/search.ts";
 import { projectQuery } from "../projects/data.ts";
 import { usePublishedManifest } from "../projects/manifest.ts";
-import { ProjectForgotten } from "../projects/ProjectForgotten.tsx";
 
 const route = getRouteApi("/app/keys/projects/$projectId/processors");
 
@@ -36,10 +34,6 @@ const messages = defineMessages({
   pipeline: { id: "processorsPage.pipeline", defaultMessage: "Pipeline" },
   jobs: { id: "processorsPage.jobs", defaultMessage: "Jobs" },
   connections: { id: "processorsPage.connections", defaultMessage: "Connections" },
-  notFound: {
-    id: "processorsPage.notFound",
-    defaultMessage: "Project not found or no access.",
-  },
 });
 
 const failedMessage = defineMessage<{ count: number }>({
@@ -81,16 +75,7 @@ function Page({ projectId }: { projectId: string }) {
       }),
       replace,
     });
-  if (project.error instanceof ApiError && project.error.status === 404) {
-    return (
-      <div className="mx-auto flex max-w-4xl flex-col gap-2">
-        <p role="alert" className="text-sm">
-          <FormattedMessage {...messages.notFound} />
-        </p>
-        <ProjectForgotten projectId={projectId} />
-      </div>
-    );
-  }
+  // A project the account cannot read never gets here: the route's gate shows it unavailable.
   if (project.isError) {
     return (
       <p role="alert" className="text-sm text-error-fg">

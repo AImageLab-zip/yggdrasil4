@@ -534,7 +534,9 @@ export function ProcessorsPanel({
             const isActive = processor.status === "active";
             return (
               <Row key={processor.id} guide="processor-row">
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                {/* The name keeps room of its own: badges and buttons wrap under it instead of
+                    squeezing it to one word a line (longer Italian labels). */}
+                <div className="flex min-w-48 flex-1 basis-64 flex-col gap-0.5">
                   <span className="font-medium" data-guide="processor-name">
                     {descriptor
                       ? intl.formatMessage(describedMessage, {

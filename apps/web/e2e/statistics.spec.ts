@@ -118,6 +118,10 @@ test("the statistics page shows the agreement of two annotators", async ({ page 
 
   // Labels: low and high each on two of the three patients; every patient annotated; a split.
   await openTab(page, "labels");
+  // Three items: the shares are marked as too few to rely on, and shown as a table on demand.
+  const labels = page.locator('[data-guide="stats-prevalence"]');
+  await expect(labels.locator('[data-guide="stats-prevalence-few"]')).toBeVisible();
+  await labels.getByRole("button", { name: "Show as table" }).click();
   const prevalence = page.getByRole("grid", { name: "Label prevalence: Grade" });
   await expect(prevalence.getByRole("row", { name: /High/ })).toContainText("67%");
   const coverage = page.getByRole("grid", { name: "Annotated items by site" });

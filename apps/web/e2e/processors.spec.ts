@@ -302,13 +302,13 @@ test("processors: register, run on upload and by hand, see the proposal", async 
     seriesId = new URL(page.url()).searchParams.get("item") ?? "";
     await page.locator('[data-guide="run-processor-open"]').click();
     const dialog = page.locator('[data-guide="run-dialog"]');
-    await expect(dialog.locator('[data-guide="run-target"]')).toContainText("On the series");
+    await expect(dialog.locator('[data-guide="run-target"]')).toContainText(/^On .+ › .+/);
     // What the job will receive, each input verified inside the series.
     await expect(dialog.locator('[data-guide="run-scope"]')).toContainText(
-      /The job receives 1 series and \d+ assets?\./,
+      /The job receives 1 series and \d+ images?\./,
     );
     await expect(dialog.locator('[data-guide="run-scope-left-out"]')).toHaveCount(0);
-    const threshold = dialog.getByRole("textbox", { name: "threshold" });
+    const threshold = dialog.getByRole("textbox", { name: "Threshold" });
     await expect(threshold).toHaveValue("300");
     await threshold.fill("340");
     await threshold.press("Tab");

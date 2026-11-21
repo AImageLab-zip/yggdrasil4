@@ -1,6 +1,7 @@
 /**
  * The console's start page: the figures that matter at a glance, the requests waiting for a
- * decision (decided right here), the services and who is online, and the next maintenance window.
+ * decision (decided right here), what needs attention, the services and who is online, and the
+ * next maintenance window.
  */
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -14,27 +15,31 @@ import {
   TableBody,
   TableHeader,
 } from "@yggdrasil/ui";
-import { ArrowRight, CalendarClock, CircleCheck } from "lucide-react";
+import { ArrowRight, CalendarClock, CircleAlert, CircleCheck } from "lucide-react";
 import type { ReactNode } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { api, unwrap } from "../api/client.ts";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
+import { formatDateTime } from "../i18n/DateTime.tsx";
 import { ConsolePage, Panel, STICKY_HEADER } from "./ConsolePage.tsx";
 import {
+  type AdminProject,
   activityQuery,
   adminMaintenanceQuery,
   adminRequestsQuery,
   healthQuery,
   isOpen,
+  type ProjectSort,
   projectCountQuery,
 } from "./data.ts";
-import { formatWhen } from "./format.ts";
+import { formatBytes, formatWhen } from "./format.ts";
 import { OpenWindowLine } from "./Maintenance.tsx";
 import { NewProjectButton, RequestActions } from "./RequestPage.tsx";
 import { RequestData } from "./RequestsPage.tsx";
 import { RequestStatusBadge } from "./requestStatus.tsx";
-import { HealthBadge, Services } from "./Services.tsx";
+import { HealthBadge, healthWarnings, Services } from "./Services.tsx";
 
 const messages = defineMessages({
   heading: { id: "admin.overview.heading", defaultMessage: "Overview" },
@@ -69,6 +74,42 @@ const messages = defineMessages({
   },
   schedule: { id: "admin.overview.schedule", defaultMessage: "Schedule" },
   manage: { id: "admin.overview.manage", defaultMessage: "Manage" },
+  storage: { id: "admin.overview.storage", defaultMessage: "Storage used" },
+  attention: { id: "admin.overview.attention", defaultMessage: "Needs attention" },
+  allClear: { id: "admin.overview.allClear", defaultMessage: "Nothing needs attention." },
+  servicesDegraded: {
+    id: "admin.overview.servicesDegraded",
+    defaultMessage: "A service is unavailable",
+  },
+  servicesWarn: {
+    id: "admin.overview.servicesWarn",
+    defaultMessage: "Late or failed jobs, or failed emails",
+  },
+  workerNotSeen: {
+    id: "admin.overview.workerNotSeen",
+    defaultMessage: "The export worker is not running",
+  },
+});
+
+const storageLine = defineMessage<{ allocated: string }>({
+  id: "admin.overview.storageLine",
+  defaultMessage: "of {allocated} in quotas",
+});
+
+const nearQuota = defineMessage<{ percent: number }>({
+  id: "admin.overview.nearQuota",
+  defaultMessage: "Storage at {percent, number, ::percent} of its quota",
+});
+
+const failedJobs = defineMessage<{ count: number }>({
+  id: "admin.overview.failedJobs",
+  defaultMessage: "{count, plural, one {# failed job} other {# failed jobs}}, 7 days",
+});
+
+const fewAdmins = defineMessage<{ count: number }>({
+  id: "admin.overview.fewAdmins",
+  defaultMessage:
+    "{count, plural, =0 {No admin can restore access} one {Only one admin can restore access} other {# admins can restore access}}",
 });
 
 const projectsLine = defineMessage<{ active: number; setup: number }>({
@@ -149,7 +190,7 @@ function Figures() {
   const failed = health.data?.queue.failed24H;
   return (
     <div
-      className="grid shrink-0 grid-cols-2 gap-3 lg:grid-cols-4"
+      className="grid shrink-0 grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5"
       data-guide="console-overview-figures"
     >
       <Kpi
@@ -197,7 +238,154 @@ function Figures() {
         line={health.data && intl.formatMessage(emailLine, { failed: health.data.email.failed24H })}
         guide="console-overview-email"
       />
+      <Kpi
+        label={<FormattedMessage {...messages.storage} />}
+        value={health.data ? formatBytes(intl, health.data.storageUse.usedBytes) : "–"}
+        line={
+          health.data &&
+          intl.formatMessage(storageLine, {
+            allocated: formatBytes(intl, health.data.storageUse.allocatedBytes),
+          })
+        }
+        guide="console-overview-storage"
+        to="/admin/projects"
+      />
     </div>
+  );
+}
+
+/** Of a project, the share of its storage quota above which it needs attention. */
+const NEAR_QUOTA = 0.9;
+/** Projects looked at per kind of trouble. */
+const ATTENTION_PAGE = 10;
+const LIVE = ["active", "read-only"] as const;
+
+/** The projects first by `sort` (the server sorts every project), among the live ones. */
+function worstProjects(sort: ProjectSort, order: "asc" | "desc") {
+  return {
+    queryKey: ["admin", "projects", "table", "attention", sort, order],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/v1/admin/projects", {
+          params: { query: { sort, order, limit: ATTENTION_PAGE, status: [...LIVE] } },
+        }),
+      ).items,
+  };
+}
+
+interface Trouble {
+  readonly key: string;
+  readonly text: string;
+  readonly project?: Pick<AdminProject, "id" | "slug">;
+}
+
+/** What needs a superadmin, worst first: services, then projects near trouble. */
+export function troubles(
+  intl: ReturnType<typeof useIntl>,
+  health: Parameters<typeof healthWarnings>[0] | undefined,
+  storage: readonly AdminProject[],
+  jobs: readonly AdminProject[],
+  recovery: readonly AdminProject[],
+): Trouble[] {
+  const out: Trouble[] = [];
+  if (health) {
+    const down =
+      [health.database, health.storage, health.email].some((probe) => probe.status !== "ok") ||
+      health.queue.status !== "ok" ||
+      health.migrations.pending;
+    if (down) out.push({ key: "services", text: intl.formatMessage(messages.servicesDegraded) });
+    if (health.exportWorker.status === "not-seen") {
+      out.push({ key: "worker", text: intl.formatMessage(messages.workerNotSeen) });
+    }
+    if (!down && healthWarnings(health)) {
+      out.push({ key: "warnings", text: intl.formatMessage(messages.servicesWarn) });
+    }
+  }
+  for (const project of recovery) {
+    if (project.recovery.adminsWithKey > 1) continue;
+    out.push({
+      key: `recovery-${project.id}`,
+      text: intl.formatMessage(fewAdmins, { count: project.recovery.adminsWithKey }),
+      project,
+    });
+  }
+  for (const project of storage) {
+    const quota = project.quotas.storageBytes;
+    const share = quota > 0 ? project.usage.storageBytes / quota : 0;
+    if (share < NEAR_QUOTA) continue;
+    out.push({
+      key: `storage-${project.id}`,
+      text: intl.formatMessage(nearQuota, { percent: share }),
+      project,
+    });
+  }
+  for (const project of jobs) {
+    if (project.usage.jobsFailed7d === 0) continue;
+    out.push({
+      key: `jobs-${project.id}`,
+      text: intl.formatMessage(failedJobs, { count: project.usage.jobsFailed7d }),
+      project,
+    });
+  }
+  return out;
+}
+
+function Attention() {
+  const intl = useIntl();
+  const health = useQuery(healthQuery);
+  const storage = useQuery(worstProjects("storage", "desc"));
+  const jobs = useQuery(worstProjects("jobsFailed", "desc"));
+  const recovery = useQuery(worstProjects("recovery", "asc"));
+  const loaded = health.data && storage.data && jobs.data && recovery.data;
+  const items = troubles(
+    intl,
+    health.data,
+    storage.data ?? [],
+    jobs.data ?? [],
+    recovery.data ?? [],
+  );
+  return (
+    <Panel
+      title={<FormattedMessage {...messages.attention} />}
+      labelledBy="overview-attention"
+      className="lg:col-span-3"
+      bodyClassName="max-h-48 overflow-auto px-3 pb-2"
+      guide="console-overview-attention"
+    >
+      {loaded && items.length === 0 && (
+        <p className="flex items-center gap-2 py-2 text-sm text-fg-muted">
+          <CircleCheck aria-hidden className="size-4 shrink-0 text-ok-fg" />
+          <FormattedMessage {...messages.allClear} />
+        </p>
+      )}
+      <ul className="flex flex-col text-sm">
+        {items.map((item) => (
+          <li
+            key={item.key}
+            className="flex items-center gap-2 border-b border-line py-1.5 last:border-0"
+          >
+            <CircleAlert aria-hidden className="size-4 shrink-0 text-warn-fg" />
+            {item.project ? (
+              <Link
+                to="/admin/projects/$projectId"
+                params={{ projectId: item.project.id }}
+                className="font-medium underline-offset-2 outline-none hover:underline focus-visible:focus-ring"
+              >
+                {item.project.slug}
+              </Link>
+            ) : (
+              <Link
+                to="/admin/status"
+                className="font-medium underline-offset-2 outline-none hover:underline focus-visible:focus-ring"
+              >
+                <FormattedMessage {...messages.services} />
+              </Link>
+            )}
+            <span className="min-w-0 text-fg-muted">{item.text}</span>
+          </li>
+        ))}
+      </ul>
+    </Panel>
   );
 }
 
@@ -277,7 +465,7 @@ function Requests() {
                   {intl.formatNumber(request.annotators)}
                 </Cell>
                 <Cell className="whitespace-nowrap max-md:hidden">
-                  {intl.formatDate(request.createdAt, { dateStyle: "medium" })}
+                  {formatDateTime(intl, request.createdAt, "date")}
                 </Cell>
                 <Cell className="sticky end-0 bg-surface text-end">
                   <RequestActions request={request} compact />
@@ -310,7 +498,7 @@ function StatusCard() {
           <ArrowRight aria-hidden className="rtl:-scale-x-100" />
         </Link>
       }
-      className="lg:col-start-4 lg:row-span-2 lg:row-start-1"
+      className="lg:col-start-4 lg:row-span-3 lg:row-start-1"
       bodyClassName="flex flex-col gap-3 px-3 pb-3"
     >
       <Services compact />
@@ -401,9 +589,10 @@ export function AdminOverviewPage() {
       className="overflow-auto lg:overflow-hidden"
     >
       <Figures />
-      <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-4 lg:grid-rows-[minmax(0,1fr)_auto]">
+      <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-4 lg:grid-rows-[minmax(0,1fr)_auto_auto]">
         <Requests />
         <StatusCard />
+        <Attention />
         <MaintenanceStrip />
       </div>
     </ConsolePage>

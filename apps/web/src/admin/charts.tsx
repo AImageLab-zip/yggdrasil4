@@ -72,6 +72,7 @@ export function niceMax(max: number): number {
 }
 
 function formatDay(intl: ReturnType<typeof useIntl>, date: string): string {
+  // date: own format (a chart axis: the day only, of a UTC day key)
   return intl.formatDate(`${date}T00:00:00Z`, { day: "numeric", month: "short", timeZone: "UTC" });
 }
 
@@ -259,6 +260,7 @@ function DaysTable({ title, series }: { title: string; series: readonly DayValue
           {(day) => (
             <Row id={day.date}>
               <Cell className="whitespace-nowrap">
+                {/* date: own format (a UTC day key, never shifted to the local zone) */}
                 {intl.formatDate(`${day.date}T00:00:00Z`, { dateStyle: "medium", timeZone: "UTC" })}
               </Cell>
               <Cell className="text-end font-mono tabular-nums">
@@ -303,7 +305,13 @@ export function BarList({
           key={item.key}
           className="grid grid-cols-[minmax(6rem,12rem)_1fr] items-center gap-2 text-xs"
         >
-          <span className="truncate">{item.label}</span>
+          {/* The whole name on hover when the column cuts it. */}
+          <span
+            className="truncate"
+            title={typeof item.label === "string" ? item.label : undefined}
+          >
+            {item.label}
+          </span>
           <span className="flex min-w-0 items-center gap-2">
             <span
               aria-hidden

@@ -209,6 +209,14 @@ def _storage_parts(scope: Scope) -> list[Subquery]:
     ]
 
 
+async def storage_used(db: AsyncSession) -> int:
+    """Every project's storage use together (what the storage quotas count)."""
+    total = 0
+    for part in _storage_parts(None):
+        total += int(await db.scalar(select(func.coalesce(func.sum(part.c.value), 0))) or 0)
+    return total
+
+
 def _admins_with_key(scope: Scope) -> Subquery:
     query = (
         select(Membership.project_id.label("project_id"), func.count().label("value"))
@@ -466,6 +474,8 @@ class ActiveUsers(ApiModel):
 class AdminMember(ApiModel):
     user_id: uuid.UUID
     email: str
+    display_name: str | None = None
+    """The account's given and family names, when it gave them."""
     role: str
     state: MembershipState
     flags: MemberFlags
@@ -620,7 +630,14 @@ async def _members(db: AsyncSession, project_id: uuid.UUID) -> list[AdminMember]
         .scalar_subquery()
     )
     rows = await db.execute(
-        select(Membership, User.email, User.last_sign_in_at, last_seen)
+        select(
+            Membership,
+            User.email,
+            User.given_name,
+            User.family_name,
+            User.last_sign_in_at,
+            last_seen,
+        )
         .join(User, User.id == Membership.user_id)
         .where(Membership.project_id == project_id, Membership.state != MembershipState.REMOVED)
         .order_by(Membership.created_at, Membership.user_id)
@@ -629,6 +646,7 @@ async def _members(db: AsyncSession, project_id: uuid.UUID) -> list[AdminMember]
         AdminMember(
             user_id=membership.user_id,
             email=email,
+            display_name=" ".join(name for name in (given, family) if name) or None,
             role=membership.role,
             state=membership.state,
             flags=MemberFlags(
@@ -640,7 +658,7 @@ async def _members(db: AsyncSession, project_id: uuid.UUID) -> list[AdminMember]
             last_sign_in_at=signed_in,
             last_seen_at=seen,
         )
-        for membership, email, signed_in, seen in rows
+        for membership, email, given, family, signed_in, seen in rows
     ]
 
 

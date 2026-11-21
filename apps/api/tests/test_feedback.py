@@ -81,6 +81,15 @@ async def test_member_sends_and_superadmin_reads_and_closes(
     assert cleared.json()["githubIssueUrl"] is None
     assert cleared.json()["status"] == "open"
 
+    # A close and a reopen are in the instance chain; a change of the issue alone is not.
+    chain = (
+        await superadmin.get(
+            "/v1/admin/audit",
+            params={"object": item["id"], "action": ["feedback.close", "feedback.reopen"]},
+        )
+    ).json()
+    assert [e["action"] for e in chain] == ["feedback.close", "feedback.reopen"]
+
 
 async def test_only_superadmins_read_the_inbox(
     sign_in: SignIn, superadmin: httpx2.AsyncClient, client: httpx2.AsyncClient

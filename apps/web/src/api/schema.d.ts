@@ -35,7 +35,8 @@ export interface paths {
         /**
          * List Instance Chain
          * @description The instance chain without encrypted reasons: superadmin actions, project creation and
-         *     deletion, project requests and user changes.
+         *     deletion, project requests and user changes; optionally only some actions, one actor, one
+         *     object or a time range.
          */
         get: operations["admin_list_instance_chain"];
         put?: never;
@@ -102,7 +103,8 @@ export interface paths {
         head?: never;
         /**
          * Update Feedback
-         * @description Close or reopen feedback, or keep the GitHub issue opened from it.
+         * @description Close or reopen feedback, or keep the GitHub issue opened from it. A close or a reopen
+         *     is recorded in the instance chain.
          */
         patch: operations["admin_update_feedback"];
         trace?: never;
@@ -116,7 +118,8 @@ export interface paths {
         };
         /**
          * Instance Health
-         * @description Probe the database, storage and SMTP server; report the job queue and migrations.
+         * @description Probe the database, storage and SMTP server; report storage use, the job queue, the
+         *     export worker, the last backup and migrations.
          */
         get: operations["admin_instance_health"];
         put?: never;
@@ -391,9 +394,10 @@ export interface paths {
         post?: never;
         /**
          * Delete Catalog Entry
-         * @description Delete a withdrawn entry for good (409 `catalog-offered` while it is on offer: withdraw
-         *     it first). Projects that registered its processor keep their own registration and copy of
-         *     its descriptor; nothing else refers to the entry.
+         * @description Delete an entry for good: a withdrawn one, or one no project uses (409 `catalog-offered`
+         *     for an entry on offer that a project registered: withdraw it first). Projects that registered
+         *     its processor keep their own registration and copy of its descriptor; nothing else refers to
+         *     the entry.
          */
         delete: operations["admin_delete_catalog_entry"];
         options?: never;
@@ -636,7 +640,8 @@ export interface paths {
         };
         /**
          * List Project Chain
-         * @description A project's audit chain without encrypted reasons; also for a deleted project.
+         * @description A project's audit chain without encrypted reasons; also for a deleted project. Filters as
+         *     the instance chain's.
          */
         get: operations["admin_list_project_chain"];
         put?: never;
@@ -4764,6 +4769,13 @@ export interface components {
              * Format: date-time
              */
             updatedAt: string;
+            /**
+             * Usedby
+             * @description Projects with an active registration of this descriptor file. An entry no project uses
+             *     can be deleted at once, offered or not.
+             * @default 0
+             */
+            usedBy: number;
             /** Withdrawnat */
             withdrawnAt: string | null;
         };
@@ -4842,6 +4854,11 @@ export interface components {
         };
         /** AdminMember */
         AdminMember: {
+            /**
+             * Displayname
+             * @description The account's given and family names, when it gave them.
+             */
+            displayName?: string | null;
             /** Email */
             email: string;
             flags: components["schemas"]["MemberFlags"];
@@ -5978,7 +5995,7 @@ export interface components {
          * AuditAction
          * @enum {string}
          */
-        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.open" | "project.escrow-signer" | "project.demo" | "project.public-tasks" | "join.request" | "join.dismiss" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "project.end-notice" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "patient.migrate" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "series.chain" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "banner.upload" | "banner.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "annotation.undelete" | "annotation.publish" | "annotation.archive" | "annotation.migrate" | "annotation-session.start" | "annotation-session.end" | "annotation-session.discard" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "processor.claim" | "processor.offer" | "processor.pairing-create" | "processor.pairing-redeem" | "processor.pairing-complete" | "processor.pairing-cancel" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "snapshot.create" | "snapshot.delete" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.superadmin-grant" | "user.superadmin-revoke" | "user.sessions-revoke" | "user.passkey-remove" | "user.purge" | "user.delete" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw" | "processor-catalog.delete" | "plugin.add" | "plugin.enable" | "plugin.disable" | "plugin.remove" | "instance.terms-notice" | "maintenance.schedule" | "maintenance.reschedule" | "maintenance.cancel" | "maintenance.end" | "maintenance.missed";
+        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.open" | "project.escrow-signer" | "project.demo" | "project.public-tasks" | "join.request" | "join.dismiss" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "project.end-notice" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "patient.migrate" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "series.chain" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "banner.upload" | "banner.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "annotation.undelete" | "annotation.publish" | "annotation.archive" | "annotation.migrate" | "annotation-session.start" | "annotation-session.end" | "annotation-session.discard" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "processor.claim" | "processor.offer" | "processor.pairing-create" | "processor.pairing-redeem" | "processor.pairing-complete" | "processor.pairing-cancel" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "snapshot.create" | "snapshot.delete" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.superadmin-grant" | "user.superadmin-revoke" | "user.sessions-revoke" | "user.passkey-remove" | "user.purge" | "user.delete" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw" | "processor-catalog.delete" | "plugin.add" | "plugin.enable" | "plugin.disable" | "plugin.remove" | "instance.terms-notice" | "instance.backup" | "maintenance.schedule" | "maintenance.reschedule" | "maintenance.cancel" | "maintenance.end" | "maintenance.missed" | "feedback.close" | "feedback.reopen";
         /**
          * AuditEventOut
          * @description One audit event, with the hashes that chain it.
@@ -6014,6 +6031,14 @@ export interface components {
             reason: components["schemas"]["EncryptedText"] | null;
             /** Seq */
             seq: number;
+        };
+        /** BackupHealth */
+        BackupHealth: {
+            /**
+             * Lastat
+             * @description When `ygg-admin backup` last completed, if it ever did.
+             */
+            lastAt: string | null;
         };
         /**
          * BundledClaim
@@ -7523,6 +7548,22 @@ export interface components {
          */
         ExportStatus: "draft" | "queued" | "claimed" | "running" | "uploading" | "ready" | "expired" | "revoked" | "failed" | "cancelled";
         /**
+         * ExportWorkerHealth
+         * @description The hosting server's export worker.
+         */
+        ExportWorkerHealth: {
+            /** Seenat */
+            seenAt: string | null;
+            /**
+             * Status
+             * @description `off`: no instance token is set, so none runs; `not-seen`: none asked for work lately.
+             * @enum {string}
+             */
+            status: "ok" | "not-seen" | "off";
+            /** Version */
+            version: string | null;
+        };
+        /**
          * ExportWorkerInstance
          * @description What admins' clients need to register the hosting server's export worker.
          */
@@ -8004,6 +8045,7 @@ export interface components {
         };
         /** InstanceHealth */
         InstanceHealth: {
+            backup: components["schemas"]["BackupHealth"];
             /**
              * Checkedat
              * Format: date-time
@@ -8011,15 +8053,18 @@ export interface components {
             checkedAt: string;
             database: components["schemas"]["HealthProbe"];
             email: components["schemas"]["EmailHealth"];
+            exportWorker: components["schemas"]["ExportWorkerHealth"];
             migrations: components["schemas"]["MigrationState"];
             queue: components["schemas"]["QueueHealth"];
             /**
              * Status
-             * @description `degraded` when any probe failed, no worker is alive or migrations are pending.
+             * @description `degraded` when any probe failed, no worker is alive, the export worker is configured
+             *     but not seen, or migrations are pending.
              * @enum {string}
              */
             status: "ok" | "degraded";
             storage: components["schemas"]["HealthProbe"];
+            storageUse: components["schemas"]["StorageUse"];
             /** Version */
             version: string;
         };
@@ -8655,6 +8700,12 @@ export interface components {
             export: string;
             /** Parts */
             parts: components["schemas"]["LinkPart"][];
+            /**
+             * Project
+             * @description The title of the project the release comes from (plaintext, spec §4), so whoever was
+             *     given the link can tell what it is; the release's own title is sealed for the admins.
+             */
+            project?: string | null;
             /**
              * Size
              * @description All parts together, in bytes.
@@ -12106,6 +12157,23 @@ export interface components {
             role: components["schemas"]["AssetRole"];
         };
         /**
+         * StorageUse
+         * @description What the projects store, against what their quotas allow (the storage service reports no
+         *     capacity of its own).
+         */
+        StorageUse: {
+            /**
+             * Allocatedbytes
+             * @description Every project's storage quota, together.
+             */
+            allocatedBytes: number;
+            /**
+             * Usedbytes
+             * @description Live assets and export archives on the host, every project.
+             */
+            usedBytes: number;
+        };
+        /**
          * StoredAssetMeta
          * @description An asset's encrypted metadata as stored; `enc` is empty for assets a processor wrote,
          *     since the processor API carries none (the referencing annotation's body describes them).
@@ -12895,6 +12963,16 @@ export interface operations {
                 /** @description With `order=desc`: return events before this `seq`. */
                 before?: number | null;
                 limit?: number;
+                /** @description Only these actions (repeat the parameter for several): the `AuditAction` values and a status change's `project.<status>`. */
+                action?: string[] | null;
+                /** @description Only this actor's events. */
+                actor?: string | null;
+                /** @description Only events about this object. */
+                object?: string | null;
+                /** @description Only events at or after this time. */
+                since?: string | null;
+                /** @description Only events before this time. */
+                until?: string | null;
             };
             header?: never;
             path?: never;
@@ -14299,6 +14377,16 @@ export interface operations {
                 /** @description With `order=desc`: return events before this `seq`. */
                 before?: number | null;
                 limit?: number;
+                /** @description Only these actions (repeat the parameter for several): the `AuditAction` values and a status change's `project.<status>`. */
+                action?: string[] | null;
+                /** @description Only this actor's events. */
+                actor?: string | null;
+                /** @description Only events about this object. */
+                object?: string | null;
+                /** @description Only events at or after this time. */
+                since?: string | null;
+                /** @description Only events before this time. */
+                until?: string | null;
             };
             header?: never;
             path: {

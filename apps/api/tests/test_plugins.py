@@ -98,6 +98,7 @@ async def test_superadmins_add_enable_and_remove_plugins(
     assert served.headers["content-type"] == "text/javascript; charset=utf-8"
     assert "immutable" in served.headers["cache-control"]
     assert served.headers["x-content-type-options"] == "nosniff"
+    assert served.headers["cross-origin-resource-policy"] == "same-origin"
     member, _ = await sign_in()
     assert (await member.get(ADMIN)).status_code == 403
 
@@ -286,7 +287,8 @@ async def test_package_files_are_checked(superadmin: httpx2.AsyncClient) -> None
     assert (await refused(jpeg, {"stars.jpg": PNG}))[0]["code"] == "image"
     script = b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
     handler = b'<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"></svg>'
-    for svg in (script, handler):
+    link = b'<svg xmlns="http://www.w3.org/2000/svg"><a href=" JavaScript:alert(1)"/></svg>'
+    for svg in (script, handler, link):
         assert (await refused(with_files({"x.svg": svg}), {"x.svg": svg}))[0]["code"] == "svg"
     # Message catalogs: named by `messages`, objects of strings under the package's ID.
     unnamed = with_files({"messages.en.json": EN})

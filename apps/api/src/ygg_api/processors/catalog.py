@@ -35,7 +35,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter
 from pydantic import Field, StringConstraints
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit
@@ -43,7 +43,7 @@ from ygg_api.auth.models import User
 from ygg_api.auth.sessions import CurrentAuth, Superadmin
 from ygg_api.db import Session
 from ygg_api.errors import InvalidParam, ProblemError
-from ygg_api.processors.models import CatalogEntry
+from ygg_api.processors.models import CatalogEntry, Processor, ProcessorStatus
 from ygg_api.processors.registration import (
     DescriptorBytes,
     ProcessorPublicKeys,
@@ -100,6 +100,9 @@ class AdminCatalogEntry(CatalogEntryOut):
     """The superadmin who added it; null once that account is deleted."""
     created_by_email: str | None
     withdrawn_at: datetime | None
+    used_by: int = 0
+    """Projects with an active registration of this descriptor file. An entry no project uses
+    can be deleted at once, offered or not."""
 
 
 class CatalogEntryIn(ApiModel):
@@ -139,6 +142,18 @@ def _out(row: CatalogEntry) -> CatalogEntryOut:
     )
 
 
+async def _used_by(db: AsyncSession, sha256: bytes) -> int:
+    return int(
+        await db.scalar(
+            select(func.count(func.distinct(Processor.project_id))).where(
+                Processor.descriptor_sha256 == sha256,
+                Processor.status == ProcessorStatus.ACTIVE,
+            )
+        )
+        or 0
+    )
+
+
 async def _admin_out(db: AsyncSession, row: CatalogEntry) -> AdminCatalogEntry:
     email = None
     if row.created_by is not None:
@@ -148,6 +163,7 @@ async def _admin_out(db: AsyncSession, row: CatalogEntry) -> AdminCatalogEntry:
         created_by=row.created_by,
         created_by_email=email,
         withdrawn_at=row.withdrawn_at,
+        used_by=await _used_by(db, row.descriptor_sha256),
     )
 
 
@@ -292,12 +308,15 @@ async def withdraw_catalog_entry(
 
 @admin_router.delete("/{entry_id}", status_code=204)
 async def delete_catalog_entry(entry_id: uuid.UUID, auth: Superadmin, db: Session) -> None:
-    """Delete a withdrawn entry for good (409 `catalog-offered` while it is on offer: withdraw
-    it first). Projects that registered its processor keep their own registration and copy of
-    its descriptor; nothing else refers to the entry."""
+    """Delete an entry for good: a withdrawn one, or one no project uses (409 `catalog-offered`
+    for an entry on offer that a project registered: withdraw it first). Projects that registered
+    its processor keep their own registration and copy of its descriptor; nothing else refers to
+    the entry."""
     row = await _locked(db, entry_id)
-    if row.withdrawn_at is None:
-        raise ProblemError(409, "catalog-offered", "Withdraw the entry before deleting it.")
+    if row.withdrawn_at is None and await _used_by(db, row.descriptor_sha256):
+        raise ProblemError(
+            409, "catalog-offered", "A project uses the entry: withdraw it before deleting it."
+        )
     await db.delete(row)
     await audit.append(db, DELETE, actor_id=auth.user.id, object_id=entry_id, instance=True)
     await db.commit()

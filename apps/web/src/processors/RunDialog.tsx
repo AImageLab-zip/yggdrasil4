@@ -12,19 +12,36 @@
  * and their names, triggers, levels, modalities and parameters come from that verified
  * descriptor, never from the server's copy (review finding R1-M4).
  */
-import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  skipToken,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { useRouter } from "@tanstack/react-router";
 import type { Manifest, ProcessorDescriptor } from "@yggdrasil/specs";
 import { Button, Dialog, Modal, Select, SelectItem } from "@yggdrasil/ui";
 import { ToolAction } from "@yggdrasil/viewer-shell";
-import { Cpu, Play } from "lucide-react";
+import { Cpu, Play, RotateCcw } from "lucide-react";
 import { useMemo, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { KEYED } from "../crypto/keys.ts";
+import type { ProjectIndex } from "../data/projectIndex.ts";
 import { errorMessage } from "../errors.ts";
 import type { Project } from "../projects/data.ts";
+import { verifiedManifest } from "../projects/published.ts";
 import { toasts } from "../toasts.ts";
-import type { Located } from "../workspace/worklist.ts";
-import { descriptorCheckQuery, jobScope, type Processor, processorsQuery, runJob } from "./api.ts";
+import { studyName } from "../workspace/names.ts";
+import { type Located, locate } from "../workspace/worklist.ts";
+import {
+  descriptorCheckQuery,
+  jobIdParametersQuery,
+  jobScope,
+  type Processor,
+  processorsQuery,
+  runJob,
+} from "./api.ts";
 import { contactText } from "./Contact.tsx";
 import type { JobTarget } from "./inputs.ts";
 import { MissingAnnotation } from "./inputs.ts";
@@ -52,23 +69,16 @@ const messages = defineMessages({
     id: "processors.run.missing",
     defaultMessage: "Fix the parameters first.",
   },
-  grants: {
-    id: "processors.run.grants",
-    defaultMessage: "Per job: only these inputs' keys.",
-  },
-  fullAccess: {
-    id: "processors.run.fullAccess",
-    defaultMessage: "Full project access.",
-  },
+  viewJob: { id: "processors.run.viewJob", defaultMessage: "View job" },
 });
 
 const silentMessage = defineMessage<{ contact: string }>({
   id: "processors.run.silent",
   defaultMessage: "Not picking up jobs ({contact}): the job waits until it runs again.",
 });
-const targetMessage = defineMessage<{ kind: string; name: string }>({
+const targetMessage = defineMessage<{ name: string }>({
   id: "processors.run.target",
-  defaultMessage: "On the {kind, select, patient {patient} study {study} other {series}} {name}",
+  defaultMessage: "On {name}",
 });
 const scopeMessage = defineMessage<{ parts: string }>({
   id: "processors.run.scope",
@@ -93,7 +103,7 @@ const scopeParts = {
   }),
   asset: defineMessage<{ count: number }>({
     id: "processors.run.scopeAssets",
-    defaultMessage: "{count, plural, one {# asset} other {# assets}}",
+    defaultMessage: "{count, plural, one {# image} other {# images}}",
   }),
   annotation: defineMessage<{ count: number }>({
     id: "processors.run.scopeAnnotations",
@@ -201,30 +211,42 @@ function RunDialog({
   manifest,
   located,
   processors,
+  initial,
   onClose,
 }: {
   project: Project;
   manifest: Manifest | undefined;
   located: Located;
   processors: readonly Runnable[];
+  /** The first processor's parameters to start from (Run again: the failed job's). */
+  initial?: Record<string, unknown> | undefined;
   onClose: () => void;
 }) {
   const intl = useIntl();
   const queryClient = useQueryClient();
+  const router = useRouter();
   const [chosen, setChosen] = useState(processors[0]?.processor.id);
   const runnable = processors.find((p) => p.processor.id === chosen);
   const processor = runnable?.processor;
   const descriptor = runnable?.descriptor;
   const form = useMemo(() => parameterForm(descriptor?.parameters), [descriptor]);
-  const [values, setValues] = useState<Record<string, unknown>>(() => initialValues(form));
+  const [values, setValues] = useState<Record<string, unknown>>(
+    () => initial ?? initialValues(form),
+  );
   const [jsonValid, setJsonValid] = useState(true);
   const [tried, setTried] = useState(false);
   const problems = parameterProblems(form, values);
   const target = descriptor && targetOf(descriptor, located);
-  const name =
+  // The target as a path from its patient: "CT-0004 › Baseline › ct".
+  const name = [
+    located.patient?.meta.pseudonym,
+    target && target.kind !== "patient" && located.study ? studyName(located.study) : undefined,
     target?.kind === "series"
-      ? (located.series?.meta.description ?? located.series?.modality ?? "")
-      : (located.patient?.meta.pseudonym ?? "");
+      ? (located.series?.meta.description ?? located.series?.modality)
+      : undefined,
+  ]
+    .filter((part) => part !== undefined && part !== "")
+    .join(" › ");
 
   const scope = useQuery({
     queryKey: [...KEYED, project.id, "jobs", "scope", processor?.id, target?.kind, target?.id],
@@ -243,14 +265,23 @@ function RunDialog({
       if (!processor || !target || !scope.data) throw new Error("nothing to run");
       return runJob(queryClient, project.id, processor, [target], values, scope.data);
     },
-    onSuccess: () => {
+    onSuccess: (job) => {
       toasts.add(
         {
           title: intl.formatMessage(messages.queued),
           description: intl.formatMessage(messages.queuedText),
           tone: "ok",
+          action: {
+            label: intl.formatMessage(messages.viewJob),
+            onAction: () =>
+              void router.navigate({
+                to: "/projects/$projectId/processors",
+                params: { projectId: project.id },
+                search: { view: "jobs", job: job.id },
+              }),
+          },
         },
-        { timeout: 6000 },
+        { timeout: 8000 },
       );
       onClose();
     },
@@ -285,18 +316,11 @@ function RunDialog({
           </Select>
           {target ? (
             <p className="text-sm" data-guide="run-target">
-              <FormattedMessage {...targetMessage} values={{ kind: target.kind, name }} />
+              <FormattedMessage {...targetMessage} values={{ name }} />
             </p>
           ) : (
             <p className="text-sm text-fg-muted">
               <FormattedMessage {...messages.none} />
-            </p>
-          )}
-          {processor && (
-            <p className="text-xs text-fg-muted">
-              <FormattedMessage
-                {...(processor.access === "per-job" ? messages.grants : messages.fullAccess)}
-              />
             </p>
           )}
           {processor && isSilent(processor) && (
@@ -368,6 +392,154 @@ function RunDialog({
         </div>
       </Dialog>
     </Modal>
+  );
+}
+
+const rerunMessages = defineMessages({
+  open: { id: "processors.rerun.open", defaultMessage: "Run again" },
+  loading: { id: "processors.rerun.loading", defaultMessage: "Preparing the run…" },
+  cannot: {
+    id: "processors.rerun.cannot",
+    defaultMessage: "This processor can no longer run on this item.",
+  },
+  close: { id: "processors.rerun.close", defaultMessage: "Close" },
+});
+
+/** A job's parameters as values for the run form; none for a job without parameters. */
+export function parametersOf(text: string): Record<string, unknown> | undefined {
+  if (!text) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The run dialog for a job again: same processor, same target, its parameters filled in, once
+ * the processor, its verified descriptor, the manifest and the parameters are read.
+ */
+function Rerun({
+  project,
+  processorId,
+  jobId,
+  targetId,
+  index,
+  onClose,
+}: {
+  project: Project;
+  processorId: string;
+  jobId: string;
+  targetId: string;
+  index: ProjectIndex;
+  onClose: () => void;
+}) {
+  const intl = useIntl();
+  const processors = useQuery(processorsQuery(project.id));
+  const processor = processors.data?.find((p) => p.id === processorId);
+  const check = useQuery(
+    processor
+      ? descriptorCheckQuery(project.id, processor)
+      : { queryKey: [...KEYED, project.id, "processors", processorId, "none"], queryFn: skipToken },
+  );
+  const manifest = useQuery({
+    queryKey: [...KEYED, project.id, "manifest", "verified"],
+    queryFn: ({ client }) => verifiedManifest(client, project.id),
+  });
+  const parameters = useQuery(jobIdParametersQuery(project.id, jobId));
+  const located = locate(index, targetId);
+  const verified = new Map<string, ProcessorDescriptor>();
+  if (processor && check.data?.status === "verified")
+    verified.set(processor.id, check.data.descriptor);
+  const loaded =
+    processors.data !== undefined &&
+    manifest.data !== undefined &&
+    (parameters.data !== undefined || parameters.isError) &&
+    (processor === undefined || check.data !== undefined || check.isError);
+  const runnable =
+    loaded && processors.data
+      ? manualProcessors(processors.data, manifest.data as Manifest, verified).filter(
+          (p) => p.processor.id === processorId && targetOf(p.descriptor, located) !== undefined,
+        )
+      : [];
+  if (loaded && runnable.length > 0) {
+    return (
+      <RunDialog
+        project={project}
+        manifest={manifest.data as Manifest}
+        located={located}
+        processors={runnable}
+        initial={parameters.data ? parametersOf(parameters.data.text) : undefined}
+        onClose={onClose}
+      />
+    );
+  }
+  return (
+    <Modal isOpen onOpenChange={(open) => !open && onClose()} data-guide="rerun-dialog">
+      <Dialog title={intl.formatMessage(messages.title)} className="max-w-lg">
+        <div className="flex flex-col gap-4">
+          {loaded ? (
+            <p role="alert" className="text-sm">
+              <FormattedMessage {...rerunMessages.cannot} />
+            </p>
+          ) : (
+            <p role="status" className="text-sm text-fg-muted">
+              <FormattedMessage {...rerunMessages.loading} />
+            </p>
+          )}
+          <div className="flex justify-end">
+            <Button variant="ghost" onPress={onClose}>
+              <FormattedMessage {...rerunMessages.close} />
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+    </Modal>
+  );
+}
+
+/**
+ * "Run again" for a job that did not succeed, by a member who runs jobs: the run dialog on the
+ * job's one target with its processor and parameters. Nothing for a job of several targets.
+ */
+export function RerunButton({
+  project,
+  job,
+  index,
+}: {
+  project: Project;
+  job: {
+    readonly id: string;
+    readonly processor: string;
+    readonly targets: readonly { id: string }[];
+  };
+  index: ProjectIndex | undefined;
+}) {
+  const [open, setOpen] = useState(false);
+  const canRun =
+    project.status === "active" && !!project.membership?.permissions.includes("jobs.run");
+  const [target] = job.targets;
+  if (!canRun || !index || !target || job.targets.length !== 1) return null;
+  return (
+    <>
+      <Button variant="ghost" onPress={() => setOpen(true)} data-guide="job-rerun">
+        <RotateCcw aria-hidden />
+        <FormattedMessage {...rerunMessages.open} />
+      </Button>
+      {open && (
+        <Rerun
+          project={project}
+          processorId={job.processor}
+          jobId={job.id}
+          targetId={target.id}
+          index={index}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </>
   );
 }
 

@@ -215,6 +215,12 @@ async function newestExport(project: FreshProject): Promise<string> {
   return id;
 }
 
+/** Opens the New release form's folded "Format and delivery" group, unless it is open. */
+async function openOptions(page: Page): Promise<void> {
+  const options = page.locator('[data-guide="export-options"]');
+  if ((await options.getAttribute("open")) === null) await options.locator("summary").click();
+}
+
 /** Ticks or unticks a React Aria checkbox: its label takes the click for the hidden input. */
 async function toggle(scope: Locator, name: string, checked: boolean): Promise<void> {
   await scope.getByText(name, { exact: true }).click();
@@ -441,6 +447,7 @@ test("export: choose, disclose, start, download signed out, revoke and expire", 
     );
     await dialog.locator('[data-guide="export-register-done"]').click();
 
+    await openOptions(admin);
     await admin.locator('[data-guide="export-worker-select"]').click();
     await admin
       .getByRole("option", { name: /^Yggdrasil/ })
@@ -578,6 +585,7 @@ test("export: choose, disclose, start, download signed out, revoke and expire", 
   });
 
   await test.step("an expired export says so", async () => {
+    await openOptions(admin);
     await admin.locator('[data-guide="export-worker-select"]').click();
     await admin
       .getByRole("option", { name: /^Yggdrasil/ })

@@ -14,7 +14,7 @@
 import { useInfiniteQuery, useQueries, useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import type { Manifest, ProcessorDescriptor } from "@yggdrasil/specs";
-import { Button, cn, EmptyState, ToggleButton } from "@yggdrasil/ui";
+import { Button, cn, EmptyState, IconButton, ToggleButton } from "@yggdrasil/ui";
 import {
   Activity,
   AlertTriangle,
@@ -22,11 +22,14 @@ import {
   Hand,
   Layers,
   type LucideIcon,
+  Maximize2,
   Plus,
   Sparkles,
   Tag,
   Upload,
   Workflow,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
 import { type CSSProperties, useCallback, useMemo, useState } from "react";
 import { ListBox, ListBoxItem, useLocale } from "react-aria-components";
@@ -37,6 +40,7 @@ import {
   type IntlShape,
   useIntl,
 } from "react-intl";
+import { formatDateTime } from "../i18n/DateTime.tsx";
 import { isVisitor, type Project } from "../projects/data.ts";
 import { descriptorCheckQuery, type Job, jobsQuery, OPEN_JOBS, processorsQuery } from "./api.ts";
 import { PipelineInspector } from "./PipelineInspector.tsx";
@@ -77,6 +81,9 @@ const messages = defineMessages({
     defaultMessage: "Select a card for details.",
   },
   live: { id: "processors.pipeline.live", defaultMessage: "Live" },
+  zoomIn: { id: "processors.pipeline.zoomIn", defaultMessage: "Zoom in" },
+  zoomOut: { id: "processors.pipeline.zoomOut", defaultMessage: "Zoom out" },
+  fit: { id: "processors.pipeline.fit", defaultMessage: "Fit to width" },
   loading: { id: "processors.pipeline.loading", defaultMessage: "Loading the pipeline…" },
   empty: { id: "processors.pipeline.empty", defaultMessage: "No processors yet" },
   emptyNext: {
@@ -255,6 +262,22 @@ const STATE_DOT: Record<ProcessorState, string> = {
   "needs-key": "bg-warn",
   silent: "bg-warn",
 };
+
+/** The graph's zoom steps; "fit" picks the largest scale up to 1 that shows every column. */
+const ZOOMS = [0.4, 0.5, 0.67, 0.8, 1, 1.25, 1.5] as const;
+const MIN_ZOOM = ZOOMS[0];
+
+/** The scale that fits a graph `width` wide into `available` pixels, never above 1. */
+export function fitScale(width: number, available: number): number {
+  if (width <= 0 || available <= 0) return 1;
+  return Math.min(1, Math.max(MIN_ZOOM, Math.floor((available / width) * 100) / 100));
+}
+
+/** The zoom step after (`+1`) or before (`-1`) `scale`. */
+export function stepZoom(scale: number, step: 1 | -1): number {
+  if (step > 0) return ZOOMS.find((zoom) => zoom > scale + 0.001) ?? ZOOMS[ZOOMS.length - 1] ?? 1;
+  return [...ZOOMS].reverse().find((zoom) => zoom < scale - 0.001) ?? MIN_ZOOM;
+}
 
 /** Card width and column gap: as wide as fits the canvas's width, within their bounds. */
 export interface Geometry {
@@ -465,6 +488,8 @@ export function PipelineView({
   const { verified, checks } = useDescriptorChecks(project.id);
   const jobs = useJobCounts(project.id);
   const [live, setLive] = useState(false);
+  // Null: fit the graph to the canvas's width (and follow it); else a chosen zoom.
+  const [zoom, setZoom] = useState<number | null>(null);
   const [canvas, available] = useWidth();
   const { direction } = useLocale();
   const canManage =
@@ -534,6 +559,8 @@ export function PipelineView({
   const geo = geometry(columns, available);
   const width = PAD * 2 + columns * geo.card + (columns - 1) * geo.gap;
   const height = HEAD + pipeline.slots * PITCH - ROW_GAP + PAD;
+  const fit = fitScale(width, available);
+  const scale = zoom ?? fit;
   const selectedNode = selected === null ? undefined : placed.get(selected)?.node;
 
   // What needs an admin's or an operator's attention, worst first.
@@ -553,10 +580,7 @@ export function PipelineView({
         text: registration.lastSeenAt
           ? intl.formatMessage(silentAttention, {
               name,
-              when: intl.formatDate(registration.lastSeenAt, {
-                dateStyle: "medium",
-                timeStyle: "short",
-              }),
+              when: formatDateTime(intl, registration.lastSeenAt),
               count: waiting,
             })
           : intl.formatMessage(neverSeenAttention, { name, count: waiting }),
@@ -627,6 +651,26 @@ export function PipelineView({
             </li>
           ))}
         </ul>
+        <div className="flex shrink-0 items-center gap-1" data-guide="pipeline-zoom">
+          <IconButton
+            icon={ZoomOut}
+            label={intl.formatMessage(messages.zoomOut)}
+            isDisabled={scale <= MIN_ZOOM}
+            onPress={() => setZoom(stepZoom(scale, -1))}
+          />
+          <IconButton
+            icon={Maximize2}
+            label={intl.formatMessage(messages.fit)}
+            isDisabled={zoom === null}
+            onPress={() => setZoom(null)}
+          />
+          <IconButton
+            icon={ZoomIn}
+            label={intl.formatMessage(messages.zoomIn)}
+            isDisabled={scale >= (ZOOMS[ZOOMS.length - 1] ?? 1)}
+            onPress={() => setZoom(stepZoom(scale, 1))}
+          />
+        </div>
         {jobs.ready && (
           <ToggleButton
             isSelected={live}
@@ -651,109 +695,118 @@ export function PipelineView({
             ref={canvas}
             data-guide="pipeline-canvas"
           >
-            {/* Up and down follow the reading order (the listbox's); left and right move to the
+            {/* The graph at its zoom: laid out at full size, scaled from its start corner, in a
+                box of the scaled size so the canvas scrolls as far as it reaches. */}
+            <div style={{ width: width * scale, height: height * scale }}>
+              {/* Up and down follow the reading order (the listbox's); left and right move to the
                 card beside, along the edges first (`sideways`). */}
-            <div
-              className="relative"
-              style={{ width, height }}
-              onKeyDownCapture={(event) => {
-                if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-                const option = (event.target as HTMLElement).closest("[data-node]");
-                const id = option?.getAttribute("data-node");
-                if (!id) return;
-                event.preventDefault();
-                event.stopPropagation();
-                const forward = (event.key === "ArrowRight") === (direction === "ltr");
-                const next = sideways(pipeline, id, forward ? 1 : -1);
-                if (!next) return;
-                select(next);
-                const element = event.currentTarget.querySelector<HTMLElement>(
-                  `[data-node="${CSS.escape(next)}"]`,
-                );
-                element?.focus();
-                element?.scrollIntoView({ block: "nearest", inline: "nearest" });
-              }}
-            >
-              {pipeline.columns.map((role: ColumnRole, col) => (
-                <span
-                  key={col}
-                  aria-hidden
-                  className="absolute top-3.5 text-[0.6875rem] font-semibold tracking-wider text-fg-muted uppercase"
-                  style={{ insetInlineStart: columnStart(geo, col) }}
-                >
-                  {intl.formatMessage(columnMessages[role])}
-                </span>
-              ))}
-              <Edges
-                busy={busy}
-                geo={geo}
-                placed={placed}
-                edges={pipeline.edges}
-                lit={around.edges}
-                selected={selected !== null}
-                live={live}
-                width={width}
-                height={height}
-              />
-              <ListBox
-                aria-label={intl.formatMessage(messages.label)}
-                selectionMode="single"
-                selectionBehavior="replace"
-                disallowEmptySelection
-                selectedKeys={selected === null ? [] : [selected]}
-                onSelectionChange={(keys) => {
-                  if (keys === "all") return;
-                  const [key] = keys;
-                  if (typeof key === "string") select(key);
+              <div
+                className="relative"
+                style={{
+                  width,
+                  height,
+                  transform: scale === 1 ? undefined : `scale(${scale})`,
+                  transformOrigin: direction === "rtl" ? "top right" : "top left", // rtl: physical
                 }}
-                className="absolute inset-0 outline-none"
-                data-guide="pipeline-nodes"
-              >
-                {pipeline.nodes.map(({ node, column, slot }) => {
-                  const text = cardText(intl, naming, node);
-                  const style: CSSProperties = {
-                    insetInlineStart: columnStart(geo, column),
-                    top: HEAD + slot * PITCH,
-                    width: geo.card,
-                    height: CARD_H,
-                  };
-                  // The selected card's neighbours keep a marked border; text keeps its contrast.
-                  const related = around.nodes.has(node.id);
-                  return (
-                    <ListBoxItem
-                      key={node.id}
-                      id={node.id}
-                      textValue={text.name}
-                      aria-label={optionLabel(node, text)}
-                      style={style}
-                      className={cn(
-                        "absolute rounded-panel border border-line-strong px-3 py-2 outline-none transition-[border-color,box-shadow] cursor-default data-hovered:border-ash-600 data-focus-visible:focus-ring data-selected:border-2 data-selected:border-ash-600 data-selected:px-[0.6875rem] data-selected:py-[0.4375rem] data-selected:shadow-[0_0_0_4px_color-mix(in_oklab,var(--ygg-ash-600)_18%,transparent)]",
-                        CARD_LOOKS[node.kind],
-                        related && "border-ash-600",
-                      )}
-                      data-guide="pipeline-node"
-                      data-kind={node.kind}
-                      data-node={node.id}
-                    >
-                      <Card
-                        states={naming.states}
-                        node={node}
-                        text={text}
-                        counts={
-                          node.kind === "processor" && node.registration
-                            ? (jobs.counts.get(node.registration) ?? {
-                                queued: 0,
-                                running: 0,
-                                failed: 0,
-                              })
-                            : undefined
-                        }
-                        live={live}
-                      />
-                    </ListBoxItem>
+                onKeyDownCapture={(event) => {
+                  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+                  const option = (event.target as HTMLElement).closest("[data-node]");
+                  const id = option?.getAttribute("data-node");
+                  if (!id) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  const forward = (event.key === "ArrowRight") === (direction === "ltr");
+                  const next = sideways(pipeline, id, forward ? 1 : -1);
+                  if (!next) return;
+                  select(next);
+                  const element = event.currentTarget.querySelector<HTMLElement>(
+                    `[data-node="${CSS.escape(next)}"]`,
                   );
-                })}
-              </ListBox>
+                  element?.focus();
+                  element?.scrollIntoView({ block: "nearest", inline: "nearest" });
+                }}
+              >
+                {pipeline.columns.map((role: ColumnRole, col) => (
+                  <span
+                    key={col}
+                    aria-hidden
+                    className="absolute top-3.5 text-[0.6875rem] font-semibold tracking-wider text-fg-muted uppercase"
+                    style={{ insetInlineStart: columnStart(geo, col) }}
+                  >
+                    {intl.formatMessage(columnMessages[role])}
+                  </span>
+                ))}
+                <Edges
+                  busy={busy}
+                  geo={geo}
+                  placed={placed}
+                  edges={pipeline.edges}
+                  lit={around.edges}
+                  selected={selected !== null}
+                  live={live}
+                  width={width}
+                  height={height}
+                />
+                <ListBox
+                  aria-label={intl.formatMessage(messages.label)}
+                  selectionMode="single"
+                  selectionBehavior="replace"
+                  disallowEmptySelection
+                  selectedKeys={selected === null ? [] : [selected]}
+                  onSelectionChange={(keys) => {
+                    if (keys === "all") return;
+                    const [key] = keys;
+                    if (typeof key === "string") select(key);
+                  }}
+                  className="absolute inset-0 outline-none"
+                  data-guide="pipeline-nodes"
+                >
+                  {pipeline.nodes.map(({ node, column, slot }) => {
+                    const text = cardText(intl, naming, node);
+                    const style: CSSProperties = {
+                      insetInlineStart: columnStart(geo, column),
+                      top: HEAD + slot * PITCH,
+                      width: geo.card,
+                      height: CARD_H,
+                    };
+                    // The selected card's neighbours keep a marked border; text keeps its contrast.
+                    const related = around.nodes.has(node.id);
+                    return (
+                      <ListBoxItem
+                        key={node.id}
+                        id={node.id}
+                        textValue={text.name}
+                        aria-label={optionLabel(node, text)}
+                        style={style}
+                        className={cn(
+                          "absolute rounded-panel border border-line-strong px-3 py-2 outline-none transition-[border-color,box-shadow] cursor-default data-hovered:border-ash-600 data-focus-visible:focus-ring data-selected:border-2 data-selected:border-ash-600 data-selected:px-[0.6875rem] data-selected:py-[0.4375rem] data-selected:shadow-[0_0_0_4px_color-mix(in_oklab,var(--ygg-ash-600)_18%,transparent)]",
+                          CARD_LOOKS[node.kind],
+                          related && "border-ash-600",
+                        )}
+                        data-guide="pipeline-node"
+                        data-kind={node.kind}
+                        data-node={node.id}
+                      >
+                        <Card
+                          states={naming.states}
+                          node={node}
+                          text={text}
+                          counts={
+                            node.kind === "processor" && node.registration
+                              ? (jobs.counts.get(node.registration) ?? {
+                                  queued: 0,
+                                  running: 0,
+                                  failed: 0,
+                                })
+                              : undefined
+                          }
+                          live={live}
+                        />
+                      </ListBoxItem>
+                    );
+                  })}
+                </ListBox>
+              </div>
             </div>
           </div>
           {attention.length > 0 && (

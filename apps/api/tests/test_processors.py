@@ -1253,3 +1253,20 @@ async def test_claims_are_checked(bench: Bench) -> None:
     async with bench.sessionmaker() as db:
         stored = await db.get(ProcessorClaimTime, bytes(nobody.ed25519))
         assert stored is None
+
+
+async def test_a_catalog_entry_a_project_uses_is_withdrawn_before_it_is_deleted(
+    bench: Bench, superadmin: httpx2.AsyncClient
+) -> None:
+    await bench.register()
+    admin = "/v1/admin/processor-catalog"
+    descriptor = json.dumps(THRESHOLD).encode()
+    added = await superadmin.post(admin, json={"descriptorBytes": b64(descriptor)})
+    assert added.status_code == 201, added.text
+    entry = added.json()
+    assert entry["usedBy"] == 1
+    url = f"{admin}/{entry['id']}"
+    offered = await superadmin.delete(url)
+    assert (offered.status_code, problem_type(offered)) == (409, "catalog-offered")
+    assert (await superadmin.post(f"{url}/withdraw")).status_code == 200
+    assert (await superadmin.delete(url)).status_code == 204

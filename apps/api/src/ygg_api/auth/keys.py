@@ -278,7 +278,8 @@ async def reset_identity(
     await db.execute(delete(KeyBundleVersion).where(KeyBundleVersion.user_id == user.id))
     await db.execute(delete(DeviceApproval).where(DeviceApproval.user_id == user.id))
     if started_over_in is None:
-        await revoke_user_sessions(db, user.id)
+        # Not the person starting over on a device of theirs: an operator reset the account.
+        await revoke_user_sessions(db, user.id, by_operator=True)
     if had_identity:
         user.keys_replaced_at = now()
         user.keys_replaced_session = started_over_in

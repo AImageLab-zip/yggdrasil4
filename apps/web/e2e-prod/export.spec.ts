@@ -136,7 +136,9 @@ test("an admin exports through the UI; the link downloads signed out; revoking s
   expect(download.status()).toBe(200);
   const headers = download.headers();
   expect(headers["content-type"]).toBe("application/octet-stream");
-  expect(headers["content-disposition"]).toBe("attachment");
+  expect(headers["content-disposition"]).toMatch(
+    /^attachment; filename="export-[0-9a-f-]+-part-0001\.zip"$/,
+  );
   expect(headers["content-security-policy"]).toBe("default-src 'none'; sandbox");
   expect(headers["x-content-type-options"]).toBe("nosniff");
 

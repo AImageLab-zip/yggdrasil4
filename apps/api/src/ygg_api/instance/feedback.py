@@ -22,6 +22,7 @@ from pydantic import Field, StringConstraints
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ygg_api import audit
 from ygg_api.auth import ratelimit
 from ygg_api.auth.models import User
 from ygg_api.auth.sessions import AppSettings, CurrentAuth, Superadmin
@@ -245,12 +246,19 @@ async def _get(db: AsyncSession, feedback_id: uuid.UUID) -> Feedback:
 
 @admin_router.patch("/{feedback_id}")
 async def update_feedback(
-    feedback_id: uuid.UUID, body: FeedbackUpdate, _: Superadmin, db: Session
+    feedback_id: uuid.UUID, body: FeedbackUpdate, auth: Superadmin, db: Session
 ) -> FeedbackOut:
-    """Close or reopen feedback, or keep the GitHub issue opened from it."""
+    """Close or reopen feedback, or keep the GitHub issue opened from it. A close or a reopen
+    is recorded in the instance chain."""
     row = await _get(db, feedback_id)
-    if body.status is not None:
+    if body.status is not None and body.status != row.status:
         row.status = body.status
+        action = (
+            audit.AuditAction.FEEDBACK_CLOSE
+            if body.status != FeedbackStatus.OPEN
+            else audit.AuditAction.FEEDBACK_REOPEN
+        )
+        await audit.append(db, action, actor_id=auth.user.id, object_id=row.id, instance=True)
     if "github_issue_url" in body.model_fields_set:
         row.github_issue_url = body.github_issue_url or None
     await db.commit()

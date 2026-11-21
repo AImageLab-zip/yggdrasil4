@@ -48,6 +48,7 @@ import {
   registrationProblems,
   requiredInputs,
 } from "./descriptor.ts";
+import { invalidDescriptorText } from "./descriptorText.ts";
 import { installationProcessorFor, offersFor } from "./installation.ts";
 import {
   forgetDescriptor,
@@ -154,11 +155,6 @@ const messages = defineMessages({
   done: { id: "processors.token.done", defaultMessage: "Done" },
 });
 
-const invalidMessage = defineMessage<{ pointer: string; detail: string }>({
-  id: "processors.register.invalid",
-  defaultMessage: "Invalid descriptor: {pointer} {detail}",
-});
-
 const keptMessage = defineMessage<{ sha256: string }>({
   id: "processors.register.kept",
   defaultMessage: "From Settings (SHA-256 {sha256}…). Choose another file to replace.",
@@ -248,7 +244,7 @@ export function inputProblemText(intl: ReturnType<typeof useIntl>, problem: Inpu
   if (problem.code === "not-json") return intl.formatMessage(messages.notJson);
   if (problem.code === "keys" || problem.code === "private-keys")
     return keysProblemText(intl, problem);
-  return intl.formatMessage(invalidMessage, { pointer: problem.pointer, detail: problem.detail });
+  return invalidDescriptorText(intl, problem.problems);
 }
 
 export function entryProblemText(intl: ReturnType<typeof useIntl>, problem: EntryProblem): string {

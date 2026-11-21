@@ -7,11 +7,12 @@
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Badge, Button, buttonClasses, cn, EmptyState } from "@yggdrasil/ui";
+import { Badge, Button, buttonClasses, cn, Dialog, EmptyState, Modal } from "@yggdrasil/ui";
 import { PackageOpen } from "lucide-react";
 import { useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { errorMessage } from "../errors.ts";
+import { formatDateTime } from "../i18n/DateTime.tsx";
 import type { Project } from "../projects/data.ts";
 import { membersQuery } from "../projects/members.ts";
 import {
@@ -36,16 +37,17 @@ const messages = defineMessages({
   export: { id: "snapshots.list.export", defaultMessage: "Export" },
   delete: { id: "snapshots.list.delete", defaultMessage: "Delete" },
   keep: { id: "snapshots.list.keep", defaultMessage: "Keep it" },
-  confirmDelete: {
-    id: "snapshots.list.confirmDelete",
-    defaultMessage: "Delete this snapshot? Existing releases stay.",
+  deleteTitle: { id: "snapshots.list.deleteTitle", defaultMessage: "Delete this snapshot?" },
+  deleteText: {
+    id: "snapshots.list.deleteText",
+    defaultMessage: "Releases made from it stay. Cannot be undone.",
   },
   unnamed: { id: "snapshots.list.unnamed", defaultMessage: "Unreadable name" },
 });
 
 const sealedMessage = defineMessage<{ when: string; who: string; version: number }>({
   id: "snapshots.list.sealed",
-  defaultMessage: "Sealed {when} by {who}, v{version}",
+  defaultMessage: "Sealed {when} by {who} · settings version {version}",
 });
 const startedMessage = defineMessage<{ when: string; who: string }>({
   id: "snapshots.list.started",
@@ -130,8 +132,7 @@ export function SnapshotsList({
     onSuccess: () => setDeleting(null),
   });
   const emails = new Map(members.data?.map((m) => [m.userId, m.email]));
-  const when = (value: string) =>
-    intl.formatDate(value, { dateStyle: "medium", timeStyle: "short" });
+  const when = (value: string) => formatDateTime(intl, value);
   const rows = snapshots.data ?? [];
   return (
     <section
@@ -154,7 +155,12 @@ export function SnapshotsList({
           <FormattedMessage {...messages.loading} />
         </p>
       ) : (
-        <ul className="-me-2 flex min-h-0 flex-col gap-2 overflow-y-auto pe-2">
+        <ul
+          className="-me-2 flex min-h-0 flex-col gap-2 overflow-y-auto pe-2 outline-none focus-visible:focus-ring"
+          aria-label={intl.formatMessage(messages.title)}
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: the list scrolls, so it scrolls by keyboard too
+          tabIndex={0}
+        >
           {rows.length === 0 && (
             <li>
               <EmptyState
@@ -203,33 +209,7 @@ export function SnapshotsList({
                   </span>
                 )}
                 <NotesText project={project} row={row} />
-                {deleting === row.id ? (
-                  <div
-                    className="flex basis-full flex-wrap items-center gap-2"
-                    role="alertdialog"
-                    aria-label={intl.formatMessage(messages.confirmDelete)}
-                  >
-                    <span className="flex-1 text-sm">
-                      <FormattedMessage {...messages.confirmDelete} />
-                    </span>
-                    <Button
-                      variant="danger"
-                      onPress={() => remove.mutate(row.id)}
-                      isPending={remove.isPending}
-                      data-guide="snapshots-delete-confirm"
-                    >
-                      <FormattedMessage {...messages.delete} />
-                    </Button>
-                    <Button variant="ghost" onPress={() => setDeleting(null)}>
-                      <FormattedMessage {...messages.keep} />
-                    </Button>
-                    {remove.error && (
-                      <p role="alert" className="basis-full text-sm text-error-fg">
-                        {errorMessage(intl, remove.error)}
-                      </p>
-                    )}
-                  </div>
-                ) : readOnly ? null : (
+                {readOnly ? null : (
                   <div className="flex basis-full flex-wrap gap-2">
                     {row.sealed && (
                       <Link
@@ -252,6 +232,37 @@ export function SnapshotsList({
             );
           })}
         </ul>
+      )}
+      {deleting !== null && (
+        <Modal
+          isOpen
+          onOpenChange={(open) => !open && setDeleting(null)}
+          data-guide="snapshots-delete-dialog"
+        >
+          <Dialog title={intl.formatMessage(messages.deleteTitle)} role="alertdialog">
+            <p className="text-sm">
+              <FormattedMessage {...messages.deleteText} />
+            </p>
+            {remove.error && (
+              <p role="alert" className="text-sm text-error-fg">
+                {errorMessage(intl, remove.error)}
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" onPress={() => setDeleting(null)}>
+                <FormattedMessage {...messages.keep} />
+              </Button>
+              <Button
+                variant="danger"
+                onPress={() => remove.mutate(deleting)}
+                isPending={remove.isPending}
+                data-guide="snapshots-delete-confirm"
+              >
+                <FormattedMessage {...messages.delete} />
+              </Button>
+            </div>
+          </Dialog>
+        </Modal>
       )}
     </section>
   );

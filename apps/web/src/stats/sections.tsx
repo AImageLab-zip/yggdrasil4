@@ -5,6 +5,7 @@
  */
 import { Link } from "@tanstack/react-router";
 import {
+  Badge,
   Button,
   Cell,
   Column,
@@ -25,13 +26,16 @@ import {
   useIntl,
 } from "react-intl";
 import { saveToDevice } from "../data/save.ts";
+import { BarChart } from "./charts.tsx";
 import type { DatasetRows, HardExample, TaskStats } from "./compute.ts";
+import { MIN_ITEMS } from "./methods.tsx";
 import { csvField, SPLITS, type Split, splitPatients } from "./split.ts";
 
 const messages = defineMessages({
   labels: { id: "stats.labels", defaultMessage: "Labels" },
   noLabel: { id: "stats.noLabel", defaultMessage: "Whole annotation" },
   itemsWith: { id: "stats.itemsWith", defaultMessage: "Items" },
+  label: { id: "stats.label", defaultMessage: "Label" },
   share: { id: "stats.share", defaultMessage: "Share of annotated items" },
   annotations: { id: "stats.extent.annotations", defaultMessage: "Annotations" },
   median: { id: "stats.extent.median", defaultMessage: "Median" },
@@ -66,6 +70,11 @@ const messages = defineMessages({
   disagreement: { id: "stats.disagreement", defaultMessage: "Disagreement" },
   soft: { id: "stats.soft", defaultMessage: "Soft labels" },
   frames: { id: "stats.unit.frames", defaultMessage: "frames" },
+});
+
+const fewItems = defineMessage<{ count: number }>({
+  id: "stats.fewItems",
+  defaultMessage: "Too few items (n = {count, number})",
 });
 
 const prevalenceTitle = defineMessage<{ task: string }>({
@@ -135,7 +144,14 @@ interface TaskTablesProps {
   readonly categoryName: (task: string, id: string) => string;
 }
 
-/** Per task, how often each label was given and how large its annotations are. */
+/** Shares on fewer annotated items than this are shown muted and marked, as agreement is. */
+const FEW_ITEMS = MIN_ITEMS;
+
+/**
+ * Per task, a card: how often each label was given, as bars (a table on demand), and how large
+ * its annotations are. Cards sit two or three to a row. Shares on fewer than `MIN_ITEMS`
+ * annotated items are muted and marked "Too few items".
+ */
 export function LabelTables({ tasks, taskName, categoryName }: TaskTablesProps) {
   const intl = useIntl();
   const shown = tasks.filter((t) => t.prevalence.length > 0 || t.extents.length > 0);
@@ -145,91 +161,98 @@ export function LabelTables({ tasks, taskName, categoryName }: TaskTablesProps) 
       <h3 className="text-base font-semibold">
         <FormattedMessage {...messages.labels} />
       </h3>
-      {shown.map((t) => {
-        const name = taskName(t.task);
-        const label = (id: string) =>
-          id === "" ? intl.formatMessage(messages.noLabel) : categoryName(t.task, id);
-        return (
-          <div key={t.task} className="grid gap-4 lg:grid-cols-2">
-            {t.prevalence.length > 0 && (
-              <Table
-                aria-label={intl.formatMessage(prevalenceTitle, { task: name })}
-                data-guide="stats-prevalence"
-              >
-                <TableHeader>
-                  <Column id="label" isRowHeader>
-                    {intl.formatMessage(prevalenceTitle, { task: name })}
-                  </Column>
-                  <Column id="items" className="text-end">
-                    {intl.formatMessage(messages.itemsWith)}
-                  </Column>
-                  <Column id="share" className="text-end">
-                    {intl.formatMessage(messages.share)}
-                  </Column>
-                </TableHeader>
-                <TableBody items={t.prevalence.map((p) => ({ id: p.label, p }))}>
-                  {({ p }) => (
-                    <Row id={p.label}>
-                      <Cell>{label(p.label)}</Cell>
-                      <Cell className="text-end font-mono tabular-nums">
-                        {intl.formatNumber(p.targets)}
-                      </Cell>
-                      <Cell className="text-end font-mono tabular-nums">
-                        {intl.formatNumber(t.annotated === 0 ? 0 : p.targets / t.annotated, {
-                          style: "percent",
-                          maximumFractionDigits: 0,
-                        })}
-                      </Cell>
-                    </Row>
-                  )}
-                </TableBody>
-              </Table>
-            )}
-            {t.extents.length > 0 && (
-              <Table
-                aria-label={intl.formatMessage(extentTitle, { task: name })}
-                data-guide="stats-extents"
-              >
-                <TableHeader>
-                  <Column id="label" isRowHeader>
-                    {intl.formatMessage(extentTitle, { task: name })}
-                  </Column>
-                  <Column id="n" className="text-end">
-                    {intl.formatMessage(messages.annotations)}
-                  </Column>
-                  <Column id="median" className="text-end">
-                    {intl.formatMessage(messages.median)}
-                  </Column>
-                  <Column id="range" className="text-end">
-                    {intl.formatMessage(messages.range)}
-                  </Column>
-                  <Column id="unit">{intl.formatMessage(messages.unit)}</Column>
-                </TableHeader>
-                <TableBody items={t.extents.map((e) => ({ id: `${e.label}|${e.unit}`, e }))}>
-                  {({ e }) => (
-                    <Row id={`${e.label}|${e.unit}`}>
-                      <Cell>{label(e.label)}</Cell>
-                      <Cell className="text-end font-mono tabular-nums">
-                        {intl.formatNumber(e.n)}
-                      </Cell>
-                      <Cell className="text-end font-mono tabular-nums">
-                        {formatValue(intl, e.median)}
-                      </Cell>
-                      <Cell className="text-end font-mono tabular-nums">
-                        {intl.formatMessage(rangeValue, {
-                          min: formatValue(intl, e.min),
-                          max: formatValue(intl, e.max),
-                        })}
-                      </Cell>
-                      <Cell>{unitText(intl, e.unit)}</Cell>
-                    </Row>
-                  )}
-                </TableBody>
-              </Table>
-            )}
-          </div>
-        );
-      })}
+      <div className="grid items-start gap-4 lg:grid-cols-2 2xl:grid-cols-3">
+        {shown.map((t) => {
+          const name = taskName(t.task);
+          const label = (id: string) =>
+            id === "" ? intl.formatMessage(messages.noLabel) : categoryName(t.task, id);
+          const few = t.annotated > 0 && t.annotated < FEW_ITEMS;
+          const share = (targets: number) =>
+            intl.formatNumber(t.annotated === 0 ? 0 : targets / t.annotated, {
+              style: "percent",
+              maximumFractionDigits: 0,
+            });
+          return (
+            <section
+              key={t.task}
+              className="flex min-w-0 flex-col gap-4 rounded-panel border border-line bg-surface p-4"
+              aria-label={name}
+            >
+              {t.prevalence.length > 0 && (
+                <BarChart
+                  title={intl.formatMessage(prevalenceTitle, { task: name })}
+                  guide="stats-prevalence"
+                  muted={few}
+                  badge={
+                    few && (
+                      <Badge tone="warn" data-guide="stats-prevalence-few">
+                        {intl.formatMessage(fewItems, { count: t.annotated })}
+                      </Badge>
+                    )
+                  }
+                  columns={[
+                    intl.formatMessage(messages.label),
+                    intl.formatMessage(messages.itemsWith),
+                    intl.formatMessage(messages.share),
+                  ]}
+                  rows={t.prevalence.map((p) => ({
+                    key: p.label,
+                    label: label(p.label),
+                    values: [p.targets, t.annotated === 0 ? 0 : p.targets / t.annotated],
+                    cells: [intl.formatNumber(p.targets), share(p.targets)],
+                    // On a handful of items a share is noise: the count alone at the bar.
+                    valueLabel: few
+                      ? intl.formatNumber(p.targets)
+                      : `${intl.formatNumber(p.targets)} · ${share(p.targets)}`,
+                  }))}
+                />
+              )}
+              {t.extents.length > 0 && (
+                <Table
+                  aria-label={intl.formatMessage(extentTitle, { task: name })}
+                  data-guide="stats-extents"
+                >
+                  <TableHeader>
+                    <Column id="label" isRowHeader>
+                      {intl.formatMessage(extentTitle, { task: name })}
+                    </Column>
+                    <Column id="n" className="text-end">
+                      {intl.formatMessage(messages.annotations)}
+                    </Column>
+                    <Column id="median" className="text-end">
+                      {intl.formatMessage(messages.median)}
+                    </Column>
+                    <Column id="range" className="text-end">
+                      {intl.formatMessage(messages.range)}
+                    </Column>
+                    <Column id="unit">{intl.formatMessage(messages.unit)}</Column>
+                  </TableHeader>
+                  <TableBody items={t.extents.map((e) => ({ id: `${e.label}|${e.unit}`, e }))}>
+                    {({ e }) => (
+                      <Row id={`${e.label}|${e.unit}`}>
+                        <Cell>{label(e.label)}</Cell>
+                        <Cell className="text-end font-mono tabular-nums">
+                          {intl.formatNumber(e.n)}
+                        </Cell>
+                        <Cell className="text-end font-mono tabular-nums">
+                          {formatValue(intl, e.median)}
+                        </Cell>
+                        <Cell className="text-end font-mono tabular-nums">
+                          {intl.formatMessage(rangeValue, {
+                            min: formatValue(intl, e.min),
+                            max: formatValue(intl, e.max),
+                          })}
+                        </Cell>
+                        <Cell>{unitText(intl, e.unit)}</Cell>
+                      </Row>
+                    )}
+                  </TableBody>
+                </Table>
+              )}
+            </section>
+          );
+        })}
+      </div>
     </div>
   );
 }

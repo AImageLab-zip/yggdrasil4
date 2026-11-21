@@ -1,6 +1,7 @@
 /**
  * The instance's services for the Status page and the Overview (spec §13): database, object
- * storage, email, the job queue, the database migrations and the version, as one line each.
+ * storage and what the projects use of it, email, the job queue, the hosting server's export
+ * worker, the last backup, the database migrations and the version, as one line each.
  * Migration revisions are behind Details: an operator needs them, nobody else does.
  */
 import { useQuery } from "@tanstack/react-query";
@@ -9,11 +10,13 @@ import { CircleAlert, CircleCheck } from "lucide-react";
 import type { ReactNode } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { errorMessage } from "../errors.ts";
+import { formatDateTime } from "../i18n/DateTime.tsx";
 import { healthQuery, type InstanceHealth } from "./data.ts";
+import { formatBytes } from "./format.ts";
 
 const messages = defineMessages({
   loading: { id: "admin.health.loading", defaultMessage: "Checking the services…" },
-  // Reachability is what is checked: capacity and backups are not, so the badge says no more.
+  // Reachability is what is checked: storage use and backups are shown, not judged.
   ok: { id: "admin.health.ok", defaultMessage: "Services reachable" },
   warnings: { id: "admin.health.warnings", defaultMessage: "Reachable, with warnings" },
   degraded: { id: "admin.health.degraded", defaultMessage: "Degraded" },
@@ -32,6 +35,26 @@ const messages = defineMessages({
   upToDate: { id: "admin.health.upToDate", defaultMessage: "Up to date" },
   none: { id: "admin.health.none", defaultMessage: "None" },
   details: { id: "admin.health.details", defaultMessage: "Details" },
+  exportWorker: { id: "admin.health.exportWorker", defaultMessage: "Export worker" },
+  notSeen: { id: "admin.health.notSeen", defaultMessage: "Not seen" },
+  workerOff: { id: "admin.health.workerOff", defaultMessage: "Not run by this server" },
+  backup: { id: "admin.health.backup", defaultMessage: "Backup" },
+  noBackup: { id: "admin.health.noBackup", defaultMessage: "None recorded" },
+});
+
+const storageUse = defineMessage<{ used: string; allocated: string }>({
+  id: "admin.health.storageUse",
+  defaultMessage: "{used} used of {allocated} in quotas",
+});
+
+const workerSeen = defineMessage<{ when: string; version: string }>({
+  id: "admin.health.workerSeen",
+  defaultMessage: "Seen {when} · version {version}",
+});
+
+const lastBackup = defineMessage<{ when: string }>({
+  id: "admin.health.lastBackup",
+  defaultMessage: "Last {when}",
 });
 
 const checkedAt = defineMessage<{ time: string }>({
@@ -173,6 +196,11 @@ export function Services({ compact = false }: { compact?: boolean }) {
           guide="console-health-storage"
         >
           {ms(data.storage.latencyMs)}
+          {" · "}
+          {intl.formatMessage(storageUse, {
+            used: formatBytes(intl, data.storageUse.usedBytes),
+            allocated: formatBytes(intl, data.storageUse.allocatedBytes),
+          })}
         </Service>
         <Service
           name={<FormattedMessage {...messages.email} />}
@@ -211,6 +239,31 @@ export function Services({ compact = false }: { compact?: boolean }) {
           </span>
         </Service>
         <Service
+          name={<FormattedMessage {...messages.exportWorker} />}
+          ok={data.exportWorker.status === "off" ? undefined : data.exportWorker.status === "ok"}
+          failure={messages.notSeen}
+          guide="console-health-export-worker"
+        >
+          {data.exportWorker.status === "off" ? (
+            <FormattedMessage {...messages.workerOff} />
+          ) : (
+            data.exportWorker.seenAt &&
+            intl.formatMessage(workerSeen, {
+              when: formatDateTime(intl, data.exportWorker.seenAt, "relative"),
+              version: data.exportWorker.version ?? "–",
+            })
+          )}
+        </Service>
+        <Service name={<FormattedMessage {...messages.backup} />} guide="console-health-backup">
+          {data.backup.lastAt ? (
+            intl.formatMessage(lastBackup, {
+              when: formatDateTime(intl, data.backup.lastAt, "relative"),
+            })
+          ) : (
+            <FormattedMessage {...messages.noBackup} />
+          )}
+        </Service>
+        <Service
           name={<FormattedMessage {...messages.migrations} />}
           ok={!data.migrations.pending}
           failure={messages.migrationsPending}
@@ -245,7 +298,7 @@ export function Services({ compact = false }: { compact?: boolean }) {
         <p className="text-xs text-fg-muted">
           <FormattedMessage
             {...checkedAt}
-            values={{ time: intl.formatTime(data.checkedAt, { timeStyle: "medium" }) }}
+            values={{ time: formatDateTime(intl, data.checkedAt, "time") }}
           />
         </p>
       )}

@@ -379,7 +379,9 @@ async def test_link_downloads_signed_out(
         whole = await http.get(url)
         assert whole.status_code == 200
         assert whole.headers["content-type"] == "application/octet-stream"
-        assert whole.headers["content-disposition"] == "attachment"
+        assert whole.headers["content-disposition"] == (
+            f'attachment; filename="export-{export_id}-part-0001.zip"'
+        )
         assert whole.content == content
 
         ranged = await http.get(url, headers={"Range": "bytes=100-199"})
@@ -396,6 +398,8 @@ async def test_link_downloads_signed_out(
         # The index, to a client that asks for JSON.
         index = await anyone.get(f"/x/{token}", headers={"Accept": "application/json"})
         assert index.status_code == 200, index.text
+        # The project it comes from, by title, so the recipient can tell what it is.
+        assert isinstance(index.json()["project"], str) and index.json()["project"]
         assert index.json()["parts"] == [
             {"number": 1, "size": len(content), "sha256": sha(content), "url": f"/x/{token}/1"}
         ]

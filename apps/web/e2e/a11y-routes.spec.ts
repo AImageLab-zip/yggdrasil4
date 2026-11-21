@@ -132,13 +132,17 @@ async function visit(page: Page, path: string, ready: Locator): Promise<void> {
 
 /**
  * The page never scrolls as a whole at a desktop size: its panes do. Hidden inputs and `sr-only`
- * text escaping an unpositioned scroller would stretch the document into an empty canvas.
+ * text escaping an unpositioned scroller would stretch the document into an empty canvas, and
+ * longer labels (the Italian run of the sweep) must not push it sideways.
  */
 async function expectNoPageScroll(page: Page): Promise<void> {
   const size = page.viewportSize();
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight))
+    .toBeLessThanOrEqual(0);
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
     .toBeLessThanOrEqual(0);
   if (size) await page.setViewportSize(size);
 }
