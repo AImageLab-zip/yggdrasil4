@@ -19,10 +19,8 @@ import { inputStatuses, inputTasks, isSeriesOutput, requiredInputs } from "./des
 
 /** Where a processor entry stands, worst first in `PROCESSOR_STATES` order. */
 export type ProcessorState =
-  /** No registration: the entry waits for an admin to register its processor. */
+  /** No active registration: the entry waits for an admin to register its processor. */
   | "unregistered"
-  /** Its registrations are all revoked. */
-  | "revoked"
   /** The served descriptor does not check against the signed record: it cannot run. */
   | "untrusted"
   /** Full-project access without the current epoch's key: its jobs are refused. */
@@ -128,13 +126,13 @@ export const nodeId = {
   processor: (entry: string) => `processor:${entry}`,
 };
 
-/** The registration an entry shows: the active one, else the latest (the list is oldest first). */
+/** The registration an entry shows: its active one, if any. */
 export function registrationOf(
   entry: string,
   processors: readonly Processor[],
 ): Processor | undefined {
-  const own = processors.filter((p) => p.processor === entry);
-  return own.find((p) => p.status === "active") ?? own.at(-1);
+  // A revoked registration is gone from the page: the entry reads as not registered.
+  return processors.find((p) => p.processor === entry && p.status === "active");
 }
 
 /**
@@ -161,7 +159,7 @@ export function processorState(
   now = Date.now(),
 ): ProcessorState {
   if (!registration) return "unregistered";
-  if (registration.status !== "active") return "revoked";
+  if (registration.status !== "active") return "unregistered";
   if (check === "mismatch" || check === "unverified") return "untrusted";
   if (registration.access === "full-project" && !registration.holdsKey) return "needs-key";
   if (check === undefined) return "checking";

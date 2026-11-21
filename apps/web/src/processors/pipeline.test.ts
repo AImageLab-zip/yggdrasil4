@@ -261,7 +261,7 @@ describe("processorState", () => {
   it("ranks what stops a processor", () => {
     expect(processorState(undefined, undefined)).toBe("unregistered");
     expect(processorState(registration("r", "e", { status: "revoked" }), "verified")).toBe(
-      "revoked",
+      "unregistered",
     );
     expect(processorState(registration("r", "e"), "mismatch")).toBe("untrusted");
     expect(processorState(registration("r", "e"), "unverified")).toBe("untrusted");
@@ -304,6 +304,13 @@ describe("processorState", () => {
     const pipeline = buildPipeline(input({ processors }));
     const seg = pipeline.nodes.find((n) => n.node.id === nodeId.processor("seg"))?.node;
     expect(seg).toMatchObject({ registration: "r-seg", state: "ready" });
+  });
+
+  it("shows an entry whose registrations are all revoked as not registered", () => {
+    const processors = [registration("old", "seg", { status: "revoked" }), ...PROCESSORS.slice(1)];
+    const pipeline = buildPipeline(input({ processors }));
+    const seg = pipeline.nodes.find((n) => n.node.id === nodeId.processor("seg"))?.node;
+    expect(seg).toMatchObject({ state: "unregistered" });
   });
 });
 
