@@ -3855,6 +3855,8 @@
   "upload.siteFixed": "Fixed once the upload has started.",
   "upload.siteHolds": "{site}: {patients, plural, =0 {no patients yet} one {# patient} other {# patients}}",
   "upload.siteLast": "last upload {date, date, medium}",
+  "upload.sourcesChange": "Change",
+  "upload.sourcesStrip": "{site} · {files, plural, one {# file} other {# files}}",
   "upload.state.done": "Done",
   "upload.state.failed": "Failed",
   "upload.state.preparing": "De-identifying",

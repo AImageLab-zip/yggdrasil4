@@ -197,6 +197,7 @@ const messages = defineMessages({
     id: "upload.chooseFilesFirst",
     defaultMessage: "Choose the same files first.",
   },
+  change: { id: "upload.sourcesChange", defaultMessage: "Change" },
   preparedBack: {
     id: "upload.preparedBack",
     defaultMessage:
@@ -582,6 +583,10 @@ function rejections(intl: IntlShape, scan: HostScan): Rejection[] {
     ...[...byText].map(([text, files]) => ({ reason: "plugin" as const, text, files })),
   ];
 }
+const stripMessage = defineMessage<{ site: string; files: number }>({
+  id: "upload.sourcesStrip",
+  defaultMessage: "{site} · {files, plural, one {# file} other {# files}}",
+});
 const removeFileMessage = defineMessage<{ name: string }>({
   id: "upload.removeRejected",
   defaultMessage: "Remove {name} from the list",
@@ -927,6 +932,8 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
   // Series of a kept upload still waiting for their files, when only some were picked again.
   const [missingKept, setMissingKept] = useState<{ found: number; total: number }>();
   const [discarding, setDiscarding] = useState(false);
+  // Below lg, the site and the pickers fold to a strip once files are chosen (SETUP-48).
+  const [sourcesOpen, setSourcesOpen] = useState(false);
   const [planned, setPlanPatients] = useState<PlanPatient[]>(() => [
     ...(restored?.patients ?? kept?.patients ?? []),
   ]);
@@ -1466,6 +1473,7 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
   }
 
   const fileCount = files.length;
+  const folded = !sourcesOpen && files.length > 0 && !!siteId;
   const rejected = scan ? rejections(intl, scan) : [];
   const seriesCount = scan?.series.length ?? 0;
   const editing = phase === "edit";
@@ -1488,210 +1496,229 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
     // Below lg the page is one column that scrolls as a whole; from lg each pane scrolls.
     <div className="grid min-h-0 flex-1 gap-4 max-lg:overflow-y-auto lg:grid-cols-[minmax(20rem,26rem)_minmax(0,1fr)]">
       <aside className={cn(PANEL, "gap-5 lg:overflow-y-auto")} data-guide="upload-sources">
-        <section className="flex flex-col gap-2" aria-labelledby="upload-site">
-          <h2 id="upload-site" className="text-sm font-semibold">
-            <FormattedMessage {...messages.site} />
-          </h2>
-          {fixedSite ? (
-            <p className="text-sm" data-guide="upload-site">
-              {sites.find((site) => site.id === fixedSite)?.name ?? fixedSite}
-            </p>
-          ) : (
-            <Select
-              label={intl.formatMessage(messages.site)}
-              placeholder={intl.formatMessage(messages.pickSite)}
-              selectedKey={siteId ?? null}
-              onSelectionChange={(key) => setSiteId(typeof key === "string" ? key : undefined)}
-              isDisabled={!editing}
-              isRequired
-              isInvalid={showProblems && !siteId}
-              errorMessage={intl.formatMessage(messages.pickSite)}
-              {...(editing ? {} : { description: intl.formatMessage(messages.siteFixed) })}
-              data-guide="upload-site"
-            >
-              {sites.map((site) => (
-                <SelectItem key={site.id} id={site.id}>
-                  {site.name}
-                </SelectItem>
-              ))}
-            </Select>
-          )}
-          {siteId && <SiteHoldings index={index} siteId={siteId} sites={sites} />}
-        </section>
-
-        {editing && <UploadProcessors project={project} manifest={manifest} />}
-
-        {(editing || needsFiles) && (
-          <section className="flex flex-col gap-2" aria-labelledby="upload-files">
-            <h2 id="upload-files" className="text-sm font-semibold">
-              <FormattedMessage {...messages.files} />
+        {/* Narrow screens: once the files are chosen, the site and pickers fold to one line. */}
+        {folded && (
+          <div
+            className="flex items-center gap-2 text-sm lg:hidden"
+            data-guide="upload-sources-strip"
+          >
+            <span className="min-w-0 flex-1 truncate">
+              {intl.formatMessage(stripMessage, {
+                site: sites.find((site) => site.id === siteId)?.name ?? "",
+                files: files.length,
+              })}
+            </span>
+            <Button onPress={() => setSourcesOpen(true)} data-guide="upload-sources-open">
+              <FormattedMessage {...messages.change} />
+            </Button>
+          </div>
+        )}
+        <div className={cn("flex min-h-0 flex-col gap-5", folded && "max-lg:hidden")}>
+          <section className="flex flex-col gap-2" aria-labelledby="upload-site">
+            <h2 id="upload-site" className="text-sm font-semibold">
+              <FormattedMessage {...messages.site} />
             </h2>
-            {host.acceptsFiles ? (
-              <DropZone
-                aria-label={intl.formatMessage(messages.dropLabel)}
-                onFiles={(dropped) => void addFiles(dropped)}
-                data-guide="upload-drop"
-              >
-                <p>
-                  <FormattedMessage {...messages.drop} />
-                </p>
-                <div className="flex flex-wrap justify-center gap-2">
-                  <FileTrigger allowsMultiple onSelect={(list) => void addFiles(picked(list))}>
-                    <Button data-guide="upload-choose-files">
-                      <FilePlus2 aria-hidden />
-                      <FormattedMessage {...messages.chooseFiles} />
-                    </Button>
-                  </FileTrigger>
-                  <FileTrigger acceptDirectory onSelect={(list) => void addFiles(picked(list))}>
-                    <Button data-guide="upload-choose-folder">
-                      <FolderOpen aria-hidden />
-                      <FormattedMessage {...messages.chooseFolder} />
-                    </Button>
-                  </FileTrigger>
-                </div>
-              </DropZone>
-            ) : (
-              <p className="text-sm text-fg-muted" data-guide="upload-no-ingest">
-                <FormattedMessage {...messages.noIngest} />
+            {fixedSite ? (
+              <p className="text-sm" data-guide="upload-site">
+                {sites.find((site) => site.id === fixedSite)?.name ?? fixedSite}
               </p>
+            ) : (
+              <Select
+                label={intl.formatMessage(messages.site)}
+                placeholder={intl.formatMessage(messages.pickSite)}
+                selectedKey={siteId ?? null}
+                onSelectionChange={(key) => setSiteId(typeof key === "string" ? key : undefined)}
+                isDisabled={!editing}
+                isRequired
+                isInvalid={showProblems && !siteId}
+                errorMessage={intl.formatMessage(messages.pickSite)}
+                {...(editing ? {} : { description: intl.formatMessage(messages.siteFixed) })}
+                data-guide="upload-site"
+              >
+                {sites.map((site) => (
+                  <SelectItem key={site.id} id={site.id}>
+                    {site.name}
+                  </SelectItem>
+                ))}
+              </Select>
             )}
-            {host.acceptsFiles && (
-              <details className="text-sm" data-guide="upload-layout">
-                <summary className="w-fit cursor-pointer rounded-control font-medium outline-none focus-visible:focus-ring">
-                  <FormattedMessage {...messages.layoutTitle} />
-                </summary>
-                <ul className="mt-2 flex list-disc flex-col gap-1 ps-5 text-fg-muted">
-                  <li>
-                    <FormattedMessage {...messages.layoutDicom} />
-                  </li>
-                  <li>
-                    <FormattedMessage {...messages.layoutOther} />
-                  </li>
-                  {(structure?.timepoints?.length ?? 0) > 1 && (
+            {siteId && <SiteHoldings index={index} siteId={siteId} sites={sites} />}
+          </section>
+
+          {editing && <UploadProcessors project={project} manifest={manifest} />}
+
+          {(editing || needsFiles) && (
+            <section className="flex flex-col gap-2" aria-labelledby="upload-files">
+              <h2 id="upload-files" className="text-sm font-semibold">
+                <FormattedMessage {...messages.files} />
+              </h2>
+              {host.acceptsFiles ? (
+                <DropZone
+                  aria-label={intl.formatMessage(messages.dropLabel)}
+                  onFiles={(dropped) => void addFiles(dropped)}
+                  data-guide="upload-drop"
+                >
+                  <p>
+                    <FormattedMessage {...messages.drop} />
+                  </p>
+                  <div className="flex flex-wrap justify-center gap-2">
+                    <FileTrigger allowsMultiple onSelect={(list) => void addFiles(picked(list))}>
+                      <Button data-guide="upload-choose-files">
+                        <FilePlus2 aria-hidden />
+                        <FormattedMessage {...messages.chooseFiles} />
+                      </Button>
+                    </FileTrigger>
+                    <FileTrigger acceptDirectory onSelect={(list) => void addFiles(picked(list))}>
+                      <Button data-guide="upload-choose-folder">
+                        <FolderOpen aria-hidden />
+                        <FormattedMessage {...messages.chooseFolder} />
+                      </Button>
+                    </FileTrigger>
+                  </div>
+                </DropZone>
+              ) : (
+                <p className="text-sm text-fg-muted" data-guide="upload-no-ingest">
+                  <FormattedMessage {...messages.noIngest} />
+                </p>
+              )}
+              {host.acceptsFiles && (
+                <details className="text-sm" data-guide="upload-layout">
+                  <summary className="w-fit cursor-pointer rounded-control font-medium outline-none focus-visible:focus-ring">
+                    <FormattedMessage {...messages.layoutTitle} />
+                  </summary>
+                  <ul className="mt-2 flex list-disc flex-col gap-1 ps-5 text-fg-muted">
                     <li>
-                      <FormattedMessage {...messages.layoutVisits} />
+                      <FormattedMessage {...messages.layoutDicom} />
                     </li>
+                    <li>
+                      <FormattedMessage {...messages.layoutOther} />
+                    </li>
+                    {(structure?.timepoints?.length ?? 0) > 1 && (
+                      <li>
+                        <FormattedMessage {...messages.layoutVisits} />
+                      </li>
+                    )}
+                    <li>
+                      <FormattedMessage {...messages.layoutCheck} />
+                    </li>
+                  </ul>
+                  {layoutUrl && (
+                    <a
+                      href={layoutUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="mt-2 inline-block rounded-control text-fg underline underline-offset-2 outline-none focus-visible:focus-ring"
+                    >
+                      <FormattedMessage {...messages.layoutLink} />
+                      <span className="sr-only"> {intl.formatMessage(messages.newTab)}</span>
+                    </a>
                   )}
-                  <li>
-                    <FormattedMessage {...messages.layoutCheck} />
-                  </li>
-                </ul>
-                {layoutUrl && (
+                </details>
+              )}
+              {host.acceptsFiles && formatsUrl && (
+                <p className="text-sm text-fg-muted" data-guide="upload-formats">
+                  <FormattedMessage {...messages.formatsHelp} />{" "}
                   <a
-                    href={layoutUrl}
+                    href={formatsUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="mt-2 inline-block rounded-control text-fg underline underline-offset-2 outline-none focus-visible:focus-ring"
+                    className="rounded-control text-fg underline underline-offset-2 outline-none focus-visible:focus-ring"
                   >
-                    <FormattedMessage {...messages.layoutLink} />
+                    <FormattedMessage {...messages.formatsLink} />
                     <span className="sr-only"> {intl.formatMessage(messages.newTab)}</span>
                   </a>
-                )}
-              </details>
-            )}
-            {host.acceptsFiles && formatsUrl && (
-              <p className="text-sm text-fg-muted" data-guide="upload-formats">
-                <FormattedMessage {...messages.formatsHelp} />{" "}
-                <a
-                  href={formatsUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="rounded-control text-fg underline underline-offset-2 outline-none focus-visible:focus-ring"
-                >
-                  <FormattedMessage {...messages.formatsLink} />
-                  <span className="sr-only"> {intl.formatMessage(messages.newTab)}</span>
-                </a>
-              </p>
-            )}
-            {scanning && (
-              <ProgressBar
-                label={intl.formatMessage(messages.scanning)}
-                isIndeterminate={!scanProgress}
-                value={scanProgress?.done ?? 0}
-                maxValue={Math.max(1, scanProgress?.total ?? 1)}
-                valueLabel={scanProgress && intl.formatMessage(scanProgressMessage, scanProgress)}
-                showValue
-                data-guide="upload-scan-progress"
-              />
-            )}
-            {missingKept && !scanning && (
-              <p role="status" className="text-sm text-warn-fg" data-guide="upload-kept-missing">
-                {intl.formatMessage(keptMissingMessage, missingKept)}
-              </p>
-            )}
-            {scan && !scanning && (
-              <div className="flex flex-col gap-1 text-sm" data-guide="upload-scan">
-                <p role="status">
-                  {intl.formatMessage(summaryMessage, {
-                    files: fileCount - rejectedCount,
-                    left: rejectedCount,
-                    series: seriesCount,
-                    patients: patients.filter(hasSeries).length,
-                  })}
                 </p>
-                {rejected.length > 0 && (
-                  <ul className="flex flex-col gap-1 text-warn-fg" data-guide="upload-rejected">
-                    {rejected.map((rejection) => (
-                      <li
-                        key={
-                          rejection.reason === "plugin"
-                            ? `plugin:${rejection.text}`
-                            : rejection.reason
-                        }
-                        data-guide="upload-rejected-reason"
-                        data-reason={rejection.reason}
-                      >
-                        {/* Each reason folds its files away, every one with its path. */}
-                        <details className="group">
-                          <summary className="cursor-default rounded-control outline-none focus-visible:focus-ring">
-                            {rejection.reason === "plugin"
-                              ? intl.formatMessage(pluginRejectMessage, {
-                                  count: rejection.files.length,
-                                  reason: rejection.text,
-                                  names: names(rejection.files),
-                                })
-                              : intl.formatMessage(rejectMessages[rejection.reason], {
-                                  count: rejection.files.length,
-                                  names: names(rejection.files),
-                                })}
-                          </summary>
-                          <ul className="mt-1 flex flex-col ps-4 text-fg">
-                            {rejection.files.map((file) => {
-                              const path = file.webkitRelativePath || file.name;
-                              return (
-                                <li
-                                  key={path}
-                                  className="flex min-w-0 items-center gap-1"
-                                  data-guide="upload-rejected-file"
-                                >
-                                  <span
-                                    className="min-w-0 flex-1 truncate font-mono text-xs"
-                                    title={path}
+              )}
+              {scanning && (
+                <ProgressBar
+                  label={intl.formatMessage(messages.scanning)}
+                  isIndeterminate={!scanProgress}
+                  value={scanProgress?.done ?? 0}
+                  maxValue={Math.max(1, scanProgress?.total ?? 1)}
+                  valueLabel={scanProgress && intl.formatMessage(scanProgressMessage, scanProgress)}
+                  showValue
+                  data-guide="upload-scan-progress"
+                />
+              )}
+              {missingKept && !scanning && (
+                <p role="status" className="text-sm text-warn-fg" data-guide="upload-kept-missing">
+                  {intl.formatMessage(keptMissingMessage, missingKept)}
+                </p>
+              )}
+              {scan && !scanning && (
+                <div className="flex flex-col gap-1 text-sm" data-guide="upload-scan">
+                  <p role="status">
+                    {intl.formatMessage(summaryMessage, {
+                      files: fileCount - rejectedCount,
+                      left: rejectedCount,
+                      series: seriesCount,
+                      patients: patients.filter(hasSeries).length,
+                    })}
+                  </p>
+                  {rejected.length > 0 && (
+                    <ul className="flex flex-col gap-1 text-warn-fg" data-guide="upload-rejected">
+                      {rejected.map((rejection) => (
+                        <li
+                          key={
+                            rejection.reason === "plugin"
+                              ? `plugin:${rejection.text}`
+                              : rejection.reason
+                          }
+                          data-guide="upload-rejected-reason"
+                          data-reason={rejection.reason}
+                        >
+                          {/* Each reason folds its files away, every one with its path. */}
+                          <details className="group">
+                            <summary className="cursor-default rounded-control outline-none focus-visible:focus-ring">
+                              {rejection.reason === "plugin"
+                                ? intl.formatMessage(pluginRejectMessage, {
+                                    count: rejection.files.length,
+                                    reason: rejection.text,
+                                    names: names(rejection.files),
+                                  })
+                                : intl.formatMessage(rejectMessages[rejection.reason], {
+                                    count: rejection.files.length,
+                                    names: names(rejection.files),
+                                  })}
+                            </summary>
+                            <ul className="mt-1 flex flex-col ps-4 text-fg">
+                              {rejection.files.map((file) => {
+                                const path = file.webkitRelativePath || file.name;
+                                return (
+                                  <li
+                                    key={path}
+                                    className="flex min-w-0 items-center gap-1"
+                                    data-guide="upload-rejected-file"
                                   >
-                                    {path}
-                                  </span>
-                                  <IconButton
-                                    icon={X}
-                                    label={intl.formatMessage(removeFileMessage, { name: path })}
-                                    onPress={() => dropRejected(file)}
-                                    className="size-6"
-                                  />
-                                </li>
-                              );
-                            })}
-                          </ul>
-                        </details>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                <Button variant="ghost" className="self-start" onPress={clearFiles}>
-                  <FormattedMessage {...messages.clearFiles} />
-                </Button>
-              </div>
-            )}
-          </section>
-        )}
+                                    <span
+                                      className="min-w-0 flex-1 truncate font-mono text-xs"
+                                      title={path}
+                                    >
+                                      {path}
+                                    </span>
+                                    <IconButton
+                                      icon={X}
+                                      label={intl.formatMessage(removeFileMessage, { name: path })}
+                                      onPress={() => dropRejected(file)}
+                                      className="size-6"
+                                    />
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          </details>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <Button variant="ghost" className="self-start" onPress={clearFiles}>
+                    <FormattedMessage {...messages.clearFiles} />
+                  </Button>
+                </div>
+              )}
+            </section>
+          )}
+        </div>
       </aside>
 
       <div className={cn(PANEL, "p-0")}>
