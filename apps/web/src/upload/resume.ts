@@ -1,5 +1,6 @@
 /**
- * An upload kept to resume after a reload or a crash, in the encrypted draft store
+ * An upload kept to resume after a reload or a crash, or a plan prepared and not started yet
+ * (`prepared`: audit SETUP-33), in the encrypted draft store
  * (specs/ygg1 §10.2, one draft per project and identity on this device): the site, the plan
  * (pseudonyms, forms, assignments, and the real patient IDs, which never leave the device), the
  * imported mapping and the run's state without plaintext (`UploadRun.snapshot`: row IDs, the
@@ -24,6 +25,8 @@ export interface KeptUpload {
    * files. Kept on this device only, encrypted like the real IDs, to say what to pick again.
    */
   readonly source?: { readonly name: string; readonly files: number };
+  /** Prepared and not started: the page opens on the plan, waiting for the same files. */
+  readonly prepared?: boolean;
 }
 
 interface Stored {
@@ -34,6 +37,7 @@ interface Stored {
   readonly run: RunSnapshot;
   readonly startedAt?: string;
   readonly source?: { readonly name: string; readonly files: number };
+  readonly prepared?: true;
 }
 
 /** What the user picked, as {@link KeptUpload.source}: the top folder, else the first file. */
@@ -57,6 +61,7 @@ export function encodeKept(upload: KeptUpload): string {
     run: upload.run.snapshot(),
     ...(upload.startedAt ? { startedAt: upload.startedAt } : {}),
     ...(upload.source ? { source: upload.source } : {}),
+    ...(upload.prepared ? { prepared: true as const } : {}),
   };
   return JSON.stringify(stored);
 }
@@ -83,6 +88,7 @@ export function decodeKept(text: string | null): KeptUpload | undefined {
       ...(typeof stored.source?.name === "string" && typeof stored.source.files === "number"
         ? { source: { name: stored.source.name, files: stored.source.files } }
         : {}),
+      ...(stored.prepared === true ? { prepared: true } : {}),
     };
   } catch {
     return undefined;

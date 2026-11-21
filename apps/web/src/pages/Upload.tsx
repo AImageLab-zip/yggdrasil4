@@ -197,6 +197,11 @@ const messages = defineMessages({
     id: "upload.chooseFilesFirst",
     defaultMessage: "Choose the same files first.",
   },
+  preparedBack: {
+    id: "upload.preparedBack",
+    defaultMessage:
+      "Your prepared upload is back: pseudonyms, forms and checks. Choose the same files to continue.",
+  },
   siteFixed: {
     id: "upload.siteFixed",
     defaultMessage: "Fixed once the upload has started.",
@@ -315,7 +320,8 @@ const messages = defineMessages({
   leaveAnyway: { id: "upload.leaveAnyway", defaultMessage: "Leave" },
   leavePrepared: {
     id: "upload.leavePrepared",
-    defaultMessage: "The files, pseudonyms, forms and pixel checks prepared here are not kept.",
+    defaultMessage:
+      "The pseudonyms, forms and pixel checks stay on this device; the files have to be chosen again.",
   },
 });
 
@@ -907,7 +913,12 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
     restored
       ? { text: intl.formatMessage(messages.interrupted), alert: false }
       : kept
-        ? { text: keptNotice(intl, kept), alert: false }
+        ? {
+            text: kept.prepared
+              ? intl.formatMessage(messages.preparedBack)
+              : keptNotice(intl, kept),
+            alert: false,
+          }
         : undefined,
   );
   // When the upload started and what was picked, kept with it to say what stopped.
@@ -943,7 +954,11 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
   const [showProblems, setShowProblems] = useState(false);
   // Patients whose pseudonym field the uploader left: checked from then on, before Review.
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
-  const [phase, setPhase] = useState<Phase>(restored?.run || kept ? "stopped" : "edit");
+  const [phase, setPhase] = useState<Phase>(
+    restored?.run || (kept && !kept.prepared) ? "stopped" : "edit",
+  );
+  // A prepared plan kept from before a reload: its files are picked again before the review.
+  const [waitingFiles, setWaitingFiles] = useState(!!kept?.prepared);
   const [series, setSeries] = useState<ReadonlyMap<string, SeriesProgress>>(new Map());
   const [patientStates, setPatientStates] = useState<
     ReadonlyMap<string, { state: PatientState; error?: unknown }>
@@ -958,8 +973,10 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
   const controller = useRef<AbortController | undefined>(undefined);
 
   // The upload is kept in the draft store from its start until it completes or is discarded.
-  const latest = useRef({ siteId, patients, mapping, startedAt, source });
-  latest.current = { siteId, patients, mapping, startedAt, source };
+  // Before it starts, the plan is kept as prepared, so a reload does not lose it (SETUP-33).
+  const beforeStart = phase === "edit" || phase === "review";
+  const latest = useRef({ siteId, patients, mapping, startedAt, source, prepared: beforeStart });
+  latest.current = { siteId, patients, mapping, startedAt, source, prepared: beforeStart };
   const newSaver = () =>
     keptUploadSaver(project.id, () => ({ ...latest.current, run: run.current }));
   const saver = useRef<ReturnType<typeof keptUploadSaver> | undefined>(undefined);
@@ -981,6 +998,17 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
     saver.current = newSaver();
     await forgetKeptUpload(project.id).catch(() => {});
   }
+
+  // The prepared plan follows every change (at most once a second); an emptied one is dropped.
+  const preparedKey = beforeStart ? JSON.stringify([siteId, patients, [...mapping]]) : undefined;
+  useEffect(() => {
+    if (preparedKey === undefined) return;
+    if (patients.length === 0) {
+      if (!waitingFiles) void forgetKept();
+      return;
+    }
+    keepSoon();
+  }, [preparedKey]);
 
   // Locking stops the upload: its ingest workers are terminated and every de-identified byte is
   // dropped with them. The user's files, plan and the run's IDs are kept to resume after
@@ -1053,6 +1081,7 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
   useEffect(() => () => controller.current?.abort(), []);
 
   async function addFiles(added: readonly UploadFile[]) {
+    setWaitingFiles(false);
     if (added.length === 0) {
       setNotice({ text: intl.formatMessage(messages.noFilesPicked), alert: true });
       return;
@@ -1125,6 +1154,7 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
   }
 
   function clearFiles() {
+    setWaitingFiles(false);
     host.dispose();
     setFiles([]);
     setScan(undefined);
@@ -1806,7 +1836,12 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
             <Button
               variant="primary"
               onPress={() => void review()}
-              isDisabled={scanning || patients.length === 0 || !siteId}
+              isDisabled={
+                scanning ||
+                patients.length === 0 ||
+                !siteId ||
+                (waitingFiles && patients.some(hasSeries))
+              }
               data-guide="upload-review"
             >
               <ListChecks aria-hidden />
@@ -1884,6 +1919,9 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
           <p role="status" className="text-sm" data-guide="upload-status" data-phase={phase}>
             {editing && !siteId && patients.length > 0 && (
               <FormattedMessage {...messages.reviewNeedsSite} />
+            )}
+            {editing && waitingFiles && patients.some(hasSeries) && (
+              <FormattedMessage {...messages.chooseFilesFirst} />
             )}
             {editing && siteId && showProblems && problems.length > 0 && (
               <FormattedMessage {...messages.fixProblems} />

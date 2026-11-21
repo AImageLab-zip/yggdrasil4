@@ -57,6 +57,12 @@ describe("kept uploads", () => {
     expect(sourceOf([])).toBeUndefined();
   });
 
+  it("keep a plan prepared before the upload started (SETUP-33)", () => {
+    const plan = { siteId: undefined, patients: [], mapping: new Map(), run: new UploadRun() };
+    expect(decodeKept(encodeKept({ ...plan, prepared: true }))?.prepared).toBe(true);
+    expect(decodeKept(encodeKept({ ...plan, prepared: false }))?.prepared).toBeUndefined();
+  });
+
   it("save one write at a time, the last state winning, until stopped", async () => {
     let state = 0;
     const writes: number[] = [];
