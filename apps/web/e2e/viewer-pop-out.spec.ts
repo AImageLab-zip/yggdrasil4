@@ -1,7 +1,7 @@
 /**
- * The viewer pop-out (spec §12): Pop out the viewer moves the viewer and the tool palette to a
- * Document Picture-in-Picture window, like a video's picture-in-picture, while the page keeps the
- * worklist and the task panel. The page's one Cornerstone engine keeps drawing there, sizes
+ * The viewer pop-out (spec §12): Pop out the viewer moves the viewer and the tool palette to an
+ * ordinary browser window (not a Document Picture-in-Picture one: it resizes, maximises and goes
+ * full screen), while the page keeps the worklist and the task panel. The page's one Cornerstone engine keeps drawing there, sizes
  * follow the window, and drags work (the window's document-level events are forwarded to the
  * page's). The slide, mesh, signal and video viewers work there too. The viewer comes back on the
  * page's button, or when the window closes.
@@ -187,7 +187,7 @@ async function open(page: Page, item: string, guide: string): Promise<void> {
 
 /** Presses Pop out the viewer and returns the window it opened. */
 async function popOutViewer(page: Page): Promise<Page> {
-  const opened = page.context().waitForEvent("page");
+  const opened = page.waitForEvent("popup");
   await page.locator('[data-guide="pop-out-menu"]').click();
   await page.locator('[data-guide="pop-out-viewer"]').click();
   const pip = await opened;
@@ -252,7 +252,7 @@ async function dragAcross(window: Page, target: Locator, by: [number, number]): 
   await window.mouse.up();
 }
 
-test("the picture pops out like a video's picture-in-picture, renders there and comes back", async ({
+test("the picture pops out to an ordinary window, renders there and comes back", async ({
   page,
 }) => {
   test.setTimeout(120_000);
@@ -285,6 +285,15 @@ test("the picture pops out like a video's picture-in-picture, renders there and 
   await expectNoViolations(page);
   // One window at a time: the task panel's pop-out is not offered while the viewer is out.
   await expect(pip.locator('[data-guide="pop-out"]')).toHaveCount(0);
+  // An ordinary window the page opened, not a Picture-in-Picture one.
+  expect(await pip.evaluate(() => window.opener !== null)).toBe(true);
+  expect(
+    await page.evaluate(
+      () =>
+        (globalThis as { documentPictureInPicture?: { window: Window | null } })
+          .documentPictureInPicture?.window ?? null,
+    ),
+  ).toBeNull();
   // The page's ResizeObserver sees the node in the window's document, and the engine resizes the
   // viewport to the window: the canvas is not stretched.
   const inWindow = pip.locator("canvas.cornerstone-canvas").first();
@@ -292,6 +301,13 @@ test("the picture pops out like a video's picture-in-picture, renders there and 
   // The page's one rendering engine still draws into the canvas, now in the window: the
   // picture's pixels are there, as on the page (the hook reads the canvas the window shows).
   await expect.poll(seen).toBeLessThan(8);
+
+  // The window resizes to any size (maximised, full screen): the viewer follows it, unstretched.
+  await pip.setViewportSize({ width: 1280, height: 860 });
+  await expectFollows(inWindow, 1280);
+  await expect.poll(seen).toBeLessThan(8);
+  await pip.setViewportSize({ width: 520, height: 400 });
+  await expectFollows(inWindow, 520);
 
   // The page's button brings it back, and the canvas follows the page's box again.
   await bringBack(page, pip);
@@ -304,6 +320,27 @@ test("the picture pops out like a video's picture-in-picture, renders there and 
   await again.close();
   await expect(page.locator('[data-guide="viewer-away"]')).toHaveCount(0);
   await expectFollows(pageCanvas, onPage);
+
+  // Leaving the page (another address, a reload) closes the window with it.
+  const third = await popOutViewer(page);
+  const gone = third.waitForEvent("close");
+  await page.goto(`/projects/${project.id}`);
+  await gone;
+});
+
+test("a window the browser blocks says so, and the viewer stays on the page", async ({ page }) => {
+  test.setTimeout(120_000);
+  await signIn(page);
+  await open(page, series.photo, "stack-viewer");
+  // A popup blocker: `window.open` answers null.
+  await page.evaluate(() => {
+    window.open = () => null;
+  });
+  await page.locator('[data-guide="pop-out-menu"]').click();
+  await page.locator('[data-guide="pop-out-viewer"]').click();
+  await expect(page.getByText("The browser blocked the window.", { exact: false })).toBeVisible();
+  await expect(page.locator('[data-guide="viewer-away"]')).toHaveCount(0);
+  await expect(page.locator("canvas.cornerstone-canvas")).toHaveCount(1);
 });
 
 test("in the window, the wheel moves through slices and drags adjust the window", async ({

@@ -11,7 +11,7 @@
  * and ends (`listen`), and keeps its batches for the sessions the server has (`known`).
  */
 import { uuidv7 } from "@yggdrasil/crypto";
-import { usePopOutWindow } from "@yggdrasil/viewer-shell";
+import { usePopOutWindow, windowShown } from "@yggdrasil/viewer-shell";
 import { useEffect, useState } from "react";
 import { ApiError, api, unwrap } from "../api/client.ts";
 
@@ -237,7 +237,8 @@ export function useSessionRecorder(
 ): void {
   const [latest] = useState(() => ({ pending }));
   latest.pending = pending;
-  // Input in the pop-out window counts as on the page; the window, always on top, is shown.
+  // Input in the pop-out window counts as on the page, and the page counts as shown while the
+  // window is (it may cover the page).
   const away = usePopOutWindow();
   useEffect(() => {
     if (!annotating) {
@@ -252,7 +253,7 @@ export function useSessionRecorder(
       for (const name of INPUT_EVENTS) target.addEventListener(name, input, { passive: true });
     }
     const tick = setInterval(
-      () => recorder.tick(TICK_MS, document.visibilityState === "visible" || away !== null),
+      () => recorder.tick(TICK_MS, document.visibilityState === "visible" || windowShown(away)),
       TICK_MS,
     );
     const beat = setInterval(() => void recorder.beat(), HEARTBEAT_MS);

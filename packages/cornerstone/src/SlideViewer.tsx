@@ -20,8 +20,10 @@ import type { Selector, SlideAssetStructure, Target } from "@yggdrasil/specs";
 import { cn } from "@yggdrasil/ui";
 import {
   LOADING_ONLY,
+  releaseFocus,
   type ShapeLayer,
   ShapeLayerContext,
+  SizeObserver,
   ToolAction,
   ToolbarGroup,
   useShapeLayer,
@@ -545,7 +547,7 @@ export default function SlideViewer({ target, assets, read }: ViewerProps) {
       const slideView = new SlideView(host, surface, opened);
       current = slideView;
       slideView.resize();
-      const observer = new ResizeObserver(() => slideView.resize());
+      const observer = new SizeObserver(() => slideView.resize());
       observer.observe(host);
       cleanups.push(() => observer.disconnect());
 
@@ -559,7 +561,7 @@ export default function SlideViewer({ target, assets, read }: ViewerProps) {
       };
       const down = (event: PointerEvent) => {
         if (event.defaultPrevented || (event.button !== 0 && event.button !== 1)) return;
-        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        releaseFocus(host);
         pointers.set(event.pointerId, local(event));
         host.setPointerCapture?.(event.pointerId);
         if (pointers.size === 2) {

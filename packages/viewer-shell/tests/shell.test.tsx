@@ -608,6 +608,30 @@ function fakePictureInPicture() {
   return win;
 }
 
+/**
+ * An ordinary window stand-in for `window.open`: an iframe's window, which `close` marks closed
+ * and empties as the browser's would (pagehide). `null` stands for a popup blocker.
+ */
+function fakeWindowOpen(blocked = false) {
+  const frame = document.createElement("iframe");
+  document.body.append(frame);
+  const win = frame.contentWindow as Window;
+  let closed = false;
+  Object.defineProperty(win, "closed", { get: () => closed, configurable: true });
+  win.close = () => {
+    if (closed) return;
+    closed = true;
+    win.dispatchEvent(new Event("pagehide"));
+  };
+  const open = vi.fn((_url?: string, _target?: string, _features?: string) => {
+    if (blocked) return null;
+    closed = false;
+    return win;
+  });
+  vi.stubGlobal("open", open);
+  return { win, open, reopen: () => (closed = false) };
+}
+
 function Counter() {
   const [count, setCount] = useState(0);
   return (
@@ -624,10 +648,12 @@ function Counter() {
 }
 
 describe("pop-out window", () => {
-  test("hidden where the browser has no Document Picture-in-Picture", () => {
-    renderShell(<Shell />);
-    expect(zone("pop-out")).toBeNull();
-    expect(zone("pop-out-viewer")).toBeNull();
+  test("without Document Picture-in-Picture, only the viewer's window is offered", async () => {
+    fakeWindowOpen();
+    renderShell(<Shell annotate={{ active: true, onChange: () => {} }} />);
+    await userEvent.click(screen.getByRole("button", { name: "Pop out" }));
+    expect(screen.queryByRole("menuitem", { name: "Pop out panel" })).toBeNull();
+    expect(screen.getByRole("menuitem", { name: "Pop out the viewer" })).toBeDefined();
   });
 
   test("moves the task panel and tools without remounting them, and comes back", async () => {
@@ -675,8 +701,9 @@ describe("pop-out window", () => {
     style.remove();
   });
 
-  test("moves the viewer and tools like a picture-in-picture, keeping its state", async () => {
-    const win = fakePictureInPicture();
+  test("moves the viewer and tools to an ordinary window, keeping its state", async () => {
+    fakePictureInPicture();
+    const { win, open } = fakeWindowOpen();
     renderShell(
       <Shell taskPanel={<p>No tasks.</p>} annotate={{ active: true, onChange: () => {} }} />,
     );
@@ -689,6 +716,11 @@ describe("pop-out window", () => {
     expect(pip.getByRole("toolbar", { name: "Viewer tools" })).toBeDefined();
     expect(pip.getByRole("main", { name: "Viewer" })).toBeDefined();
     expect(win.document.title).toBe("Viewer");
+    // An ordinary popup window, opened in the press, at the viewer's size at least.
+    expect(open).toHaveBeenCalledOnce();
+    const [url, target, features] = open.mock.calls[0] ?? [];
+    expect([url, target]).toEqual(["", "_blank"]);
+    expect(features).toMatch(/^popup=yes,width=480,height=404,left=-?\d+,top=-?\d+$/);
     expect(screen.queryByText(/mpr viewer of s1/)).toBeNull();
     expect(zone("workspace-task-panel")?.hidden).toBe(false);
     expect(zone("viewer-away")?.textContent).toContain("Viewer is in the pop-out window.");
@@ -721,5 +753,48 @@ describe("pop-out window", () => {
     expect(screen.getByText("mpr viewer of s1: 2 points")).toBeDefined();
     expect(win.document.body.textContent).toBe("");
     expect(zone("viewer-away")).toBeNull();
+
+    // While it is out, the page's animation frames go through the relay; closing the window (the
+    // user's close button) brings the viewer back and the page's own frames.
+    const ownFrames = window.requestAnimationFrame;
+    await userEvent.click(screen.getByRole("button", { name: "Pop out" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Pop out the viewer" }));
+    expect(within(win.document.body).getByText("mpr viewer of s1: 2 points")).toBeDefined();
+    expect(window.requestAnimationFrame).not.toBe(ownFrames);
+    act(() => win.close());
+    expect(screen.getByText("mpr viewer of s1: 2 points")).toBeDefined();
+    expect(window.requestAnimationFrame).toBe(ownFrames);
+  });
+
+  test("a window the browser blocked says so, and the viewer stays", async () => {
+    const { open } = fakeWindowOpen(true);
+    const onNotice = vi.fn();
+    const { unmount } = renderShell(<Shell onNotice={onNotice} />);
+    await userEvent.click(screen.getByRole("button", { name: "Pop out" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Pop out the viewer" }));
+    expect(open).toHaveBeenCalledOnce();
+    expect(onNotice).toHaveBeenCalledWith({
+      title: "The browser blocked the window. Allow pop-ups for this site and try again.",
+      tone: "error",
+    });
+    expect(zone("viewer-away")).toBeNull();
+    expect(screen.getByRole("main").textContent).toContain("viewer of s1");
+    unmount();
+
+    // Without the app's toasts, the shell shows it under the top bar.
+    renderShell(<Shell />);
+    await userEvent.click(screen.getByRole("button", { name: "Pop out" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Pop out the viewer" }));
+    expect(screen.getByRole("alert").textContent).toContain("The browser blocked the window.");
+  });
+
+  test("leaving the workspace closes the viewer's window", async () => {
+    const { win } = fakeWindowOpen();
+    const { unmount } = renderShell(<Shell />);
+    await userEvent.click(screen.getByRole("button", { name: "Pop out" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Pop out the viewer" }));
+    expect(win.closed).toBe(false);
+    unmount();
+    expect(win.closed).toBe(true);
   });
 });

@@ -31,6 +31,7 @@ import {
   ZoomTool,
 } from "@cornerstonejs/tools";
 import { logging } from "@cornerstonejs/utils";
+import { SizeObserver } from "@yggdrasil/viewer-shell";
 import { registerYggLoader, releaseAll } from "./loader.ts";
 import { forgetVolumeFiles } from "./volumes.ts";
 
@@ -91,7 +92,7 @@ export function renderingEngine(): RenderingEngine {
   return engine as RenderingEngine;
 }
 
-let sizes: ResizeObserver | undefined;
+let sizes: SizeObserver | undefined;
 let resizeFrame = 0;
 const followed = new Set<HTMLElement>();
 /** Frames a resize is tried again while Cornerstone keeps skipping it. */
@@ -168,7 +169,7 @@ function resizeSoon(tries: number): void {
  * longer crops it). Returns the call that stops following the element.
  */
 export function followSize(element: HTMLElement): () => void {
-  sizes ??= new ResizeObserver(() => resizeSoon(RESIZE_TRIES));
+  sizes ??= new SizeObserver(() => resizeSoon(RESIZE_TRIES));
   followed.add(element);
   sizes.observe(element);
   return () => {

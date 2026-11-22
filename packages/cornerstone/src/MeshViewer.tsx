@@ -26,8 +26,10 @@ import type { MeshAssetStructure, Selector, Target } from "@yggdrasil/specs";
 import { cn, ToggleButton } from "@yggdrasil/ui";
 import {
   LOADING_ONLY,
+  releaseFocus,
   type Shape,
   ShapeLayerContext,
+  SizeObserver,
   ToolAction,
   ToolbarGroup,
   useShapeLayer,
@@ -532,7 +534,7 @@ export default function MeshViewer({ target, assets, read }: ViewerProps) {
     }
     let closed = false;
     let current: MeshView | null = null;
-    let observer: ResizeObserver | null = null;
+    let observer: SizeObserver | null = null;
     setStatus({ kind: "loading" });
     (async () => {
       const bytes = await read(assetId);
@@ -548,7 +550,7 @@ export default function MeshViewer({ target, assets, read }: ViewerProps) {
       }
       const box = host.getBoundingClientRect();
       meshView.resize(box.width, box.height);
-      observer = new ResizeObserver(() => {
+      observer = new SizeObserver(() => {
         const next = host.getBoundingClientRect();
         meshView.resize(next.width, next.height);
       });
@@ -771,7 +773,7 @@ export default function MeshViewer({ target, assets, read }: ViewerProps) {
     };
     const down = (event: PointerEvent) => {
       if (event.defaultPrevented) return;
-      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      releaseFocus(event.target as Node);
       const at = local(event);
       pointers.set(event.pointerId, at);
       host.setPointerCapture?.(event.pointerId);

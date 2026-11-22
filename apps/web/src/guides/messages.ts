@@ -1370,7 +1370,7 @@ const generated = defineMessages({
   "guide.workspace.popOutViewer": {
     id: "guide.workspace.popOutViewer",
     defaultMessage:
-      "Pop out the viewer moves the images and the tools to a small window that stays above the others, like a video's picture-in-picture, while this page keeps the worklist and the tasks. Close that window, or press Put the viewer back, to bring them back.",
+      "Pop out the viewer moves the images and the tools to a window of their own, which you can move to another screen, enlarge or put full screen, while this page keeps the worklist and the tasks. Close that window, or press Put the viewer back, to bring them back.",
   },
   "guide.workspace.guide": {
     id: "guide.workspace.guide",
