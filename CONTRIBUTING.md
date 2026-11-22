@@ -30,7 +30,7 @@ Every commit must be signed off, certifying the [Developer Certificate of Origin
 git commit -s -m "auth: add OTP sign-in screen"
 ```
 
-This appends `Signed-off-by: Your Name <you@example.org>`. CI rejects pull requests with unsigned commits. In this project "signed" always means this DCO sign-off; GPG signatures are optional. There is no CLA: contributions are licensed under AGPL-3.0-only.
+This appends `Signed-off-by: Your Name <you@example.org>`. CI rejects pull requests with unsigned commits. Merge commits are exempt: they author no change, and the ones GitHub's merge button makes carry no sign-off. In this project "signed" always means this DCO sign-off; GPG signatures are optional. There is no CLA: contributions are licensed under AGPL-3.0-only.
 
 ## Code standards
 
