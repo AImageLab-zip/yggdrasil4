@@ -2633,6 +2633,7 @@
   "processors.register.kept": "From Settings (SHA-256 {sha256}…). Choose another file to replace.",
   "processors.register.keys": "Public keys",
   "processors.register.keysHelp": "On the processor's machine: `ygg-processor keygen`, then paste what `ygg-processor public-keys` prints, or choose a file holding it.",
+  "processors.register.loading": "Checking the processors this server runs…",
   "processors.register.needs": "Needs: {input}, {from}",
   "processors.register.noEntry": "All entries registered. Add one in Settings first.",
   "processors.register.notJson": "Not JSON text.",

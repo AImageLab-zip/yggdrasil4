@@ -387,11 +387,14 @@ test("an admin polishes the methods paragraph, then asks for help from the works
   const polish = page.locator('[data-guide="stats-polish"]');
   const result = polish.locator('[data-guide="stats-polish-result"]');
   const copy = result.getByRole("button", { name: "Copy polished paragraph" });
+  let shown: string[] = [];
   let paragraph = "";
 
   await test.step("the dialog marks the AI before anything goes out", async () => {
     await expect(methods).toContainText("2 readers took part.", { timeout: 60_000 });
-    paragraph = (await methods.textContent()) ?? "";
+    // A paragraph per topic on the page; what goes out is the copied text, a blank line apart.
+    shown = await methods.locator("p").allTextContents();
+    paragraph = shown.join("\n\n");
     await polish.getByRole("button", { name: "Polish" }).click();
     await expect(polish).toContainText("AI assistant (e2e-stub)");
     expect(chatsOf("polish")).toHaveLength(0);
@@ -411,7 +414,7 @@ test("an admin polishes the methods paragraph, then asks for help from the works
     await expect(result.getByRole("alert")).toHaveCount(0);
     await expect(copy).toBeVisible();
     // The page's own paragraph stays as generated.
-    await expect(methods).toHaveText(paragraph);
+    await expect(methods.locator("p")).toHaveText(shown);
     await expectNoViolations(page);
   });
 

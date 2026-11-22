@@ -70,6 +70,10 @@ import { waitingFor } from "./trigger.ts";
 
 const messages = defineMessages({
   title: { id: "processors.register.title", defaultMessage: "Register a processor" },
+  loading: {
+    id: "processors.register.loading",
+    defaultMessage: "Checking the processors this server runs…",
+  },
   chooseFile: {
     id: "processors.register.chooseFile",
     defaultMessage: "Choose descriptor",
@@ -427,9 +431,10 @@ export function RegisterDialog({
     setKeysText(JSON.stringify(installation.keys));
   }, [installation, ownKeys]);
   const [fingerprint, setFingerprint] = useState<string | null>(null);
-  // Pairing with a code (a processor another institution runs) unless the installation runs it.
+  // Pairing with a code (a processor another institution runs) unless the installation runs it;
+  // undecided until the catalog says, so the dialog does not switch under the admin's pointer.
   const [pairingChoice, setPairingChoice] = useState<boolean | null>(null);
-  const pairing = pairingChoice ?? installation === undefined;
+  const pairing = pairingChoice ?? (catalog.isPending ? undefined : installation === undefined);
   const [paired, setPaired] = useState<Entered | null>(null);
   const onEntered = useCallback((entered: Entered) => {
     setPaired(entered);
@@ -589,6 +594,17 @@ export function RegisterDialog({
               </Button>
             </div>
           </>
+        ) : pairing === undefined && !paired ? (
+          <div className="flex flex-col gap-4">
+            <p role="status" className="text-sm text-fg-muted" data-guide="register-loading">
+              <FormattedMessage {...messages.loading} />
+            </p>
+            <div className="flex justify-end">
+              <Button variant="ghost" onPress={onClose}>
+                <FormattedMessage {...messages.cancel} />
+              </Button>
+            </div>
+          </div>
         ) : pairing && !paired ? (
           <div className="flex flex-col gap-4">
             <PairingCode

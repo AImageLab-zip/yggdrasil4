@@ -37,6 +37,7 @@ import { API_PORT, INSTITUTION, WEB_URL } from "./env.ts";
 import { FreshProject } from "./fresh.ts";
 import {
   downloadSettings,
+  registerMode,
   showAnswers,
   signInAsSuperadmin,
   signInWithOtp,
@@ -180,8 +181,7 @@ async function registerThreshold(page: Page, project: FreshProject, publicKeys: 
   await expect(entry).toContainText("Not registered");
   await entry.locator('[data-guide="processor-entry-register"]').click();
   const dialog = page.locator('[data-guide="register-dialog"]');
-  // Run by another institution: the dialog opens on a pairing code.
-  await dialog.locator('[data-guide="pairing-mode"]').click();
+  await registerMode(dialog, "hand");
   const chooser = page.waitForEvent("filechooser");
   await dialog.locator('[data-guide="register-descriptor-file"]').click();
   await (await chooser).setFiles(DESCRIPTOR);
@@ -361,6 +361,7 @@ test("pairing: a processor run elsewhere joins with a code, nothing copied by ha
   await openProcessors(page, project);
   await page.locator('[data-guide="processor-entry-register"]').click();
   const dialog = page.locator('[data-guide="register-dialog"]');
+  await registerMode(dialog, "code");
   await dialog.locator('[data-guide="pairing-start"]').getByRole("button").click();
   const code = (await dialog.locator('[data-guide="pairing-code-value"]').innerText()).trim();
   expect(code).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
@@ -454,8 +455,7 @@ test("full-project access: every member sees the badge; removing it rotates the 
   await page.locator('[data-guide="processors-view-connections"]').click();
   await page.locator('[data-guide="processor-entry-register"]').click();
   const dialog = page.locator('[data-guide="register-dialog"]');
-  // Run by another institution: the dialog opens on a pairing code.
-  await dialog.locator('[data-guide="pairing-mode"]').click();
+  await registerMode(dialog, "hand");
   const chooser = page.waitForEvent("filechooser");
   await dialog.locator('[data-guide="register-descriptor-file"]').click();
   await (await chooser).setFiles(descriptorFile);
@@ -562,8 +562,7 @@ test("wizard: an entry and a task from the descriptor, registered without choosi
   await expect(entry).toContainText("Not registered");
   await entry.locator('[data-guide="processor-entry-register"]').click();
   const dialog = page.locator('[data-guide="register-dialog"]');
-  // Run by another institution: the dialog opens on a pairing code.
-  await dialog.locator('[data-guide="pairing-mode"]').click();
+  await registerMode(dialog, "hand");
   const bytes = readFileSync(DESCRIPTOR);
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   await expect(dialog.locator('[data-guide="register-kept"]')).toContainText(sha256.slice(0, 16));
@@ -851,8 +850,7 @@ test("catalog: a superadmin offers a processor; a project adds, registers and ru
   const entry = page.locator('[data-guide="processor-entry"]');
   await entry.locator('[data-guide="processor-entry-register"]').click();
   const dialog = page.locator('[data-guide="register-dialog"]');
-  // Run by another institution: the dialog opens on a pairing code.
-  await dialog.locator('[data-guide="pairing-mode"]').click();
+  await registerMode(dialog, "hand");
   const sha256 = createHash("sha256").update(readFileSync(descriptor)).digest("hex");
   await expect(dialog.locator('[data-guide="register-kept"]')).toContainText(sha256.slice(0, 16));
   await dialog.getByRole("textbox", { name: "Public keys" }).fill(publicKeys);
