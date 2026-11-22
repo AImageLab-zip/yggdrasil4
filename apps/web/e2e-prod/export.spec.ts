@@ -88,7 +88,8 @@ test("an admin exports through the UI; the link downloads signed out; revoking s
   await signInWithOtp(page, project.admin.email);
   await unlockWithDeviceKey(page, project.admin.device);
   await page.getByRole("link", { name: project.title }).click();
-  await page.locator('[data-guide="project-export"]').click();
+  await page.locator('[data-guide="project-releases"]').click();
+  await expect(page.locator('[data-guide="export-page"]')).toBeVisible();
 
   // Register this server's worker, after its disclosure.
   await page.locator('[data-guide="export-register-bundled-open"]').click();
@@ -105,7 +106,7 @@ test("an admin exports through the UI; the link downloads signed out; revoking s
     .getByText("SMOKE-EXP-001")
     .click();
   await expect(page.locator('[data-guide="export-disclosure-decrypts"]')).toContainText(
-    "The hosting server's export worker decrypts this export.",
+    "The server's worker decrypts it",
   );
   await page.locator('[data-guide="export-confirm"]').click();
   await expect(page.locator('[data-guide="export-started"]')).toBeVisible({ timeout: 60_000 });
@@ -157,13 +158,15 @@ test("an admin exports through the UI; the link downloads signed out; revoking s
 
   // Revoke: the link stops.
   const row = page.locator(`[data-guide="export-row"][data-export="${exportId}"]`);
-  await row.locator('[data-guide="export-revoke"]').click();
+  await row.locator('[data-guide="export-more"]').click();
+  await page.locator('[data-guide="export-revoke"]').click();
   await page.locator('[data-guide="export-revoke-confirm"]').click();
-  await expect(row).toHaveAttribute("data-status", "revoked");
+  // A revoked release leaves the list (the API keeps it).
+  await expect(row).toHaveCount(0);
   expect((await anyone.request.get(`${link}/1`, { maxRedirects: 0 })).status()).toBe(410);
   await anyone.reload();
   await expect(anyone.locator('[data-guide="download-state"]')).toHaveText(
-    "This link was revoked: the archive's files are deleted.",
+    "Link revoked; files deleted.",
   );
   expect(violations).toEqual([]);
   await context.close();
