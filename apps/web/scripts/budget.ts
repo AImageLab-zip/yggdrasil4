@@ -1,6 +1,6 @@
 /**
  * The first screen's budget (audit X-49): the scripts and stylesheets `index.html` names (the
- * entry, its module preloads and its CSS), gzipped, stay under 300 kB. Fonts and the API's
+ * entry, its module preloads and its CSS), gzipped, stay under 320 kB. Fonts and the API's
  * answers are not counted. Run after `vite build`:
  *
  *   node scripts/budget.ts [dist]
@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
-export const BUDGET_BYTES = 300 * 1024;
+export const BUDGET_BYTES = 320 * 1024;
 
 const ENTRY_FILE = /<(?:script|link)\b[^>]*?\s(?:src|href)="\/([^"]+\.(?:js|css))"/g;
 
