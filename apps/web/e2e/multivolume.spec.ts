@@ -14,6 +14,7 @@
 import { writeFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { expect, type Page, test } from "@playwright/test";
+import { readVolumeFile, voxelRange } from "../../../packages/cornerstone/src/volumeFile.ts";
 import {
   ctPosition,
   ctSeries,
@@ -151,9 +152,10 @@ test("multi-volume series: a dual-echo MR and a 4D NIfTI, one volume at a time",
     value: (x, y, slice, echo) =>
       echoValue(orientationPhantomValue(ctPosition(x, y, slice, geometry)), echo),
   }).files;
+  const nifti4d = gzipSync(orientationPhantom("sform-las", 3));
   const files: [string, Uint8Array][] = [
     ...echoes.map((bytes, i): [string, Uint8Array] => [`echo-${i}.dcm`, bytes]),
-    ["phantom-4d.nii.gz", gzipSync(orientationPhantom("sform-las", 3))],
+    ["phantom-4d.nii.gz", nifti4d],
   ];
   const paths = files.map(([name, bytes]) => {
     const path = testInfo.outputPath(name);
@@ -262,11 +264,10 @@ test("multi-volume series: a dual-echo MR and a 4D NIfTI, one volume at a time",
     // Opening another series starts on its first volume.
     await expectVolume(page, 0, "Volume 1");
     const hook = volumeHook(page, id);
-    // NIfTI starts on its value range: the superior marker, times t + 1, is its top.
+    // A NIfTI file that is not CT opens each volume on its 1st to 99th percentile (#64).
     const shows = async (t: number) => {
-      await expect
-        .poll(async () => (await hook.voi("axial")).upper)
-        .toBe(ORIENTATION_PHANTOM.superior * (t + 1));
+      const upper = await openingUpper(nifti4d, "nifti", t);
+      await expect.poll(async () => (await hook.voi("axial")).upper).toBe(upper);
       const voi = await hook.voi("coronal");
       const found = (await hook.sampleWorld("coronal", RIGHT)).rgb[0] ?? 0;
       expect(Math.abs(found - grey(ORIENTATION_PHANTOM.right * (t + 1), voi))).toBeLessThan(8);
@@ -301,6 +302,15 @@ test("multi-volume series: a dual-echo MR and a 4D NIfTI, one volume at a time",
   expect(await leaks(page)).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+/**
+ * The top of the window volume `volume` of a NIfTI or NRRD file that is not CT opens on: the 99th
+ * percentile of its values (`voxelRange`, a38923e9). Volume t's is volume 0's times t + 1.
+ */
+async function openingUpper(file: Uint8Array, format: string, volume: number): Promise<number> {
+  const { scalars } = await readVolumeFile(file, format, { volume });
+  return voxelRange(scalars).window[1];
+}
 
 /** A 4D NRRD of the orientation phantom on a 4 × 4 × 5 mm grid, volume t's values times t + 1. */
 function phantomNrrd(volumes: number): Uint8Array {
@@ -364,9 +374,10 @@ test("multi-volume series: a cine series by Trigger Time and a 4D NRRD", async (
     value: (x, y, slice, phase) =>
       echoValue(orientationPhantomValue(ctPosition(x, y, slice, geometry)), phase),
   }).files;
+  const nrrd4d = phantomNrrd(3);
   const files: [string, Uint8Array][] = [
     ...cine.map((bytes, i): [string, Uint8Array] => [`cine-${i}.dcm`, bytes]),
-    ["phantom-4d.nrrd", phantomNrrd(3)],
+    ["phantom-4d.nrrd", nrrd4d],
   ];
   const paths = files.map(([name, bytes]) => {
     const path = testInfo.outputPath(name);
@@ -438,8 +449,7 @@ test("multi-volume series: a cine series by Trigger Time and a 4D NRRD", async (
       await pickWithKeyboard(page, `Volume ${t + 1}`);
       await expectVolume(page, t, `Volume ${t + 1}`);
     }
-    await expect
-      .poll(async () => (await hook.voi("axial")).upper)
-      .toBe(ORIENTATION_PHANTOM.superior * (t + 1));
+    const upper = await openingUpper(nrrd4d, "nrrd", t);
+    await expect.poll(async () => (await hook.voi("axial")).upper).toBe(upper);
   }
 });
