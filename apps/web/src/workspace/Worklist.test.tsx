@@ -17,7 +17,8 @@ import {
   type UrlFormFilters,
 } from "./formFilters.ts";
 import { Worklist, type WorklistProps, type WorklistView } from "./Worklist.tsx";
-import { ancestorKeys, locate, worklistTree } from "./worklist.ts";
+import { matches, rowWork } from "./work.ts";
+import { ancestorKeys, firstSeriesOf, itemsInOrder, locate, worklistTree } from "./worklist.ts";
 
 const MODENA = "01928c4e-0000-7000-8000-00000000000a";
 const BOLOGNA = "01928c4e-0000-7000-8000-00000000000b";
@@ -55,7 +56,16 @@ function seedIndex(): ProjectIndex {
     "series",
     [
       { ...series, id: "se1", modality: "ct", assetCount: 12, totalBytes: 1, deidReceipt: null },
-      { ...series, id: "se2", modality: "mri", assetCount: 0, totalBytes: 0, deidReceipt: null },
+      {
+        ...series,
+        id: "se2",
+        modality: "mri",
+        assetCount: 0,
+        // An upload that stopped before its first image.
+        expectedAssets: 3,
+        totalBytes: 0,
+        deidReceipt: null,
+      },
     ] as ListedRow[],
     [
       { id: "se1", meta: { kind: "series", description: "CT chest" }, revision: 0 },
@@ -201,6 +211,47 @@ describe("worklist model", () => {
     const tree = worklistTree(index, { siteId: MODENA });
     expect(tree.map((n) => n.id)).toEqual(["p1"]);
   });
+
+  test("a patient- or study-level item opens its first series", () => {
+    const index = seedIndex();
+    expect(firstSeriesOf(index, { patientId: "p1" })).toBe("se1");
+    expect(firstSeriesOf(index, { patientId: "p1", studyId: "st1" })).toBe("se1");
+    expect(firstSeriesOf(index, { patientId: "p2" })).toBeUndefined();
+  });
+
+  test("the member's work per row: a draft wins, then open work; counts on the patient", () => {
+    const at = (seriesId: string | null, status: "todo" | "draft" | "submitted" | null) => ({
+      patientId: "p1",
+      studyId: seriesId ? "st1" : null,
+      seriesId,
+      status,
+    });
+    const work = rowWork([
+      at(null, "submitted"),
+      at("se1", "submitted"),
+      at("se1", "todo"),
+      at("se2", "draft"),
+      { ...at("se3", null), assigned: true },
+    ]);
+    expect(work.get("se1")).toMatchObject({ own: "todo", status: "todo" });
+    expect(work.get("se2")).toMatchObject({ own: "draft" });
+    expect(work.get("se3")).toMatchObject({ own: undefined, assigned: true, total: 0 });
+    expect(work.get("st1")).toMatchObject({ own: undefined, status: "draft", total: 2, done: 0 });
+    expect(work.get("p1")).toMatchObject({
+      own: "done",
+      status: "draft",
+      total: 3,
+      done: 1,
+      assigned: true,
+    });
+    // Filters match a row's own item; the tree keeps the rows above a match.
+    const keep = (id: string) => matches("todo", work.get(id), undefined);
+    expect(keep("se1") && keep("se2") && !keep("p1")).toBe(true);
+    const tree = worklistTree(seedIndex(), {}, (id) => matches("done", work.get(id), undefined));
+    expect(tree.map((node) => node.id)).toEqual(["p1"]);
+    expect(tree[0]?.kind === "patient" && tree[0].children).toEqual([]);
+    expect(itemsInOrder(seedIndex(), (id) => id === "se2" || id === "p2")).toEqual(["p2", "se2"]);
+  });
 });
 
 describe("Worklist", () => {
@@ -209,19 +260,17 @@ describe("Worklist", () => {
     const patients = within(tree).getAllByRole("row");
     expect(patients.map((r) => r.textContent)).toEqual(["BO-002Bologna", "MO-001Modena"]);
     expect(screen.getByText("2 patients")).toBeDefined();
-    expect(
-      screen.getByText("1 record could not be decrypted or verified and is not listed."),
-    ).toBeDefined();
+    expect(screen.getByText("1 record hidden (unverified).")).toBeDefined();
 
     await userEvent.click(within(patients[1] as HTMLElement).getByRole("button"));
     const study = within(tree).getByRole("row", { name: /Baseline/ });
     expect(study.textContent).toBe("Baseline2019-03-02");
     await userEvent.click(within(study).getByRole("button"));
     expect(within(tree).getByRole("row", { name: /CT chest/ }).textContent).toBe(
-      "CT chestct12 images",
+      "CT chestct · 1212 images",
     );
     const empty = within(tree).getByRole("row", { name: /MR T1/ });
-    expect(empty.textContent).toBe("MR T1mriNo images");
+    expect(empty.textContent).toBe("MR T1Incomplete: 0 of 3 images uploadedmri · 0No images");
     await userEvent.click(empty);
     expect(onSelect).toHaveBeenCalledWith("se2");
     await expectNoAxeViolations();
@@ -263,6 +312,36 @@ describe("Worklist", () => {
     expect(selected.getAttribute("aria-selected")).toBe("true");
     await userEvent.click(screen.getByRole("button", { name: "Refresh the worklist" }));
     expect(onRefresh).toHaveBeenCalledOnce();
+  });
+
+  test("marks each row's status and filters by it", async () => {
+    const work = rowWork([
+      { patientId: "p1", studyId: "st1", seriesId: "se1", status: "draft" },
+      { patientId: "p1", studyId: "st1", seriesId: "se2", status: "submitted" },
+    ]);
+    const onFilterChange = vi.fn();
+    const { tree } = renderWorklist({
+      selected: "se1",
+      status: {
+        work: (id) => work.get(id),
+        consensus: (id) => (id === "se2" ? "waiting" : undefined),
+        filter: undefined,
+        filters: ["todo", "draft", "done", "consensus"],
+        onFilterChange,
+        keep: () => true,
+      },
+    });
+    expect(within(tree).getByRole("row", { name: /MO-001/ }).textContent).toContain(
+      "1 of 2 items done",
+    );
+    expect(within(tree).getByRole("row", { name: /CT chest/ }).textContent).toContain("Draft");
+    expect(within(tree).getByRole("row", { name: /MR T1/ }).textContent).toContain(
+      "Needs consensus",
+    );
+    await userEvent.click(screen.getByRole("button", { name: /Status/ }));
+    await userEvent.click(screen.getByRole("option", { name: "Drafts" }));
+    expect(onFilterChange).toHaveBeenCalledWith("draft");
+    await expectNoAxeViolations();
   });
 
   test("draws each series' thumbnail before its name", () => {

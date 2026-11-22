@@ -3,7 +3,6 @@ title: Informativa sulla privacy
 description: Informativa sulla privacy di questo servizio Yggdrasil e di questo sito web.
 ---
 
-import { Aside } from "@astrojs/starlight/components";
 import OperatorEmail from "../../../components/OperatorEmail.astro";
 import {
   demoAccountRetentionIt as demoAccountRetention,
@@ -16,16 +15,6 @@ import {
 :::note[Traduzione]
 Questa è una traduzione. In caso di divergenza prevale la [versione inglese](/privacy/).
 :::
-
-{!privacyInForce && (
-  <Aside type="caution" title="BOZZA, in attesa di revisione">
-    <strong data-legal-draft>BOZZA, in attesa di revisione.</strong> Questa informativa non è in
-    vigore su questa installazione. Il testo tra [parentesi quadre] è un segnaposto: il gestore lo
-    imposta, a partire dalla revisione del proprio responsabile della protezione dei dati, quando
-    compila questo sito (le impostazioni `YGG_OPERATOR_*` e `YGG_PRIVACY_*`), poi
-    `YGG_PRIVACY_DATE`.
-  </Aside>
-)}
 
 Questa informativa spiega come sono trattati i dati personali dal servizio Yggdrasil a cui questo sito web rimanda ("il servizio") e da questo sito web, ai sensi del Regolamento (UE) 2016/679 (Regolamento generale sulla protezione dei dati, GDPR). Le [condizioni d'uso](/it/terms/) del servizio indicano chi è responsabile dei dati caricati.
 
@@ -71,7 +60,7 @@ Nessuna decisione che ti riguarda è presa con mezzi automatizzati. Il gestore n
 | Elementi eliminati (pazienti, studi, serie, file, annotazioni) | Le loro righe cifrate restano come marcatori per **90 giorni** dopo l'eliminazione, affinché le app dei membri ne vengano a conoscenza, e poi sono rimosse. |
 | Il tuo account | Finché sei membro di un progetto o hai un invito in sospeso, poi {privacy.accountRetention}. |
 | Un account demo (creato tramite la registrazione demo) | {demoAccountRetention} |
-| Sessioni | Una sessione termina dopo 14 giorni di inutilizzo, oppure quando esci o la revochi; le sessioni terminate sono rimosse 30 giorni dopo. |
+| Sessioni | Una sessione termina dopo 14 giorni di inutilizzo, 30 giorni dopo il suo inizio, oppure quando esci o la revochi; le sessioni terminate sono rimosse 30 giorni dopo. |
 | Ore di utilizzo | **56 giorni**, poi sono rimosse. |
 | Codici di accesso | 10 minuti, o fino al loro utilizzo. |
 | Richieste di progetto | Finché sono in sospeso; le richieste approvate e respinte sono rimosse **365 giorni** dopo la decisione. |
@@ -116,4 +105,4 @@ Il modo in cui la piattaforma stessa protegge i dati, e ciò che il suo gestore 
 
 ## Modifiche
 
-Il gestore annuncia le modifiche a questa informativa su questa pagina. {privacyInForce ? <em>Versione 1.0, in vigore dal {privacyInForce}.</em> : <em>Versione 1.0, bozza.</em>}
+Il gestore annuncia le modifiche a questa informativa su questa pagina. {privacyInForce ? <em>Versione 1.0, in vigore dal {privacyInForce}.</em> : <em>Versione 1.0.</em>}

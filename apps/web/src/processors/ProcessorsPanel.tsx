@@ -38,6 +38,7 @@ import {
   shareKey,
 } from "./api.ts";
 import { DescriptorDetails, DetailsDisclosure } from "./CatalogDetails.tsx";
+import { ContactBadge } from "./Contact.tsx";
 import { offeredProcessorsQuery } from "./catalog.ts";
 import { entryProblems, requiredInputs } from "./descriptor.ts";
 import { registeredName, useRegisteredNames, useVerifiedDescriptors } from "./names.tsx";
@@ -58,27 +59,28 @@ const messages = defineMessages({
   title: { id: "processors.panel.title", defaultMessage: "Processors" },
   intro: {
     id: "processors.panel.intro",
-    defaultMessage:
-      "Processors are programs outside the platform that read the inputs of their jobs and write proposals. Each one is enabled by an entry of the manifest and registered with its operator's keys.",
+    defaultMessage: "External programs that write proposals.",
   },
-  none: { id: "processors.panel.none", defaultMessage: "No processors are registered." },
+  none: { id: "processors.panel.none", defaultMessage: "No processors registered." },
   noneNext: {
     id: "processors.panel.noneNext",
-    defaultMessage:
-      "A processor needs an entry in the manifest (setup, Processors step), then a registration with its descriptor file and its operator's public keys.",
+    defaultMessage: "Add an entry in Settings, then register it.",
+  },
+  noneMember: {
+    id: "processors.panel.noneMember",
+    defaultMessage: "The project's admins add and register them.",
   },
   register: { id: "processors.panel.register", defaultMessage: "Register a processor" },
   registerEntry: { id: "processors.panel.registerEntry", defaultMessage: "Register" },
   awaiting: { id: "processors.panel.awaiting", defaultMessage: "Not registered" },
   active: { id: "processors.panel.active", defaultMessage: "Active" },
-  revoked: { id: "processors.panel.revoked", defaultMessage: "Revoked" },
   notInManifest: {
     id: "processors.panel.notInManifest",
     defaultMessage: "No longer in the manifest",
   },
   noKey: {
     id: "processors.panel.noKey",
-    defaultMessage: "It holds no key of the current epoch, so its jobs are refused.",
+    defaultMessage: "Lacks the current key: jobs refused.",
   },
   shareKey: { id: "processors.panel.shareKey", defaultMessage: "Share the project key" },
   newToken: { id: "processors.panel.newToken", defaultMessage: "New token" },
@@ -88,43 +90,37 @@ const messages = defineMessages({
   done: { id: "processors.panel.done", defaultMessage: "Done" },
   newTokenText: {
     id: "processors.panel.newTokenText",
-    defaultMessage: "The current token stops working at once; the processor needs the new one.",
+    defaultMessage: "The current token stops working now.",
   },
   revokeText: {
     id: "processors.panel.revokeText",
-    defaultMessage:
-      "The processor stops at once and its open jobs are cancelled. Revoking is final: register it again under a new ID to use it again.",
+    defaultMessage: "Stops now and cancels open jobs. Final.",
   },
   removeText: {
     id: "processors.panel.removeText",
-    defaultMessage:
-      "Signs its removal from the project's history, which also revokes it. Its proposals stay.",
+    defaultMessage: "Removes and revokes it. Proposals stay.",
   },
   removeFullText: {
     id: "processors.panel.removeFullText",
-    defaultMessage:
-      "Signs its removal from the project's history and rotates the project key, so it holds no current key. Its proposals stay.",
+    defaultMessage: "Removes it and rotates the project key. Proposals stay.",
   },
   loading: { id: "processors.panel.loading", defaultMessage: "Loading the processors…" },
   descriptorMismatch: {
     id: "processors.panel.descriptorMismatch",
-    defaultMessage:
-      "The descriptor the server shows is not the one an admin signed for this processor. It cannot run; tell an admin.",
+    defaultMessage: "Descriptor not the one signed. Can't run; tell an admin.",
   },
   catalogTitle: { id: "processors.catalog.title", defaultMessage: "Offered by this installation" },
   catalogText: {
     id: "processors.catalog.text",
-    defaultMessage:
-      "Processors this installation offers to its projects. Add one to the manifest in the setup wizard, then register it with its operator's public keys.",
+    defaultMessage: "Offered by this installation. Add in Settings, then register.",
   },
   catalogWizard: {
     id: "processors.catalog.wizard",
-    defaultMessage: "Add in the setup wizard",
+    defaultMessage: "Add in Settings",
   },
   descriptorUnverified: {
     id: "processors.panel.descriptorUnverified",
-    defaultMessage:
-      "Registered without the descriptor file's bytes: what is shown cannot be checked, and it cannot run. An admin can register it again.",
+    defaultMessage: "Unverifiable registration. Can't run; re-register.",
   },
 });
 
@@ -145,8 +141,7 @@ const runMessages = defineMessages({
   label: { id: "processors.runs.label", defaultMessage: "Proposals offered to readers" },
   help: {
     id: "processors.runs.help",
-    defaultMessage:
-      "Readers who annotate are offered this run's proposals only; admins, statistics and exports read every run.",
+    defaultMessage: "Readers see this run only; admins, statistics and releases see all.",
   },
   defaultParameters: {
     id: "processors.runs.defaultParameters",
@@ -166,7 +161,7 @@ const firstRunMessage = defineMessage<{ parameters: string; proposals: number }>
 type Action = { kind: "token" | "revoke" | "remove"; processor: Processor };
 
 /** The installation's catalog: what it offers, with a way to add it for admins. */
-function CatalogList({ project, canManage }: { project: Project; canManage: boolean }) {
+export function CatalogList({ project, canManage }: { project: Project; canManage: boolean }) {
   const intl = useIntl();
   const offered = useQuery(offeredProcessorsQuery);
   const entries = offered.data ?? [];
@@ -315,7 +310,7 @@ const keyOf = (run: string) => run || UNTAGGED;
  * proposals of, for admins; nothing for fewer than two runs. Each run is named by its parameters,
  * opened from its latest job, that differ from the descriptor's defaults.
  */
-function ProposalRuns({
+export function ProposalRuns({
   project,
   runs,
   schema,
@@ -393,7 +388,13 @@ function Row({ children, guide }: { children: ReactNode; guide: string }) {
 }
 
 /** The alert of a processor whose served descriptor does not check against its signed record. */
-function DescriptorCheck({ project, processor }: { project: Project; processor: Processor }) {
+export function DescriptorCheck({
+  project,
+  processor,
+}: {
+  project: Project;
+  processor: Processor;
+}) {
   const check = useQuery(descriptorCheckQuery(project.id, processor));
   const status = check.data?.status;
   if (status !== "mismatch" && status !== "unverified") return null;
@@ -411,7 +412,7 @@ function DescriptorCheck({ project, processor }: { project: Project; processor: 
   );
 }
 
-function ShareKey({ project, processor }: { project: Project; processor: Processor }) {
+export function ShareKey({ project, processor }: { project: Project; processor: Processor }) {
   const intl = useIntl();
   const queryClient = useQueryClient();
   const share = useMutation({ mutationFn: () => shareKey(queryClient, project.id, processor.id) });
@@ -437,13 +438,13 @@ function ShareKey({ project, processor }: { project: Project; processor: Process
 
 const waitsMessage = defineMessage<{ inputs: string }>({
   id: "processors.panel.waits",
-  defaultMessage: "Starts by itself on each target once it has {inputs}.",
+  defaultMessage: "Starts once a target has {inputs}.",
 });
 
 const chainPendingMessage = defineMessage<{ count: number }>({
   id: "processors.chainPending",
   defaultMessage:
-    "{count, plural, one {# derived series waits} other {# derived series wait}} for the processors that run on upload. They start when a member allowed to run processors opens the workspace.",
+    "{count, plural, one {# derived series waits} other {# derived series wait}} for someone authorized to open the workspace.",
 });
 
 export function ProcessorsPanel({
@@ -471,13 +472,12 @@ export function ProcessorsPanel({
     project.status === "active" && !!project.membership?.permissions.includes("jobs.run");
   const entries = manifest?.processors ?? [];
   const list = processors.data ?? [];
-  const active = new Set(list.filter((p) => p.status === "active").map((p) => p.processor));
+  // Revoked registrations stay in the API for the record; the page lists only the live ones.
+  const shown = list.filter((p) => p.status === "active");
+  const active = new Set(shown.map((p) => p.processor));
   const awaiting = entries.filter((entry) => !active.has(entry.id));
-  // Each entry's runs show on one registration: the active one, else the latest.
-  const runsShownOn = new Map<string, string>();
-  for (const p of list) {
-    if (p.status === "active" || !active.has(p.processor)) runsShownOn.set(p.processor, p.id);
-  }
+  const runsOf = (entry: string) =>
+    proposalRuns.data?.filter((runs) => runs.entry === entry && runs.runs.length >= 2) ?? [];
 
   return (
     <section className="flex flex-col gap-3" data-guide="processors-panel">
@@ -514,23 +514,26 @@ export function ProcessorsPanel({
         </p>
       ) : (
         <ul className="flex flex-col gap-2">
-          {list.length === 0 && awaiting.length === 0 && (
+          {shown.length === 0 && awaiting.length === 0 && (
             <li>
               <EmptyState
                 size="compact"
                 title={<FormattedMessage {...messages.none} />}
-                description={<FormattedMessage {...messages.noneNext} />}
+                description={
+                  <FormattedMessage {...(canManage ? messages.noneNext : messages.noneMember)} />
+                }
                 data-guide="processors-empty"
               />
             </li>
           )}
-          {list.map((processor) => {
+          {shown.map((processor) => {
             const descriptor = verifiedDescriptors.get(processor.id);
             const entry = entries.find((e) => e.id === processor.processor);
-            const isActive = processor.status === "active";
             return (
               <Row key={processor.id} guide="processor-row">
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                {/* The name keeps room of its own: badges and buttons wrap under it instead of
+                    squeezing it to one word a line (longer Italian labels). */}
+                <div className="flex min-w-48 flex-1 basis-64 flex-col gap-0.5">
                   <span className="font-medium" data-guide="processor-name">
                     {descriptor
                       ? intl.formatMessage(describedMessage, {
@@ -539,23 +542,24 @@ export function ProcessorsPanel({
                         })
                       : registeredName(intl, verifiedDescriptors, processor)}
                   </span>
-                  <span className="font-mono text-xs text-fg-muted">
-                    {intl.formatMessage(entryMessage, { id: processor.processor })} · {processor.id}
+                  <span
+                    className="text-xs text-fg-muted"
+                    title={canManage ? processor.id : undefined}
+                  >
+                    {intl.formatMessage(entryMessage, { id: processor.processor })}
                   </span>
                 </div>
                 <AccessBadge access={processor.access} />
                 {entry ? (
                   <TriggerBadge trigger={entry.trigger} />
                 ) : (
-                  isActive && (
-                    <Badge tone="warn">{intl.formatMessage(messages.notInManifest)}</Badge>
-                  )
+                  <Badge tone="warn">{intl.formatMessage(messages.notInManifest)}</Badge>
                 )}
-                <Badge tone={isActive ? "ok" : "neutral"} data-guide="processor-status">
-                  {intl.formatMessage(isActive ? messages.active : messages.revoked)}
+                <Badge tone="ok" data-guide="processor-status">
+                  {intl.formatMessage(messages.active)}
                 </Badge>
+                <ContactBadge processor={processor} />
                 {canRun &&
-                  isActive &&
                   entry &&
                   descriptor?.triggers.includes("manual") &&
                   (processor.access === "per-job" || processor.holdsKey) && (
@@ -566,7 +570,7 @@ export function ProcessorsPanel({
                       {runAllLabel(intl, descriptor)}
                     </Button>
                   )}
-                {canManage && isActive && (
+                {canManage && (
                   <div className="flex flex-wrap gap-2">
                     <Button
                       onPress={() => setAction({ kind: "token", processor })}
@@ -581,7 +585,6 @@ export function ProcessorsPanel({
                       <FormattedMessage {...messages.revoke} />
                     </Button>
                     <Button
-                      variant="danger"
                       onPress={() => setAction({ kind: "remove", processor })}
                       data-guide="processor-remove"
                     >
@@ -598,8 +601,7 @@ export function ProcessorsPanel({
                     verified={verifiedDescriptors}
                   />
                 )}
-                {isActive &&
-                  descriptor &&
+                {descriptor &&
                   entry?.trigger === "on-upload" &&
                   requiredInputs(descriptor).length > 0 && (
                     <p className="basis-full text-sm text-fg-muted" data-guide="processor-waits">
@@ -608,8 +610,7 @@ export function ProcessorsPanel({
                       })}
                     </p>
                   )}
-                {isActive &&
-                  descriptor &&
+                {descriptor &&
                   manifest &&
                   // A manifest published since the registration can drop labels it writes.
                   entryProblems(descriptor, entry, manifest.tasks)
@@ -623,22 +624,18 @@ export function ProcessorsPanel({
                         {entryProblemText(intl, problem)}
                       </p>
                     ))}
-                {isActive && <DescriptorCheck project={project} processor={processor} />}
-                {runsShownOn.get(processor.processor) === processor.id &&
-                  proposalRuns.data
-                    ?.filter((runs) => runs.entry === processor.processor && runs.runs.length >= 2)
-                    .map((runs) => (
-                      <ProposalRuns
-                        key={runs.entry}
-                        project={project}
-                        runs={runs}
-                        schema={descriptor?.parameters}
-                      />
-                    ))}
-                {canManage &&
-                  isActive &&
-                  processor.access === "full-project" &&
-                  !processor.holdsKey && <ShareKey project={project} processor={processor} />}
+                <DescriptorCheck project={project} processor={processor} />
+                {runsOf(processor.processor).map((runs) => (
+                  <ProposalRuns
+                    key={runs.entry}
+                    project={project}
+                    runs={runs}
+                    schema={descriptor?.parameters}
+                  />
+                ))}
+                {canManage && processor.access === "full-project" && !processor.holdsKey && (
+                  <ShareKey project={project} processor={processor} />
+                )}
               </Row>
             );
           })}
@@ -658,6 +655,10 @@ export function ProcessorsPanel({
                   <FormattedMessage {...messages.registerEntry} />
                 </Button>
               )}
+              {/* The runs of a revoked registration stay choosable until a new one registers. */}
+              {runsOf(entry.id).map((runs) => (
+                <ProposalRuns key={runs.entry} project={project} runs={runs} schema={undefined} />
+              ))}
             </Row>
           ))}
         </ul>

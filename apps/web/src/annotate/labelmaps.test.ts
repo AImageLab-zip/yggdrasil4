@@ -12,6 +12,7 @@ vi.mock("@yggdrasil/cornerstone/labelmap", async (importOriginal) => {
 });
 
 import {
+  configuredPaintOver,
   type LabelmapIo,
   LabelmapStore,
   labelmapSelector,
@@ -377,7 +378,7 @@ describe("LabelmapStore", () => {
     await vi.waitFor(() => expect(session.get(key)?.conflict?.reason).toBe("changed"));
     expect(store.labelmap(key)?.voxels[6]).toBe(1);
     expect(io.write).not.toHaveBeenCalled();
-    // "Use the saved one": the strokes and their draft go.
+    // "Use server version": the strokes and their draft go.
     store.discard(key);
     session.resolve(key, "theirs");
     await vi.waitFor(() => expect(drafts.size).toBe(0));
@@ -640,6 +641,7 @@ describe("the brush kept on this device", () => {
       ranged: true,
       range: { lower: 300 },
       tolerance: 100,
+      toleranceShare: 0.08,
       reach: 30,
     });
     // Earlier region growing kept its range but had no switch: off, it grows by the tolerance.
@@ -647,6 +649,28 @@ describe("the brush kept on this device", () => {
     expect(storedBrush()).toMatchObject({ mode: "grow", ranged: false, range: { lower: 1 } });
     localStorage.setItem("ygg-brush", JSON.stringify({ tolerance: 5000, reach: 1 }));
     expect(storedBrush()).toMatchObject({ tolerance: 100, reach: 30 });
+    localStorage.setItem("ygg-brush", JSON.stringify({ toleranceShare: 0.2 }));
+    expect(storedBrush()).toMatchObject({ toleranceShare: 0.2 });
+    localStorage.setItem("ygg-brush", JSON.stringify({ toleranceShare: 3 }));
+    expect(storedBrush()).toMatchObject({ toleranceShare: 0.08 });
     localStorage.removeItem("ygg-brush");
+  });
+});
+
+describe("paint over other classes", () => {
+  const task = (config: Record<string, unknown>) =>
+    ({ id: "seg", type: "ygg.segmentation.labelmap@1", config }) as unknown as Task;
+
+  it("keeps other classes unless the task's config says otherwise", () => {
+    expect(configuredPaintOver(undefined)).toEqual({ on: false, locked: false });
+    expect(configuredPaintOver(task({ labels: [] }))).toEqual({ on: false, locked: false });
+    expect(configuredPaintOver(task({ labels: [], paintOver: true }))).toEqual({
+      on: true,
+      locked: false,
+    });
+    expect(configuredPaintOver(task({ labels: [], paintOverLocked: true }))).toEqual({
+      on: false,
+      locked: true,
+    });
   });
 });

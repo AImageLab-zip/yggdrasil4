@@ -1,5 +1,5 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { getRouteApi, Link, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   Badge,
   Button,
@@ -19,12 +19,16 @@ import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
+import { ConsolePage, Panel, STICKY_HEADER, Toolbar } from "./ConsolePage.tsx";
 import { type AdminUser, adminUsersQuery, type UserStatus } from "./data.ts";
 import { formatWhen } from "./format.ts";
+import { TermsNotice } from "./TermsNotice.tsx";
+
+const route = getRouteApi("/app/admin/users");
 
 const messages = defineMessages({
   heading: { id: "admin.users.heading", defaultMessage: "Users" },
-  search: { id: "admin.users.search", defaultMessage: "Search by email" },
+  search: { id: "admin.users.search", defaultMessage: "Search by name or email" },
   status: { id: "admin.users.status", defaultMessage: "Status" },
   allStatuses: { id: "admin.users.allStatuses", defaultMessage: "All statuses" },
   loading: { id: "admin.users.loading", defaultMessage: "Loading accounts…" },
@@ -35,7 +39,12 @@ const messages = defineMessages({
   passkeys: { id: "admin.users.passkeys", defaultMessage: "Passkeys" },
   projects: { id: "admin.users.projects", defaultMessage: "Projects" },
   never: { id: "admin.users.never", defaultMessage: "Never" },
-  noKeys: { id: "admin.users.noKeys", defaultMessage: "Not set" },
+  noKeys: { id: "admin.users.noKeys", defaultMessage: "Not set up" },
+  keysSet: { id: "admin.users.keysSet", defaultMessage: "Set up" },
+  help: {
+    id: "admin.users.help",
+    defaultMessage: "All accounts.",
+  },
   superadmin: { id: "admin.users.superadmin", defaultMessage: "Superadmin" },
   demo: { id: "admin.users.demo", defaultMessage: "Demo" },
   none: { id: "admin.users.none", defaultMessage: "No accounts match." },
@@ -47,9 +56,10 @@ export const userStatusMessages = defineMessages({
   suspended: { id: "admin.users.status.suspended", defaultMessage: "Suspended" },
 });
 
-const keysSet = defineMessage<{ generation: number }>({
-  id: "admin.users.keysSet",
-  defaultMessage: "Set (identity {generation, number})",
+/** Which identity an account is on: a new one follows each reset (for the user's Details). */
+export const identityMessage = defineMessage<{ generation: number }>({
+  id: "admin.users.identity",
+  defaultMessage: "Identity {generation, number}",
 });
 
 const STATUSES: readonly UserStatus[] = ["active", "suspended"];
@@ -81,12 +91,10 @@ export function DemoBadge() {
   );
 }
 
-/** "Set (identity 2)" or "Not set": a new identity follows each reset. */
-export function KeysText({ user }: { user: Pick<AdminUser, "hasKeys" | "keyGeneration"> }) {
+/** "Set up" or "Not set up": whether the account has keys. */
+export function KeysText({ user }: { user: Pick<AdminUser, "hasKeys"> }) {
   const intl = useIntl();
-  return user.hasKeys
-    ? intl.formatMessage(keysSet, { generation: user.keyGeneration })
-    : intl.formatMessage(messages.noKeys);
+  return intl.formatMessage(user.hasKeys ? messages.keysSet : messages.noKeys);
 }
 
 /** `value` once it has stopped changing for `delay` ms. */
@@ -103,20 +111,39 @@ export function useSettled<T>(value: T, delay: number): T {
 export function AdminUsersPage() {
   usePageGuide(TOURS["console.users"]);
   const intl = useIntl();
-  const [text, setText] = useState("");
-  const [status, setStatus] = useState<UserStatus | "all">("all");
+  // Search and filter live in the address, so Back from an account keeps them.
+  const search = route.useSearch();
+  const navigate = useNavigate({ from: "/admin/users" });
+  const [text, setText] = useState(search.q ?? "");
+  const status = (search.status ?? "all") as UserStatus | "all";
+  const setStatus = (value: UserStatus | "all") =>
+    void navigate({
+      search: (prev) => ({ ...prev, status: value === "all" ? undefined : value }),
+      replace: true,
+    });
   const email = useSettled(text, SEARCH_DELAY_MS);
+  const shownQuery = search.q ?? "";
+  const router = useRouter();
+  // The settled text goes into the address once it changes, and only while this page is still
+  // the one shown: an account opened before the text settled must not be navigated back here.
+  useEffect(() => {
+    if (router.latestLocation.pathname !== "/admin/users") return;
+    if (email !== shownQuery) {
+      void navigate({ search: (prev) => ({ ...prev, q: email || undefined }), replace: true });
+    }
+  }, [email]);
   const users = useInfiniteQuery(adminUsersQuery({ email, status }));
   const rows = users.data?.pages.flat() ?? [];
   const never = intl.formatMessage(messages.never);
   const number = (value: number) => intl.formatNumber(value);
 
   return (
-    <section className="flex flex-col gap-3" aria-labelledby="admin-users">
-      <h2 id="admin-users" className="text-lg font-semibold">
-        <FormattedMessage {...messages.heading} />
-      </h2>
-      <div className="flex flex-wrap items-end gap-3">
+    <ConsolePage
+      title={<FormattedMessage {...messages.heading} />}
+      help={<FormattedMessage {...messages.help} />}
+      actions={<TermsNotice />}
+    >
+      <Toolbar>
         <TextField
           label={intl.formatMessage(messages.search)}
           value={text}
@@ -139,7 +166,7 @@ export function AdminUsersPage() {
             </SelectItem>
           ))}
         </Select>
-      </div>
+      </Toolbar>
       {users.isPending && (
         <p role="status" className="text-sm text-fg-muted">
           <FormattedMessage {...messages.loading} />
@@ -151,11 +178,12 @@ export function AdminUsersPage() {
         </p>
       )}
       {users.data && (
-        <div
-          className={`overflow-x-auto ${users.isFetching && !users.isFetchingNextPage ? "opacity-60" : ""}`}
+        <Panel
+          className={`flex-1 ${users.isFetching && !users.isFetchingNextPage ? "opacity-60" : ""}`}
+          bodyClassName="px-3 pb-2"
         >
           <Table aria-label={intl.formatMessage(messages.tableLabel)} data-guide="console-users">
-            <TableHeader>
+            <TableHeader className={STICKY_HEADER}>
               <Column isRowHeader>{intl.formatMessage(messages.email)}</Column>
               <Column>{intl.formatMessage(messages.status)}</Column>
               <Column>{intl.formatMessage(messages.lastSignIn)}</Column>
@@ -168,12 +196,24 @@ export function AdminUsersPage() {
                 <Row id={user.id} data-guide="console-user-row">
                   <Cell>
                     <div className="flex min-w-56 flex-wrap items-center gap-2">
+                      {/* The name over the email, one link: either finds the account. */}
                       <Link
                         to="/admin/users/$userId"
                         params={{ userId: user.id }}
-                        className="rounded-control font-medium underline-offset-2 outline-none hover:underline focus-visible:focus-ring"
+                        className="flex flex-col rounded-control underline-offset-2 outline-none hover:underline focus-visible:focus-ring"
                       >
-                        {user.email}
+                        {user.profile && (
+                          <span className="font-medium">
+                            {`${user.profile.givenName} ${user.profile.familyName}`}
+                          </span>
+                        )}
+                        <span
+                          className={
+                            user.profile ? "text-xs break-all text-fg-muted" : "font-medium"
+                          }
+                        >
+                          {user.email}
+                        </span>
                       </Link>
                       {user.isSuperadmin && <SuperadminBadge />}
                       {user.tier === "demo" && <DemoBadge />}
@@ -188,27 +228,23 @@ export function AdminUsersPage() {
                   <Cell className="whitespace-nowrap">
                     <KeysText user={user} />
                   </Cell>
-                  <Cell className="text-end font-mono tabular-nums">
-                    {number(user.passkeyCount)}
-                  </Cell>
-                  <Cell className="text-end font-mono tabular-nums">
-                    {number(user.projectCount)}
-                  </Cell>
+                  <Cell className="text-end tabular-nums">{number(user.passkeyCount)}</Cell>
+                  <Cell className="text-end tabular-nums">{number(user.projectCount)}</Cell>
                 </Row>
               )}
             </TableBody>
           </Table>
-        </div>
+          {users.hasNextPage && (
+            <Button
+              className="mt-2"
+              onPress={() => void users.fetchNextPage()}
+              isPending={users.isFetchingNextPage}
+            >
+              <FormattedMessage {...messages.more} />
+            </Button>
+          )}
+        </Panel>
       )}
-      {users.hasNextPage && (
-        <Button
-          className="self-start"
-          onPress={() => void users.fetchNextPage()}
-          isPending={users.isFetchingNextPage}
-        >
-          <FormattedMessage {...messages.more} />
-        </Button>
-      )}
-    </section>
+    </ConsolePage>
   );
 }

@@ -16,7 +16,13 @@ import { ok } from "../../../scripts/seed/client.ts";
 import { expectNoViolations } from "./axe.ts";
 import { API_PORT, apiEnv, WEB_URL } from "./env.ts";
 import { type E2eDescriptor, FreshProject } from "./fresh.ts";
-import { expectSynced, signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
+import {
+  chooseExportSelection,
+  expectSynced,
+  signInWithOtp,
+  unlockHere,
+  unlockWithDeviceKey,
+} from "./helpers.ts";
 import { openSeries, uploadPhantom } from "./phantom.ts";
 import { enableViewerHooks, LOCAL_SERVICES_ARGS } from "./viewer.ts";
 
@@ -195,10 +201,10 @@ test("dictation: live text, kept text autosaved, voices kept only where the task
 
     await test.step("transcript only: the panel says the voice is not kept", async () => {
       await expect(finding.locator('[data-guide="dictation-voice"]')).toHaveText(
-        "Your voice is sent to the processor, which receives no images and declares it keeps no audio. Only the text is kept.",
+        "Voice goes to the processor (no images). Only text is kept.",
       );
       await expect(report.locator('[data-guide="dictation-voice"]')).toContainText(
-        "keeps each dictation you keep as an encrypted recording",
+        "Recordings are kept encrypted",
       );
       await expectNoViolations(page);
     });
@@ -291,17 +297,18 @@ test("dictation: live text, kept text autosaved, voices kept only where the task
 
     await test.step("the export holds both transcripts and the recording", async () => {
       await page.getByRole("link", { name: project.title }).first().click();
-      await page.locator('[data-guide="project-export"]').click();
+      await page.locator('[data-guide="project-releases"]').click();
       await expect(page.locator('[data-guide="export-page"]')).toBeVisible();
       await page.locator('[data-guide="export-register-bundled-open"]').click();
       const dialog = page.locator('[data-guide="export-register-bundled"]');
       await dialog.locator('[data-guide="export-register-submit"]').click();
       await expect(dialog.getByRole("status")).toContainText("Registered.");
       await dialog.locator('[data-guide="export-register-done"]').click();
+      await chooseExportSelection(page);
       await expect(page.locator('[data-guide="export-tree-patient"]')).toHaveCount(1, {
         timeout: 30_000,
       });
-      await page.getByRole("button", { name: "Choose every patient shown" }).click();
+      await page.getByRole("button", { name: "Select all shown" }).click();
       const tasks = page.locator('[data-guide="export-task"]');
       for (const name of ["Finding", "Report"]) {
         await tasks.getByText(name, { exact: true }).click();

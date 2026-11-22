@@ -20,7 +20,7 @@ async function openWizard(browser: Browser, label: string): Promise<[Page, Fresh
   const page = await (await browser.newContext()).newPage();
   await signInWithOtp(page, project.admin.email);
   await unlockWithDeviceKey(page, project.admin.device);
-  const card = page.locator("li").filter({ hasText: project.title });
+  const card = page.locator('[data-guide="project-card"]').filter({ hasText: project.title });
   await card.locator('[data-guide="project-setup"]').click();
   await expect(page.getByRole("heading", { name: `Set up ${project.title}` })).toBeVisible();
   return [page, project];
@@ -70,15 +70,21 @@ async function fillRows(
   }
 }
 
+/**
+ * Adds a modality from the catalog: shown on the step while the project has none, then behind
+ * "Add modality". The new entry is selected; returns its editor.
+ */
 async function addModality(page: Page, plugin: string): Promise<Locator> {
-  const count = await page.locator('[data-guide^="modality-entry-"]').count();
+  const count = await page.locator('[data-guide^="modality-row-"]').count();
+  if (count > 0) await page.getByRole("button", { name: "Add modality" }).click();
   await page.getByRole("button", { name: `Add ${plugin}` }).click();
+  await expect(page.locator('[data-guide^="modality-row-"]')).toHaveCount(count + 1);
   return page.locator(`[data-guide="modality-entry-${count}"]`);
 }
 
 /** Adds a task of `type`, then gives it its name and ID. */
 async function addTask(page: Page, type: string, name: string, id: string): Promise<Locator> {
-  const count = await page.locator('[data-guide^="task-"][aria-label]').count();
+  const count = await page.locator('[data-guide^="task-row-"]').count();
   const adder = page.locator('[data-guide="add-task"]');
   await pick(adder, "Task type", type);
   await adder.getByRole("button", { name: "Add task" }).click();
@@ -90,7 +96,7 @@ async function addTask(page: Page, type: string, name: string, id: string): Prom
 
 /** Adds a clinical form field of `type`, then gives it its name and ID. */
 async function addField(page: Page, type: string, name: string, id: string): Promise<Locator> {
-  const count = await page.locator('[data-guide^="form-field-"]').count();
+  const count = await page.locator('[data-guide^="form-field-row-"]').count();
   const adder = page.locator('[data-guide="add-field"]');
   await pick(adder, "Field type", type);
   await adder.getByRole("button", { name: "Add field" }).click();
@@ -104,16 +110,26 @@ const group = (scope: Locator, name: string) => scope.getByRole("group", { name,
 
 async function exported(page: Page): Promise<unknown> {
   const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Export template" }).click();
+  await page.getByRole("button", { name: "Download settings file" }).click();
+  await page.getByRole("menuitem", { name: "JSON (exact)" }).click();
   return JSON.parse(readFileSync(await (await download).path(), "utf8"));
 }
 
-/** The draft has no problems left, and exports as `expected`. */
+/**
+ * The structure, modalities and tasks steps leave no problems, and the draft exports as
+ * `expected`. A fresh shell still lacks what Basics adds: a site (blocking) and an ethics
+ * reference (a warning).
+ */
 async function expectDraft(page: Page, expected: unknown): Promise<void> {
   await goToStep(page, "review", "Review and publish");
-  await expect(page.locator('[data-guide="wizard-problems"]')).toContainText(
-    "The draft passes the checks",
+  const problems = page.locator('[data-guide="wizard-problems"]');
+  await expect(problems.locator('[data-guide="wizard-site-needed"]')).toContainText(
+    "Add at least one site.",
   );
+  await expect(problems.locator('[data-guide="wizard-warnings"] > li')).toHaveText([
+    /^No ethics approval reference\./,
+  ]);
+  await expect(problems.locator('[data-guide="manifest-problems"]')).toHaveCount(0);
   expect(await exported(page)).toEqual(expected);
 }
 
@@ -136,7 +152,7 @@ test("the brain tumour MRI template, built in the wizard", async ({ browser }) =
   await toggle(mri, "NRRD", false);
   await toggle(mri, "Keep shifted dates", true);
   await toggle(mri, "Keep age and sex", true);
-  await pick(mri, "Default layout", "mpr");
+  await pick(mri, "Default layout", "Three planes");
   await expectNoViolations(page);
 
   await goToStep(page, "structure", "Data structure");
@@ -175,11 +191,7 @@ test("the brain tumour MRI template, built in the wizard", async ({ browser }) =
   ]);
   await toggle(seg, "Required", true);
   await fillNumber(seg, "Readers per item", "2");
-  await toggle(
-    seg,
-    "Correction stage: once an item's readers submit, another annotator corrects their annotations",
-    true,
-  );
+  await toggle(seg, "Correction stage (another annotator corrects submitted items)", true);
   await seg
     .getByRole("textbox", { name: "Annotation guideline" })
     .fill("Segment on T1c and FLAIR. Edema is the FLAIR hyperintensity outside the enhancing rim.");
@@ -197,6 +209,9 @@ test("the brain tumour MRI template, built in the wizard", async ({ browser }) =
 
 test("the workspace preview follows the draft, on sample images only", async ({ browser }) => {
   const [page] = await openWizard(browser, "preview");
+  // The preview's four-cell protocol needs a laptop's width beside the navigation rail: at 1280px
+  // its cell labels crowd each other (axe's target-size).
+  await page.setViewportSize({ width: 1440, height: 900 });
   // What the page fetches from here on: no project data, no storage.
   const fetched: string[] = [];
   page.on("request", (request) => fetched.push(request.url()));
@@ -211,7 +226,7 @@ test("the workspace preview follows the draft, on sample images only", async ({ 
     ["T2", "t2"],
     ["FLAIR", "flair"],
   ]);
-  await pick(mri, "Default hanging protocol", "t1-t1c-t2-flair");
+  await pick(mri, "Default hanging protocol", "T1, T1c, T2 and FLAIR side by side");
 
   await goToStep(page, "tasks", "Annotation tasks");
   const grade = await addTask(page, "Single choice", "Grade", "grade");
@@ -247,8 +262,11 @@ test("the workspace preview follows the draft, on sample images only", async ({ 
   }
 
   // Editing the task updates the panel at once.
+  // The ID typed was the one the name makes, so it follows the new name (unpublished task).
   await grade.getByRole("textbox", { name: "Name", exact: true }).first().fill("Tumour grade");
-  await expect(panel.locator('[data-guide="preview-task-grade"]')).toContainText("Tumour grade");
+  await expect(panel.locator('[data-guide="preview-task-tumour-grade"]')).toContainText(
+    "Tumour grade",
+  );
   await fillRows(group(grade, "Options"), "Add", [
     ["Low grade", "low"],
     ["High grade", "high"],
@@ -304,7 +322,7 @@ test("the dental CBCT template, built in the wizard", async ({ browser }) => {
   await toggle(cbct, "NIfTI", false);
   await toggle(cbct, "NRRD", false);
   await toggle(cbct, "Keep age and sex", true);
-  await pick(cbct, "Default layout", "mpr");
+  await pick(cbct, "Default layout", "Three planes");
 
   await goToStep(page, "structure", "Data structure");
   await fillRows(group(page.locator("main"), "Timepoints"), "Add timepoint", [
@@ -348,10 +366,22 @@ test("the dental CBCT template, built in the wizard", async ({ browser }) => {
 
   // The guides step shows the walkthroughs generated from the draft and previews the task panel;
   // a label guideline goes into the label's config and shows as a card in the preview.
-  const walkthroughs = page.locator('[data-guide="guides-tour-workspace"]');
+  // Each walkthrough is a row; Preview lists its steps.
+  const steps = async (tour: string) => {
+    await page.locator(`[data-guide="guides-tour-preview-${tour}"]`).click();
+    return page.getByRole("dialog").locator('[data-guide="guides-tour-steps"]');
+  };
+  const close = async () => {
+    await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  };
+  let walkthroughs = await steps("workspace");
   await expect(walkthroughs).toContainText("Segment Left canal with the brush (B).");
   await expect(walkthroughs).toContainText("Pick Left mental foramen, then click the image (P).");
-  await expect(page.locator('[data-guide="guides-tour-upload"]')).toContainText("CBCT: DICOM.");
+  await expectNoViolations(page);
+  await close();
+  await expect(await steps("upload")).toContainText("CBCT: DICOM.");
+  await close();
   await page
     .getByRole("textbox", { name: "Guideline for Left canal" })
     .fill("Follow the canal from the mandibular to the mental foramen.");
@@ -359,9 +389,11 @@ test("the dental CBCT template, built in the wizard", async ({ browser }) => {
   await expect(
     page.locator('[data-guide="preview-task-canal-seg"] [data-guide="guideline-canal-left"]'),
   ).toContainText("Follow the canal from the mandibular to the mental foramen.");
+  walkthroughs = await steps("workspace");
   await expect(walkthroughs).toContainText(
     "Follow the canal from the mandibular to the mental foramen.",
   );
+  await close();
   await expectNoViolations(page);
   const draft = (await exported(page)) as {
     tasks: { id: string; config: { labels: { id: string; guideline?: string }[] } }[];
@@ -381,7 +413,7 @@ test("the dermatology photo template, built in the wizard", async ({ browser }) 
   await photo.getByRole("textbox", { name: "ID", exact: true }).first().fill("photo");
   await toggle(photo, "DICOM", false);
   await pick(photo, "De-identification profile", "Strip metadata");
-  await pick(photo, "Default layout", "single");
+  await pick(photo, "Default layout", "One image");
 
   await goToStep(page, "tasks", "Annotation tasks");
   const diagnosis = await addTask(page, "Single choice", "Diagnosis", "diagnosis");
@@ -486,18 +518,18 @@ test("with the switch on, names are published encrypted and members read them", 
   const [page, project] = await openWizard(browser, "encrypted");
   await page.getByRole("button", { name: "Start from a template" }).click();
   await page.getByRole("menuitem", { name: "Dermatology photo classification" }).click();
-  await toggle(page.locator("main"), "Encrypt names and guidelines with the project key", true);
+  await toggle(page.locator("main"), "Encrypt names and guidelines", true);
   // The first version needs a site.
   await page.getByRole("textbox", { name: "New site" }).fill("Modena");
   await page.getByRole("button", { name: "Add site" }).click();
   await expect(page.locator('[data-guide="wizard-site"]')).toHaveText("Modena");
 
-  await goToStep(page, "keys", "Declarations and keys");
+  await goToStep(page, "keys", "Declarations and encryption");
   for (const name of [/only properly anonymized data/, /nobody can recover the data/]) {
     await page.getByText(name).click();
   }
   await page.getByRole("button", { name: "Record declarations" }).click();
-  await page.getByRole("button", { name: "Create the project key" }).click();
+  await page.locator('[data-guide="project-key-create"]').click();
   await expect(page.locator('[data-guide="project-keyed"]')).toBeVisible();
 
   await goToStep(page, "review", "Review and publish");

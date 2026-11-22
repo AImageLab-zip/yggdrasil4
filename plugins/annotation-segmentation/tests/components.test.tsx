@@ -54,4 +54,18 @@ describe("labelmap config editor", () => {
     await user.click(screen.getByRole("button", { name: "Remove Edema" }));
     expect(onChange).toHaveBeenLastCalledWith({ labels: [labels[0]], requiredLabels: [] });
   });
+
+  test("writes paintOver and paintOverLocked only when on", async () => {
+    const user = userEvent.setup();
+    const onChange = renderEditor(labelmap, config());
+    expect(screen.getByText(/put classes that overlap in separate tasks/)).toBeTruthy();
+    const paintOver = screen.getByRole("checkbox", { name: "Paint over other classes by default" });
+    expect((paintOver as HTMLInputElement).checked).toBe(false);
+    await user.click(paintOver);
+    expect(onChange).toHaveBeenLastCalledWith({ labels, paintOver: true });
+    await user.click(screen.getByRole("checkbox", { name: "Readers cannot change it" }));
+    expect(onChange).toHaveBeenLastCalledWith({ labels, paintOver: true, paintOverLocked: true });
+    await user.click(paintOver);
+    expect(onChange).toHaveBeenLastCalledWith({ labels, paintOverLocked: true });
+  });
 });

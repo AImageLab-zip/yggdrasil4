@@ -12,6 +12,7 @@ import {
   INTERPOLATE_KEY,
   MODE_KEYS,
   NEXT_KEY,
+  PAINT_OVER_KEY,
   SMART_SEGMENT_KEY,
   TOOL_KEYS,
 } from "../annotate/keys.ts";
@@ -207,6 +208,12 @@ export function taskSteps(
       ...(image ? [] : step("labelmap-range", [message("task.brushOptions")], { within })),
       // On a volume the labels painted follow the slice shown.
       ...(image ? [] : step("slice-scope", [message("task.sliceScope")], { within })),
+      // Whether a stroke replaces other classes: the reader's toggle, or the task's setting.
+      ...step("palette-paint-over", [
+        (task.config as { paintOverLocked?: unknown } | undefined)?.paintOverLocked === true
+          ? message("task.paintOverLocked")
+          : message("task.paintOver", { key: keyText(PAINT_OVER_KEY) }),
+      ]),
       ...(image
         ? []
         : step("palette-interpolate", [
@@ -372,9 +379,12 @@ export function workspaceTour(options: WorkspaceTourOptions): Tour {
     ...step("rail-guidelines", [message("workspace.guidelines")]),
     // An item's annotation sessions, in view mode.
     ...(annotating ? [] : step("rail-history", [message("workspace.history")])),
-    // Shown only where the browser has Document Picture-in-Picture.
-    ...step("pop-out", [message("workspace.popOut")]),
-    ...step("pop-out-viewer", [message("workspace.popOutViewer")]),
+    // The top bar's Pop out menu, shown only where the browser has Document Picture-in-Picture:
+    // the task panel (annotation mode) and the viewer.
+    ...step("pop-out-menu", [
+      ...(annotating ? [message("workspace.popOut")] : []),
+      message("workspace.popOutViewer"),
+    ]),
     ...step("focus-mode", [message("workspace.focus")]),
     ...step("guide-button", [message("workspace.guide")]),
   ];

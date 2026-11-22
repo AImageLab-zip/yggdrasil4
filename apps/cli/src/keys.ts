@@ -76,7 +76,7 @@ export async function storedKeys(session: Session): Promise<Schemas["StoredKeys"
     if (error instanceof ApiError && error.slug === "keys-not-set") {
       throw new KeysError(
         "no-keys",
-        "This account has no keys yet: sign in to the web app once, then try again.",
+        "This account is not set up yet: sign in to the web app once, then try again.",
       );
     }
     throw error;
@@ -123,7 +123,7 @@ export async function unlockWithDevice(session: Session, account: Account): Prom
   if (!bundle.slots.some((slot) => slot.kind === "device" && slot.id === account.deviceSlot)) {
     throw new KeysError(
       "no-device",
-      "The account's keys no longer list this machine: run `ygg login` to approve it again.",
+      "This machine is no longer one of your devices: run `ygg login` to approve it again.",
     );
   }
   const key = await importDeviceKey(fromBase64(account.deviceKey));
@@ -165,7 +165,7 @@ export async function approveThisDevice(
   const code = `${request.code.slice(0, 4)}-${request.code.slice(4)}`;
   output.info(
     [
-      "This machine needs approval from a device where your keys are unlocked.",
+      "Approve this machine from a browser where you are already signed in.",
       `On that device, open ${session.origin}/security?approve=${request.code}`,
       `or open Security and type the code ${code}.`,
     ].join("\n"),

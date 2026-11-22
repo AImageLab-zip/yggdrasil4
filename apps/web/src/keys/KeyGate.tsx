@@ -1,16 +1,35 @@
 import { useQuery } from "@tanstack/react-query";
-import { Outlet } from "@tanstack/react-router";
+import { Link, Outlet } from "@tanstack/react-router";
+import { Button } from "@yggdrasil/ui";
+import { RotateCcw } from "lucide-react";
+import { useReducer } from "react";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { meQuery } from "../auth/session.ts";
-import { keyStatusQuery, keysQuery } from "../crypto/keys.ts";
+import { browserLinkQuery, keyStatusQuery, keysQuery } from "../crypto/keys.ts";
 import { errorMessage } from "../errors.ts";
 import { AutoAdmit } from "../projects/AutoAdmit.tsx";
 import { KeySetup } from "./KeySetup.tsx";
+import { needsSharedPasskey, SharedPasskey } from "./SharedPasskey.tsx";
 import { Unlock } from "./Unlock.tsx";
 
 const messages = defineMessages({
-  loading: { id: "keys.loading", defaultMessage: "Loading keys…" },
+  loading: { id: "keys.loading", defaultMessage: "Loading…" },
+  console: { id: "keys.superadminConsole", defaultMessage: "The Console opens without this step." },
+  openConsole: { id: "keys.openConsole", defaultMessage: "Open the Console" },
+  retry: { id: "keys.retry", defaultMessage: "Try again" },
 });
+
+/** A superadmin's way out of the key screens: the console reads plaintext metadata only. */
+function ConsoleWayOut() {
+  return (
+    <p className="mx-auto mb-4 max-w-2xl text-sm text-fg-muted" data-guide="keys-console">
+      <FormattedMessage {...messages.console} />{" "}
+      <Link to="/admin" className="text-ash-600 underline focus-visible:focus-ring">
+        <FormattedMessage {...messages.openConsole} />
+      </Link>
+    </p>
+  );
+}
 
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
   return a.length === b.length && a.every((byte, i) => byte === b[i]);
@@ -18,20 +37,43 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
 
 /**
  * Pages below this route need the user's keys: they show first-time setup until the account
- * has a key bundle, and the unlock screen until this tab's worker holds the identity.
+ * has a key bundle, and the unlock screen until this tab's worker holds the identity. `nested`:
+ * inside a page that has its own h1, so the key screens' titles are h2.
  */
-export function KeyGate() {
+export function KeyGate({ nested = false }: { nested?: boolean } = {}) {
   const intl = useIntl();
   const { data: me } = useQuery(meQuery);
   const userId = me?.id ?? "";
   const keys = useQuery({ ...keysQuery(userId), enabled: !!me });
+  // Which device slot this browser holds, for "Your devices" (once its keys exist).
+  useQuery({ ...browserLinkQuery(userId), enabled: !!me && !!keys.data });
   const status = useQuery(keyStatusQuery);
+  // "Not a shared computer" changes a flag outside React: render again.
+  const [, rerender] = useReducer((n: number) => n + 1, 0);
 
+  // The worker's start was already tried again a few times (`keyStatusQuery`): now the person
+  // decides when to try once more.
   if (keys.isError || status.isError) {
+    const retrying = keys.isFetching || status.isFetching;
     return (
-      <p role="alert" className="mx-auto max-w-2xl text-sm text-error-fg">
-        {errorMessage(intl, keys.error ?? status.error)}
-      </p>
+      <div
+        role="alert"
+        className="mx-auto flex max-w-2xl flex-col items-start gap-2 text-sm text-error-fg"
+        data-guide="keys-load-failed"
+      >
+        <p>{errorMessage(intl, keys.error ?? status.error)}</p>
+        <Button
+          isPending={retrying}
+          onPress={() => {
+            if (keys.isError) void keys.refetch();
+            if (status.isError) void status.refetch();
+          }}
+          data-guide="keys-retry"
+        >
+          <RotateCcw aria-hidden />
+          <FormattedMessage {...messages.retry} />
+        </Button>
+      </div>
     );
   }
   if (!keys.isSuccess || !status.isSuccess) {
@@ -41,13 +83,32 @@ export function KeyGate() {
       </p>
     );
   }
-  if (keys.data === null) return <KeySetup userId={userId} />;
+  const wayOut = !!me?.isSuperadmin && !me.passkeyRequired && <ConsoleWayOut />;
+  if (keys.data === null) {
+    return (
+      <>
+        {wayOut}
+        <KeySetup userId={userId} nested={nested} />
+      </>
+    );
+  }
   // Keys of another identity (replaced from another session) count as locked.
   const current =
     status.data.unlocked &&
     status.data.userId === userId &&
     sameBytes(status.data.x25519, keys.data.x25519);
-  if (!current) return <Unlock bundle={keys.data} />;
+  if (!current) {
+    return (
+      <>
+        {wayOut}
+        <Unlock bundle={keys.data} nested={nested} />
+      </>
+    );
+  }
+  // A shared computer is forgotten at sign-out: first setup ends with a passkey that opens the data.
+  if (needsSharedPasskey(userId, keys.data)) {
+    return <SharedPasskey userId={userId} nested={nested} onNotShared={rerender} />;
+  }
   return (
     <>
       <AutoAdmit />

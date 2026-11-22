@@ -30,6 +30,7 @@ import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-
 import { ApiError, api, type Schemas, unwrap } from "../api/client.ts";
 import { useAutosave } from "../autosave.ts";
 import { keyWorker, toBase64 } from "../crypto/keys.ts";
+import { errorMessage } from "../errors.ts";
 import {
   asText,
   type EncryptedText,
@@ -41,13 +42,13 @@ import {
 import { BannerEditor } from "./BannerEditor.tsx";
 import { BasicsAutosave, type BasicsBackend, type FieldState } from "./basics.ts";
 import { editManifest, parseManifest } from "./manifest.ts";
-import { Failure, Notice, Section, type WizardState } from "./parts.tsx";
+import { Failure, GoToStep, Notice, Section, type WizardState } from "./parts.tsx";
 
 const messages = defineMessages({
   publicTitle: { id: "wizard.basics.publicTitle", defaultMessage: "Public details" },
   publicText: {
     id: "wizard.basics.publicText",
-    defaultMessage: "The title and summary are plaintext: the server and its operator see them.",
+    defaultMessage: "Plaintext: the server and its operator see them.",
   },
   title: { id: "wizard.basics.title", defaultMessage: "Title" },
   summary: { id: "wizard.basics.summary", defaultMessage: "Public summary" },
@@ -57,7 +58,7 @@ const messages = defineMessages({
   unsaved: { id: "wizard.basics.unsaved", defaultMessage: "Unsaved changes." },
   offline: {
     id: "wizard.basics.offline",
-    defaultMessage: "Cannot reach the server. Changes are kept on this device and saved later.",
+    defaultMessage: "Offline: kept on this device.",
   },
   titleRequired: {
     id: "wizard.basics.titleRequired",
@@ -66,12 +67,11 @@ const messages = defineMessages({
   privateTitle: { id: "wizard.basics.privateTitle", defaultMessage: "Protocol and notes" },
   privateText: {
     id: "wizard.basics.privateText",
-    defaultMessage: "Encrypted with the project key: only members read them.",
+    defaultMessage: "Encrypted: only members read them.",
   },
   privateLater: {
     id: "wizard.basics.privateLater",
-    defaultMessage:
-      "Available once the project key exists and your app holds it (step Declarations and keys).",
+    defaultMessage: "Needs encryption on (Declarations and encryption).",
   },
   protocol: { id: "wizard.basics.protocol", defaultMessage: "Protocol" },
   notes: { id: "wizard.basics.notes", defaultMessage: "Notes" },
@@ -80,70 +80,70 @@ const messages = defineMessages({
   sitesText: {
     id: "wizard.basics.sitesText",
     defaultMessage:
-      "Centres that contribute data. Every upload names its site, so the first version needs at least one. Members can be limited to one site; site names are plaintext. Sites are saved as soon as you add or remove them, and need no new manifest version.",
+      "Centres that contribute data. Every upload names its site, so version 1 needs one. People can be limited to one site; site names are plaintext. Sites apply at once and need no new manifest version.",
   },
   noSites: {
     id: "wizard.basics.noSites",
-    defaultMessage: "No sites yet. Add at least one before publishing.",
+    defaultMessage: "No sites yet.",
   },
   siteName: { id: "wizard.basics.siteName", defaultMessage: "New site" },
   addSite: { id: "wizard.basics.addSite", defaultMessage: "Add site" },
   settingsTitle: { id: "wizard.basics.settingsTitle", defaultMessage: "Retention and ethics" },
   settingsText: {
     id: "wizard.basics.settingsText",
-    defaultMessage:
-      "Part of the manifest, which is plaintext: the server and processors read it. Saved in your draft as you type.",
+    defaultMessage: "Part of the manifest, which is plaintext: the server and processors read it.",
   },
   retention: { id: "wizard.basics.retention", defaultMessage: "Retention period (months)" },
   retentionText: {
-    id: "wizard.basics.retentionText",
-    defaultMessage: "How long data is kept after the project ends; 1 to 1200 months.",
+    id: "wizard.basics.retentionMonths",
+    defaultMessage: "After the project ends. Whole months, 1 to 1200.",
+  },
+  retentionRange: {
+    id: "wizard.basics.retentionRange",
+    defaultMessage: "Enter whole months from 1 to 1200.",
   },
   ethics: { id: "wizard.basics.ethics", defaultMessage: "Ethics approval reference" },
   submissionTitle: { id: "wizard.basics.submissionTitle", defaultMessage: "Submission" },
-  submission: { id: "wizard.basics.submission", defaultMessage: "How answers are submitted" },
+  submission: { id: "wizard.basics.submission", defaultMessage: "Submit answers" },
   submissionAuto: {
     id: "wizard.basics.submissionAuto",
-    defaultMessage: "Automatic: each answer is submitted as soon as it is complete and valid.",
+    defaultMessage: "Automatic",
   },
   submissionExplicit: {
     id: "wizard.basics.submissionExplicit",
-    defaultMessage:
-      "On leaving: answers are submitted when the reader leaves annotation mode or the item. For blinded multi-reader studies, since readers see others' answers only after they submit theirs.",
+    defaultMessage: "On leaving annotation",
   },
   submissionText: {
     id: "wizard.basics.submissionText",
     defaultMessage:
-      "Either way answers save as readers work. A reader who edits a submitted answer revises it.",
+      "Automatic: each answer is submitted once complete and valid. On leaving annotation: answers are submitted when the reader leaves annotation mode or the item, for blinded multi-reader studies. Either way work is kept as readers go, and editing a submitted answer revises it.",
   },
   processLogTitle: { id: "wizard.basics.processLogTitle", defaultMessage: "Process log" },
-  processLog: { id: "wizard.basics.processLog", defaultMessage: "What readers' browsers record" },
+  processLog: { id: "wizard.basics.processLog", defaultMessage: "Record" },
   processLogText: {
     id: "wizard.basics.processLogText",
     defaultMessage:
-      "How readers annotate, for research on the annotation process: encrypted like annotations, exported with them. IDs, counts and times only, never answers or image content.",
+      "How readers annotate, for research on the annotation process; encrypted like annotations. Full: every event (navigation, tools, strokes, edits, AI tools) and a summary per item. Summaries: active time and event counts per item. IDs, counts and times only, never answers or image content.",
   },
   processLogFull: {
     id: "wizard.basics.processLogFull",
-    defaultMessage:
-      "Full: every event (items, active and idle time, navigation, tools, strokes, edits, undo, guidelines, AI tools) and a summary per item.",
+    defaultMessage: "Full",
   },
   processLogAggregate: {
     id: "wizard.basics.processLogAggregate",
-    defaultMessage: "Summaries: per item, the active time and how many events of each kind.",
+    defaultMessage: "Summaries only",
   },
-  processLogOff: { id: "wizard.basics.processLogOff", defaultMessage: "Off: nothing is recorded." },
+  processLogOff: { id: "wizard.basics.processLogOff", defaultMessage: "Off" },
   pseudonymsTitle: { id: "wizard.basics.pseudonymsTitle", defaultMessage: "Pseudonyms" },
   pseudonymsText: {
     id: "wizard.basics.pseudonymsText",
     defaultMessage:
-      "Sites may type each patient's pseudonym at upload. Those left empty are generated from this pattern, pre-filled and editable. Never put patient data in it.",
+      "Pseudonyms left empty at upload are generated from this pattern, pre-filled and editable. '{site}' is the site's name in capitals without spaces or accents (at most 16 characters); include it when several sites upload, since members limited to one site cannot see the others' pseudonyms. Never put patient data in it.",
   },
   pattern: { id: "wizard.basics.pattern", defaultMessage: "Pseudonym pattern" },
   patternText: {
     id: "wizard.basics.patternText",
-    defaultMessage:
-      "'{site}' is the site's name in capitals without spaces or accents (at most 16 characters); '{n}' is the next number, '{n:4}' the same with four digits. Include '{site}' when several sites upload: members limited to one site cannot see the others' pseudonyms. Empty: '{site}-{n:4}'.",
+    defaultMessage: "'{site}' site code · '{n}' or '{n:4}' counter · empty: '{site}-{n:4}'",
   },
   patternCounter: {
     id: "wizard.basics.patternCounter",
@@ -165,16 +165,11 @@ const messages = defineMessages({
   textPlain: {
     id: "wizard.basics.textPlain",
     defaultMessage:
-      "By default the manifest is plaintext: the server and processors read the names of modalities, sequences, timepoints, fields, tasks, options and labels, and the guidelines.",
+      "By default the manifest is plaintext: the server and processors read the names of modalities, sequences, timepoints, fields, tasks, options and labels, and the guidelines. Encrypted, they see only IDs, so per-label progress shows IDs to them.",
   },
   encryptText: {
     id: "wizard.basics.encryptText",
-    defaultMessage: "Encrypt names and guidelines with the project key",
-  },
-  encryptTextHelp: {
-    id: "wizard.basics.encryptTextHelp",
-    defaultMessage:
-      "Encrypted when the manifest is published. The server, the admin console and processors with per-job access then see only IDs, so per-label progress shows IDs to them.",
+    defaultMessage: "Encrypt names and guidelines",
   },
 });
 
@@ -250,11 +245,13 @@ function AutosaveState({ fields }: { fields: readonly (FieldState | undefined)[]
         : messages.unsaved,
     );
   } else if (states.length > 0) text = intl.formatMessage(messages.saved);
+  const quiet = !states.some((s) => s.error || s.saving || s.dirty);
   return (
     <p
       role="status"
       aria-live="polite"
-      className="text-xs text-fg-muted"
+      // Saved is the normal state: said to screen readers, not shown.
+      className={quiet ? "sr-only" : "text-xs text-fg-muted"}
       data-guide="autosave-state"
     >
       {text}
@@ -276,16 +273,19 @@ function PublicDetails({ project, store }: { project: Project; store: BasicsAuto
   const title = fields.get("title");
   const summary = fields.get("summary");
   return (
-    <Section title={intl.formatMessage(messages.publicTitle)} guide="wizard-public">
-      <p className="text-sm text-fg-muted">
-        <FormattedMessage {...messages.publicText} />
-      </p>
+    <Section
+      title={intl.formatMessage(messages.publicTitle)}
+      guide="wizard-public"
+      help={<FormattedMessage {...messages.publicText} />}
+    >
       <TextField
         label={intl.formatMessage(messages.title)}
         value={title?.value ?? project.title}
         onChange={(value) => store.change("title", value)}
         isDisabled={!title}
         isRequired
+        // The autosave state says why an empty title is not saved: no browser bubble too.
+        validationBehavior="aria"
         maxLength={200}
       />
       <TextArea
@@ -385,10 +385,11 @@ function PrivateDetails({ project, store }: { project: Project; store: BasicsAut
   const keys = useQuery({ ...projectKeysQuery(project.id), enabled: project.epoch > 0 });
   const holdsKey = !!keys.data?.epochs.includes(project.epoch);
   return (
-    <Section title={intl.formatMessage(messages.privateTitle)} guide="wizard-private">
-      <p className="text-sm text-fg-muted">
-        <FormattedMessage {...messages.privateText} />
-      </p>
+    <Section
+      title={intl.formatMessage(messages.privateTitle)}
+      guide="wizard-private"
+      help={<FormattedMessage {...messages.privateText} />}
+    >
       <Failure error={keys.error} />
       {holdsKey ? (
         <>
@@ -399,6 +400,7 @@ function PrivateDetails({ project, store }: { project: Project; store: BasicsAut
       ) : (
         <Notice>
           <FormattedMessage {...messages.privateLater} />
+          <GoToStep step="keys" />
         </Notice>
       )}
     </Section>
@@ -439,10 +441,11 @@ function Sites({ project }: { project: Project }) {
     if (name.trim()) add.mutate();
   };
   return (
-    <Section title={intl.formatMessage(messages.sitesTitle)} guide="wizard-sites">
-      <p className="text-sm text-fg-muted">
-        <FormattedMessage {...messages.sitesText} />
-      </p>
+    <Section
+      title={intl.formatMessage(messages.sitesTitle)}
+      guide="wizard-sites"
+      help={<FormattedMessage {...messages.sitesText} />}
+    >
       <Failure error={sites.error ?? remove.error} />
       {sites.data?.length === 0 && (
         <p className="text-sm text-fg-muted">
@@ -467,22 +470,34 @@ function Sites({ project }: { project: Project }) {
         <TextField
           label={intl.formatMessage(messages.siteName)}
           value={name}
-          onChange={setName}
+          onChange={(value) => {
+            setName(value);
+            add.reset();
+          }}
           maxLength={200}
           className="min-w-48 flex-1"
+          // A name in use is a field error, not a failure.
+          isInvalid={add.isError}
+          errorMessage={add.isError ? errorMessage(intl, add.error) : undefined}
         />
-        <Button type="submit" isPending={add.isPending}>
+        <Button type="submit" isPending={add.isPending} isDisabled={!name.trim()}>
           <Plus aria-hidden />
           <FormattedMessage {...messages.addSite} />
         </Button>
       </Form>
-      <Failure error={add.error} />
     </Section>
   );
 }
 
+/** Retention is whole months, 1 to 1200 (the manifest schema's range). */
+function validRetention(value: number): boolean {
+  return Number.isInteger(value) && value >= 1 && value <= 1200;
+}
+
 function Settings({ wizard }: { wizard: WizardState }) {
   const intl = useIntl();
+  // A retention typed outside the range, shown with its error and not written to the draft.
+  const [typedRetention, setTypedRetention] = useState<number | null>(null);
   const manifest = parseManifest(wizard.text);
   const settings = (manifest?.settings ?? {}) as Record<string, unknown>;
   const retention =
@@ -509,20 +524,26 @@ function Settings({ wizard }: { wizard: WizardState }) {
     );
   return (
     <>
-      <Section title={intl.formatMessage(messages.settingsTitle)} guide="wizard-settings">
-        <p className="text-sm text-fg-muted">
-          <FormattedMessage {...messages.settingsText} />
-        </p>
+      <Section
+        title={intl.formatMessage(messages.settingsTitle)}
+        guide="wizard-settings"
+        help={<FormattedMessage {...messages.settingsText} />}
+      >
         <NumberField
           label={intl.formatMessage(messages.retention)}
           description={intl.formatMessage(messages.retentionText)}
-          value={retention}
-          onChange={(value) =>
-            setSetting("retentionMonths", Number.isNaN(value) ? undefined : value)
-          }
-          minValue={1}
-          maxValue={1200}
-          step={1}
+          value={typedRetention ?? retention}
+          onChange={(value) => {
+            // Out of range or not whole: kept as typed with an error, never changed silently.
+            if (!Number.isNaN(value) && !validRetention(value)) {
+              setTypedRetention(value);
+              return;
+            }
+            setTypedRetention(null);
+            setSetting("retentionMonths", Number.isNaN(value) ? undefined : value);
+          }}
+          isInvalid={typedRetention !== null}
+          errorMessage={intl.formatMessage(messages.retentionRange)}
           isDisabled={wizard.readOnly}
         />
         <TextField
@@ -533,10 +554,13 @@ function Settings({ wizard }: { wizard: WizardState }) {
           isDisabled={wizard.readOnly || encryptedEthics}
         />
       </Section>
-      <Section title={intl.formatMessage(messages.submissionTitle)} guide="wizard-submission">
+      <Section
+        title={intl.formatMessage(messages.submissionTitle)}
+        guide="wizard-submission"
+        help={<FormattedMessage {...messages.submissionText} />}
+      >
         <RadioGroup
           label={intl.formatMessage(messages.submission)}
-          description={intl.formatMessage(messages.submissionText)}
           value={submission}
           // Automatic is the default: the manifest names only the explicit mode.
           onChange={(value) => setSetting("submission", value === "explicit" ? value : undefined)}
@@ -547,10 +571,13 @@ function Settings({ wizard }: { wizard: WizardState }) {
           <Radio value="explicit">{intl.formatMessage(messages.submissionExplicit)}</Radio>
         </RadioGroup>
       </Section>
-      <Section title={intl.formatMessage(messages.processLogTitle)} guide="wizard-process-log">
+      <Section
+        title={intl.formatMessage(messages.processLogTitle)}
+        guide="wizard-process-log"
+        help={<FormattedMessage {...messages.processLogText} />}
+      >
         <RadioGroup
           label={intl.formatMessage(messages.processLog)}
-          description={intl.formatMessage(messages.processLogText)}
           value={processLog}
           // Full is the default: the manifest names only the others.
           onChange={(value) => setSetting("processLog", value === "full" ? undefined : value)}
@@ -607,10 +634,11 @@ function Pseudonyms({ wizard }: { wizard: WizardState }) {
       }),
     );
   return (
-    <Section title={intl.formatMessage(messages.pseudonymsTitle)} guide="wizard-pseudonyms">
-      <p className="text-sm text-fg-muted">
-        <FormattedMessage {...messages.pseudonymsText} />
-      </p>
+    <Section
+      title={intl.formatMessage(messages.pseudonymsTitle)}
+      guide="wizard-pseudonyms"
+      help={<FormattedMessage {...messages.pseudonymsText} />}
+    >
       <TextField
         label={intl.formatMessage(messages.pattern)}
         description={intl.formatMessage(messages.patternText)}
@@ -639,10 +667,11 @@ function Pseudonyms({ wizard }: { wizard: WizardState }) {
 function ManifestText({ wizard }: { wizard: WizardState }) {
   const intl = useIntl();
   return (
-    <Section title={intl.formatMessage(messages.textTitle)} guide="wizard-manifest-text">
-      <p className="text-sm text-fg-muted">
-        <FormattedMessage {...messages.textPlain} />
-      </p>
+    <Section
+      title={intl.formatMessage(messages.textTitle)}
+      guide="wizard-manifest-text"
+      help={<FormattedMessage {...messages.textPlain} />}
+    >
       <Checkbox
         isSelected={wizard.encryptText}
         onChange={wizard.setEncryptText}
@@ -651,9 +680,6 @@ function ManifestText({ wizard }: { wizard: WizardState }) {
       >
         <FormattedMessage {...messages.encryptText} />
       </Checkbox>
-      <p className="text-xs text-fg-muted">
-        <FormattedMessage {...messages.encryptTextHelp} />
-      </p>
     </Section>
   );
 }
@@ -671,7 +697,7 @@ function useBasicsAutosave(projectId: string): BasicsAutosave {
 export function BasicsStep({ wizard }: { wizard: WizardState }) {
   const store = useBasicsAutosave(wizard.project.id);
   return (
-    <div className="flex flex-col gap-4">
+    <div className="grid items-start gap-4 xl:grid-cols-2">
       <PublicDetails project={wizard.project} store={store} />
       <PrivateDetails project={wizard.project} store={store} />
       <BannerEditor project={wizard.project} />

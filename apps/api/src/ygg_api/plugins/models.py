@@ -4,7 +4,15 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import DateTime, ForeignKey, Integer, LargeBinary, String, UniqueConstraint
+from sqlalchemy import (
+    DateTime,
+    ForeignKey,
+    Integer,
+    LargeBinary,
+    String,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -58,3 +66,24 @@ class PluginFile(Base):
     size: Mapped[int] = mapped_column(Integer)
     integrity: Mapped[str] = mapped_column(String(71))
     """`sha384-` and the base64 SHA-384 of `data`, as the manifest states it."""
+
+
+class PluginRemoval(Base):
+    """What a removed catalog entry was (spec §4), kept when its row, module and files are
+    deleted: the `plugin.remove` event of the instance audit chain names this entry's ID, so the
+    chain can still say which package, version and code it was."""
+
+    __tablename__ = "plugin_removals"
+
+    entry_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    """The removed catalog entry's ID (the audit events' object)."""
+    plugin_id: Mapped[str] = mapped_column(String(128))
+    version: Mapped[str] = mapped_column(String(64))
+    integrity: Mapped[str] = mapped_column(String(71))
+    """The removed module's `sha384-` integrity."""
+    added_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    removed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    removed_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    """The superadmin who removed it; null once that account is deleted."""

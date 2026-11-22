@@ -10,6 +10,14 @@
       ]
     },
     {
+      "anchor": "members-needs-you",
+      "body": [
+        {
+          "message": "guide.members.confirm"
+        }
+      ]
+    },
+    {
       "anchor": "members-table",
       "body": [
         {
@@ -18,26 +26,34 @@
       ]
     },
     {
-      "anchor": "join-requests",
-      "body": [
-        {
-          "message": "guide.members.joinRequests"
-        }
-      ]
-    },
-    {
-      "anchor": "member-needs-confirmation",
-      "body": [
-        {
-          "message": "guide.members.confirm"
-        }
-      ]
-    },
-    {
       "anchor": "member-actions",
       "body": [
         {
           "message": "guide.members.actions"
+        }
+      ]
+    },
+    {
+      "anchor": "two-admins",
+      "body": [
+        {
+          "message": "guide.members.admins"
+        }
+      ]
+    },
+    {
+      "anchor": "members-roles",
+      "body": [
+        {
+          "message": "guide.members.roles"
+        }
+      ]
+    },
+    {
+      "anchor": "members-view-readers",
+      "body": [
+        {
+          "message": "guide.members.readersTab"
         }
       ]
     },
@@ -58,18 +74,18 @@
       ]
     },
     {
-      "anchor": "two-admins",
+      "anchor": "members-view-requests",
       "body": [
         {
-          "message": "guide.members.admins"
+          "message": "guide.members.joinRequests"
         }
       ]
     },
     {
-      "anchor": "key-changes",
+      "anchor": "join-requests",
       "body": [
         {
-          "message": "guide.members.keyChanges"
+          "message": "guide.members.joinRequests"
         }
       ]
     }

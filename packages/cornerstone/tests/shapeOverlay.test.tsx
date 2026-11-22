@@ -1,7 +1,13 @@
 // @vitest-environment jsdom
 import { act, cleanup, render } from "@testing-library/react";
 import type { Selector } from "@yggdrasil/specs";
-import { type ShapeLayer, ShapeLayerContext, type ShapeSketch } from "@yggdrasil/viewer-shell";
+import {
+  type ShapeLayer,
+  ShapeLayerContext,
+  type ShapeSketch,
+  ShellContext,
+  type ShellContextValue,
+} from "@yggdrasil/viewer-shell";
 import { IntlProvider } from "react-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Drafts, ShapeOverlay, type ShapeView } from "../src/ShapeOverlay.tsx";
@@ -285,6 +291,48 @@ describe("ShapeOverlay, edits without dragging", () => {
     });
   });
 
+  it("makes the selected shape's handles focusable buttons, and the focus follows the pick", () => {
+    const change = vi.fn();
+    const { container, drafts } = mountWith(
+      layerWith({ shapes: [shapeOf("b", box)], selected: "b", change }),
+    );
+    const svg = container.querySelector('[data-guide="shape-overlay"]') as SVGSVGElement;
+    expect(svg.getAttribute("aria-hidden")).toBeNull();
+    expect(container.querySelector('[data-guide="shapes-on-view"]')?.textContent).toBe(
+      "1 shape: Lesion",
+    );
+    const handles = [...container.querySelectorAll<SVGElement>('[role="button"]')];
+    expect(handles.map((handle) => handle.getAttribute("aria-label"))).toEqual([
+      "Point 1 of Lesion",
+      "Point 2 of Lesion",
+      "Point 3 of Lesion",
+      "Point 4 of Lesion",
+      "Centre of Lesion",
+    ]);
+    expect(handles.every((handle) => handle.getAttribute("tabindex") === "0")).toBe(true);
+    // Reaching a corner from the keyboard picks it; the arrows then move it alone.
+    act(() => handles[1]?.focus());
+    expect(handles[1]?.getAttribute("aria-pressed")).toBe("true");
+    act(() => drafts.editor()?.nudge(1, 0));
+    expect(geometryOf(change.mock.calls[0])).toEqual({
+      type: "Box",
+      min: [10, 10, 0],
+      max: [21, 30, 0],
+    });
+    // `.` picks the next handle, which takes the focus.
+    act(() => drafts.editor()?.cycle(1));
+    const third = container.querySelector('[data-handle="2"]');
+    expect(document.activeElement).toBe(third);
+  });
+
+  it("hides shapes that are not selected from screen readers, but says they are there", () => {
+    const { container } = mountWith(layerWith({ shapes: [shapeOf("b", box)], selected: null }));
+    const svg = container.querySelector('[data-guide="shape-overlay"]') as SVGSVGElement;
+    expect(svg.getAttribute("aria-hidden")).toBe("true");
+    expect(container.querySelector('[role="button"]')).toBeNull();
+    expect(container.querySelector('[data-guide="shapes-on-view"]')).not.toBeNull();
+  });
+
   it("nudges the selected shape with the keys, and reports that it can", () => {
     const change = vi.fn();
     const { drafts } = mountWith(layerWith({ shapes: [shapeOf("b", box)], selected: "b", change }));
@@ -303,6 +351,27 @@ describe("ShapeOverlay, edits without dragging", () => {
       min: [11, 10, 0],
       max: [20, 30, 0],
     });
+  });
+
+  it("lets a stroke of another tool (a brush) pass over shapes", () => {
+    const layer = layerWith({ shapes: [shapeOf("b", box)], selected: "b" });
+    const element = document.createElement("div");
+    document.body.append(element);
+    const shell = { annotationTool: { disarm: () => {} } } as unknown as ShellContextValue;
+    const { container } = render(
+      <IntlProvider locale="en">
+        <ShellContext.Provider value={shell}>
+          <ShapeLayerContext.Provider value={layer}>
+            <ShapeOverlay view={view(element)} seriesId="s" assets={[]} drafts={new Drafts()} />
+          </ShapeLayerContext.Provider>
+        </ShellContext.Provider>
+      </IntlProvider>,
+    );
+    const shape = container.querySelector('[data-guide="shape"]');
+    expect(shape).not.toBeNull();
+    const parts = [...(shape?.querySelectorAll<SVGElement>("[style]") ?? [])];
+    expect(parts.length).toBeGreaterThan(0);
+    expect(parts.every((part) => part.style.pointerEvents === "none")).toBe(true);
   });
 
   it("does not edit with a tool armed: the arrows stay the viewer's", () => {

@@ -18,8 +18,8 @@ import {
 import { DemoBadge } from "./demo.tsx";
 
 export const statusMessages = defineMessages({
-  shell: { id: "projects.status.shell", defaultMessage: "Shell" },
-  keyed: { id: "projects.status.keyed", defaultMessage: "Keyed" },
+  shell: { id: "projects.status.shell", defaultMessage: "New" },
+  keyed: { id: "projects.status.keyed", defaultMessage: "Setting up" },
   active: { id: "projects.status.active", defaultMessage: "Active" },
   "read-only": { id: "projects.status.readOnly", defaultMessage: "Read-only" },
   archived: { id: "projects.status.archived", defaultMessage: "Archived" },
@@ -43,7 +43,6 @@ export const roleMessages = defineMessages({
 });
 
 const messages = defineMessages({
-  allSites: { id: "projects.allSites", defaultMessage: "All sites" },
   endToEnd: { id: "projects.endToEnd", defaultMessage: "E2E encrypted" },
   serverEncrypted: { id: "projects.serverEncrypted", defaultMessage: "Server encrypted" },
 });
@@ -53,9 +52,15 @@ const siteMessage = defineMessage<{ site: string }>({
   defaultMessage: "Site: {site}",
 });
 
-export function StatusBadge({ status }: { status: ProjectStatus }) {
+export function StatusBadge({
+  status,
+  guide = "project-status",
+}: {
+  status: ProjectStatus;
+  guide?: string;
+}) {
   return (
-    <Badge tone={statusTones[status]} data-guide="project-status">
+    <Badge tone={statusTones[status]} data-guide={guide}>
       <FormattedMessage {...statusMessages[status]} />
     </Badge>
   );
@@ -78,14 +83,24 @@ function SiteBadge({ projectId, siteId }: { projectId: string; siteId: string })
   );
 }
 
+/** The member's site when they belong to one; nothing for a member of every site. */
+function SiteBadges({ project }: { project: Project }) {
+  const siteId = project.membership?.siteId;
+  return siteId ? <SiteBadge projectId={project.id} siteId={siteId} /> : null;
+}
+
 /**
  * Whether the project is end-to-end encrypted or open (spec §8): the server's word, or the
  * verified log's when this browser has replayed it and it says open. Both are stored encrypted;
  * an open project's key is also wrapped to the server's escrow key, hence "Server encrypted".
+ * Shown only where it is configured (the project's settings) and in the Console: project pages
+ * say nothing of it.
  */
-export function EncryptionBadge({ project }: { project: Pick<Project, "id" | "open"> }) {
+export function EncryptionBadge({ project }: { project: Pick<Project, "id" | "open" | "epoch"> }) {
   // Only what this browser already verified: never a fetch, so lists stay cheap.
   const keys = useQuery({ ...projectKeysQuery(project.id), enabled: false });
+  // Open or not is chosen with the key: nothing to claim before it exists.
+  if (project.epoch === 0) return null;
   const log = keys.data?.log;
   const open = project.open || (!!log && !log.alert && log.open);
   return open ? (
@@ -102,9 +117,8 @@ export function EncryptionBadge({ project }: { project: Pick<Project, "id" | "op
 }
 
 /**
- * Status, the user's role and site, whether it is end-to-end encrypted, and its processors with
- * full-project access (spec §8). A demo project says so; its visitors see the status, their
- * role and the encryption only (spec §9).
+ * Status, the user's role and site, and its processors with full-project access (spec §8). A
+ * demo project says so; its visitors see the status and their role only (spec §9).
  */
 export function ProjectBadges({ project }: { project: Project }) {
   const { membership } = project;
@@ -116,7 +130,6 @@ export function ProjectBadges({ project }: { project: Project }) {
           <FormattedMessage {...roleMessages.visitor} />
         </Badge>
         <DemoBadge project={project} />
-        <EncryptionBadge project={project} />
       </div>
     );
   }
@@ -128,18 +141,8 @@ export function ProjectBadges({ project }: { project: Project }) {
           <RoleName role={membership.role} />
         </Badge>
       )}
-      {membership?.siteId ? (
-        <SiteBadge projectId={project.id} siteId={membership.siteId} />
-      ) : (
-        membership && (
-          <Badge data-guide="project-site">
-            <MapPin aria-hidden />
-            <FormattedMessage {...messages.allSites} />
-          </Badge>
-        )
-      )}
+      <SiteBadges project={project} />
       <DemoBadge project={project} />
-      <EncryptionBadge project={project} />
       {membership && <FullAccessBadges project={project} />}
     </div>
   );

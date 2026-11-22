@@ -43,19 +43,24 @@ export function taskName(manifest: Pick<Manifest, "tasks"> | undefined, id: stri
   return task ? nameOf(task.name, id) : id;
 }
 
+/** "submitted or proposed": the statuses an input counts, in words. */
+export function statusesText(intl: IntlShape, statuses: readonly string[]): string {
+  const words = statuses.map((status) =>
+    status in statusWords
+      ? intl.formatMessage(statusWords[status as keyof typeof statusWords])
+      : status,
+  );
+  return intl.formatList(words, { type: "disjunction" });
+}
+
 /** "submitted annotations of Tooth segmentation", for one waited-for input. */
 export function inputText(
   intl: IntlShape,
   manifest: Pick<Manifest, "tasks"> | undefined,
   { type, task, statuses }: Waiting,
 ): string {
-  const words = statuses.map((status) =>
-    status in statusWords
-      ? intl.formatMessage(statusWords[status as keyof typeof statusWords])
-      : status,
-  );
   return intl.formatMessage(inputMessage, {
-    statuses: intl.formatList(words, { type: "disjunction" }),
+    statuses: statusesText(intl, statuses),
     task:
       task === undefined ? intl.formatMessage(anyTaskMessage, { type }) : taskName(manifest, task),
   });

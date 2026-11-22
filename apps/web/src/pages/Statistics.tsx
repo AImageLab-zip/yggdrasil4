@@ -5,47 +5,37 @@
  * computed here is stored.
  */
 import { useQuery } from "@tanstack/react-query";
-import { getRouteApi, Link } from "@tanstack/react-router";
-import { ArrowLeft } from "lucide-react";
+import { getRouteApi } from "@tanstack/react-router";
+import { PageHeader } from "@yggdrasil/ui";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
-import { ApiError } from "../api/client.ts";
 import { meQuery } from "../auth/session.ts";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
 import { projectQuery } from "../projects/data.ts";
 import { usePublishedManifest } from "../projects/manifest.ts";
-import { ProjectBadges } from "../projects/ProjectBadges.tsx";
-import { ProjectForgotten } from "../projects/ProjectForgotten.tsx";
 import { NotFoundInLayout } from "../shell/RouteStates.tsx";
 import { StatisticsView } from "../stats/StatisticsView.tsx";
 
 const route = getRouteApi("/app/keys/projects/$projectId/statistics");
 
 const messages = defineMessages({
-  back: { id: "statsPage.back", defaultMessage: "Back to the project" },
   title: { id: "statsPage.title", defaultMessage: "Statistics" },
   intro: {
     id: "statsPage.intro",
-    defaultMessage:
-      "Computed in this browser from the data you can decrypt. Nothing computed here is sent to the server or kept.",
+    defaultMessage: "Computed in this browser. Nothing is sent.",
   },
   loading: { id: "statsPage.loading", defaultMessage: "Loading the project…" },
 });
 
 function Page({ projectId }: { projectId: string }) {
+  const { tab = "dataset" } = route.useSearch();
+  const navigate = route.useNavigate();
   const project = useQuery(projectQuery(projectId));
   const me = useQuery(meQuery);
   const intl = useIntl();
   const manifest = usePublishedManifest(project.data);
-  if (project.error instanceof ApiError && project.error.status === 404) {
-    return (
-      <>
-        <NotFoundInLayout />
-        <ProjectForgotten projectId={projectId} />
-      </>
-    );
-  }
+  // A project the account cannot read never gets here: the route's gate shows it unavailable.
   if (project.isError) {
     return (
       <p role="alert" className="text-sm text-error-fg">
@@ -65,17 +55,23 @@ function Page({ projectId }: { projectId: string }) {
   }
   return (
     <>
-      <header className="flex flex-col gap-1.5" data-guide="stats-page">
-        <h1 className="text-2xl font-semibold">
-          <FormattedMessage {...messages.title} />
-          <span className="text-fg-muted"> · {project.data.title}</span>
-        </h1>
-        <ProjectBadges project={project.data} />
-        <p className="text-sm text-fg-muted">
-          <FormattedMessage {...messages.intro} />
-        </p>
-      </header>
-      <StatisticsView project={project.data} manifest={manifest} userId={me.data.id} />
+      <PageHeader
+        title={<FormattedMessage {...messages.title} />}
+        subtitle={<FormattedMessage {...messages.intro} />}
+        data-guide="stats-page"
+      />
+      <StatisticsView
+        project={project.data}
+        manifest={manifest}
+        userId={me.data.id}
+        tab={tab}
+        onTab={(next) =>
+          void navigate({
+            search: (previous) => ({ ...previous, tab: next === "dataset" ? undefined : next }),
+            replace: true,
+          })
+        }
+      />
     </>
   );
 }
@@ -84,15 +80,7 @@ export function StatisticsPage() {
   usePageGuide(TOURS.statistics);
   const { projectId } = route.useParams();
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-6">
-      <Link
-        to="/projects/$projectId"
-        params={{ projectId }}
-        className="inline-flex items-center gap-1 self-start rounded-control text-sm text-fg-muted outline-none hover:text-fg focus-visible:focus-ring"
-      >
-        <ArrowLeft aria-hidden className="size-4" />
-        <FormattedMessage {...messages.back} />
-      </Link>
+    <div className="mx-auto flex w-full frame:h-full max-w-[120rem] flex-col gap-3">
       <Page projectId={projectId} />
     </div>
   );

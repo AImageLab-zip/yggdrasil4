@@ -410,6 +410,15 @@ class Settings(BaseSettings):
         'badges ("Offered by …"), and emails name it; unset, the installation names no '
         "institution.",
     )
+    operator_email: str | None = Field(
+        None,
+        max_length=254,
+        pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$",
+        description="Where people write to the operator of this installation (the landing "
+        "site's terms name the same address). The web app names it wherever it says to ask the "
+        "operator (a lost passkey, the only admin who lost their keys, a full project); unset, "
+        "it names no address.",
+    )
     default_locale: Literal["en", "it"] = Field(
         "en",
         description="The language of emails to people who have not chosen one in the app and "
@@ -419,6 +428,16 @@ class Settings(BaseSettings):
         True,
         description="Whether the public project request form is open. Turn it off on "
         "installations that take no requests: superadmins then create projects themselves.",
+    )
+    project_requests_reply_to: str | None = Field(
+        None,
+        min_length=3,
+        max_length=320,
+        pattern=r"^[^\x00-\x1f\x7f]+$",
+        description="The mailbox that reads requesters' answers: the Reply-To of the emails a "
+        "superadmin sends to ask a requester for details (an operators' address, for example "
+        '"Yggdrasil projects <projects@ygg.example.org>"). Unset, the console cannot ask for '
+        "details, since the sender (YGG_SMTP_FROM) usually takes no replies.",
     )
     project_requests_per_ip: int = Field(
         10,
@@ -452,6 +471,17 @@ class Settings(BaseSettings):
         description="Images (asset download URLs) a demo account may fetch per UTC day from the "
         "demo projects it visits without being a member; past it, 429 until the next day.",
     )
+    invitations_per_project_per_day: int = Field(
+        200,
+        ge=1,
+        description="Invitations (each one an email) a project may send per UTC day; past it, "
+        "429 until the next day. Raise it for a large onboarding.",
+    )
+    invitations_per_admin_per_day: int = Field(
+        100,
+        ge=1,
+        description="Invitations one admin may send per UTC day, across their projects.",
+    )
     sign_up_proof_difficulty: int = Field(
         100_000,
         ge=1,
@@ -464,6 +494,13 @@ class Settings(BaseSettings):
         1209600,
         ge=600,
         description="A session not refreshed for this long ends (14 days by default).",
+    )
+    session_max_ttl_seconds: int = Field(
+        2592000,
+        ge=600,
+        description="A session ends this long after it was opened, however often it is "
+        "refreshed (30 days by default); then its device signs in again. Refreshes never push "
+        "a session's end past it (an absolute timeout besides the idle one, ASVS 3.3).",
     )
     refresh_grace_seconds: int = Field(
         30,
@@ -625,6 +662,14 @@ class Settings(BaseSettings):
     def _escrow_key(cls, value: SecretStr | None) -> SecretStr | None:
         if value is not None and re.fullmatch(r"[0-9a-f]{64}", value.get_secret_value()) is None:
             raise ValueError("YGG_OPEN_PROJECTS_KEY must be 64 lowercase hex digits (32 bytes).")
+        return value
+
+    @field_validator("operator_email", mode="before")
+    @classmethod
+    def _operator_email(cls, value: object) -> object:
+        """Surrounding blanks dropped; a blank address is no address."""
+        if isinstance(value, str):
+            return value.strip() or None
         return value
 
     @field_validator("institution_name", mode="before")

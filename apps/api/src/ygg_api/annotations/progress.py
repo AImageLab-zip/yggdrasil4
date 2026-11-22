@@ -28,6 +28,13 @@ before the rest of the queue. When nothing else is left, the reader's remaining 
 whatever the gap. The item says only `reading`; the cursor keeps the regular queue's place and
 the repeats' apart. Second readings count in no progress figure.
 
+**Optional work** (``optional``, the owner's answer of 21 November 2026): once nothing required is
+left, the queue offers the targets of optional tasks (without show-if, at a queued level) that
+lack the caller's annotation and still need readers, in the same order, past the regular place
+(from the start when there is none); the item says `optional`, and the cursor keeps that place
+apart too. Region-level optional tasks are not
+offered.
+
 **Region-level tasks** annotate what a reader draws: a required one is open work on each
 of the caller's own live annotations of its `regionOf` task that lacks the caller's answer, and
 the queue offers the target that annotation is on (its series or image). Their progress counts
@@ -56,6 +63,7 @@ from sqlalchemy import (
     or_,
     select,
     tuple_,
+    union,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -123,9 +131,12 @@ class NextItem(ApiModel):
     tasks: list[str]
     """The required tasks that lack the caller's annotation of this target, in manifest order;
     a region-level task when a shape or mask of the caller's on it lacks its answer; with
-    `reading` 2, the tasks that read it a second time."""
+    `reading` 2, the tasks that read it a second time; with `optional`, the optional tasks open on
+    it."""
     reading: Annotated[Literal[1, 2], Field(exclude_if=lambda value: value == 1)] = 1
     """2 when the item comes back for a second reading of `tasks` (manifest `repeat`)."""
+    optional: Annotated[bool, Field(exclude_if=lambda value: not value)] = False
+    """Present (true) when nothing required is left and `tasks` are optional work."""
     after: str
     """Pass as `after` to get the item following this one."""
 
@@ -212,6 +223,21 @@ def targets_of(level: str, modality: str | None, scope: Scope) -> Select[Any] | 
                 scope,
             )
     return None
+
+
+INCOMPLETE_UPLOAD = and_(
+    Series.expected_assets.is_not(None), Series.asset_count < Series.expected_assets
+)
+"""A series whose upload stopped short: fewer complete source assets than it stated."""
+
+
+def queued_targets(level: str, modality: str | None, scope: Scope) -> Select[Any] | None:
+    """`targets_of` as the reader's queue offers them: without the series of an incomplete
+    upload, nor their images (they count in progress all the same)."""
+    targets = targets_of(level, modality, scope)
+    if targets is None or level not in ("series", "asset"):
+        return targets
+    return targets.where(~INCOMPLETE_UPLOAD)
 
 
 def parents_of(task: tasks.Json, scope: Scope) -> Select[Any]:
@@ -417,11 +443,13 @@ Key = tuple[Any, ...]
 
 
 class Cursor(NamedTuple):
-    """Where the caller is in the queue: past ``regular`` among the regular items, and past
-    ``repeat`` among the repeats (second readings); None where they have not moved yet."""
+    """Where the caller is in the queue: past ``regular`` among the regular items, past
+    ``repeat`` among the repeats (second readings), and past ``optional`` among the optional work;
+    None where they have not moved yet."""
 
     regular: Key | None = None
     repeat: Key | None = None
+    optional: Key | None = None
 
 
 def _key_text(key: Key) -> str:
@@ -431,9 +459,13 @@ def _key_text(key: Key) -> str:
 
 def _encode_after(cursor: Cursor) -> str:
     """The regular place alone as before repeats existed; with a repeat place,
-    `{regular or -}#{repeat}`."""
+    `{regular or -}#{repeat}`; with an optional place, `{regular or -}#{repeat or -}#{optional}`."""
     regular = _key_text(cursor.regular) if cursor.regular is not None else "-"
-    raw = regular if cursor.repeat is None else f"{regular}#{_key_text(cursor.repeat)}"
+    repeat = _key_text(cursor.repeat) if cursor.repeat is not None else "-"
+    if cursor.optional is not None:
+        raw = f"{regular}#{repeat}#{_key_text(cursor.optional)}"
+    else:
+        raw = regular if cursor.repeat is None else f"{regular}#{repeat}"
     return base64.urlsafe_b64encode(raw.encode()).decode("ascii")
 
 
@@ -451,9 +483,12 @@ def _key_of(text: str) -> Key:
 def _decode_after(after: str) -> Cursor:
     try:
         raw = base64.urlsafe_b64decode(after.encode("ascii")).decode()
-        regular, _, repeat = raw.partition("#")
+        regular, _, rest = raw.partition("#")
+        repeat, _, optional = rest.partition("#")
         return Cursor(
-            None if regular == "-" else _key_of(regular), _key_of(repeat) if repeat else None
+            None if regular == "-" else _key_of(regular),
+            _key_of(repeat) if repeat and repeat != "-" else None,
+            _key_of(optional) if optional else None,
         )
     except ValueError, UnicodeError, binascii.Error:
         raise ProblemError(422, "invalid-cursor", "Pass `after` from a previous item.") from None
@@ -473,6 +508,8 @@ async def next_item(
     site: uuid.UUID | None,
     user_id: uuid.UUID,
     cursor: Cursor | None = None,
+    *,
+    optional: bool = False,
 ) -> NextItem | None:
     scope = Scope(project, site)
     cursor = cursor or Cursor()
@@ -490,7 +527,10 @@ async def next_item(
     regular = await _next_regular(db, project, scope, allowed_tasks, user_id, cursor)
     if regular is not None:
         return regular
-    return await _next_repeat(db, project, scope, allowed_tasks, user_id, cursor, gap=False)
+    remaining = await _next_repeat(db, project, scope, allowed_tasks, user_id, cursor, gap=False)
+    if remaining is not None or not optional:
+        return remaining
+    return await _next_regular(db, project, scope, allowed_tasks, user_id, cursor, optional=True)
 
 
 def _item(
@@ -500,6 +540,8 @@ def _item(
     task_ids: list[str],
     after: Cursor,
     reading: Literal[1, 2] = 1,
+    *,
+    optional: bool = False,
 ) -> NextItem:
     patient, _, study, series, asset = key
     return NextItem(
@@ -510,6 +552,7 @@ def _item(
         asset_id=None if asset == NIL else asset,
         tasks=task_ids,
         reading=reading,
+        optional=optional,
         after=_encode_after(after),
     )
 
@@ -533,7 +576,7 @@ async def _next_repeat(
         options = research.repeat(task)
         if options is None or task["level"] not in QUEUE_LEVELS:
             continue
-        targets = targets_of(task["level"], task.get("modality"), scope)
+        targets = queued_targets(task["level"], task.get("modality"), scope)
         if targets is None:
             continue
         candidates = targets.subquery()
@@ -595,9 +638,98 @@ async def _next_repeat(
         kind,
         target_id,
         [task_id for found_key, task_id in found_tasks if found_key == first],
-        Cursor(cursor.regular, first),
+        Cursor(cursor.regular, first, cursor.optional),
         reading=2,
     )
+
+
+def _open_query(
+    project: Project,
+    scope: Scope,
+    task: tasks.Json,
+    user_id: uuid.UUID,
+    *,
+    optional: bool = False,
+) -> tuple[Select[Any], list[Any]] | None:
+    """The targets of a required (with ``optional``, an optional), queued ``task`` that still need
+    the caller (the queue's rule): `target` and the queue-order columns, and those columns; None
+    for a task the queue skips."""
+    if bool(task.get("required")) == optional:
+        return None
+    if "showIf" in task or task["level"] not in QUEUE_LEVELS:
+        return None
+    targets = queued_targets(task["level"], task.get("modality"), scope)
+    if targets is None:
+        return None
+    candidates = targets.subquery()
+    key = [candidates.c[name] for name in ("patient", "ordinal", "study", "series", "asset")]
+    on_target = and_(
+        Annotation.task_id == task["id"],
+        Annotation.target_id == candidates.c.target,
+        Annotation.deleted_at.is_(None),
+        Annotation.consensus.is_(None),
+    )
+    readers = (
+        select(func.count(func.distinct(Annotation.author_user_id)))
+        .where(on_target, correction.reading())
+        .scalar_subquery()
+    )
+    query = select(candidates.c.target, *key).where(
+        ~exists().where(on_target, Annotation.author_user_id == user_id)
+    )
+    assigned_here = and_(
+        split.ItemAssignment.project_id == project.id,
+        split.ItemAssignment.task_id == task["id"],
+        split.ItemAssignment.target_id == candidates.c.target,
+        split.ItemAssignment.user_id == user_id,
+    )
+    reads_it = exists().where(assigned_here, split.ItemAssignment.stage == split.READER)
+    to_read: ColumnElement[bool]
+    if split.split_of(task) is not None:
+        # The split names the item's readers: the caller must be one of them.
+        to_read = reads_it
+    else:
+        to_read = readers < int(task.get("readers", 1))
+    if correction.corrected(task):
+        # Or, once its readings are complete, a corrector: no reader, and no correction yet.
+        to_correct = correction.readings_complete(project.id, task, candidates.c.target)
+        if split.correctors_of(task):
+            # Assigned correctors: each of the item's, whoever corrected it already.
+            to_correct = and_(
+                to_correct,
+                exists().where(assigned_here, split.ItemAssignment.stage == split.CORRECTOR),
+            )
+        else:
+            to_correct = and_(
+                to_correct, ~exists().where(on_target, Annotation.correction.is_(True))
+            )
+            if split.split_of(task) is not None:
+                to_correct = and_(to_correct, ~reads_it)
+        query = query.where(or_(to_read, to_correct))
+    else:
+        query = query.where(to_read)
+    return query, key
+
+
+def _region_query(
+    task: tasks.Json, scope: Scope, user_id: uuid.UUID
+) -> tuple[Select[Any], list[Any]]:
+    """The targets holding an annotation of the caller's that region-level ``task`` annotates and
+    that lacks the caller's answer: the annotation's target kind and ID, the queue-order columns;
+    and those columns."""
+    parents = parents_of(task, scope).subquery()
+    key = [parents.c[name] for name in ("patient", "ordinal", "study", "series", "asset")]
+    query = select(parents.c.kind, parents.c.on, *key).where(
+        parents.c.author == user_id,
+        ~exists().where(
+            Annotation.task_id == task["id"],
+            Annotation.target_id == parents.c.target,
+            Annotation.author_user_id == user_id,
+            Annotation.deleted_at.is_(None),
+            Annotation.consensus.is_(None),
+        ),
+    )
+    return query, key
 
 
 async def _next_regular(
@@ -607,9 +739,13 @@ async def _next_regular(
     allowed_tasks: list[tasks.Json],
     user_id: uuid.UUID,
     cursor: Cursor,
+    *,
+    optional: bool = False,
 ) -> NextItem | None:
-    """The first item past the cursor's regular place that still needs the caller."""
-    after = cursor.regular
+    """The first item past the cursor's regular place that still needs the caller; with
+    ``optional``, the first with optional work open past its optional place (at first, past its
+    regular place: the queue moves on from the item on screen)."""
+    after = (cursor.optional or cursor.regular) if optional else cursor.regular
     best: tuple[tuple[Any, ...], TargetKind, uuid.UUID] | None = None
     pending: list[tuple[tuple[Any, ...], str]] = []
 
@@ -621,62 +757,16 @@ async def _next_regular(
 
     for task in allowed_tasks:
         if queued_region(task):
+            if optional:
+                continue
             found_region = await _next_region(db, task, scope, user_id, after)
             if found_region is not None:
                 found_at(*found_region)
             continue
-        if not task.get("required") or "showIf" in task or task["level"] not in QUEUE_LEVELS:
+        built = _open_query(project, scope, task, user_id, optional=optional)
+        if built is None:
             continue
-        targets = targets_of(task["level"], task.get("modality"), scope)
-        if targets is None:
-            continue
-        candidates = targets.subquery()
-        key = [candidates.c[name] for name in ("patient", "ordinal", "study", "series", "asset")]
-        on_target = and_(
-            Annotation.task_id == task["id"],
-            Annotation.target_id == candidates.c.target,
-            Annotation.deleted_at.is_(None),
-            Annotation.consensus.is_(None),
-        )
-        readers = (
-            select(func.count(func.distinct(Annotation.author_user_id)))
-            .where(on_target, correction.reading())
-            .scalar_subquery()
-        )
-        query = select(candidates.c.target, *key).where(
-            ~exists().where(on_target, Annotation.author_user_id == user_id)
-        )
-        assigned_here = and_(
-            split.ItemAssignment.project_id == project.id,
-            split.ItemAssignment.task_id == task["id"],
-            split.ItemAssignment.target_id == candidates.c.target,
-            split.ItemAssignment.user_id == user_id,
-        )
-        reads_it = exists().where(assigned_here, split.ItemAssignment.stage == split.READER)
-        to_read: ColumnElement[bool]
-        if split.split_of(task) is not None:
-            # The split names the item's readers: the caller must be one of them.
-            to_read = reads_it
-        else:
-            to_read = readers < int(task.get("readers", 1))
-        if correction.corrected(task):
-            # Or, once its readings are complete, a corrector: no reader, and no correction yet.
-            to_correct = correction.readings_complete(project.id, task, candidates.c.target)
-            if split.correctors_of(task):
-                # Assigned correctors: each of the item's, whoever corrected it already.
-                to_correct = and_(
-                    to_correct,
-                    exists().where(assigned_here, split.ItemAssignment.stage == split.CORRECTOR),
-                )
-            else:
-                to_correct = and_(
-                    to_correct, ~exists().where(on_target, Annotation.correction.is_(True))
-                )
-                if split.split_of(task) is not None:
-                    to_correct = and_(to_correct, ~reads_it)
-            query = query.where(or_(to_read, to_correct))
-        else:
-            query = query.where(to_read)
+        query, key = built
         if after is not None:
             query = query.where(tuple_(*key) > tuple_(*after))
         found = (await db.execute(query.order_by(*key).limit(1))).one_or_none()
@@ -692,7 +782,10 @@ async def _next_regular(
         kind,
         target_id,
         [task_id for found_key, task_id in pending if found_key == first],
-        Cursor(first, cursor.repeat),
+        Cursor(cursor.regular, cursor.repeat, first)
+        if optional
+        else Cursor(first, cursor.repeat, cursor.optional),
+        optional=optional,
     )
 
 
@@ -705,18 +798,7 @@ async def _next_region(
 ) -> tuple[tuple[Any, ...], str, TargetKind, uuid.UUID] | None:
     """The first target, after ``after``, holding an annotation of the caller's that region-level
     ``task`` annotates and that lacks the caller's answer: its queue key, the task, the target."""
-    parents = parents_of(task, scope).subquery()
-    key = [parents.c[name] for name in ("patient", "ordinal", "study", "series", "asset")]
-    query = select(parents.c.kind, parents.c.on, *key).where(
-        parents.c.author == user_id,
-        ~exists().where(
-            Annotation.task_id == task["id"],
-            Annotation.target_id == parents.c.target,
-            Annotation.author_user_id == user_id,
-            Annotation.deleted_at.is_(None),
-            Annotation.consensus.is_(None),
-        ),
-    )
+    query, key = _region_query(task, scope, user_id)
     if after is not None:
         query = query.where(tuple_(*key) > tuple_(*after))
     found = (await db.execute(query.order_by(*key).limit(1))).one_or_none()
@@ -724,6 +806,201 @@ async def _next_region(
         return None
     kind, on, *order = found
     return tuple(order), task["id"], kind, on
+
+
+# --- Work status ------------------------------------------------------------------------------
+
+WORK_LIMIT = 20_000
+"""Rows the work status answers at most; past it, `truncated`."""
+
+
+class WorkItem(ApiModel):
+    task: str
+    """The task's ID in the current manifest."""
+    target: Target
+    patient_id: uuid.UUID
+    study_id: uuid.UUID | None
+    series_id: uuid.UUID | None
+    status: Literal["todo", "draft", "submitted"] | None
+    """`todo` when the queue still offers the target to the caller for this task; else the
+    caller's own annotations of it: `draft` when one of them is a draft, else `submitted`; null
+    for a target only assigned to them."""
+    assigned: Annotated[bool, Field(exclude_if=lambda value: not value)] = False
+    """Present (true) when a split names the caller among the target's readers or correctors."""
+
+
+class Work(ApiModel):
+    manifest_version: int | None
+    items: list[WorkItem]
+    """Per task and target: the caller's own work and the queue's open work for them, in no
+    particular order. Hidden repeat items (second readings) are never listed."""
+    truncated: bool
+    """More rows than `WORK_LIMIT`: the list is cut."""
+
+
+def _ids(
+    patient: Any, study: Any, series: Any
+) -> tuple[uuid.UUID, uuid.UUID | None, uuid.UUID | None]:
+    return (
+        patient,
+        None if study in (None, NIL) else study,
+        None if series in (None, NIL) else series,
+    )
+
+
+async def work(
+    db: AsyncSession, project: Project, site: uuid.UUID | None, user_id: uuid.UUID
+) -> Work:
+    """The caller's work status per task and target within ``site`` (or every site), from
+    plaintext columns only: what the queue still offers them, their own annotations' status and
+    the split's assignments. Nothing about other members' annotations beyond what the queue
+    already implies (an item leaves it once it has its readers)."""
+    scope = Scope(project, site)
+    document = await tasks.manifest(db, project.id, project.manifest_version or 0)
+    await split.ensure_all(db, project, document)
+    found: dict[tuple[str, uuid.UUID], WorkItem] = {}
+
+    def put(
+        task_id: str,
+        kind: TargetKind,
+        target_id: uuid.UUID,
+        ids: tuple[uuid.UUID, uuid.UUID | None, uuid.UUID | None],
+        status: Literal["todo", "draft", "submitted"] | None,
+    ) -> None:
+        held = found.get((task_id, target_id))
+        if held is None:
+            found[(task_id, target_id)] = WorkItem(
+                task=task_id,
+                target=Target(kind=kind, id=target_id),
+                patient_id=ids[0],
+                study_id=ids[1],
+                series_id=ids[2],
+                status=status,
+            )
+            return
+        # Open work wins, then a draft.
+        order = {None: 0, "submitted": 1, "draft": 2, "todo": 3}
+        if order[status] > order[held.status]:
+            held.status = status
+
+    for task in tasks.tasks_of(document).values():
+        if assignments.assigned_task(task) and not await assignments.may_annotate(
+            db, project.id, task, user_id
+        ):
+            continue
+        if queued_region(task):
+            region, _ = _region_query(task, scope, user_id)
+            for kind, on, patient, _ordinal, study, series, _asset in await db.execute(
+                region.limit(WORK_LIMIT)
+            ):
+                put(task["id"], kind, on, _ids(patient, study, series), "todo")
+            continue
+        built = _open_query(project, scope, task, user_id)
+        if built is None:
+            continue
+        query, _ = built
+        for target_id, patient, _ordinal, study, series, _asset in await db.execute(
+            query.limit(WORK_LIMIT)
+        ):
+            put(task["id"], _KINDS[task["level"]], target_id, _ids(patient, study, series), "todo")
+
+    mine = in_scope(
+        select(
+            Annotation.task_id,
+            Annotation.target_kind,
+            Annotation.target_id,
+            Annotation.patient_id,
+            Annotation.study_id,
+            Annotation.series_id,
+            Annotation.status,
+        ),
+        Annotation,
+        scope,
+    ).where(
+        Annotation.author_user_id == user_id,
+        Annotation.consensus.is_(None),
+        Annotation.reading == FIRST_READING,
+        Annotation.status != AnnotationStatus.PROPOSAL,
+    )
+    for task_id, kind, target_id, patient, study, series, status in await db.execute(
+        mine.limit(WORK_LIMIT)
+    ):
+        put(
+            task_id,
+            kind,
+            target_id,
+            _ids(patient, study, series),
+            "draft" if status == AnnotationStatus.DRAFT else "submitted",
+        )
+
+    # The split's assignments: the caller's targets, with or without work of theirs yet.
+    for task in tasks.tasks_of(document).values():
+        if split.split_of(task) is None:
+            continue
+        targets = targets_of(task["level"], task.get("modality"), scope)
+        if targets is None:
+            continue
+        sub = targets.subquery()
+        rows = await db.execute(
+            select(sub.c.target, sub.c.patient, sub.c.study, sub.c.series)
+            .join(
+                split.ItemAssignment,
+                and_(
+                    split.ItemAssignment.target_id == sub.c.target,
+                    split.ItemAssignment.project_id == project.id,
+                    split.ItemAssignment.task_id == task["id"],
+                    split.ItemAssignment.user_id == user_id,
+                ),
+            )
+            .limit(WORK_LIMIT)
+        )
+        for target_id, patient, study, series in rows:
+            kind = _KINDS[task["level"]]
+            put(task["id"], kind, target_id, _ids(patient, study, series), None)
+            found[(task["id"], target_id)].assigned = True
+    items = list(found.values())
+    return Work(
+        manifest_version=project.manifest_version,
+        items=items[:WORK_LIMIT],
+        truncated=len(items) > WORK_LIMIT,
+    )
+
+
+QUEUE_COUNT_LIMIT = 10_000
+"""The most items `queue_left` counts."""
+
+
+async def queue_left(
+    db: AsyncSession,
+    project: Project,
+    site: uuid.UUID | None,
+    user_id: uuid.UUID,
+    document: tasks.Json | None,
+) -> int:
+    """How many items the caller's queue still offers them over the required tasks, as "Next
+    item" walks it (`_open_query`, `_region_query`), at most `QUEUE_COUNT_LIMIT`. A target
+    two tasks need counts once. A split's assignments count as last brought up to date (by the
+    worklist or "Next item"): this read writes nothing."""
+    scope = Scope(project, site)
+    targets: list[Select[Any]] = []
+    for task in tasks.tasks_of(document).values():
+        if assignments.assigned_task(task) and not await assignments.may_annotate(
+            db, project.id, task, user_id
+        ):
+            continue
+        if queued_region(task):
+            region, _ = _region_query(task, scope, user_id)
+            targets.append(region.with_only_columns(region.selected_columns[1]))
+            continue
+        built = _open_query(project, scope, task, user_id)
+        if built is not None:
+            query, _ = built
+            targets.append(query.with_only_columns(query.selected_columns[0]))
+    if not targets:
+        return 0
+    every = union(*targets).subquery()
+    capped = select(every).limit(QUEUE_COUNT_LIMIT).subquery()
+    return int(await db.scalar(select(func.count()).select_from(capped)) or 0)
 
 
 router = APIRouter(prefix="/projects/{project_id}/annotations", tags=["annotations"])
@@ -822,10 +1099,31 @@ async def get_next(
         str | None,
         Query(description="`after` of the current item, to skip it.", max_length=512),
     ] = None,
+    optional: Annotated[
+        bool,
+        Query(description="Once nothing required is left, offer optional work too."),
+    ] = False,
 ) -> Next:
     """The next target the caller should annotate, in queue order."""
     cursor = _decode_after(after) if after is not None else None
-    item = await next_item(db, access.project, access.site_scope, auth.user.id, cursor)
+    item = await next_item(
+        db, access.project, access.site_scope, auth.user.id, cursor, optional=optional
+    )
     # `next_item` brings split tasks up to date first (`split.ensure`).
     await db.commit()
     return Next(item=item)
+
+
+@router.get("/work")
+async def get_work(
+    access: Annotated[ProjectAccess, allowed(Permission.ANNOTATIONS_WRITE)],
+    auth: CurrentAuth,
+    db: Session,
+) -> Work:
+    """The caller's own work per task and target, for the worklist's status marks and filter
+    (spec §12): open work as the queue has it, their annotations' status, their assignments.
+    Plaintext columns only (spec §4); other readers' answers are never involved."""
+    result = await work(db, access.project, access.site_scope, auth.user.id)
+    # `work` brings split tasks up to date first (`split.ensure`).
+    await db.commit()
+    return result

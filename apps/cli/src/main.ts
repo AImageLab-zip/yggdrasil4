@@ -140,7 +140,7 @@ async function login(values: Values, out: Terminal): Promise<void> {
     deviceKey: toBase64(approved.deviceKey),
     refresh,
   });
-  out.info(`Signed in to ${server} as ${email}. This machine can now unlock your keys.`);
+  out.info(`Signed in to ${server} as ${email}. This machine can now open your data.`);
 }
 
 /** The current account's session and identity; signs in again by email code when it ended. */
@@ -184,12 +184,12 @@ async function logout(values: Values, out: Terminal): Promise<void> {
   if (values.forget) {
     await removeAccount(account.server, account.email);
     out.info(
-      "Signed out, and this machine's device key is deleted. Its slot stays listed on the " +
+      "Signed out, and this machine is forgotten. It stays under Your devices on the " +
         "web app's Security page until you remove it there.",
     );
   } else {
     await saveAccount({ ...account, refresh: "" });
-    out.info("Signed out. This machine stays a trusted device: `ygg login` needs only a code.");
+    out.info("Signed out. This machine is remembered: `ygg login` needs only a code.");
   }
 }
 
@@ -255,11 +255,12 @@ function pickSite(
 /** Why a file is left out, by its code (`RejectCode`, or the host's own; the web review says the same). */
 const REJECT_REASONS: Readonly<Record<string, string>> = {
   format: "not of a format this project takes",
-  "no-entry": "no entry of the manifest takes its format",
+  "no-entry": "the project's settings take no files of its format",
   unreadable: "not a valid file of its format",
   "not-part10": "named as DICOM, but not a DICOM file",
   "too-large": "larger than 2 GiB, the most de-identification holds",
   modality: "a DICOM Modality no modality of this project takes",
+  truncated: "a DICOM file cut short (its image data is missing): copy it again",
   duplicate: "the same DICOM instance as another file",
   "nrrd-data": "an NRRD header or data file without its other half in the folder",
   "nrrd-bzip2": "an NRRD in bzip2, which is not read: save it raw or gzip",
@@ -341,7 +342,7 @@ async function upload(folder: string | undefined, values: Values, out: Terminal)
 
   const index = await project.index();
   if (index.unreadable > 0) {
-    out.info(`${plural(index.unreadable, "stored row")} could not be decrypted or verified.`);
+    out.info(`${plural(index.unreadable, "stored item")} could not be opened.`);
   }
   const flagged: FlaggedPolicy = values["include-flagged"]
     ? "include"
@@ -598,6 +599,8 @@ export async function main(argv: readonly string[]): Promise<number> {
     }
     if (error instanceof KeysError || error instanceof ProjectError) {
       out.info(error.message);
+      // The technical detail is for operators only (--verbose).
+      if (values.verbose && error.cause !== undefined) out.debug(String(error.cause));
       return 1;
     }
     out.info(`Failed: ${describe(error)}`);

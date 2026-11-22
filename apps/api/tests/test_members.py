@@ -9,6 +9,7 @@ from typing import Any
 import httpx2
 import pytest
 from conftest import NewProject, ProjectSetup, SignIn
+from fastapi import FastAPI
 from nacl.public import PrivateKey
 from signing import Identity, Log, b64, register
 from sqlalchemy import func, select, text, update
@@ -20,6 +21,7 @@ from ygg_api.admin import reset_account_identity
 from ygg_api.audit import AuditEvent
 from ygg_api.auth.keys import reset_identity
 from ygg_api.auth.models import User
+from ygg_api.auth.sessions import get_app_settings
 from ygg_api.errors import ProblemError
 from ygg_api.projects.models import KeyWrap
 from ygg_api.settings import Settings
@@ -252,6 +254,8 @@ async def test_invite_keys_wrap_active(
             ),
             {"to": email},
         )
+    # The admin who sent it, by name when they have a profile, else by address.
+    assert str(queued.pop("inviter")).endswith("@example.org")
     assert queued == {
         "to": email,
         "project_title": "Glioma follow-up",
@@ -357,10 +361,21 @@ async def test_first_admin_and_invitee_are_emailed(
             assert found["messages_count"] == 1
             message = (await mailpit.get(f"/message/{found['messages'][0]['ID']}")).json()
             await mailpit.request("DELETE", "/messages", json={"IDs": [message["ID"]]})
-            assert message["Subject"] == "Invitation to Glioma follow-up"
             assert "http://localhost:5173" in message["Text"]
-            role = "annotator" if to == email else "admin"
-            assert f"as {role}." in message["Text"]
+            # The link opens the project.
+            assert f"/projects/{ring.setup.id}" in message["Text"]
+            if to == email:
+                assert message["Subject"] == "Invitation to Glioma follow-up"
+                assert "as annotator." in message["Text"]
+                # An invitee learns who invited them and that an admin lets their browser in.
+                assert " invited you to " in message["Text"]
+                assert "lets your browser in" in message["Text"]
+            else:
+                # The first admin sets the project up: nobody else can share a key yet.
+                assert message["Subject"] == "Set up your project Glioma follow-up"
+                assert "You are its first admin" in message["Text"]
+                assert "invite a second admin" in message["Text"]
+                assert "shares the project key with you" not in message["Text"]
 
 
 async def test_two_admins_make_a_project_active(keyed: Keyring, sign_in: SignIn) -> None:
@@ -657,6 +672,10 @@ async def test_invitation_checks(
     assert response.status_code == 422 and problem_type(response) == "unknown-role"
     response, _ = await ring.invite("Someone@Example.org", advance=False)
     assert response.status_code == 422 and problem_type(response) == "record-rejected"
+    # A malformed address is the client's mistake, not a server error.
+    for malformed in ("not-an-email", "bad@@x.org", "a@b"):
+        response, _ = await ring.invite(malformed, advance=False)
+        assert response.status_code == 422 and problem_type(response) == "email-invalid"
     response, _ = await ring.invite(new_email(), advance=False, siteId=str(uuid.uuid7()))
     assert response.status_code == 422 and problem_type(response) == "unknown-site"
     response = await ring.admin.post(
@@ -668,12 +687,21 @@ async def test_invitation_checks(
     email = new_email()
     http, _ = await sign_in(email)
     await set_keys(http, Identity())
+    profile = {
+        "givenName": "Ada",
+        "familyName": "Lovelace",
+        "affiliation": "research",
+        "institution": "Modena",
+    }
+    assert (await http.put("/v1/me/profile", json=profile)).status_code == 200
     response, _ = await ring.invite(
         email, "annotator", flags={"canUpload": True}, siteId=site["id"]
     )
     assert response.status_code == 201, response.text
     member = response.json()
     assert member["state"] == "awaiting_key"
+    # Admins see the member's profile names (spec §4: profile names are plaintext).
+    assert (member["givenName"], member["familyName"]) == ("Ada", "Lovelace")
     assert member["siteId"] == site["id"]
     assert member["flags"] == {
         "canUpload": True,
@@ -875,3 +903,22 @@ async def test_the_only_admin_cannot_reset_their_identity(
     await ring.join(sign_in, "admin")
     started = await ring.admin.post("/v1/me/keys/start-over", json=body)
     assert started.status_code == 200, started.text
+
+
+async def test_invitations_are_limited_per_day(
+    new_project: NewProject, app: FastAPI, settings: Settings
+) -> None:
+    """Audit SEC2-19: each invitation emails an address the admin chooses, so a project and an
+    admin send a limited number a day (a refused one appends nothing to the log)."""
+    ring = Keyring(await new_project())
+    await ring.rotate()
+    limited = settings.model_copy(update={"invitations_per_project_per_day": 2})
+    app.dependency_overrides[get_app_settings] = lambda: limited
+    try:
+        for _ in range(2):
+            response, _ = await ring.invite(new_email())
+            assert response.status_code == 201, response.text
+        refused, _ = await ring.invite(new_email(), advance=False)
+        assert refused.status_code == 429 and problem_type(refused) == "rate-limited"
+    finally:
+        app.dependency_overrides.pop(get_app_settings)

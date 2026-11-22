@@ -6,7 +6,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";
 import type { Tour } from "@yggdrasil/specs";
-import { Button, GuideHighlight, type GuideStep, IconButton } from "@yggdrasil/ui";
+import { Button, cn, GuideHighlight, type GuideStep, IconButton } from "@yggdrasil/ui";
 import { CROWDED_QUERY, useMediaQuery } from "@yggdrasil/viewer-shell";
 import { CircleHelp, Sparkles, X } from "lucide-react";
 import {
@@ -21,7 +21,7 @@ import {
 } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { meQuery } from "../auth/session.ts";
-import { guideMessages } from "./messages.ts";
+import { guideMessages } from "./labels.ts";
 import { concatTours, guideLabels, resolveTour } from "./resolve.ts";
 import {
   type GuideRemote,
@@ -30,9 +30,11 @@ import {
   mergeGuideStates,
   readGuideState,
   serverGuides,
+  tourTaken,
   unseenNews,
   withNewsSeen,
   withSeen,
+  withTaken,
   writeGuideState,
 } from "./store.ts";
 import { TOURS } from "./tours.ts";
@@ -51,9 +53,13 @@ interface GuideApi {
   /** The page's tour, or the app's own when the page has none. */
   readonly current: PageGuide;
   start: (tour?: Tour) => void;
+  /** Shows the latest "what's new" tours again (the Help menu's What's new). */
+  startNews: () => void;
   readonly offer: GuideOfferKind | null;
   takeOffer: () => void;
   dismissOffer: () => void;
+  /** The page has a first-run tour the account has not taken: the Guide button shows a dot. */
+  readonly untaken: boolean;
   /** A walkthrough is on screen (pages may show examples for it, `useGuideRunning`). */
   readonly running: boolean;
 }
@@ -61,6 +67,9 @@ interface GuideApi {
 const GuideContext = createContext<GuideApi | null>(null);
 
 const APP_GUIDE: PageGuide = { tour: TOURS.app };
+
+/** How many of the latest "what's new" entries the Help menu's What's new shows again. */
+const NEWS_REPLAYED = 3;
 
 export function GuideProvider({
   children,
@@ -147,7 +156,7 @@ export function GuideProvider({
       const shown = tour ?? current.tour;
       setRunning(resolveTour(intl, shown));
       const firstRun = current.firstRun;
-      if (!tour && firstRun) update((s) => withSeen(s, firstRun));
+      if (!tour && firstRun) update((s) => withTaken(s, firstRun));
     },
     [intl, current, update],
   );
@@ -169,10 +178,19 @@ export function GuideProvider({
         ? "first-run"
         : null;
 
+  const startNews = () => {
+    const tour = concatTours(
+      "whats-new",
+      news.slice(-NEWS_REPLAYED).map((entry) => entry.tour),
+    );
+    if (tour) setRunning(resolveTour(intl, tour));
+  };
+
   const api: GuideApi = {
     register,
     current,
     start,
+    startNews,
     offer,
     takeOffer: () => {
       if (offer === "whats-new" && newsTour) {
@@ -186,6 +204,7 @@ export function GuideProvider({
       if (offer === "whats-new") update((s) => withNewsSeen(s, news));
       else if (offer === "first-run" && firstRun) update((s) => withSeen(s, firstRun));
     },
+    untaken: state !== null && firstRun !== undefined && !tourTaken(state, firstRun),
     running: running !== null,
   };
 
@@ -202,9 +221,11 @@ const NO_GUIDES: GuideApi = {
   register: () => {},
   current: APP_GUIDE,
   start: () => {},
+  startNews: () => {},
   offer: null,
   takeOffer: () => {},
   dismissOffer: () => {},
+  untaken: false,
   running: false,
 };
 
@@ -236,6 +257,30 @@ export function useStartGuide(): (tour?: Tour) => void {
   return useGuideApi().start;
 }
 
+/** Shows the latest "what's new" tours again. */
+export function useStartWhatsNew(): () => void {
+  return useGuideApi().startNews;
+}
+
+/**
+ * Whether the page's first-run tour is still to be taken: the Guide button shows a dot until then
+ * (a declined offer leaves the tour in Help only).
+ */
+export function useGuideUntaken(): boolean {
+  return useGuideApi().untaken;
+}
+
+/** The dot on a Guide button while the page's tour is still to be taken. */
+export function GuideDot({ className }: { className?: string }) {
+  return (
+    <span
+      aria-hidden
+      className={cn("pointer-events-none size-2 rounded-full bg-guide-amber", className)}
+      data-guide="guide-dot"
+    />
+  );
+}
+
 /** Whether a walkthrough is on screen: pages show examples of what their tour points at. */
 export function useGuideRunning(): boolean {
   return useGuideApi().running;
@@ -243,9 +288,10 @@ export function useGuideRunning(): boolean {
 
 /** The header's Guide button. */
 export function GuideButton() {
-  const { start } = useGuideApi();
+  const { start, untaken } = useGuideApi();
   return (
-    <Button variant="ghost" onPress={() => start()} data-guide="guide-button">
+    <Button variant="ghost" onPress={() => start()} className="relative" data-guide="guide-button">
+      {untaken && <GuideDot className="absolute top-1 start-1" />}
       <CircleHelp aria-hidden />
       <span className="max-sm:sr-only">
         <FormattedMessage {...guideMessages.guide} />
@@ -260,7 +306,17 @@ export function GuideButton() {
  * has no pixel to spare) shows the buttons only: "New here?" for assistive technology, "What's new"
  * on the button; below 1440px the button is an icon, named (and its tooltip) by its words.
  */
-export function GuideOffer({ compact = false }: { compact?: boolean }) {
+export function GuideOffer({
+  compact = false,
+  iconOnly = false,
+  stacked = false,
+}: {
+  compact?: boolean;
+  /** Its way in as an icon, its name in a tooltip (the workspace's top bar). */
+  iconOnly?: boolean;
+  /** The navigation rail's: the words above the buttons, in a narrow column. */
+  stacked?: boolean;
+}) {
   const intl = useIntl();
   const { offer, takeOffer, dismissOffer } = useGuideApi();
   const crowded = useMediaQuery(CROWDED_QUERY);
@@ -271,6 +327,31 @@ export function GuideOffer({ compact = false }: { compact?: boolean }) {
       ? guideMessages.whatsNew
       : guideMessages.show
     : guideMessages.take;
+  if (stacked) {
+    return (
+      <div
+        className="flex flex-col gap-1.5 rounded-panel border border-ash-200 bg-ash-50 p-2 text-sm"
+        data-guide="guide-offer"
+      >
+        <div className="flex items-center justify-between gap-1">
+          <span className="text-fg-muted">
+            <FormattedMessage {...(whatsNew ? guideMessages.whatsNew : guideMessages.firstRun)} />
+          </span>
+          <IconButton
+            icon={X}
+            label={intl.formatMessage(guideMessages.dismiss)}
+            onPress={dismissOffer}
+            className="size-7"
+            data-guide="guide-offer-dismiss"
+          />
+        </div>
+        <Button variant="secondary" onPress={takeOffer} data-guide="guide-offer-take">
+          <Sparkles aria-hidden />
+          <FormattedMessage {...take} />
+        </Button>
+      </div>
+    );
+  }
   return (
     <div className="flex shrink-0 items-center gap-1 text-sm" data-guide="guide-offer">
       {!(compact && whatsNew) && (
@@ -278,7 +359,7 @@ export function GuideOffer({ compact = false }: { compact?: boolean }) {
           <FormattedMessage {...(whatsNew ? guideMessages.whatsNew : guideMessages.firstRun)} />
         </span>
       )}
-      {compact && crowded ? (
+      {(compact && crowded) || iconOnly ? (
         <IconButton
           icon={Sparkles}
           variant="secondary"

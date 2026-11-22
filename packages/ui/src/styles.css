@@ -8,6 +8,12 @@
 /* Driver.js draws the in-page guides (GuideHighlight); its look is ours, below. */
 @import "driver.js/dist/driver.css";
 
+/*
+ * `frame:` the app's fixed frame, where a page fills the window and its panels scroll on their
+ * own: wide (lg) and at least 700 px high. Below it the page grows and the window scrolls.
+ */
+@custom-variant frame (@media (width >= 64rem) and (height >= 700px));
+
 /* Tailwind does not scan workspace packages on its own. */
 @source ".";
 
@@ -47,6 +53,7 @@
   --color-subtle: var(--ygg-subtle);
   --color-line: var(--ygg-line);
   --color-line-strong: var(--ygg-line-strong);
+  --color-track: var(--ygg-track);
   --color-fg: var(--ygg-fg);
   --color-fg-muted: var(--ygg-fg-muted);
   --color-on-fill: var(--ygg-on-fill);
@@ -115,50 +122,22 @@
     }
   }
 
-  /* The loading tree (Spinner): its wood grows from the roots up, then its leaves light up. */
-  --animate-grow: ygg-grow 2.8s ease-in-out infinite backwards;
-  --animate-leaf: ygg-leaf 2.8s ease-in-out infinite backwards;
+  /* A viewer spinner's quip (Spinner): each new line fades in. */
+  --animate-quip: ygg-quip 0.4s ease-out;
 
-  @keyframes ygg-grow {
-    0% {
-      stroke-dasharray: 1;
-      stroke-dashoffset: 1;
-      opacity: 1;
-    }
-    40%,
-    85% {
-      stroke-dasharray: 1;
-      stroke-dashoffset: 0;
-      opacity: 1;
-    }
-    100% {
-      stroke-dasharray: 1;
-      stroke-dashoffset: 0;
-      opacity: 0.25;
-    }
-  }
-
-  @keyframes ygg-leaf {
-    0%,
-    30% {
+  @keyframes ygg-quip {
+    from {
       opacity: 0;
-      transform: scale(0.4);
     }
-    50%,
-    85% {
+    to {
       opacity: 1;
-      transform: scale(1);
-    }
-    100% {
-      opacity: 0.25;
-      transform: scale(1);
     }
   }
 }
 
-/* The guide-amber focus ring, around a dark core so it also reads on light surfaces. */
+/* The focus ring: the guide amber (darker in light, `--ygg-focus-ring`) around a dark core. */
 @utility focus-ring {
-  outline: 2px solid var(--ygg-guide-amber);
+  outline: 2px solid var(--ygg-focus-ring);
   outline-offset: 1px;
   box-shadow: 0 0 0 1px var(--ygg-focus-core);
 }
@@ -220,6 +199,11 @@
 .ygg-guide .driver-popover-description {
   font-size: var(--ygg-text-14);
   line-height: 1.25rem;
+}
+
+/* Without a title, the close button sits on the description's first line: room for it. */
+.ygg-guide .driver-popover-title[style*="none"] + .driver-popover-description {
+  padding-inline-end: 1.5rem;
 }
 
 .ygg-guide .driver-popover-description p + p {

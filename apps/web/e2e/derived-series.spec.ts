@@ -17,7 +17,7 @@ import { newUid, orientationCt } from "../../../scripts/seed/synthetic.ts";
 import { expectNoViolations } from "./axe.ts";
 import { API_PORT } from "./env.ts";
 import { FreshProject } from "./fresh.ts";
-import { signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
+import { registerMode, signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
 import { LOCAL_SERVICES_ARGS } from "./viewer.ts";
 
 const root = new URL("../../..", import.meta.url).pathname;
@@ -92,7 +92,9 @@ async function expectRoomInTopBar(page: Page, phone = false) {
   const patient = page.locator('[data-guide="workspace-patient"]');
   await expect(patient).toHaveText("DER-001");
   const room = await patient.evaluate((element) => {
-    const bar = (element.parentElement as HTMLElement).getBoundingClientRect();
+    // The top bar's content, which scrolls on a phone: what is outside it is out of sight.
+    const content = element.closest('[data-guide="workspace-top-bar-content"]') as HTMLElement;
+    const bar = content.getBoundingClientRect();
     const inside = (selector: string) => {
       const box = document.querySelector(selector)?.getBoundingClientRect();
       return box !== undefined && box.left >= bar.left - 0.5 && box.right <= bar.right + 0.5;
@@ -153,11 +155,12 @@ test("derived series: a processor writes a picture series next to a CT", async (
 
   let configured = { processorId: "", token: "", root: "" };
   await test.step("register the projection processor", async () => {
-    await visit(page, `/projects/${project.id}/processors`);
+    await visit(page, `/projects/${project.id}/processors?view=connections`);
     const entry = page.locator('[data-guide="processor-entry"]');
     await expect(entry).toContainText("Entry projection");
     await entry.locator('[data-guide="processor-entry-register"]').click();
     const dialog = page.locator('[data-guide="register-dialog"]');
+    await registerMode(dialog, "hand");
     const chooser = page.waitForEvent("filechooser");
     await dialog.locator('[data-guide="register-descriptor-file"]').click();
     await (await chooser).setFiles(DESCRIPTOR);
@@ -203,7 +206,7 @@ test("derived series: a processor writes a picture series next to a CT", async (
     await page.locator('[data-guide="upload-start"]').click();
     await expect(status).toHaveText("Upload complete.", { timeout: 90_000 });
     await expect(page.locator('[data-guide="upload-jobs"]')).toHaveText(
-      "Volume projection: 1 job started on the new data.",
+      "Volume projection: 1 job started.",
     );
   });
 

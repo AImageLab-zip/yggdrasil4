@@ -1,0 +1,37 @@
+{
+  "id": "console.feedback",
+  "steps": [
+    {
+      "anchor": "console-feedback",
+      "body": [
+        {
+          "message": "guide.console.feedback.table"
+        }
+      ]
+    },
+    {
+      "anchor": "console-feedback-filter",
+      "body": [
+        {
+          "message": "guide.console.feedback.filter"
+        }
+      ]
+    },
+    {
+      "anchor": "console-feedback-notices",
+      "body": [
+        {
+          "message": "guide.console.feedback.notices"
+        }
+      ]
+    },
+    {
+      "anchor": "console-feedback-github",
+      "body": [
+        {
+          "message": "guide.console.feedback.github"
+        }
+      ]
+    }
+  ]
+}

@@ -1,95 +1,77 @@
 /**
- * A project's home: the main action (open the workspace, or set the project up) with the
- * annotation progress of its required tasks, and one tile per page the member's role may open,
- * each with a figure from the query that page reads too.
+ * A project's overview: the main action (open the workspace, or set the project up), the
+ * annotation progress of its tasks, and a figure per page the member's role may open, from the
+ * query that page reads too. The pages themselves are in the navigation rail.
  */
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { buttonClasses, cn, ProgressBar } from "@yggdrasil/ui";
-import {
-  Archive,
-  BarChart3,
-  Camera,
-  Cpu,
-  FileCog,
-  KeyRound,
-  type LucideIcon,
-  PackageOpen,
-  PanelsTopLeft,
-  Settings2,
-  Upload,
-  Users,
-} from "lucide-react";
-import type { ReactNode } from "react";
+import { Link, type LinkProps } from "@tanstack/react-router";
+import { buttonClasses, cn, ProgressBar, Stat } from "@yggdrasil/ui";
+import { PanelsTopLeft, Settings2 } from "lucide-react";
+import { type ReactNode, useId } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { meQuery } from "../auth/session.ts";
 import { projectIndexQuery } from "../data/sync.ts";
 import { errorMessage } from "../errors.ts";
 import { exportsQuery } from "../export/api.ts";
+import { DateTime } from "../i18n/DateTime.tsx";
 import { processorsQuery } from "../processors/api.ts";
+import { usePhoneReadOnly } from "../shell/phone.tsx";
 import { snapshotsQuery } from "../snapshots/api.ts";
+import { nameOf } from "../upload/StudyAssignment.tsx";
 import type { Project } from "./data.ts";
 import { type ProjectPageKey, primaryAction } from "./home.ts";
 import { usePublishedManifest } from "./manifest.ts";
-import { membersQuery } from "./members.ts";
+import { memberName, membersQuery } from "./members.ts";
+import { RoleName } from "./ProjectBadges.tsx";
 import { type ProgressRow, progressQuery, progressRows } from "./progress.ts";
+import { type ReaderProgress, readerProgressQuery } from "./readers.ts";
 
 const messages = defineMessages({
+  progressList: { id: "project.home.progressList", defaultMessage: "Progress by task" },
   workspace: { id: "project.workspace", defaultMessage: "Open the workspace" },
   setUp: { id: "project.setUp", defaultMessage: "Set up the project" },
   setUpText: {
     id: "project.home.setUpText",
-    defaultMessage:
-      "Describe the tasks, sites and structure, then publish the manifest to start collecting data.",
+    defaultMessage: "Define tasks, sites and structure, then publish.",
   },
   progressTitle: { id: "project.home.annotationProgress", defaultMessage: "Annotation progress" },
   progressLoading: { id: "project.home.progressCounting", defaultMessage: "Counting annotations…" },
   noTasks: { id: "project.home.noTasks", defaultMessage: "The manifest has no tasks." },
-  pages: { id: "project.home.pages", defaultMessage: "Project pages" },
-  upload: { id: "project.upload", defaultMessage: "Upload data" },
-  uploadText: {
-    id: "project.home.uploadText",
-    defaultMessage: "De-identified and encrypted in this browser.",
+  figures: { id: "project.home.pages", defaultMessage: "Project pages" },
+  patients: { id: "project.home.figurePatients", defaultMessage: "Patients" },
+  members: { id: "project.home.figureMembers", defaultMessage: "Active people" },
+  processors: { id: "project.home.figureProcessors", defaultMessage: "Active processors" },
+  export: { id: "project.home.figureReleases", defaultMessage: "Releases ready" },
+  snapshots: { id: "project.home.figureSnapshots", defaultMessage: "Sealed snapshots" },
+  manifest: { id: "project.home.figureManifest", defaultMessage: "Manifest version" },
+  noTargets: {
+    id: "project.home.noTargets",
+    defaultMessage: "No items to annotate in your sites yet.",
   },
   statistics: { id: "project.statistics", defaultMessage: "Statistics" },
-  statisticsText: {
-    id: "project.home.statisticsText",
-    defaultMessage: "Progress, agreement and effort.",
+  readers: { id: "project.home.readers", defaultMessage: "Progress by reader" },
+  readersLoading: {
+    id: "project.home.readersLoading",
+    defaultMessage: "Counting…",
   },
-  members: { id: "project.members", defaultMessage: "Members" },
-  membersText: {
-    id: "project.home.membersText",
-    defaultMessage: "Invitations, roles and the project key.",
-  },
-  keyChanges: { id: "project.keyChanges", defaultMessage: "Key changes" },
-  keyChangesText: {
-    id: "project.home.keyChangesAuditText",
-    defaultMessage: "Who holds the key, and the audit log.",
-  },
-  processors: { id: "project.processors", defaultMessage: "Processors" },
-  processorsText: {
-    id: "project.home.processorsText",
-    defaultMessage: "Programs that run on the data.",
-  },
-  export: { id: "project.export", defaultMessage: "Export" },
-  exportText: {
-    id: "project.home.exportText",
-    defaultMessage: "Package data for use outside the platform.",
-  },
-  snapshots: { id: "project.snapshots", defaultMessage: "Snapshots" },
-  snapshotsText: {
-    id: "project.home.snapshotsText",
-    defaultMessage: "Frozen releases of the dataset.",
-  },
-  manifest: { id: "project.manifest", defaultMessage: "Manifest" },
-  manifestText: {
-    id: "project.home.manifestText",
-    defaultMessage: "Tasks, labels and structure.",
-  },
-  archive: { id: "project.archive", defaultMessage: "Archive" },
-  archiveText: {
-    id: "project.home.archiveText",
-    defaultMessage: "Answers that manifest edits archived.",
-  },
+  noReaders: { id: "project.home.noReaders", defaultMessage: "No annotations yet" },
+  managePeople: { id: "project.home.managePeople", defaultMessage: "Manage people" },
+  columnReader: { id: "project.home.columnReader", defaultMessage: "Reader" },
+  columnRole: { id: "project.home.columnRole", defaultMessage: "Role" },
+  columnSubmitted: { id: "project.home.columnSubmitted", defaultMessage: "Submitted" },
+  columnDrafts: { id: "project.home.columnDrafts", defaultMessage: "Drafts" },
+  columnProposals: { id: "project.home.columnProposals", defaultMessage: "AI proposals" },
+  columnLastActive: { id: "project.home.columnLastActive", defaultMessage: "Last active" },
+  you: { id: "project.home.you", defaultMessage: "You" },
+  processor: { id: "project.home.processor", defaultMessage: "Processor" },
+  formerMember: { id: "project.home.formerMember", defaultMessage: "No longer in the project" },
+  readersLabel: { id: "project.home.readersLabel", defaultMessage: "Progress by reader and task" },
+});
+
+const taskCell = defineMessage<{ submitted: number; drafts: number }>({
+  id: "project.home.taskCell",
+  defaultMessage:
+    "{submitted, number} submitted{drafts, plural, =0 {} one {, # draft} other {, # drafts}}",
 });
 
 const doneOf = defineMessage<{ done: number; total: number }>({
@@ -102,49 +84,62 @@ const doneOnly = defineMessage<{ done: number }>({
   defaultMessage: "{done, number} done",
 });
 
-const moreTasks = defineMessage<{ count: number }>({
-  id: "project.home.moreTasks",
-  defaultMessage: "{count, plural, one {# more task} other {# more tasks}} in Statistics",
+const failedReleases = defineMessage<{ count: number }>({
+  id: "project.home.failedReleases",
+  defaultMessage: "{count, number} failed",
 });
 
-/** Tasks the home lists before pointing to the Statistics page for the rest. */
-const SHOWN_TASKS = 6;
-
-const figures = {
-  patients: defineMessage<{ count: number }>({
-    id: "project.home.patients",
-    defaultMessage: "{count, plural, one {# patient} other {# patients}}",
-  }),
-  members: defineMessage<{ count: number }>({
-    id: "project.home.activeMembers",
-    defaultMessage: "{count, plural, one {# active member} other {# active members}}",
-  }),
-  processors: defineMessage<{ count: number }>({
-    id: "project.home.activeProcessors",
-    defaultMessage: "{count, number} active",
-  }),
-  exports: defineMessage<{ count: number }>({
-    id: "project.home.exports",
-    defaultMessage: "{count, plural, one {# export} other {# exports}}",
-  }),
-  moreExports: defineMessage<{ count: number }>({
-    id: "project.home.moreExports",
-    defaultMessage: "More than {count, number} exports",
-  }),
-  snapshots: defineMessage<{ count: number }>({
-    id: "project.home.sealed",
-    defaultMessage: "{count, number} sealed",
-  }),
-  version: defineMessage<{ version: number }>({
-    id: "project.home.version",
-    defaultMessage: "Version {version, number}",
-  }),
-};
+const moreReleases = defineMessage<{ count: number }>({
+  id: "project.home.moreReleases",
+  defaultMessage: "{count, number}+",
+});
 
 const bigAction = cn(
   buttonClasses("primary"),
-  "h-12 w-full gap-2 px-6 text-base hover:border-ash-700 hover:bg-ash-700 focus-visible:focus-ring sm:w-auto [&_svg]:size-5",
+  "h-10 gap-2 px-5 hover:border-ash-700 hover:bg-ash-700 focus-visible:focus-ring",
 );
+
+/**
+ * A card of the overview: a titled panel whose body may scroll on its own. A card that scrolls
+ * as a whole (`scrolls`) is a keyboard stop named by its title, so it scrolls by keyboard too.
+ */
+export function Card({
+  title,
+  action,
+  children,
+  className,
+  guide,
+  scrolls = false,
+}: {
+  title: ReactNode;
+  action?: ReactNode;
+  children: ReactNode;
+  className?: string;
+  guide?: string;
+  scrolls?: boolean;
+}) {
+  const titleId = useId();
+  return (
+    <section
+      className={cn(
+        "flex min-h-0 min-w-0 flex-col gap-3 rounded-panel border border-line bg-surface p-4",
+        scrolls && "outline-none focus-visible:focus-ring",
+        className,
+      )}
+      data-guide={guide}
+      aria-labelledby={titleId}
+      tabIndex={scrolls ? 0 : undefined}
+    >
+      <header className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id={titleId} className="text-sm font-semibold">
+          {title}
+        </h2>
+        {action}
+      </header>
+      {children}
+    </section>
+  );
+}
 
 /** One task's line: its name and "a of b done", over a thin bar. */
 function TaskLine({ row }: { row: ProgressRow }) {
@@ -156,7 +151,7 @@ function TaskLine({ row }: { row: ProgressRow }) {
         data-guide="project-progress-task"
         data-task={row.id}
       >
-        <span className="truncate font-medium">{row.name}</span>
+        <span className="wrap-anywhere font-medium">{row.name}</span>
         <span className="shrink-0 font-mono text-fg-muted">
           {intl.formatMessage(doneOnly, { done: row.done })}
         </span>
@@ -176,8 +171,11 @@ function TaskLine({ row }: { row: ProgressRow }) {
   );
 }
 
-/** The required tasks' progress from the server's counts, within the reader's site scope. */
-function Progress({ project }: { project: Project }) {
+/**
+ * The tasks' progress from the server's counts, within the reader's site scope: the required
+ * tasks (every task when none is), in a list that scrolls when long.
+ */
+export function ProgressCard({ project, className }: { project: Project; className?: string }) {
   const intl = useIntl();
   const progress = useQuery(progressQuery(project.id));
   const manifest = usePublishedManifest(project);
@@ -195,41 +193,50 @@ function Progress({ project }: { project: Project }) {
       </p>
     );
   } else {
-    const rows = progressRows(progress.data.tasks, manifest);
-    const more = rows.length - SHOWN_TASKS;
+    const all = progressRows(progress.data.tasks, manifest);
+    // A task with no targets in the reader's sites says nothing ("0 of 0 done").
+    const rows = all.filter((row) => row.total !== 0);
     body =
       rows.length === 0 ? (
         <p className="text-sm text-fg-muted">
-          <FormattedMessage {...messages.noTasks} />
+          <FormattedMessage {...(all.length === 0 ? messages.noTasks : messages.noTargets)} />
         </p>
       ) : (
-        <>
-          <ul className="grid gap-x-6 gap-y-2 md:grid-cols-2">
-            {rows.slice(0, SHOWN_TASKS).map((row) => (
-              <li key={row.id} className="min-w-0">
-                <TaskLine row={row} />
-              </li>
-            ))}
-          </ul>
-          {more > 0 && (
-            <Link
-              to="/projects/$projectId/statistics"
-              params={{ projectId: project.id }}
-              className="self-start rounded-control text-xs text-fg-muted underline-offset-2 outline-none hover:text-fg hover:underline focus-visible:focus-ring"
-            >
-              <FormattedMessage {...moreTasks} values={{ count: more }} />
-            </Link>
-          )}
-        </>
+        <ul
+          className="-me-2 grid min-h-0 gap-x-8 gap-y-3 overflow-y-auto rounded-control pe-2 outline-none focus-visible:focus-ring xl:grid-cols-2"
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: the list scrolls, so it scrolls by keyboard too
+          tabIndex={0}
+          aria-label={intl.formatMessage(messages.progressList)}
+        >
+          {rows.map((row) => (
+            <li key={row.id} className="min-w-0">
+              <TaskLine row={row} />
+            </li>
+          ))}
+        </ul>
       );
   }
+  const statistics = (manifest && (project.manifestVersion ?? 0) > 0) || false;
   return (
-    <div className="flex min-w-0 flex-1 flex-col gap-2" data-guide="project-progress">
-      <h2 className="text-sm font-medium text-fg-muted">
-        <FormattedMessage {...messages.progressTitle} />
-      </h2>
+    <Card
+      title={<FormattedMessage {...messages.progressTitle} />}
+      action={
+        statistics && (
+          <Link
+            to="/projects/$projectId/statistics"
+            params={{ projectId: project.id }}
+            className="inline-flex min-h-6 items-center rounded-control text-xs text-fg-muted underline-offset-2 outline-none hover:text-fg hover:underline focus-visible:focus-ring"
+            data-guide="project-progress-statistics"
+          >
+            <FormattedMessage {...messages.statistics} />
+          </Link>
+        )
+      }
+      className={className}
+      guide="project-progress"
+    >
       {body}
-    </div>
+    </Card>
   );
 }
 
@@ -249,296 +256,177 @@ export function WorkspaceLink({ projectId }: { projectId: string }) {
 }
 
 /**
- * The project's main action, large: the workspace with the annotation progress, or the setup
- * wizard before the project has data. Nothing when the member may take neither.
+ * The project's main action for the header: the workspace, or the setup wizard before data
+ * (not on a phone, where the overview is read-only).
  */
 export function ProjectAction({ project }: { project: Project }) {
   const action = primaryAction(project);
-  if (!action) return null;
-  const readable = !!project.membership?.permissions.includes("data.read");
+  const readOnly = usePhoneReadOnly();
+  if (action === "workspace") return <WorkspaceLink projectId={project.id} />;
+  if (action === "setup" && !readOnly) {
+    return (
+      <Link
+        to="/projects/$projectId/setup"
+        params={{ projectId: project.id }}
+        className={bigAction}
+        data-guide="project-setup"
+      >
+        <Settings2 aria-hidden />
+        <FormattedMessage {...messages.setUp} />
+      </Link>
+    );
+  }
+  return null;
+}
+
+/** What the setup wizard is for, while the project has none of its data yet. */
+export function SetUpNote({ project }: { project: Project }) {
+  const readOnly = usePhoneReadOnly();
+  if (primaryAction(project) !== "setup" || readOnly) return null;
   return (
-    <section className="flex flex-col gap-4 rounded-panel border border-ash-200 bg-ash-50 p-4 sm:flex-row sm:items-center sm:gap-6">
-      {action === "workspace" ? (
-        <>
-          {readable ? <Progress project={project} /> : <div className="sm:flex-1" />}
-          <WorkspaceLink projectId={project.id} />
-        </>
-      ) : (
-        <>
-          <p className="min-w-0 flex-1 text-sm">
-            <FormattedMessage {...messages.setUpText} />
-          </p>
-          <Link
-            to="/projects/$projectId/setup"
-            params={{ projectId: project.id }}
-            className={bigAction}
-            data-guide="project-setup"
-          >
-            <Settings2 aria-hidden />
-            <FormattedMessage {...messages.setUp} />
-          </Link>
-        </>
-      )}
-    </section>
+    <p className="text-sm text-fg-muted" data-guide="project-setup-note">
+      <FormattedMessage {...messages.setUpText} />
+    </p>
   );
 }
 
-const tileClasses =
-  "group flex h-full items-start gap-3 rounded-panel border border-line bg-surface px-3 py-2.5 outline-none transition-colors hover:border-line-strong hover:bg-subtle focus-visible:focus-ring";
-
-function TileBody({
-  icon: Icon,
+function Figure({
+  to,
+  projectId,
+  search,
   title,
-  text,
-  figure,
+  value,
+  guide,
 }: {
-  icon: LucideIcon;
+  to: LinkProps["to"];
+  projectId: string;
+  search?: LinkProps["search"];
   title: ReactNode;
-  text: ReactNode;
-  figure?: ReactNode;
+  value: ReactNode;
+  guide: string;
 }) {
   return (
-    <>
-      <span
-        aria-hidden
-        className="grid size-8 shrink-0 place-items-center rounded-control bg-ash-50 text-ash-700"
-      >
-        <Icon className="size-4" />
-      </span>
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="flex flex-wrap items-baseline justify-between gap-x-2">
-          <span className="text-sm font-semibold">{title}</span>
-          {figure && <span className="text-xs text-fg tabular-nums">{figure}</span>}
-        </span>
-        <span className="text-xs text-fg-muted">{text}</span>
-      </span>
-    </>
+    <li className="min-w-0">
+      <Stat
+        label={title}
+        value={value ?? "…"}
+        className="h-full"
+        link={({ className, children }) => (
+          <Link
+            to={to}
+            params={{ projectId }}
+            search={search}
+            className={className}
+            data-guide={guide}
+          >
+            {children}
+          </Link>
+        )}
+      />
+    </li>
   );
 }
 
-function usePatients(project: Project, enabled: boolean): ReactNode {
-  const index = useQuery({ ...projectIndexQuery(project.id), enabled });
-  if (!index.data) return undefined;
-  return <FormattedMessage {...figures.patients} values={{ count: index.data.patients.size }} />;
+function PatientsFigure({ project }: { project: Project }) {
+  const intl = useIntl();
+  const index = useQuery({
+    ...projectIndexQuery(project.id),
+    enabled: !!project.membership?.permissions.includes("data.read"),
+  });
+  return (
+    <Figure
+      to="/projects/$projectId/upload"
+      projectId={project.id}
+      title={<FormattedMessage {...messages.patients} />}
+      value={index.data && intl.formatNumber(index.data.patients.size)}
+      guide="project-figure-upload"
+    />
+  );
 }
 
-function useActiveMembers(project: Project): ReactNode {
-  // The member list is admins' (usage.read); without it the tile shows no figure.
+function MembersFigure({ project }: { project: Project }) {
+  const intl = useIntl();
+  // The member list is admins' (usage.read); without it the figure stays empty.
   const members = useQuery({
     ...membersQuery(project.id),
     enabled: !!project.membership?.permissions.includes("usage.read"),
   });
-  if (!members.data) return undefined;
-  const count = members.data.filter((member) => member.state === "active").length;
-  return <FormattedMessage {...figures.members} values={{ count }} />;
+  const count = members.data?.filter((member) => member.state === "active").length;
+  return (
+    <Figure
+      to="/projects/$projectId/people"
+      projectId={project.id}
+      title={<FormattedMessage {...messages.members} />}
+      value={count !== undefined && intl.formatNumber(count)}
+      guide="project-figure-members"
+    />
+  );
 }
 
-function useActiveProcessors(projectId: string): ReactNode {
+function ProcessorsFigure({ projectId }: { projectId: string }) {
+  const intl = useIntl();
   const processors = useQuery(processorsQuery(projectId));
-  if (!processors.data) return undefined;
-  const count = processors.data.filter((processor) => processor.status === "active").length;
-  return <FormattedMessage {...figures.processors} values={{ count }} />;
-}
-
-function useExports(projectId: string): ReactNode {
-  const exports = useQuery(exportsQuery(projectId));
-  if (!exports.data) return undefined;
-  const count = exports.data.items.length;
-  return exports.data.next ? (
-    <FormattedMessage {...figures.moreExports} values={{ count }} />
-  ) : (
-    <FormattedMessage {...figures.exports} values={{ count }} />
-  );
-}
-
-function useSealed(projectId: string): ReactNode {
-  const snapshots = useQuery(snapshotsQuery(projectId));
-  if (!snapshots.data) return undefined;
-  const count = snapshots.data.filter((row) => row.sealed !== null).length;
-  return <FormattedMessage {...figures.snapshots} values={{ count }} />;
-}
-
-function Tile({ project, page }: { project: Project; page: ProjectPageKey }) {
-  const projectId = project.id;
-  const params = { projectId };
-  switch (page) {
-    case "upload":
-      return <UploadTile project={project} />;
-    case "statistics":
-      return (
-        <Link
-          to="/projects/$projectId/statistics"
-          params={params}
-          className={tileClasses}
-          data-guide="project-statistics"
-        >
-          <TileBody
-            icon={BarChart3}
-            title={<FormattedMessage {...messages.statistics} />}
-            text={<FormattedMessage {...messages.statisticsText} />}
-          />
-        </Link>
-      );
-    case "members":
-      return <MembersTile project={project} />;
-    case "keyChanges":
-      return (
-        <Link
-          to="/projects/$projectId/key-changes"
-          params={params}
-          className={tileClasses}
-          data-guide="project-key-changes"
-        >
-          <TileBody
-            icon={KeyRound}
-            title={<FormattedMessage {...messages.keyChanges} />}
-            text={<FormattedMessage {...messages.keyChangesText} />}
-          />
-        </Link>
-      );
-    case "processors":
-      return <ProcessorsTile projectId={projectId} />;
-    case "export":
-      return <ExportTile projectId={projectId} />;
-    case "snapshots":
-      return <SnapshotsTile projectId={projectId} />;
-    case "manifest":
-      return (
-        <Link
-          to="/projects/$projectId/setup"
-          params={params}
-          search={{ step: "review" }}
-          className={tileClasses}
-          data-guide="project-manifest"
-        >
-          <TileBody
-            icon={FileCog}
-            title={<FormattedMessage {...messages.manifest} />}
-            text={<FormattedMessage {...messages.manifestText} />}
-            figure={
-              <FormattedMessage
-                {...figures.version}
-                values={{ version: project.manifestVersion ?? 0 }}
-              />
-            }
-          />
-        </Link>
-      );
-    case "archive":
-      return (
-        <Link
-          to="/projects/$projectId/archive"
-          params={params}
-          className={tileClasses}
-          data-guide="project-archive"
-        >
-          <TileBody
-            icon={Archive}
-            title={<FormattedMessage {...messages.archive} />}
-            text={<FormattedMessage {...messages.archiveText} />}
-          />
-        </Link>
-      );
-  }
-}
-
-function UploadTile({ project }: { project: Project }) {
-  const figure = usePatients(project, !!project.membership?.permissions.includes("data.read"));
+  const count = processors.data?.filter((processor) => processor.status === "active").length;
   return (
-    <Link
-      to="/projects/$projectId/upload"
-      params={{ projectId: project.id }}
-      className={tileClasses}
-      data-guide="project-upload"
-    >
-      <TileBody
-        icon={Upload}
-        title={<FormattedMessage {...messages.upload} />}
-        text={<FormattedMessage {...messages.uploadText} />}
-        figure={figure}
-      />
-    </Link>
-  );
-}
-
-function MembersTile({ project }: { project: Project }) {
-  const figure = useActiveMembers(project);
-  return (
-    <Link
-      to="/projects/$projectId/members"
-      params={{ projectId: project.id }}
-      className={tileClasses}
-      data-guide="project-members"
-    >
-      <TileBody
-        icon={Users}
-        title={<FormattedMessage {...messages.members} />}
-        text={<FormattedMessage {...messages.membersText} />}
-        figure={figure}
-      />
-    </Link>
-  );
-}
-
-function ProcessorsTile({ projectId }: { projectId: string }) {
-  const figure = useActiveProcessors(projectId);
-  return (
-    <Link
+    <Figure
       to="/projects/$projectId/processors"
-      params={{ projectId }}
-      className={tileClasses}
-      data-guide="project-processors"
-    >
-      <TileBody
-        icon={Cpu}
-        title={<FormattedMessage {...messages.processors} />}
-        text={<FormattedMessage {...messages.processorsText} />}
-        figure={figure}
-      />
-    </Link>
+      projectId={projectId}
+      title={<FormattedMessage {...messages.processors} />}
+      value={count !== undefined && intl.formatNumber(count)}
+      guide="project-figure-processors"
+    />
   );
 }
 
-function ExportTile({ projectId }: { projectId: string }) {
-  const figure = useExports(projectId);
+/** Releases ready to download, and the failed ones beside them (a failed one is no release). */
+function ExportsFigure({ projectId }: { projectId: string }) {
+  const intl = useIntl();
+  const exports = useQuery(exportsQuery(projectId));
+  const items = exports.data?.items ?? [];
+  const ready = items.filter((row) => row.status === "ready").length;
+  const failed = items.filter((row) => row.status === "failed").length;
   return (
-    <Link
-      to="/projects/$projectId/export"
-      params={{ projectId }}
-      className={tileClasses}
-      data-guide="project-export"
-    >
-      <TileBody
-        icon={PackageOpen}
-        title={<FormattedMessage {...messages.export} />}
-        text={<FormattedMessage {...messages.exportText} />}
-        figure={figure}
-      />
-    </Link>
+    <Figure
+      to="/projects/$projectId/releases"
+      projectId={projectId}
+      title={<FormattedMessage {...messages.export} />}
+      value={
+        exports.data && (
+          <>
+            {exports.data.next
+              ? intl.formatMessage(moreReleases, { count: ready })
+              : intl.formatNumber(ready)}
+            {failed > 0 && (
+              <span className="ms-2 text-xs font-normal text-error-fg">
+                {intl.formatMessage(failedReleases, { count: failed })}
+              </span>
+            )}
+          </>
+        )
+      }
+      guide="project-figure-export"
+    />
   );
 }
 
-function SnapshotsTile({ projectId }: { projectId: string }) {
-  const figure = useSealed(projectId);
+function SnapshotsFigure({ projectId }: { projectId: string }) {
+  const intl = useIntl();
+  const snapshots = useQuery(snapshotsQuery(projectId));
+  const count = snapshots.data?.filter((row) => row.sealed !== null).length;
   return (
-    <Link
-      to="/projects/$projectId/snapshots"
-      params={{ projectId }}
-      className={tileClasses}
-      data-guide="project-snapshots"
-    >
-      <TileBody
-        icon={Camera}
-        title={<FormattedMessage {...messages.snapshots} />}
-        text={<FormattedMessage {...messages.snapshotsText} />}
-        figure={figure}
-      />
-    </Link>
+    <Figure
+      to="/projects/$projectId/releases"
+      projectId={projectId}
+      search={{ view: "snapshots" }}
+      title={<FormattedMessage {...messages.snapshots} />}
+      value={count !== undefined && intl.formatNumber(count)}
+      guide="project-figure-snapshots"
+    />
   );
 }
 
-/** One tile per page the member may open; nothing when there is none. */
-export function ProjectTiles({
+/** A figure per page the member may open and that has one; nothing when there is none. */
+export function ProjectFigures({
   project,
   pages,
 }: {
@@ -546,16 +434,221 @@ export function ProjectTiles({
   pages: readonly ProjectPageKey[];
 }) {
   const intl = useIntl();
-  if (pages.length === 0) return null;
+  const shown = (page: ProjectPageKey) => pages.includes(page);
+  const any = (
+    ["upload", "members", "processors", "export", "snapshots", "manifest"] as const
+  ).some(shown);
+  if (!any) return null;
   return (
-    <nav aria-label={intl.formatMessage(messages.pages)} data-guide="project-pages">
-      <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        {pages.map((page) => (
-          <li key={page} className="min-w-0">
-            <Tile project={project} page={page} />
-          </li>
-        ))}
-      </ul>
-    </nav>
+    <ul
+      aria-label={intl.formatMessage(messages.figures)}
+      className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6"
+      data-guide="project-figures"
+    >
+      {shown("upload") && <PatientsFigure project={project} />}
+      {shown("members") && <MembersFigure project={project} />}
+      {shown("processors") && <ProcessorsFigure projectId={project.id} />}
+      {shown("export") && <ExportsFigure projectId={project.id} />}
+      {shown("snapshots") && <SnapshotsFigure projectId={project.id} />}
+      {shown("manifest") && (
+        <Figure
+          to="/projects/$projectId/setup"
+          projectId={project.id}
+          search={{ step: "review" }}
+          title={<FormattedMessage {...messages.manifest} />}
+          value={intl.formatNumber(project.manifestVersion ?? 0)}
+          guide="project-figure-manifest"
+        />
+      )}
+    </ul>
+  );
+}
+
+const TH = "px-3 py-2 text-start font-medium";
+const TD = "px-3 py-2 whitespace-nowrap tabular-nums";
+
+/** A reader's cell for one task: submitted, and drafts when there are any. */
+function TaskCell({ reader, task }: { reader: ReaderProgress; task: string }) {
+  const intl = useIntl();
+  const counts = reader.tasks.get(task);
+  if (!counts || counts.submitted + counts.draft + counts.proposal === 0) {
+    return <span className="text-fg-muted">—</span>;
+  }
+  if (reader.kind === "processor")
+    return <>{intl.formatNumber(counts.proposal + counts.submitted)}</>;
+  const text = intl.formatMessage(taskCell, { submitted: counts.submitted, drafts: counts.draft });
+  return (
+    <span title={text}>
+      <span className="sr-only">{text}</span>
+      <span aria-hidden>
+        {intl.formatNumber(counts.submitted)}
+        {counts.draft > 0 && (
+          <span className="text-fg-muted"> +{intl.formatNumber(counts.draft)}</span>
+        )}
+      </span>
+    </span>
+  );
+}
+
+/**
+ * Each reader's progress (members and processors): what they submitted, their drafts and AI
+ * proposals, per required task and in total, and when they last annotated, from the annotations'
+ * plaintext columns. For admins (it needs the member list to name people).
+ */
+export function ReadersCard({ project, className }: { project: Project; className?: string }) {
+  const intl = useIntl();
+  const readers = useQuery(readerProgressQuery(project.id));
+  const members = useQuery(membersQuery(project.id));
+  const progress = useQuery(progressQuery(project.id));
+  const me = useQuery(meQuery);
+  const manifest = usePublishedManifest(project);
+  const tasks = progress.data ? progressRows(progress.data.tasks, manifest) : [];
+  const byUser = new Map(members.data?.map((member) => [member.userId, member]));
+  // A processor's annotations name its manifest entry (`provenance.actor.id`), not its
+  // registration: show the entry's name, else its ID.
+  const processorName = (entry: string) => {
+    const found = manifest?.processors?.find((e) => e.id === entry);
+    return found?.name !== undefined ? nameOf(found.name, entry) : entry;
+  };
+  const canManage = !!project.membership?.permissions.includes("members.manage");
+  let body: ReactNode;
+  if (readers.isError) {
+    body = (
+      <p role="alert" className="text-sm text-error-fg">
+        {errorMessage(intl, readers.error)}
+      </p>
+    );
+  } else if (!readers.data) {
+    body = (
+      <p role="status" className="text-sm text-fg-muted">
+        <FormattedMessage {...messages.readersLoading} />
+      </p>
+    );
+  } else if (readers.data.length === 0) {
+    body = (
+      <p className="text-sm text-fg-muted" data-guide="project-readers-empty">
+        <FormattedMessage {...messages.noReaders} />
+      </p>
+    );
+  } else {
+    const proposals = readers.data.some((reader) => reader.total.proposal > 0);
+    body = (
+      <section
+        className="-mx-4 -mb-4 min-h-0 overflow-auto border-t border-line outline-none focus-visible:focus-ring"
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: the table scrolls, so it scrolls by keyboard too
+        tabIndex={0}
+        aria-label={intl.formatMessage(messages.readersLabel)}
+      >
+        <table className="w-full text-sm" aria-label={intl.formatMessage(messages.readersLabel)}>
+          <thead className="sticky top-0 z-10 border-b border-line-strong bg-surface text-xs text-fg-muted">
+            <tr>
+              <th scope="col" className={TH}>
+                <FormattedMessage {...messages.columnReader} />
+              </th>
+              <th scope="col" className={TH}>
+                <FormattedMessage {...messages.columnRole} />
+              </th>
+              <th scope="col" className={TH}>
+                <FormattedMessage {...messages.columnSubmitted} />
+              </th>
+              <th scope="col" className={TH}>
+                <FormattedMessage {...messages.columnDrafts} />
+              </th>
+              {proposals && (
+                <th scope="col" className={TH}>
+                  <FormattedMessage {...messages.columnProposals} />
+                </th>
+              )}
+              {tasks.map((task) => (
+                <th
+                  key={task.id}
+                  scope="col"
+                  className={cn(TH, "max-w-40 wrap-anywhere")}
+                  title={task.name}
+                  data-task={task.id}
+                >
+                  {task.name}
+                </th>
+              ))}
+              <th scope="col" className={TH}>
+                <FormattedMessage {...messages.columnLastActive} />
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {readers.data.map((reader) => {
+              const member = reader.kind === "user" ? byUser.get(reader.id) : undefined;
+              const name =
+                reader.kind === "processor"
+                  ? processorName(reader.id)
+                  : reader.id === me.data?.id
+                    ? intl.formatMessage(messages.you)
+                    : member
+                      ? (memberName(member) ?? member.email)
+                      : intl.formatMessage(messages.formerMember);
+              return (
+                <tr
+                  key={`${reader.kind}:${reader.id}`}
+                  className="border-b border-line last:border-0 hover:bg-subtle"
+                  data-guide="project-reader"
+                  data-kind={reader.kind}
+                >
+                  <th
+                    scope="row"
+                    className="max-w-56 wrap-anywhere px-3 py-2 text-start font-medium"
+                    title={member?.email}
+                  >
+                    {name}
+                  </th>
+                  <td className={cn(TD, "text-fg-muted")}>
+                    {reader.kind === "processor" ? (
+                      <FormattedMessage {...messages.processor} />
+                    ) : member ? (
+                      <RoleName role={member.role} />
+                    ) : (
+                      "—"
+                    )}
+                  </td>
+                  <td className={TD} data-guide="project-reader-submitted">
+                    {intl.formatNumber(reader.total.submitted)}
+                  </td>
+                  <td className={TD}>{intl.formatNumber(reader.total.draft)}</td>
+                  {proposals && <td className={TD}>{intl.formatNumber(reader.total.proposal)}</td>}
+                  {tasks.map((task) => (
+                    <td key={task.id} className={TD} data-task={task.id}>
+                      <TaskCell reader={reader} task={task.id} />
+                    </td>
+                  ))}
+                  <td className={cn(TD, "text-fg-muted")}>
+                    <DateTime value={reader.lastActive} mode="relative" />
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </section>
+    );
+  }
+  return (
+    <Card
+      title={<FormattedMessage {...messages.readers} />}
+      action={
+        canManage && (
+          <Link
+            to="/projects/$projectId/people"
+            params={{ projectId: project.id }}
+            className="inline-flex min-h-6 items-center rounded-control text-xs text-fg-muted underline-offset-2 outline-none hover:text-fg hover:underline focus-visible:focus-ring"
+            data-guide="project-readers-people"
+          >
+            <FormattedMessage {...messages.managePeople} />
+          </Link>
+        )
+      }
+      className={className}
+      guide="project-readers"
+    >
+      {body}
+    </Card>
   );
 }

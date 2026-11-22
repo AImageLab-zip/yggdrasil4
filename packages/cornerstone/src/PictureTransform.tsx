@@ -9,7 +9,12 @@
  */
 import { Enums } from "@cornerstonejs/core";
 import { Button, IconButton, NumberField, ToggleButton } from "@yggdrasil/ui";
-import { type PictureTransform, ToolbarGroup, useShapeLayer } from "@yggdrasil/viewer-shell";
+import {
+  type PictureTransform,
+  ToolButton,
+  ToolbarGroup,
+  useShapeLayer,
+} from "@yggdrasil/viewer-shell";
 import {
   Crop,
   FlipHorizontal2,
@@ -37,11 +42,10 @@ import {
 
 const messages = defineMessages({
   group: { id: "pictureEdit.group", defaultMessage: "Picture" },
-  edit: { id: "pictureEdit.edit", defaultMessage: "Crop, mirror and rotate the picture" },
+  edit: { id: "pictureEdit.edit", defaultMessage: "Crop, mirror, rotate" },
   hint: {
     id: "pictureEdit.hint",
-    defaultMessage:
-      "Changes apply to every reader's view and are stored at once. The stored image is unchanged; shapes keep their place on it.",
+    defaultMessage: "Applies to all readers. Original image unchanged.",
   },
   rotateLeft: { id: "pictureEdit.rotateLeft", defaultMessage: "Rotate 90° left" },
   rotateRight: { id: "pictureEdit.rotateRight", defaultMessage: "Rotate 90° right" },
@@ -51,14 +55,14 @@ const messages = defineMessages({
   crop: { id: "pictureEdit.crop", defaultMessage: "Crop" },
   cropHint: {
     id: "pictureEdit.cropHint",
-    defaultMessage: "Drag a rectangle over the part of the picture to keep.",
+    defaultMessage: "Drag the area to keep.",
   },
   uncrop: { id: "pictureEdit.uncrop", defaultMessage: "Remove the crop" },
-  reset: { id: "pictureEdit.reset", defaultMessage: "Show the original picture" },
+  reset: { id: "pictureEdit.reset", defaultMessage: "Show original" },
   close: { id: "pictureEdit.close", defaultMessage: "Close" },
   failed: {
     id: "pictureEdit.failed",
-    defaultMessage: "The change could not be stored. Try again.",
+    defaultMessage: "Change failed. Try again.",
   },
 });
 
@@ -291,18 +295,16 @@ export function PictureTools({
     <>
       {allowed && (
         <ToolbarGroup label={intl.formatMessage(messages.group)} data-guide="stack-picture">
-          <ToggleButton
-            aria-label={intl.formatMessage(messages.edit)}
+          <ToolButton
+            icon={ImageUpscale}
+            label={intl.formatMessage(messages.edit)}
             isSelected={open}
             onChange={(on) => {
               if (on) layer?.disarm();
               setOpen(on);
             }}
-            className="px-2"
             data-guide="picture-edit"
-          >
-            <ImageUpscale aria-hidden className="size-4" />
-          </ToggleButton>
+          />
         </ToolbarGroup>
       )}
       {rectangle && (

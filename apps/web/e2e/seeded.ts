@@ -140,6 +140,18 @@ export async function clearAdaAnnotations(tasks: readonly string[]): Promise<voi
   }
 }
 
+/** The first item of Ada's queue in `seed-demo`, required work only or optional work too. */
+export async function adaNextItem(optional: boolean) {
+  const { session } = await adminClient();
+  const id = await projectId(session);
+  return ok(
+    await session.api.GET("/v1/projects/{project_id}/annotations/next", {
+      params: { path: { project_id: id }, query: { optional } },
+    }),
+    "reading Ada's queue",
+  ).item;
+}
+
 /** The statuses of Ada's live annotations of `tasks` in `seed-demo`, sorted. */
 export async function adaStatuses(tasks: readonly string[]): Promise<string[]> {
   const { session, userId } = await adminClient();

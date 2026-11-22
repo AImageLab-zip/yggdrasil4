@@ -16,8 +16,7 @@ const messages = defineMessages({
   publish: { id: "publish.toggle", defaultMessage: "Shown to visitors" },
   help: {
     id: "publish.help",
-    defaultMessage:
-      "Demo accounts visiting the project see this annotation, unless it is a draft, without its author's name.",
+    defaultMessage: "Demo visitors see it, without author name.",
   },
 });
 

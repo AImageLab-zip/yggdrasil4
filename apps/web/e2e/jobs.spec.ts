@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import { expectNoViolations } from "./axe.ts";
 import { type E2eDescriptor, FreshProject } from "./fresh.ts";
-import { signInWithOtp, unlockWithDeviceKey } from "./helpers.ts";
+import { fillDate, signInWithOtp, unlockWithDeviceKey } from "./helpers.ts";
 
 const root = new URL("../../..", import.meta.url).pathname;
 const DESCRIPTOR = JSON.parse(
@@ -81,6 +81,7 @@ test("jobs list: pages of older jobs, filters, and targets by pseudonym", async 
   await unlockWithDeviceKey(page, project.admin.device);
   await page.getByRole("link", { name: project.title }).click();
   await page.locator('[data-guide="project-processors"]').click();
+  await page.locator('[data-guide="processors-view-jobs"]').click();
   const rows = page.locator('[data-guide="job-row"]');
 
   await test.step("the newest page first, then older jobs on request", async () => {
@@ -125,12 +126,10 @@ test("jobs list: pages of older jobs, filters, and targets by pseudonym", async 
     const tomorrow = new Date(Date.now() + 86_400_000);
     const day = (date: Date) =>
       `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-    await page.locator('[data-guide="jobs-filter-from"] input').fill(day(tomorrow));
-    await expect(page.locator('[data-guide="jobs-empty"]')).toHaveText(
-      /No job matches the filters/,
-    );
-    await page.locator('[data-guide="jobs-filter-from"] input').fill(day(new Date()));
-    await page.locator('[data-guide="jobs-filter-to"] input').fill(day(new Date()));
+    await fillDate(page.locator('[data-guide="jobs-filter-from"]'), day(tomorrow));
+    await expect(page.locator('[data-guide="jobs-empty"]')).toHaveText(/No matches/);
+    await fillDate(page.locator('[data-guide="jobs-filter-from"]'), day(new Date()));
+    await fillDate(page.locator('[data-guide="jobs-filter-to"]'), day(new Date()));
     await expect(rows).toHaveCount(25);
   });
 

@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useSearch } from "@tanstack/react-router";
-import { Badge, Button, Dialog, DialogTrigger, Modal } from "@yggdrasil/ui";
-import { KeyRound, LogOut, MonitorSmartphone, Plus } from "lucide-react";
+import { Link, useSearch } from "@tanstack/react-router";
+import { Button, buttonClasses, Dialog, DialogTrigger, Modal } from "@yggdrasil/ui";
+import { MonitorSmartphone, Plus } from "lucide-react";
+import type { ReactNode } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
-import { api, unwrap } from "../api/client.ts";
-import { meQuery, passkeysQuery, sessionsQuery } from "../auth/session.ts";
+import { Card } from "../account/Card.tsx";
+import { meQuery } from "../auth/session.ts";
 import {
   type BundleSlot,
   fingerprint,
@@ -12,73 +13,49 @@ import {
   keysQuery,
   keyWorker,
   latestBundle,
+  relinkThisBrowser,
   saveBundle,
-  slotCreatedAt,
-  toBase64,
   trustThisDevice,
   withoutSlots,
 } from "../crypto/keys.ts";
-import { addPasskey as registerPasskey } from "../crypto/passkeys.ts";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
 import { ApproveDevice } from "../keys/ApproveDevice.tsx";
+import { useSoleAdminOf } from "../keys/soleAdmin.ts";
 import { toasts } from "../toasts.ts";
 
 const messages = defineMessages({
-  title: { id: "security.title", defaultMessage: "Security" },
-  intro: {
-    id: "security.intro",
-    defaultMessage:
-      "Your identity keys encrypt project data. They are stored on the server only in encrypted form, opened by the ways to unlock below.",
-  },
-  identityTitle: { id: "security.identityTitle", defaultMessage: "Identity fingerprint" },
+  details: { id: "security.details", defaultMessage: "Details" },
+  identityTitle: { id: "security.identityTitle", defaultMessage: "Fingerprint" },
   identityText: {
     id: "security.identityText",
-    defaultMessage:
-      "Safety codes that project admins compare with you are made from this identity. It changes only if your keys are reset.",
+    defaultMessage: "Changes only if you start over.",
   },
-  slotsTitle: { id: "security.slotsTitle", defaultMessage: "Ways to unlock" },
-  passkey: { id: "security.passkey", defaultMessage: "Passkey" },
-  device: { id: "security.device", defaultMessage: "Device key" },
-  thisDevice: { id: "security.thisDevice", defaultMessage: "This device" },
+  browserTitle: { id: "security.browserTitle", defaultMessage: "This browser" },
+  oneWay: {
+    id: "security.oneWay",
+    defaultMessage: "Add a second way to sign in, in case you lose this one.",
+  },
+  device: { id: "security.device", defaultMessage: "Browser" },
   remove: { id: "security.remove", defaultMessage: "Remove" },
-  removeTitle: { id: "security.removeTitle", defaultMessage: "Remove this way to unlock?" },
+  removeTitle: { id: "security.removeTitle", defaultMessage: "Forget this browser?" },
   removeText: {
     id: "security.removeText",
-    defaultMessage: "It will no longer unlock your keys on any device.",
+    defaultMessage: "It will no longer open your data.",
   },
   removed: { id: "security.removed", defaultMessage: "Removed" },
   cancel: { id: "security.cancel", defaultMessage: "Cancel" },
   addPasskey: { id: "security.addPasskey", defaultMessage: "Add a passkey" },
-  passkeyAdded: {
-    id: "security.passkeyAdded",
-    defaultMessage: "The passkey now unlocks your keys",
-  },
-  passkeyUnsupported: {
-    id: "security.passkeyUnsupported",
-    defaultMessage:
-      "The passkey was added for sign-in, but it cannot unlock keys (no PRF support).",
-  },
-  trustDevice: { id: "security.trustDevice", defaultMessage: "Trust this device" },
-  trusted: { id: "security.trusted", defaultMessage: "This device now unlocks your keys" },
-  removeDevice: { id: "security.removeDevice", defaultMessage: "Remove this device" },
-  sessionsTitle: { id: "security.sessionsTitle", defaultMessage: "Sessions" },
-  sessionsText: {
-    id: "security.sessionsText",
-    defaultMessage:
-      "Signs out every other browser and device signed in to this account. This one stays signed in.",
-  },
-  signOutOthers: { id: "security.signOutOthers", defaultMessage: "Sign out everywhere else" },
-  signedOutOthers: {
-    id: "security.signedOutOthers",
-    defaultMessage: "Every other session is signed out",
-  },
+  trustDevice: { id: "security.trustDevice", defaultMessage: "Remember this browser" },
+  trusted: { id: "security.trusted", defaultMessage: "This browser is remembered" },
+  removeDevice: { id: "security.removeDevice", defaultMessage: "Forget this browser" },
 });
 
-const addedMessage = defineMessage<{ date: string }>({
-  id: "security.added",
-  defaultMessage: "Added {date}",
+const soleAdminMessage = defineMessage<{ projects: string }>({
+  id: "security.soleAdmin",
+  defaultMessage:
+    "You are the only admin of {projects}. If you lose your devices, nobody can manage it: add a second admin.",
 });
 
 export function SecurityPage() {
@@ -89,7 +66,6 @@ export function SecurityPage() {
   const userId = me?.id ?? "";
   const { data: bundle } = useQuery({ ...keysQuery(userId), enabled: !!me });
   const { data: status } = useQuery(keyStatusQuery);
-  const passkeys = useQuery(passkeysQuery);
   const deviceSlot = useQuery({
     queryKey: ["keys", "device-slot", userId],
     queryFn: () => keyWorker().deviceSlot(userId),
@@ -100,7 +76,8 @@ export function SecurityPage() {
     queryFn: () => (status?.unlocked ? fingerprint(status.x25519, status.ed25519) : null),
     enabled: !!status?.unlocked,
   });
-  const { approve } = useSearch({ from: "/app/keys/security" });
+  const soleAdmin = useSoleAdminOf(userId, !!me);
+  const { approve } = useSearch({ from: "/app/account/account-keys/security" });
 
   const done = (message: { id: string; defaultMessage: string }) => () => {
     toasts.add({ title: intl.formatMessage(message), tone: "ok" }, { timeout: 5000 });
@@ -108,18 +85,6 @@ export function SecurityPage() {
   };
   const fail = (error: unknown) => toasts.add({ title: errorMessage(intl, error), tone: "error" });
 
-  const addPasskey = useMutation({
-    mutationFn: async () => {
-      const { added } = await registerPasskey(queryClient, userId);
-      void queryClient.invalidateQueries({ queryKey: passkeysQuery.queryKey });
-      return added === "unlocks";
-    },
-    onSuccess: (canUnlock) =>
-      canUnlock
-        ? done(messages.passkeyAdded)()
-        : toasts.add({ title: intl.formatMessage(messages.passkeyUnsupported), tone: "warn" }),
-    onError: fail,
-  });
   const trustDevice = useMutation({
     mutationFn: () => trustThisDevice(queryClient, userId),
     onSuccess: done(messages.trusted),
@@ -133,182 +98,146 @@ export function SecurityPage() {
         latest,
         withoutSlots(latest, (slot) => slot.id === slotId),
       );
-      if (slotId === deviceSlot.data) await keyWorker().forgetDevice(userId);
+      await keyWorker().forgetDevice(userId);
+      relinkThisBrowser(queryClient, userId);
     },
     onSuccess: done(messages.removed),
-    onError: fail,
-  });
-  const signOutOthers = useMutation({
-    mutationFn: async () => unwrap(await api.POST("/v1/me/sessions/sign-out-others")),
-    onSuccess: async () => {
-      done(messages.signedOutOthers)();
-      await queryClient.invalidateQueries({ queryKey: sessionsQuery.queryKey });
-    },
     onError: fail,
   });
 
   if (!bundle) return null;
   const isThisDevice = (slot: BundleSlot) => slot.id === deviceSlot.data;
-  const hasDevice = bundle.slots.some(isThisDevice);
-  const passkeyName = (slot: BundleSlot) => {
-    const id = slot.credentialId && toBase64(slot.credentialId);
-    return passkeys.data?.find((passkey) => passkey.credentialId === id)?.name;
-  };
-  const label = (slot: BundleSlot) => {
-    if (slot.kind === "passkey-prf") {
-      const name = passkeyName(slot);
-      return `${intl.formatMessage(messages.passkey)}${name ? ` · ${name}` : ""}`;
-    }
-    return intl.formatMessage(messages.device);
-  };
-  const icon = (slot: BundleSlot) =>
-    slot.kind === "passkey-prf" ? (
-      <KeyRound aria-hidden className="size-4 shrink-0" />
-    ) : (
-      <MonitorSmartphone aria-hidden className="size-4 shrink-0" />
-    );
+  const thisSlot = bundle.slots.find(isThisDevice);
+  const hasDevice = !!thisSlot;
+  const label = (slot: BundleSlot) => slot.label ?? intl.formatMessage(messages.device);
 
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-4">
-      <div className="flex flex-col gap-1">
-        <h1 className="text-2xl font-semibold">
-          <FormattedMessage {...messages.title} />
-        </h1>
-        <p className="text-sm text-fg-muted">
-          <FormattedMessage {...messages.intro} />
-        </p>
-      </div>
-
-      <section className="flex flex-col gap-2 rounded-panel border border-line bg-surface p-4">
-        <h2 className="text-base font-semibold">
-          <FormattedMessage {...messages.identityTitle} />
-        </h2>
-        <p className="font-mono text-sm break-all" data-guide="identity-fingerprint" translate="no">
-          {ownFingerprint.data?.match(/.{1,4}/g)?.join(" ")}
-        </p>
-        <p className="text-xs text-fg-muted">
-          <FormattedMessage {...messages.identityText} />
-        </p>
-      </section>
-
-      <section className="flex flex-col gap-3">
-        <h2 className="text-base font-semibold">
-          <FormattedMessage {...messages.slotsTitle} />
-        </h2>
-        <ul
-          aria-label={intl.formatMessage(messages.slotsTitle)}
-          className="flex flex-col divide-y divide-line rounded-panel border border-line bg-surface"
-          data-guide="key-slots"
-        >
-          {bundle.slots.map((slot) => (
-            <li
-              key={slot.id}
-              className="flex flex-wrap items-center gap-3 p-3"
-              data-guide="key-slot"
-              data-kind={slot.kind}
+    <div className="grid min-h-0 gap-4 lg:grid-cols-2 lg:items-start">
+      <Card
+        title={<FormattedMessage {...messages.browserTitle} />}
+        action={
+          <div className="flex flex-wrap gap-2">
+            <Link
+              to="/account/passkeys"
+              className={`${buttonClasses("secondary")} h-7 px-2 text-xs hover:bg-subtle focus-visible:focus-ring`}
+              data-guide="security-add-passkey"
             >
-              {icon(slot)}
-              <div className="flex min-w-0 flex-1 flex-col gap-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="min-w-0 truncate text-sm font-medium">{label(slot)}</span>
-                  {isThisDevice(slot) && (
-                    <Badge tone="ash">
-                      <FormattedMessage {...messages.thisDevice} />
-                    </Badge>
-                  )}
-                </div>
-                <span className="text-xs text-fg-muted">
-                  <FormattedMessage
-                    {...addedMessage}
-                    values={{ date: intl.formatDate(slotCreatedAt(slot), { dateStyle: "medium" }) }}
-                  />
-                </span>
-              </div>
-              {bundle.slots.length > 1 && (
-                <DialogTrigger>
-                  <Button variant="secondary" data-guide="key-slot-remove">
-                    <FormattedMessage {...messages.remove} />
+              <Plus aria-hidden />
+              <FormattedMessage {...messages.addPasskey} />
+            </Link>
+            {hasDevice ? (
+              bundle.slots.length > 1 && (
+                <ConfirmRemove
+                  label={thisSlot ? label(thisSlot) : ""}
+                  pending={removeSlot.isPending}
+                  onRemove={(close) =>
+                    deviceSlot.data && removeSlot.mutate(deviceSlot.data, { onSettled: close })
+                  }
+                >
+                  <Button className="h-7 px-2 text-xs" data-guide="security-remove-device">
+                    <FormattedMessage {...messages.removeDevice} />
                   </Button>
-                  <Modal>
-                    <Dialog title={intl.formatMessage(messages.removeTitle)} role="alertdialog">
-                      {({ close }) => (
-                        <>
-                          <p className="text-sm">
-                            {label(slot)}. <FormattedMessage {...messages.removeText} />
-                          </p>
-                          <div className="flex justify-end gap-2">
-                            <Button onPress={close} autoFocus>
-                              <FormattedMessage {...messages.cancel} />
-                            </Button>
-                            <Button
-                              variant="danger"
-                              onPress={() => removeSlot.mutate(slot.id, { onSettled: close })}
-                              isPending={removeSlot.isPending}
-                            >
-                              <FormattedMessage {...messages.remove} />
-                            </Button>
-                          </div>
-                        </>
-                      )}
-                    </Dialog>
-                  </Modal>
-                </DialogTrigger>
-              )}
-            </li>
-          ))}
-        </ul>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            onPress={() => addPasskey.mutate()}
-            isPending={addPasskey.isPending}
-            data-guide="security-add-passkey"
-          >
-            <Plus aria-hidden />
-            <FormattedMessage {...messages.addPasskey} />
-          </Button>
-          {hasDevice ? (
-            bundle.slots.length > 1 && (
+                </ConfirmRemove>
+              )
+            ) : (
               <Button
-                onPress={() => deviceSlot.data && removeSlot.mutate(deviceSlot.data)}
-                isPending={removeSlot.isPending}
-                data-guide="security-remove-device"
+                onPress={() => trustDevice.mutate()}
+                isPending={trustDevice.isPending}
+                className="h-7 px-2 text-xs"
+                data-guide="security-trust-device"
               >
-                <FormattedMessage {...messages.removeDevice} />
+                <MonitorSmartphone aria-hidden />
+                <FormattedMessage {...messages.trustDevice} />
               </Button>
-            )
-          ) : (
-            <Button
-              onPress={() => trustDevice.mutate()}
-              isPending={trustDevice.isPending}
-              data-guide="security-trust-device"
+            )}
+          </div>
+        }
+        guide="security-slots"
+      >
+        {bundle.slots.length === 1 && (
+          <p role="note" className="text-xs text-warn-fg" data-guide="security-one-way">
+            <FormattedMessage {...messages.oneWay} />
+          </p>
+        )}
+        {soleAdmin.length > 0 && (
+          <p role="note" className="text-xs text-warn-fg" data-guide="security-sole-admin">
+            <FormattedMessage
+              {...soleAdminMessage}
+              values={{
+                projects: intl.formatList(
+                  soleAdmin.map((project) => project.title),
+                  { type: "conjunction" },
+                ),
+              }}
+            />
+          </p>
+        )}
+        <details className="group text-sm" data-guide="security-details">
+          <summary className="cursor-default rounded-control text-xs text-fg-muted outline-none hover:text-fg focus-visible:focus-ring">
+            <FormattedMessage {...messages.details} />
+          </summary>
+          <div className="mt-2 flex flex-col gap-1">
+            <span className="text-xs font-medium">
+              <FormattedMessage {...messages.identityTitle} />
+            </span>
+            <p
+              className="font-mono text-xs break-words"
+              data-guide="identity-fingerprint"
+              translate="no"
             >
-              <MonitorSmartphone aria-hidden />
-              <FormattedMessage {...messages.trustDevice} />
-            </Button>
-          )}
-        </div>
-      </section>
-
+              {ownFingerprint.data?.match(/.{1,4}/g)?.join(" ")}
+            </p>
+            <p className="text-xs text-fg-muted">
+              <FormattedMessage {...messages.identityText} />
+            </p>
+          </div>
+        </details>
+      </Card>
       <ApproveDevice userId={userId} {...(approve ? { initialCode: approve } : {})} />
-
-      <section className="flex flex-col gap-2 rounded-panel border border-line bg-surface p-4">
-        <h2 className="text-base font-semibold">
-          <FormattedMessage {...messages.sessionsTitle} />
-        </h2>
-        <p className="text-sm text-fg-muted">
-          <FormattedMessage {...messages.sessionsText} />
-        </p>
-        <div>
-          <Button
-            onPress={() => signOutOthers.mutate()}
-            isPending={signOutOthers.isPending}
-            data-guide="security-sign-out-others"
-          >
-            <LogOut aria-hidden />
-            <FormattedMessage {...messages.signOutOthers} />
-          </Button>
-        </div>
-      </section>
     </div>
+  );
+}
+
+/** Asks before a way to unlock is removed, from the row or from the card's header alike. */
+function ConfirmRemove({
+  label,
+  pending,
+  onRemove,
+  children,
+}: {
+  label: string;
+  pending: boolean;
+  onRemove: (close: () => void) => void;
+  children: ReactNode;
+}) {
+  const intl = useIntl();
+  return (
+    <DialogTrigger>
+      {children}
+      <Modal>
+        <Dialog title={intl.formatMessage(messages.removeTitle)} role="alertdialog">
+          {({ close }) => (
+            <>
+              <p className="text-sm">
+                {label}. <FormattedMessage {...messages.removeText} />
+              </p>
+              <div className="flex justify-end gap-2">
+                <Button onPress={close} autoFocus>
+                  <FormattedMessage {...messages.cancel} />
+                </Button>
+                <Button
+                  variant="danger"
+                  onPress={() => onRemove(close)}
+                  isPending={pending}
+                  data-guide="key-slot-remove-confirm"
+                >
+                  <FormattedMessage {...messages.remove} />
+                </Button>
+              </div>
+            </>
+          )}
+        </Dialog>
+      </Modal>
+    </DialogTrigger>
   );
 }

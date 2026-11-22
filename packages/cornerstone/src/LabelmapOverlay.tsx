@@ -6,7 +6,8 @@
  * tool armed, the primary button paints a disc of the tool's diameter (millimetres; pixels on an
  * image without a pixel spacing) in the view's plane: the label (only where the image's value lies
  * in the tool's range, when it has one) or background (eraser); grows a region; or fills an
- * outline. With a bound being picked, a press reads the image's value instead, and while a tool is
+ * outline. Every write keeps to the tool's overlap rule (`ruleOf`): unless it paints over other
+ * classes, it changes only empty voxels and those of its label. With a bound being picked, a press reads the image's value instead, and while a tool is
  * armed the value under the pointer goes to the layer. The workspace keeps the masks, saves and
  * undoes each stroke.
  *
@@ -23,6 +24,8 @@ import {
   type FillShape,
   fillShape,
   growRange,
+  growTolerance,
+  type ImageValues,
   type IndexBox,
   isFillMode,
   type Labelmap,
@@ -30,8 +33,11 @@ import {
   LabelmapEdit,
   type LabelmapLayer,
   regionGrow,
+  releaseFocus,
+  ruleOf,
   type SegmentationTool,
   type ShownLabelmap,
+  SizeObserver,
   useLabelmapLayer,
   type ValueRange,
 } from "@yggdrasil/viewer-shell";
@@ -435,7 +441,7 @@ function useMaskCanvas(
     const redraw = () => schedule.current();
     element.addEventListener(Enums.Events.CAMERA_MODIFIED, redraw);
     element.addEventListener(Enums.Events.IMAGE_RENDERED, redraw);
-    const resize = new ResizeObserver(redraw);
+    const resize = new SizeObserver(redraw);
     resize.observe(element);
     return () => {
       element.removeEventListener(Enums.Events.CAMERA_MODIFIED, redraw);
@@ -477,8 +483,8 @@ interface Brush {
   readonly fill: (edit: LabelmapEdit, shape: FillShape) => void;
   /** The image's value at world position `centre` (undefined: outside it, or not readable). */
   readonly probe: (centre: Vec3) => number | undefined;
-  /** Whether the image's values are Hounsfield units. */
-  readonly hounsfield: () => boolean;
+  /** Whether the image's values are Hounsfield units, and their range. */
+  readonly values: () => ImageValues;
   /** A stroke starts on `labelmap`. */
   readonly begin?: (labelmap: Labelmap) => void;
   /** A stroke changed `diff` on `labelmap`, recorded on the layer already. */
@@ -600,7 +606,8 @@ export function imageFill(
  * `grow` mode a press grows the region from the voxel pressed, one stroke, and the cursor is a
  * point. With a bound being picked (`SegmentationTool.picking`) a press reads the image's value
  * under it for the layer and paints nothing. While the tool paints or grows, the image's value
- * under the pointer goes to the layer's `pointer`.
+ * under the pointer goes to the layer's `pointer`, and what the view knows of its image's values
+ * (`ImageValues`) to the layer's `values`.
  */
 function useBrush(
   view: ShapeView,
@@ -611,6 +618,11 @@ function useBrush(
   const element = view.viewport.element;
   const current = useRef(brush);
   current.current = brush;
+  // The task panel's tolerance follows the values of the image the armed tool is on.
+  useEffect(() => {
+    const now = current.current();
+    if (now) now.layer.values?.set(now.values());
+  });
   useTouchGuard(element, () => current.current() !== null);
   useEffect(() => {
     let stroke: {
@@ -680,8 +692,9 @@ function useBrush(
       pointer.set(
         value === undefined || !Number.isFinite(value)
           ? null
-          : { value, hounsfield: now.hounsfield() },
+          : { value, hounsfield: now.values().hounsfield },
       );
+      if (event) now?.layer.values?.set(now.values());
     };
     /** Paints from `from` to `to`: discs at most a quarter diameter apart. */
     const segment = (brush: Brush, edit: LabelmapEdit, from: Vec3, to: Vec3, size: number) => {
@@ -716,7 +729,7 @@ function useBrush(
       if (event.button !== 0 || event.isPrimary === false || !now || gesture) return;
       event.preventDefault();
       event.stopPropagation();
-      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      releaseFocus(event.target as Node);
       const { mode, picking } = now.tool;
       if (picking) {
         // The value under the press sets the bound; outside the image, nothing happens.
@@ -732,7 +745,7 @@ function useBrush(
       }
       const { labelmap } = now.target;
       now.begin?.(labelmap);
-      const edit = new LabelmapEdit(labelmap);
+      const edit = new LabelmapEdit(labelmap, ruleOf(now.tool));
       const world = worldAt(event);
       const pressure = new StrokePressure();
       if (now.tool.mode === "grow") now.grow(edit, world);
@@ -779,7 +792,7 @@ function useBrush(
         if (!shape) return;
         const { labelmap } = brush.target;
         brush.begin?.(labelmap);
-        const edit = new LabelmapEdit(labelmap);
+        const edit = new LabelmapEdit(labelmap, ruleOf(brush.tool));
         brush.fill(edit, shape);
         const diff = edit.finish();
         if (!diff) return;
@@ -814,6 +827,17 @@ function useBrush(
       element.removeEventListener("pointerleave", leave);
     };
   }, [element, view, cursor, outline]);
+}
+
+/** What the view knows of its image's values: whether they are Hounsfield units, their range. */
+function imageValues(view: ShapeView): ImageValues {
+  const source = view.values?.();
+  return { hounsfield: source?.unit === "HU", span: source?.span };
+}
+
+/** `tool` with its tolerance as region growing takes it on an image of `values` (spec §12). */
+function grown(tool: SegmentationTool, values: ImageValues): SegmentationTool {
+  return { ...tool, tolerance: growTolerance(tool, values) };
 }
 
 /** Whether image value `found` lies in `range` (either bound may be open). */
@@ -1027,7 +1051,8 @@ function ImageOverlay({
       target: { ...target, labelmap: target.labelmap },
       layer,
       dab: (edit, centre, size) => imageDab(image, edit, centre, { ...tool, size }, sample),
-      grow: (edit, centre) => imageGrow(image, edit, centre, tool, sample),
+      grow: (edit, centre) =>
+        imageGrow(image, edit, centre, grown(tool, imageValues(view)), sample),
       fill: (edit, shape) => imageFill(image, edit, shape, planeOf(view), tool.value),
       probe: (centre) => {
         const [x, y] = image.pixels.fromWorld(centre);
@@ -1035,7 +1060,7 @@ function ImageOverlay({
         const [I, J] = target.labelmap?.geometry.dimensions ?? [0, 0];
         return i < 0 || j < 0 || i >= I || j >= J ? undefined : sample?.([i, j]);
       },
-      hounsfield: () => view.values?.()?.unit === "HU",
+      values: () => imageValues(view),
     };
   };
   useBrush(view, brush, cursor, outline);
@@ -1182,7 +1207,8 @@ function Overlay({
         target: { ...now.target, labelmap },
         layer: current.current.layer,
         dab: (edit, centre, size) => volumeDab(view, edit, centre, { ...now.tool, size }, sampler),
-        grow: (edit, centre) => volumeGrow(edit, centre, now.tool, sampler, axisOf(now.target)),
+        grow: (edit, centre) =>
+          volumeGrow(edit, centre, grown(now.tool, imageValues(view)), sampler, axisOf(now.target)),
         fill: (edit, shape) => volumeFill(edit, shape, planeOf(view), now.tool.value),
         probe: (centre) => {
           const { dimensions } = labelmap.geometry;
@@ -1190,7 +1216,7 @@ function Overlay({
           const outside = index.some((n, a) => n < 0 || n >= (dimensions[a] ?? 0));
           return outside ? undefined : sampler?.(centre);
         },
-        hounsfield: () => view.values?.()?.unit === "HU",
+        values: () => imageValues(view),
         begin: (painted) => {
           // Interpolation follows the slices the label is painted across (spec §12).
           const normal = view.viewport.getCamera().viewPlaneNormal;

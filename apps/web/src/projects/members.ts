@@ -18,6 +18,47 @@ import type { KeyCandidate, Rotation, SignedByMe } from "../crypto/service.ts";
 import { allPages, invitationsQuery, projectKeysQuery, projectsQuery } from "./data.ts";
 
 export type Member = Schemas["MemberOut"];
+
+/** A member's name from their profile, or null until they give it. */
+export function memberName(member: Pick<Member, "givenName" | "familyName">): string | null {
+  const name = [member.givenName, member.familyName].filter(Boolean).join(" ").trim();
+  return name || null;
+}
+
+/**
+ * Members as their work names them (opinions, assignment loads): their profile name, else their
+ * email; a name two members share is followed by the email, so their work stays apart.
+ */
+export function readerNames(
+  members: readonly Pick<Member, "userId" | "givenName" | "familyName" | "email">[],
+): Map<string, string> {
+  const counts = new Map<string, number>();
+  for (const member of members) {
+    const name = memberName(member);
+    if (name) counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  return new Map(
+    members.map((member) => {
+      const name = memberName(member);
+      if (!name) return [member.userId, member.email];
+      return [member.userId, (counts.get(name) ?? 0) > 1 ? `${name} (${member.email})` : name];
+    }),
+  );
+}
+
+/** As `initials` takes it: the member's profile names and email (an empty name stays out). */
+export function memberProfile(member: Pick<Member, "givenName" | "familyName" | "email">) {
+  return {
+    email: member.email,
+    profile:
+      member.givenName || member.familyName
+        ? {
+            givenName: member.givenName ?? "",
+            familyName: member.familyName ?? "",
+          }
+        : null,
+  };
+}
 export type MemberFlags = Schemas["MemberFlags"];
 
 /** The built-in roles an admin assigns (spec §2). */
@@ -305,10 +346,14 @@ const NOT_AUTOMATIC = new Set(["confirmation-required", "record-refused"]);
  * names the server's escrow signer if the verified log has none, so the server admits invitees
  * itself from then on (it admits those who wait at once).
  */
-async function autoAdmit(queryClient: QueryClient, projectId: string): Promise<string[]> {
+async function autoAdmit(
+  queryClient: QueryClient,
+  projectId: string,
+  listed?: readonly Member[],
+): Promise<string[]> {
   // An open project made before YGG1 1.11: let the server admit its invitees from now on.
   await ensureEscrowSigner(queryClient, projectId);
-  const waiting = (await listMembers(projectId, "awaiting_key")).flatMap(
+  const waiting = (listed ?? (await listMembers(projectId, "awaiting_key"))).flatMap(
     (member) => candidateOf(member) ?? [],
   );
   const admitted: string[] = [];
@@ -329,13 +374,28 @@ async function autoAdmit(queryClient: QueryClient, projectId: string): Promise<s
 }
 
 /**
- * `autoAdmit` as a query, once per unlock of the keys: the app runs it for every project the
- * user manages when it opens, and the members page again whenever it opens.
+ * `autoAdmit` as a query, once per unlock of the keys: the app runs it when it opens for each
+ * project where the server says someone waits (`admissionsQuery`, with those people), and the
+ * members page again whenever it opens (listing them itself).
  */
-export const autoAdmitQuery = (projectId: string) =>
+export const autoAdmitQuery = (projectId: string, waiting?: readonly Member[]) =>
   queryOptions({
     queryKey: [...KEYED, projectId, "auto-admit"],
-    queryFn: ({ client }) => autoAdmit(client, projectId),
+    queryFn: ({ client }) => autoAdmit(client, projectId, waiting),
     staleTime: Number.POSITIVE_INFINITY,
     retry: false,
   });
+
+export type PendingAdmissions = Schemas["PendingAdmissions"];
+
+/**
+ * Who waits for the project key in each project the user manages (`GET /v1/me/admissions`),
+ * once per unlock: the server lists them from plaintext membership rows, so the app opens only
+ * the projects where someone waits. Their keys are still reviewed by the worker before a wrap.
+ */
+export const admissionsQuery = queryOptions({
+  queryKey: [...KEYED, "admissions"],
+  queryFn: async (): Promise<PendingAdmissions[]> => unwrap(await api.GET("/v1/me/admissions")),
+  staleTime: Number.POSITIVE_INFINITY,
+  retry: false,
+});

@@ -6,7 +6,7 @@
  *   description autosaves on the device. Then "Change by instruction" and "Translate texts"
  *   change that draft.
  * - In-app help: the model reads the bundled documentation through the browser's tools.
- * - "Polish with the assistant" on the statistics page: the methods paragraph alone goes out; a
+ * - "Polish" on the statistics page: the methods paragraph alone goes out; a
  *   polished text that drops a figure is not offered for copying, one that keeps them all is.
  *   Then help asked from the workspace's top bar sends the question alone.
  * - A project request's summary in the console, without the requester's identity.
@@ -195,6 +195,10 @@ test("an admin describes the project, then changes and translates the draft", as
   await test.step("the steps show the draft", async () => {
     await page.goto(`/projects/${project.id}/setup?step=tasks`);
     await unlockHere(page);
+    // The step lists the tasks and edits the one selected (list plus detail).
+    const row = page.getByRole("option", { name: /^Quality of life/ });
+    await expect(row).toBeVisible({ timeout: 30_000 });
+    await row.click();
     await expect.poll(() => inputValues(page), { timeout: 30_000 }).toContain("Quality of life");
   });
 
@@ -260,10 +264,12 @@ test("a member asks how to use the app and gets an answer from the documentation
   const question = dialog.getByRole("textbox", { name: "Question" });
 
   await test.step("the question autosaves on the device", async () => {
+    await page.locator('[data-guide="guide-button"]').click();
     await page.locator('[data-guide="nav-help"]').click();
     await question.fill(QUESTION);
     await page.waitForTimeout(600);
     await dialog.getByRole("button", { name: "Close" }).click();
+    await page.locator('[data-guide="guide-button"]').click();
     await page.locator('[data-guide="nav-help"]').click();
     await expect(question).toHaveValue(QUESTION);
     await expectNoViolations(page);
@@ -296,7 +302,7 @@ test("a superadmin gets a request's summary without the requester's identity", a
   const id = await submitRequest(email, title);
   await page.goto(`/admin/requests/${id}`);
   const summary = page.locator('[data-guide="console-request-summary"]');
-  await summary.getByRole("button", { name: "Summarize with the assistant" }).click();
+  await summary.getByRole("button", { name: "Summarize" }).click();
   await expect(summary).toContainText(REQUEST_SUMMARY, { timeout: 60_000 });
   await expectNoViolations(page);
 
@@ -374,38 +380,41 @@ test("an admin polishes the methods paragraph, then asks for help from the works
   page.on("pageerror", (error) => errors.push(error.message));
   await signInWithOtp(page, project.admin.email);
   await unlockWithDeviceKey(page, project.admin.device);
-  await page.goto(`/projects/${project.id}/statistics`);
+  await page.goto(`/projects/${project.id}/statistics?tab=methods`);
   await unlockHere(page);
 
   const methods = page.locator('[data-guide="stats-methods-text"]');
   const polish = page.locator('[data-guide="stats-polish"]');
   const result = polish.locator('[data-guide="stats-polish-result"]');
   const copy = result.getByRole("button", { name: "Copy polished paragraph" });
+  let shown: string[] = [];
   let paragraph = "";
 
   await test.step("the dialog marks the AI before anything goes out", async () => {
-    await expect(methods).toContainText("2 annotators took part.", { timeout: 60_000 });
-    paragraph = (await methods.textContent()) ?? "";
-    await polish.getByRole("button", { name: "Polish with the assistant" }).click();
+    await expect(methods).toContainText("2 readers took part.", { timeout: 60_000 });
+    // A paragraph per topic on the page; what goes out is the copied text, a blank line apart.
+    shown = await methods.locator("p").allTextContents();
+    paragraph = shown.join("\n\n");
+    await polish.getByRole("button", { name: "Polish" }).click();
     await expect(polish).toContainText("AI assistant (e2e-stub)");
     expect(chatsOf("polish")).toHaveLength(0);
   });
 
   await test.step("a text that drops figures is not offered for copying", async () => {
-    await polish.getByRole("button", { name: "Polish with the assistant" }).click();
+    await polish.getByRole("button", { name: "Polish" }).click();
     await expect(result).toContainText(DROPPED, { timeout: 60_000 });
-    await expect(result.getByRole("alert")).toContainText("drops or changes figures");
+    await expect(result.getByRole("alert")).toContainText("changed figures");
     await expect(copy).toHaveCount(0);
     await expectNoViolations(page);
   });
 
   await test.step("a text that keeps every figure is", async () => {
-    await polish.getByRole("button", { name: "Polish with the assistant" }).click();
+    await polish.getByRole("button", { name: "Polish" }).click();
     await expect(result).toContainText(POLISHED, { timeout: 60_000 });
     await expect(result.getByRole("alert")).toHaveCount(0);
     await expect(copy).toBeVisible();
     // The page's own paragraph stays as generated.
-    await expect(methods).toHaveText(paragraph);
+    await expect(methods.locator("p")).toHaveText(shown);
     await expectNoViolations(page);
   });
 

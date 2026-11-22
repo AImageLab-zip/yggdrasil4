@@ -1,61 +1,60 @@
 ---
-title: Exporting data
-description: How project admins export a chosen part of a project, what the archive holds, and how anyone with the link downloads and checks it.
+title: Releases and exports
+description: How project admins release a chosen part of a project or a frozen snapshot from the Releases page, what the archive holds, and how anyone with the link downloads and checks it.
 ---
 
 import { sourceFile } from "../../../config.ts";
 
-Project admins export a chosen part of their project's data as an **export**: a job that runs on its own, packages the data as a plain zip and keeps it behind a link until it expires. Only admins see the Export page; annotators and viewers cannot export.
+Project admins release a chosen part of their project's data from the project's **Releases** page. A **release** is an export: a job that runs on its own, packages the data as a plain zip and keeps it behind a link until it expires. The page has three tabs: **Releases** (a new release, the releases so far and the export workers), **Snapshots** (frozen, citable versions of the dataset) and **Archive**. Only admins see the first two; the other members' navigation shows **Archive** instead, the annotations that manifest edits archived, read-only. Annotators and viewers cannot export.
 
-The data is encrypted in members' browsers, and the server cannot read it. An export is the one place where it leaves that encryption: an **export worker**, a program the project trusts, decrypts exactly what the admin chose and writes the archive.
+The data is encrypted in members' browsers, and the server cannot read it. A release is the one place where it leaves that encryption: an **export worker**, a program the project trusts, decrypts exactly what the admin chose and writes the archive.
 
 ## 1. Choose an export worker
 
-A project registers the export worker it trusts on its Export page, once. There are two kinds, and the choice decides who can see the data:
+A project registers the export worker it trusts once, in the **Export workers** panel of the Releases tab. There are two kinds, and the choice decides who can see the data:
 
-- **This server's export worker** is run by the operator of this server and is on by default. **The server's operator can see the data while it is packaged**, and the archive is kept on this server, unencrypted, until it expires. Registering it takes one click.
-- **A worker your institution runs**, on its own machine: only your institution can see the data while it is packaged, and the archive is kept on the worker's own storage (or, if your institution registers a descriptor that allows it, on this server). Setup: install the processor SDK, make keys and register them (the <a href={sourceFile("sdk/python-processor/README.md")}>SDK README</a>, "Export worker").
+- **This server's export worker** is run by the operator of this server and is on by default. **The server's operator can see the data while it is packaged**, and the archive is kept on this server, unencrypted, until it expires. **Use this server's worker** registers it.
+- **A worker your institution runs**, on its own machine: only your institution can see the data while it is packaged, and the archive is kept on the worker's own storage (or, if your institution registers a descriptor that allows it, on this server). Setup: install the processor SDK, make keys and register them with **Add institution worker** (the <a href={sourceFile("sdk/python-processor/README.md")}>SDK README</a>, "Export worker").
 
 Registering this server's worker shows what it means first: the operator of this server can see the exported data while it is packaged, and the archive is readable on the server (by anyone with the link, the operator and anyone with access to its storage) until it is deleted. The project's audit log records `export.operator-visible` for each export it packages.
 An institution-run worker keeps the host out: the host never holds its keys. If it also writes the archive to its own storage (the `worker` destination, the only one the worker the SDK ships offers), the export never exists in the clear on this server at all. Your browser signs each export's destination and choices, and the worker refuses an export no admin signed, so the server cannot send it elsewhere.
 
-Registering signs a record in your browser, as for processors: what is signed (the worker's keys and the SHA-256 of its descriptor) is shown first. When a worker is upgraded to a version with other formats, its descriptor changes and its registration stops working: the Export page says so, and an admin registers it again.
+Registering signs a record in your browser, as for processors: what is signed (the worker's keys and the SHA-256 of its descriptor) is shown under **What you sign** before **Sign and register**. When a worker is upgraded to a version with other formats, its descriptor changes and its registration stops working: the worker's row says "Worker changed: register it again", and an admin chooses **Register again**.
 
-## 2. Select what to export
+## 2. Choose what to release
 
-An export takes a chosen subset, never necessarily everything:
+The **New release** panel takes a chosen subset, never necessarily everything. Under **What**, **What to export** is either the selection below or a snapshot (next section).
 
-- **Data:** patients, studies and series, by the filters (site, modality, completion, a clinical form field) and by choosing rows in the tree. A chosen series takes all its images.
-- **Annotations:** the tasks to include and, for tasks with labels, which labels. Annotations of labels left out are not exported; in a segmentation, voxels of labels left out are set to 0.
-- **Statuses** (optional): every status by default, or for example **submitted only**.
-- **Process log** (optional, off by default): how the readers annotated (items, active time, navigation, tools, strokes, edits, AI tools), from the project's process log.
+- **Patients, studies and series:** filter by site, modality, completion or a clinical form field, then select rows in the tree. A chosen series takes all its images.
+- **Include:** the tasks to include and, for tasks with labels, which labels. Annotations of labels left out are not exported; in a segmentation, voxels of labels left out are set to 0. **Statuses** is every status by default, or for example **Submitted only**.
+- **Include process log (annotation_log.jsonl)** (optional, off by default): how the readers annotated (items, active time, navigation, tools, strokes, edits, AI tools), from the project's process log.
 
-The page counts what the export takes as you choose, and estimates its size. The archive counts against the project's storage quota until it is deleted.
+**What the export takes** counts the selection as you choose, and estimates its size. The archive counts against the project's storage quota until it is deleted.
 
-### Or export a snapshot
+### Or release a snapshot
 
-A **snapshot** freezes a release of the dataset ("v1.0") so that it can be exported again, identically, later. Make one on the project's **Snapshots** page: give it a name and notes (both encrypted), choose whether to **apply the consensus and the corrections** (where admins recorded a consensus, it replaces the readers' answers it combines; else the latest correction replaces those it corrects). A snapshot takes submitted annotations. The snapshot lists every patient, study, series and file of the project and each annotation at its current revision, and your browser signs that list. Later edits do not change it: a revised answer stays at the revision the snapshot froze.
+A **snapshot** freezes a version of the dataset ("v1.0") so that it can be exported again, identically, later. Make one in the **New snapshot** panel of the **Snapshots** tab: give it a name and notes (both encrypted), choose whether to **Apply consensus and corrections** (where admins recorded a consensus, it replaces the readers' answers it combines; else the latest correction replaces those it corrects), then **Make the snapshot**. A snapshot takes submitted annotations. The snapshot lists every patient, study, series and file of the project and each annotation at its current revision, and your browser signs that list. Later edits do not change it: a revised answer stays at the revision the snapshot froze.
 
-To export it, choose **Export** on its row (or the snapshot under **What to export** on the Export page): the archive holds the snapshot's objects and its annotations as they were, and names the snapshot in `manifest.json` and the dataset card. The page checks the snapshot's signature against the project's signed log before it shows, compares or exports it; a snapshot signed by an admin who has since left or changed keys no longer verifies, and an admin makes a new one. Deleting data still removes it, from snapshots too.
+To release it, choose **Export** on its row in the **Snapshots** list (or pick the snapshot under **What to export** in **New release**): the archive holds the snapshot's objects and its annotations as they were, and names the snapshot in `manifest.json` and the dataset card. The page checks the snapshot's signature against the project's signed log before it shows, compares or exports it; a snapshot signed by an admin who has since left or changed keys no longer verifies, and an admin makes a new one. Deleting data still removes it, from snapshots too.
 
-The Snapshots page also **compares two snapshots**: what the later one added, removed or holds at another revision or status, per kind of object and per task.
+**Compare two snapshots**, on the same tab, shows what the later one added, removed or holds at another revision or status, per kind of object and per task.
 
-## 3. Options
+## 3. Format and delivery
 
-- **Formats.** Every export holds the native layout (below). Add tables (CSV, JSON Lines, Parquet), NIfTI labelmaps and standard formats (DICOM SEG and SR, nnU-Net, MONAI, BIDS, COCO, Hugging Face) as you need them.
+- **Formats.** Every release holds the native layout (below). Add tables (CSV, JSON Lines, Parquet), NIfTI labelmaps and standard formats (DICOM SEG and SR, nnU-Net, MONAI, BIDS, COCO, Hugging Face) as you need them.
 - **Destination:** this server's storage behind a link, or the export worker's own storage (institution-run workers only).
-- **Keep the archive for** 1 to 30 days (7 by default), counted from when it is ready. The date is fixed; it is never extended.
-- **Protect the link with a code** (optional): downloads then need the link and a code made in your browser. Send the code by another channel than the link.
+- **Keep (days):** 1 to 30 days (7 by default), counted from when it is ready. The date is fixed; it is never extended.
+- **Require a code** (optional): downloads then need the link and a code made in your browser. Send the code by another channel than the link.
 - **Folder names:** IDs, or the patients' pseudonym codes and the studies' and series' labels.
-- **Dataset card:** a title, summary, notes and licence; tick **Include the project's protocol and the labels' guidelines** to add them to the card.
+- **Name and card:** the dataset card's title, summary, notes and licence; tick **Include protocol and guidelines** to add the project's protocol and the labels' guidelines to the card.
 
 Everything you type is kept on this device as you type it; nothing needs saving.
 
-## 4. Read the disclosure, then confirm
+## 4. Read who can read it, then start
 
-Before Confirm, the page says in plain words who decrypts this export and where the archive is stored until when. Confirm names what is exported. Your browser then grants the worker the keys of exactly those objects and seals the options; the server checks the list but never decrypts.
+**Who can read this export** says in plain words who decrypts this release and where the archive is stored until when. The button under it names what is released ("Export 12 patients, 14 studies, …"). Your browser then grants the worker the keys of exactly those objects and seals the options; the server checks the list but never decrypts.
 
-Once the export has started you may close the page or sign out: it goes on without the browser. The exports list shows its progress, and you get an email when it is ready.
+Once the release has started you may close the page or sign out: it goes on without the browser. The **Releases** list beside the form shows its progress, and you get an email when it is ready.
 
 ## 5. What the archive holds
 
@@ -78,13 +77,13 @@ Once the export has started you may close the page or sign out: it goes on witho
 
 Tables are written in each table format you chose (`.csv`, `.jsonl`, `.parquet`), with the same columns. The <a href={sourceFile("specs/export/native-v1.md")}>native export specification</a> defines every file.
 
-The **dataset card** states the counts per level, modality and site; the de-identification profiles with their tool versions; the annotation protocol (tasks, labels and options with their descriptions, which tasks have a correction stage, the statuses exported); the licence; what the selection left out; how to cite the dataset; and the attribution "Yggdrasil by AImageLab".
+The **dataset card** states the counts per level, modality and site; the de-identification profiles with their tool versions, and how many series with risk flags had their pixels checked by a person before upload; the annotation protocol (tasks, labels and options with their descriptions, which tasks have a correction stage, the statuses exported); the licence; what the selection left out; how to cite the dataset; and the attribution "Yggdrasil by AImageLab".
 
 ## 6. Share the link
 
-Copy the link from the exports list (any admin can, at any time). Anyone with the link downloads without signing in; with a protected link, they also need the code. Treat the link as you would the data: whoever holds it can read the archive until it expires.
+**Copy link** on a release's row in the **Releases** list opens the **Export link** dialog, with **Copy the link**, the code of a protected link and the curl command (any admin can, at any time). Anyone with the link downloads without signing in; with a protected link, they also need the code. Treat the link as you would the data: whoever holds it can read the archive until it expires.
 
-- **Replace link** makes a new link (and code); the old one stops at once.
+- **Replace link** makes a new link (and, with **Require a code**, a new code); the old one stops at once.
 - **Revoke** stops the link and deletes the archive. It cannot be undone.
 - At the expiry date the link stops and the archive is deleted.
 

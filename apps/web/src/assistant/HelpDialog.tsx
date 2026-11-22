@@ -35,8 +35,7 @@ const messages = defineMessages({
   title: { id: "assistant.help.title", defaultMessage: "Ask about Yggdrasil" },
   intro: {
     id: "assistant.help.intro",
-    defaultMessage:
-      "Ask how to do something in the app. The assistant answers from the documentation; it cannot see your projects.",
+    defaultMessage: "Ask how to use the app. It can't see your projects.",
   },
   question: { id: "assistant.help.question", defaultMessage: "Question" },
   ask: { id: "assistant.help.ask", defaultMessage: "Ask" },
@@ -46,7 +45,7 @@ const messages = defineMessages({
   you: { id: "assistant.help.you", defaultMessage: "You" },
   answer: { id: "assistant.help.answer", defaultMessage: "Assistant" },
   pages: { id: "assistant.help.pages", defaultMessage: "Pages it read" },
-  reading: { id: "assistant.help.reading", defaultMessage: "Reading the documentation" },
+  reading: { id: "assistant.help.reading", defaultMessage: "Reading docs" },
 });
 
 interface Exchange {
@@ -93,6 +92,18 @@ function useQuestionAutosave(userId: string, question: string, ready: boolean) {
 }
 
 /**
+ * The instance's assistant model, when the account may ask it (standard accounts of an instance
+ * with an assistant); null otherwise.
+ */
+export function useHelpAssistant(
+  me: { id: string; tier: string } | null | undefined,
+): { model: string } | null {
+  const assistant = useQuery(assistantQuery);
+  if (!me || me.tier === "demo" || !assistant.data?.enabled) return null;
+  return { model: assistant.data.model ?? "" };
+}
+
+/**
  * The header button, for standard accounts of an instance with an assistant. `compact` (the
  * workspace's top bar, which has no pixel to spare) names it for assistive technology only.
  */
@@ -128,7 +139,8 @@ export function HelpButton({
   );
 }
 
-function HelpDialog({
+/** The question dialog; the Help menu opens it. */
+export function HelpDialog({
   userId,
   model,
   onClose,

@@ -23,7 +23,7 @@ import {
 } from "../../../scripts/seed/synthetic.ts";
 import { expectNoViolations } from "./axe.ts";
 import { FreshProject } from "./fresh.ts";
-import { signInWithOtp, unlockWithDeviceKey } from "./helpers.ts";
+import { signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
 import {
   enableViewerHooks,
   instrumentPlaintext,
@@ -251,6 +251,7 @@ test("volumes in MPR with crosshairs, and a brain MRI study in its hanging proto
       "mpr",
     );
     // The Bone preset applies to the three views (and the window is synchronized anyway).
+    await page.locator('[data-guide="volume-window"]').click();
     await page.locator('[data-guide="volume-window-bone"]').click();
     for (const plane of Object.keys(PLANES)) {
       await expect(
@@ -306,6 +307,51 @@ test("volumes in MPR with crosshairs, and a brain MRI study in its hanging proto
     }
   });
 
+  await test.step("the views take the keyboard focus; the view is in the address", async () => {
+    const position = (plane: string) =>
+      page.locator(`[data-guide="volume-${plane}"] [data-guide="volume-position"]`);
+    const sliceOf = async (plane: string) =>
+      Number(/Slice (\d+)/.exec((await position(plane).textContent()) ?? "")?.[1]);
+    // The focused view is the one the arrow keys scroll; the others stay.
+    const sagittal = await position("sagittal").textContent();
+    const axial = await sliceOf("axial");
+    await page.locator('[data-guide="volume-axial"]').focus();
+    for (let n = 0; n < 3; n++) await page.keyboard.press("ArrowDown");
+    await expect.poll(() => sliceOf("axial")).not.toBe(axial);
+    await expect(position("sagittal")).toHaveText(sagittal ?? "");
+    const coronal = await position("coronal").textContent();
+    await page.locator('[data-guide="volume-coronal"]').focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(position("coronal")).not.toHaveText(coronal ?? "");
+    // The first plane's slice and the window are in the address: a reload opens on them.
+    const shown = await sliceOf("axial");
+    const voi = page.locator('[data-guide="volume-axial"] [data-guide="volume-voi"]');
+    const window = await voi.textContent();
+    const [, w, l] = /W (-?\d+) L (-?\d+)/.exec(window ?? "") ?? [];
+    // The address keeps the window to a tenth (the overlay rounds it), so a reload opens on the
+    // same range.
+    await expect
+      .poll(() => {
+        const search = new URL(page.url()).searchParams;
+        const round = (name: string) => String(Math.round(Number(search.get(name))));
+        return [search.get("slice"), round("w"), round("l")];
+      })
+      .toEqual([String(shown), w, l]);
+    await page.reload();
+    await unlockHere(page);
+    await viewerReady(page.locator('[data-guide="volume-viewer"]'));
+    await expect.poll(() => sliceOf("axial")).toBe(shown);
+    await expect(voi).toHaveText(window ?? "");
+    // Reset puts the file's window back, and the address follows.
+    await page.locator('[data-guide="volume-reset"]').click();
+    await expect(voi).not.toHaveText(window ?? "");
+    await expect.poll(() => new URL(page.url()).searchParams.get("w")).not.toBe(w);
+    for (const kind of ["patient", "study"]) {
+      const collapsed = page.locator(`[data-guide="worklist-${kind}"][aria-expanded="false"]`);
+      while ((await collapsed.count()) > 0) await collapsed.first().getByRole("button").click();
+    }
+  });
+
   await test.step("the mpr-3d layout adds a volume rendering", async () => {
     const id = new URL(page.url()).searchParams.get("item") ?? "";
     await page
@@ -314,6 +360,7 @@ test("volumes in MPR with crosshairs, and a brain MRI study in its hanging proto
       .click();
     const viewer = page.locator('[data-guide="volume-viewer"]');
     await expect(viewer).toHaveAttribute("data-layout", "mpr-3d");
+    await expect(page).toHaveURL(/layout=mpr-3d/);
     await viewerReady(viewer);
     await expect(viewer.locator('[data-guide="volume-3d"]')).toBeVisible();
     // Looking from the front through the centre, the slices' window shows the anterior marker,
@@ -334,7 +381,10 @@ test("volumes in MPR with crosshairs, and a brain MRI study in its hanging proto
 
   await test.step("NIfTI phantoms, sform (LAS) and gzipped qform (RPS)", async () => {
     // Both NIfTI files are one-image series of the same folder (patient); same anatomy.
-    const rows = seriesRow("1 image");
+    // Each row's count names its images in full in its title.
+    const rows = page
+      .locator('[data-guide="worklist-series"]')
+      .filter({ has: page.locator('[title="1 image"]') });
     await expect(rows).toHaveCount(2);
     for (const [index, row] of (await rows.all()).entries()) {
       const id = await open(row);

@@ -12,12 +12,14 @@ import type {
 import {
   Checkbox,
   CheckboxGroup,
+  IconButton,
   Kbd,
   Radio,
   RadioGroup,
   ToggleButton,
   ToggleButtonGroup,
 } from "@yggdrasil/ui";
+import { Cpu, Eraser } from "lucide-react";
 import type { Selection } from "react-aria-components";
 import { defineMessage, defineMessages, type IntlShape, useIntl } from "react-intl";
 import { booleanKeys, multiBody, multiKeys, ordinalKeys, singleKeys } from "./keys.ts";
@@ -27,6 +29,16 @@ import { NumberKeys, numberKey } from "./NumberKeys.tsx";
 export const messages = defineMessages({
   yes: { id: "classification.yes", defaultMessage: "Yes" },
   no: { id: "classification.no", defaultMessage: "No" },
+});
+
+const clearMessage = defineMessage<{ label: string }>({
+  id: "classification.clear",
+  defaultMessage: "Clear {label}",
+});
+
+const proposedMessage = defineMessage({
+  id: "classification.proposed",
+  defaultMessage: "Proposed by a processor",
 });
 
 const boundMessages = {
@@ -58,18 +70,61 @@ function validation<B, C>({ errorMessage }: InputProps<B, C>) {
   return { isInvalid: errorMessage !== undefined, validationBehavior: "aria" as const };
 }
 
+/**
+ * Marks an option a processor proposes (`InputProps.proposed`): an icon, and its words for
+ * screen readers, on the question itself rather than a second copy of it.
+ */
+function Proposed({ shown }: { shown: boolean }) {
+  const intl = useIntl();
+  if (!shown) return null;
+  return (
+    <span className="ms-1.5 inline-flex shrink-0 items-center text-info-fg" data-guide="proposed">
+      <Cpu aria-hidden className="size-3.5" />
+      <span className="sr-only">{intl.formatMessage(proposedMessage)}</span>
+    </span>
+  );
+}
+
 /** An option's name with its number key, which screen readers skip (the cheat sheet lists it). */
-function OptionText({ name, index }: { name: string; index: number }) {
+function OptionText({
+  name,
+  index,
+  proposed = false,
+}: {
+  name: string;
+  index: number;
+  proposed?: boolean;
+}) {
   const key = numberKey(index);
   return (
     <>
       <span className="flex-1">{name}</span>
+      <Proposed shown={proposed} />
       {key && (
         <Kbd aria-hidden className="ms-2">
           {key}
         </Kbd>
       )}
     </>
+  );
+}
+
+/**
+ * Clears an optional one-of answer: a radio list cannot be pressed off, and a pressed-off toggle
+ * is not something a reader finds. Shown only while there is an answer to clear.
+ */
+function Clear<B, C>({ label, value, required, disabled, onChange }: InputProps<B, C>) {
+  const intl = useIntl();
+  if (required || disabled || value === undefined) return null;
+  // An icon, as every control of the workspace: its name is in its tooltip.
+  return (
+    <IconButton
+      icon={Eraser}
+      label={intl.formatMessage(clearMessage, { label })}
+      className="mt-1 self-start"
+      onPress={() => onChange(undefined)}
+      data-guide="classification-clear"
+    />
   );
 }
 
@@ -80,7 +135,7 @@ const selected = (keys: Selection) => (keys === "all" ? undefined : [...keys][0]
 export function SingleChoiceInput(
   props: InputProps<ClassificationSingleBody, ClassificationSingleConfig>,
 ) {
-  const { config, value, onChange, disabled, text } = props;
+  const { config, value, onChange, disabled, text, proposed = [] } = props;
   const pick = (index: number) => onChange(singleKeys.pick(config, value, index));
   return (
     <NumberKeys count={singleKeys.count(config)} onPick={pick} disabled={disabled}>
@@ -92,10 +147,15 @@ export function SingleChoiceInput(
       >
         {config.options.map((option, index) => (
           <Radio key={option.id} value={option.id} className="flex">
-            <OptionText name={text(option.name)} index={index} />
+            <OptionText
+              name={text(option.name)}
+              index={index}
+              proposed={proposed.some((body) => body.choice === option.id)}
+            />
           </Radio>
         ))}
       </RadioGroup>
+      <Clear {...props} />
     </NumberKeys>
   );
 }
@@ -104,7 +164,7 @@ export function SingleChoiceInput(
 export function MultipleChoiceInput(
   props: InputProps<ClassificationMultiBody, ClassificationMultiConfig>,
 ) {
-  const { config, value, onChange, disabled, text } = props;
+  const { config, value, onChange, disabled, text, proposed = [] } = props;
   const intl = useIntl();
   const chosen = value?.choices ?? [];
   // Bodies list choices in option order, whatever order they were picked in.
@@ -121,7 +181,11 @@ export function MultipleChoiceInput(
       >
         {config.options.map((option, index) => (
           <Checkbox key={option.id} value={option.id} className="flex">
-            <OptionText name={text(option.name)} index={index} />
+            <OptionText
+              name={text(option.name)}
+              index={index}
+              proposed={proposed.some((body) => body.choices.includes(option.id))}
+            />
           </Checkbox>
         ))}
       </CheckboxGroup>
@@ -144,7 +208,7 @@ function bounds(intl: IntlShape, min: number, max: number | undefined): string |
 export function YesNoInput(
   props: InputProps<ClassificationBooleanBody, ClassificationBooleanConfig>,
 ) {
-  const { value, onChange, disabled } = props;
+  const { value, onChange, disabled, proposed = [] } = props;
   const intl = useIntl();
   return (
     <NumberKeys
@@ -163,26 +227,56 @@ export function YesNoInput(
       >
         <ToggleButton id="yes" className="min-w-16">
           {intl.formatMessage(messages.yes)}
+          <Proposed shown={proposed.some((body) => body.value)} />
         </ToggleButton>
         <ToggleButton id="no" className="min-w-16">
           {intl.formatMessage(messages.no)}
+          <Proposed shown={proposed.some((body) => !body.value)} />
         </ToggleButton>
       </ToggleButtonGroup>
     </NumberKeys>
   );
 }
 
-/** Ordinal scale: a row of toggle buttons from the lowest level to the highest. */
+/** Up to this many levels, a scale is one row of equal buttons; past it, a list (never a ragged wrap). */
+const ROW_LEVELS = 3;
+
+/**
+ * Ordinal scale, from the lowest level to the highest: a row of equal toggle buttons for a short
+ * scale, a list with number keys for a longer one, so the order always reads as a scale. A
+ * required answer cannot be pressed off.
+ */
 export function OrdinalScaleInput(
   props: InputProps<ClassificationOrdinalBody, ClassificationOrdinalConfig>,
 ) {
-  const { config, value, onChange, disabled, text } = props;
+  const { config, value, onChange, disabled, text, required, proposed = [] } = props;
+  const isProposed = (level: string) => proposed.some((body) => body.level === level);
   const pick = (index: number) => onChange(ordinalKeys.pick(config, value, index));
+  if (config.scale.length > ROW_LEVELS) {
+    return (
+      <NumberKeys count={ordinalKeys.count(config)} onPick={pick} disabled={disabled}>
+        <RadioGroup
+          {...fieldProps(props)}
+          {...validation(props)}
+          value={value?.level ?? null}
+          onChange={(level) => onChange({ level })}
+        >
+          {config.scale.map((level, index) => (
+            <Radio key={level.id} value={level.id} className="flex">
+              <OptionText name={text(level.name)} index={index} proposed={isProposed(level.id)} />
+            </Radio>
+          ))}
+        </RadioGroup>
+        <Clear {...props} />
+      </NumberKeys>
+    );
+  }
   return (
     <NumberKeys count={ordinalKeys.count(config)} onPick={pick} disabled={disabled}>
       <ToggleButtonGroup
         {...fieldProps(props)}
         selectionMode="single"
+        disallowEmptySelection={required}
         selectedKeys={value ? [value.level] : []}
         onSelectionChange={(keys) => {
           const level = selected(keys);
@@ -190,11 +284,13 @@ export function OrdinalScaleInput(
         }}
       >
         {config.scale.map((level) => (
-          <ToggleButton key={level.id} id={level.id} className="grow">
+          <ToggleButton key={level.id} id={level.id} className="min-w-0 flex-1 basis-0">
             {text(level.name)}
+            <Proposed shown={isProposed(level.id)} />
           </ToggleButton>
         ))}
       </ToggleButtonGroup>
+      <Clear {...props} />
     </NumberKeys>
   );
 }

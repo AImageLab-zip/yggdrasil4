@@ -25,7 +25,7 @@ import {
 } from "../../../scripts/seed/synthetic.ts";
 import { expectNoViolations } from "./axe.ts";
 import { FreshProject } from "./fresh.ts";
-import { signInWithOtp, unlockWithDeviceKey } from "./helpers.ts";
+import { signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
 import {
   enableViewerHooks,
   instrumentPlaintext,
@@ -388,6 +388,47 @@ test("NIfTI pairs, multi-file and hex NRRD, radiograph letters, 16-bit PNG, link
     const led = await stackZ();
     for (const id of [t1, t2]) await expect.poll(() => z(id)).toBeCloseTo(led, 1);
     await expectNoViolations(page);
+
+    // Each cell keeps its view in the address: zoom the FLAIR stack, reload, and every cell
+    // opens where it was.
+    const scale = () =>
+      viewerHook(page, flairId)
+        .view()
+        .then((view) => view.parallelScale);
+    const fitted = await scale();
+    await page.keyboard.down("Control");
+    for (let i = 0; i < 3; i++) await page.mouse.wheel(0, -100);
+    await page.keyboard.up("Control");
+    await expect.poll(scale).toBeLessThan(fitted * 0.95);
+    type Cell = { slice?: number; z?: number } | null;
+    const cellsOf = () => {
+      const search = new URL(page.url()).searchParams;
+      return {
+        protocol: search.get("protocol"),
+        cells: JSON.parse(search.get("cells") ?? "[]") as Cell[],
+      };
+    };
+    await expect.poll(() => cellsOf().cells[3]?.z ?? 1, { timeout: 15_000 }).toBeGreaterThan(1);
+    expect(cellsOf().protocol).toBe("t1-t1c-t2-flair");
+    const zoomed = await scale();
+    const t1At = await z(t1);
+    const flairAt = await stackZ();
+    await page.reload();
+    await unlockHere(page);
+    await expect(protocol).toHaveAttribute("data-protocol", "t1-t1c-t2-flair", { timeout: 30_000 });
+    await expect(flair.locator('[data-guide="stack-viewer"]')).toHaveAttribute(
+      "data-state",
+      "ready",
+      { timeout: 30_000 },
+    );
+    await expect(cells.first().locator('[data-guide="volume-viewer"]')).toHaveAttribute(
+      "data-loaded",
+      "true",
+      { timeout: 30_000 },
+    );
+    await expect.poll(stackZ).toBeCloseTo(flairAt, 1);
+    await expect.poll(() => z(t1)).toBeCloseTo(t1At, 1);
+    await expect.poll(scale).toBeCloseTo(zoomed, 0);
   });
 
   expect(await leaks(page)).toEqual([]);

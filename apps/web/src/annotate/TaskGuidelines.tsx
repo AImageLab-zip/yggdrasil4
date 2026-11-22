@@ -14,7 +14,7 @@ import { GuidelineCards, guidelineItems } from "../guides/GuidelineCards.tsx";
 import { logProcess } from "./processLog.ts";
 
 const messages = defineMessages({
-  none: { id: "tasks.guidelines.none", defaultMessage: "No guidelines for the tasks on screen." },
+  none: { id: "tasks.guidelines.none", defaultMessage: "No guidelines" },
 });
 
 const opened = (name: unknown) => (typeof name === "string" ? name : "…");
@@ -126,7 +126,7 @@ function GuidelineSection({
               open ? "rotate-90" : "rtl:-scale-x-100",
             )}
           />
-          <span className="min-w-0 flex-1 truncate">{name}</span>
+          <span className="min-w-0 flex-1 wrap-break-word">{name}</span>
         </button>
       </h3>
       {open && (

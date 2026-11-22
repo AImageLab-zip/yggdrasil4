@@ -151,6 +151,9 @@ class Export(IdMixin, TimestampMixin, Base):
     link_code_hash: Mapped[bytes | None] = mapped_column(LargeBinary)
     """A protected link's code, hashed with the export ID as salt (`links.code_hash`); null for
     a link that works without a code (an owner decision)."""
+    title: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    """The release's title as a `project-text` small object for the project's admins
+    (`EncryptedText`); null when it has none."""
     downloads: Mapped[int] = mapped_column(default=0)
     """Requests through the link that were redirected to a part."""
     location: Mapped[dict[str, Any] | None] = mapped_column(JSONB)

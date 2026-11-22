@@ -15,7 +15,7 @@ Yggdrasil is an open-source platform to collect, view, annotate, process and exp
 - [Processor SDK quickstart](/docs/processor-sdk/): run your own model on a project's data with Python.
 - [Plugins and the plugin catalog](/docs/plugins/): add modality plugins and annotation types to an installation, and write your own.
 - [Bulk upload from the command line](/docs/cli/): upload large datasets with `ygg`, de-identified and encrypted on your machine.
-- [Exporting data](/docs/export/): choose what to export, who decrypts it, and how to download and check the archive.
+- [Releases and exports](/docs/export/): release a chosen part of a project or a snapshot from the Releases page, who decrypts it, and how to download and check the archive.
 
 ## One institution per installation
 

@@ -25,9 +25,17 @@ export type WorklistNode =
     }
   | { readonly kind: "series"; readonly id: string; readonly entry: SeriesEntry };
 
-/** The tree of the patients matching `query`, by pseudonym, with their studies and series. */
-export function worklistTree(index: ProjectIndex, query: PatientQuery): WorklistNode[] {
-  return index.searchPatients(query).map((patient) => ({
+/**
+ * The tree of the patients matching `query`, by pseudonym, with their studies and series. With
+ * `keep` (the status filter), a row stays when it matches or a row below it does, and a matching
+ * row keeps only the rows below it that match.
+ */
+export function worklistTree(
+  index: ProjectIndex,
+  query: PatientQuery,
+  keep?: (id: string) => boolean,
+): WorklistNode[] {
+  const tree: WorklistNode[] = index.searchPatients(query).map((patient) => ({
     kind: "patient",
     id: patient.id,
     entry: patient,
@@ -42,6 +50,43 @@ export function worklistTree(index: ProjectIndex, query: PatientQuery): Worklist
       })),
     })),
   }));
+  if (!keep) return tree;
+  const prune = (nodes: WorklistNode[]): WorklistNode[] =>
+    nodes.flatMap((node): WorklistNode[] => {
+      if (node.kind === "series") return keep(node.id) ? [node] : [];
+      const children = prune(node.children);
+      return children.length > 0 || keep(node.id) ? [{ ...node, children }] : [];
+    });
+  return prune(tree);
+}
+
+/** The worklist's items in its order (patient, its studies, their series): the IDs `keep` takes. */
+export function itemsInOrder(index: ProjectIndex, keep: (id: string) => boolean): string[] {
+  const order: string[] = [];
+  const walk = (nodes: WorklistNode[]) => {
+    for (const node of nodes) {
+      if (keep(node.id)) order.push(node.id);
+      if (node.kind !== "series") walk(node.children);
+    }
+  };
+  walk(worklistTree(index, {}));
+  return order;
+}
+
+/**
+ * The series to show for a patient- or study-level item ("Next item"): the first series of the
+ * study, or of the patient's first study with one; none when there is no series.
+ */
+export function firstSeriesOf(
+  index: ProjectIndex,
+  { patientId, studyId }: { patientId: string; studyId?: string | null | undefined },
+): string | undefined {
+  const studies = studyId ? [studyId] : index.studiesOf(patientId).map((study) => study.id);
+  for (const study of studies) {
+    const [series] = index.seriesOf(study);
+    if (series) return series.id;
+  }
+  return undefined;
 }
 
 /** An item of the index and its ancestors. */

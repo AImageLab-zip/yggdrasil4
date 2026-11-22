@@ -22,19 +22,18 @@ const messages = defineMessages({
   effortOwn: { id: "stats.effort.own", defaultMessage: "Your annotation effort" },
   effortOwnNote: {
     id: "stats.effort.ownNote",
-    defaultMessage: "Yours only: no one else's effort is shown to you.",
+    defaultMessage: "Yours only.",
   },
   effortNote: {
     id: "stats.effort.note",
-    defaultMessage:
-      "From the process log. Active time counts while the page is visible with input in the last 60 seconds, per item visit; edits count answers and shapes added, changed or removed.",
+    defaultMessage: "From the process log. Active time: page visible, input in last 60 s.",
   },
   visits: { id: "stats.effort.visits", defaultMessage: "Item visits" },
   activeTime: { id: "stats.effort.activeTime", defaultMessage: "Active time" },
   medianVisit: { id: "stats.effort.medianVisit", defaultMessage: "Median per item visit" },
   sessions: { id: "stats.effort.sessions", defaultMessage: "Sessions" },
-  annotator: { id: "stats.effort.annotator", defaultMessage: "Annotator" },
-  annotators: { id: "stats.effort.annotators", defaultMessage: "Annotators" },
+  annotator: { id: "stats.effort.annotator", defaultMessage: "Reader" },
+  annotators: { id: "stats.effort.annotators", defaultMessage: "Readers" },
   task: { id: "stats.effort.task", defaultMessage: "Task" },
   edits: { id: "stats.effort.edits", defaultMessage: "Edits" },
   strokes: { id: "stats.effort.strokes", defaultMessage: "Mask strokes" },
@@ -42,7 +41,7 @@ const messages = defineMessages({
   undo: { id: "stats.effort.undo", defaultMessage: "Undo" },
   redo: { id: "stats.effort.redo", defaultMessage: "Redo" },
   assists: { id: "stats.effort.assists", defaultMessage: "AI tool uses" },
-  byAnnotator: { id: "stats.effort.byAnnotator", defaultMessage: "Effort by annotator" },
+  byAnnotator: { id: "stats.effort.byAnnotator", defaultMessage: "Effort by reader" },
   byTask: { id: "stats.effort.byTask", defaultMessage: "Effort by task" },
   byArm: { id: "stats.effort.byArm", defaultMessage: "Effort with and without AI help" },
   aiHelp: { id: "stats.aiHelp", defaultMessage: "AI help" },
@@ -51,20 +50,21 @@ const messages = defineMessages({
   humanAi: { id: "stats.humanAi", defaultMessage: "Human–AI" },
   humanAiNote: {
     id: "stats.humanAi.note",
-    defaultMessage:
-      "How annotators changed the AI proposals they took, how processors agree with the annotators, readers against known answers and against themselves on hidden repeat items, with and without AI help and by self-rated confidence. Masks are compared once Compare masks has read them.",
+    defaultMessage: "Human vs. AI, known answers and repeat readings.",
   },
   adoption: { id: "stats.humanAi.adoption", defaultMessage: "AI proposals taken" },
   readings: { id: "stats.humanAi.readings", defaultMessage: "Readings" },
   unchanged: { id: "stats.humanAi.unchanged", defaultMessage: "Kept unchanged" },
   meanDice: { id: "stats.humanAi.meanDice", defaultMessage: "Mean Dice with the proposal" },
+  dismissed: { id: "stats.humanAi.dismissed", defaultMessage: "AI proposals dismissed" },
+  dismissals: { id: "stats.humanAi.dismissals", defaultMessage: "Dismissals" },
   processors: {
     id: "stats.humanAi.processors",
-    defaultMessage: "Processors against annotators",
+    defaultMessage: "Processors against readers",
   },
   value: { id: "stats.humanAi.value", defaultMessage: "Value" },
   items: { id: "stats.humanAi.items", defaultMessage: "Items" },
-  between: { id: "stats.humanAi.between", defaultMessage: "Agreement between annotators" },
+  between: { id: "stats.humanAi.between", defaultMessage: "Agreement between readers" },
   againstKnown: { id: "stats.humanAi.againstKnown", defaultMessage: "Against known answers" },
   confidence: { id: "stats.humanAi.confidence", defaultMessage: "By self-rated confidence" },
   level: { id: "stats.humanAi.level", defaultMessage: "Confidence" },
@@ -74,8 +74,7 @@ const messages = defineMessages({
 
 const failedMessage = defineMessage<{ count: number }>({
   id: "stats.effort.failed",
-  defaultMessage:
-    "{count, plural, one {# batch of the log is} other {# batches of the log are}} left out: they do not open or validate.",
+  defaultMessage: "{count, plural, one {# log batch} other {# log batches}} left out (invalid).",
 });
 const sessionsMessage = defineMessage<{ sessions: number; discarded: number }>({
   id: "stats.effort.sessionsNote",
@@ -85,7 +84,7 @@ const sessionsMessage = defineMessage<{ sessions: number; discarded: number }>({
 const secondMessage = defineMessage<{ visits: number; readers: number; median: string }>({
   id: "stats.effort.second",
   defaultMessage:
-    "Second readings of hidden repeat items, left out of the figures above: {visits, plural, one {# item visit} other {# item visits}} by {readers, plural, one {# annotator} other {# annotators}}, median {median} per visit.",
+    "Second readings of hidden repeat items, left out of the figures above: {visits, plural, one {# item visit} other {# item visits}} by {readers, plural, one {# reader} other {# readers}}, median {median} per visit.",
 });
 const knownTitle = defineMessage<{ items: number }>({
   id: "stats.humanAi.knownTitle",
@@ -100,8 +99,7 @@ const correctionText = defineMessages({
   title: { id: "stats.corrections", defaultMessage: "Readers against corrections" },
   note: {
     id: "stats.corrections.note",
-    defaultMessage:
-      "Each corrected item's latest correction against the readings it corrects. Masks are compared once Compare masks has read them.",
+    defaultMessage: "Latest correction vs. the readings it corrects.",
   },
   allReaders: { id: "stats.corrections.allReaders", defaultMessage: "All readers" },
   reader: { id: "stats.corrections.reader", defaultMessage: "Reader" },
@@ -423,6 +421,26 @@ export function HumanAiSection({
                               maximumFractionDigits: 2,
                             })}
                       </Cell>
+                    </Row>
+                  )}
+                </TableBody>
+              </Table>
+            )}
+            {t.dismissal && (
+              <Table aria-label={title(intl.formatMessage(messages.dismissed))}>
+                <TableHeader>
+                  <Column id="dismissed" isRowHeader>
+                    {intl.formatMessage(messages.dismissed)}
+                  </Column>
+                  <Column id="dismissals" className="text-end">
+                    {intl.formatMessage(messages.dismissals)}
+                  </Column>
+                </TableHeader>
+                <TableBody items={[{ id: "dismissal", d: t.dismissal }]}>
+                  {({ d }) => (
+                    <Row id="dismissal">
+                      <Cell className={number}>{`${n(d.dismissed)} / ${n(d.proposals)}`}</Cell>
+                      <Cell className={number}>{n(d.readers)}</Cell>
                     </Row>
                   )}
                 </TableBody>

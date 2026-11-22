@@ -5,14 +5,15 @@ from typing import Any
 
 import httpx2
 import pytest
-from conftest import ClientFactory
-from sqlalchemy import select
+from conftest import ClientFactory, SignIn
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from test_projects import problem_type
 
 from ygg_api import __version__, admin
 from ygg_api.audit import AuditEvent
 from ygg_api.errors import ProblemError
+from ygg_api.instance import maintenance
 from ygg_api.instance.models import MaintenanceState, MaintenanceWindow
 from ygg_api.settings import Settings
 
@@ -70,6 +71,7 @@ async def test_status_announces_the_open_window_without_its_reason(
             "startsAt": window["startsAt"],
             "durationMinutes": 10,
             "state": "scheduled",
+            "note": "",
         },
         "version": __version__,
     }
@@ -132,6 +134,17 @@ async def test_rescheduling_to_the_past_starts_now(superadmin: httpx2.AsyncClien
     assert longer.json()["startsAt"] == moved.json()["startsAt"]
 
 
+async def test_console_refuses_a_past_start(superadmin: httpx2.AsyncClient) -> None:
+    refused = await superadmin.post(
+        "/v1/admin/maintenance", json={"startsAt": ahead(-60), "durationMinutes": 10}
+    )
+    assert (refused.status_code, problem_type(refused)) == (422, "start-in-past")
+    assert (await status(superadmin))["window"] is None
+    # A few seconds of clock skew is not a past start.
+    window = await schedule(superadmin, startsAt=ahead(-0.2))
+    assert window["state"] == "scheduled"
+
+
 async def test_bodies_are_checked(superadmin: httpx2.AsyncClient) -> None:
     for body in (
         {"startsAt": ahead(5), "durationMinutes": 0},
@@ -189,6 +202,84 @@ async def test_console_actions_are_audited(
     ]
 
 
+async def test_the_public_note_reaches_users(
+    superadmin: httpx2.AsyncClient, client: httpx2.AsyncClient
+) -> None:
+    window = await schedule(superadmin, note="  Uploads   pause  ")
+    assert window["note"] == "Uploads pause"
+    assert (await status(client))["window"]["note"] == "Uploads pause"
+    changed = await superadmin.patch(f"/v1/admin/maintenance/{window['id']}", json={"note": ""})
+    assert changed.status_code == 200, changed.text
+    assert (await status(client))["window"]["note"] == ""
+
+
+async def test_end_now_closes_a_started_window(
+    superadmin: httpx2.AsyncClient,
+    client: httpx2.AsyncClient,
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    window = await schedule(superadmin)
+    early = await superadmin.post(f"/v1/admin/maintenance/{window['id']}/end")
+    assert early.status_code == 409, early.text
+
+    started = await superadmin.patch(
+        f"/v1/admin/maintenance/{window['id']}", json={"startsAt": ahead(-5)}
+    )
+    assert started.status_code == 200, started.text
+    ended = await superadmin.post(f"/v1/admin/maintenance/{window['id']}/end")
+    assert ended.status_code == 200, ended.text
+    assert ended.json()["state"] == "done"
+    assert ended.json()["endedAt"] is not None
+    assert (await status(client))["window"] is None
+    actions = [action for action, _, _ in await instance_events(sessionmaker)]
+    assert actions[-1] == "maintenance.end"
+
+
+async def test_a_window_no_deploy_began_is_missed(
+    superadmin: httpx2.AsyncClient,
+    client: httpx2.AsyncClient,
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    window = await schedule(superadmin)
+    window_id = uuid.UUID(window["id"])
+    async with sessionmaker() as db:
+        await db.execute(
+            update(MaintenanceWindow)
+            .where(MaintenanceWindow.id == window_id)
+            .values(starts_at=datetime.now(UTC) - timedelta(minutes=45))
+        )
+        await db.commit()
+    # Overdue: users no longer see it, before the periodic job even runs.
+    assert (await status(client))["window"] is None
+    async with sessionmaker() as db:
+        assert await maintenance.expire_missed(db) == 1
+        await db.commit()
+    listed = (await superadmin.get("/v1/admin/maintenance")).json()
+    assert listed["open"] is None
+    assert listed["windows"][0]["state"] == "missed"
+    events = await instance_events(sessionmaker)
+    assert events[-1] == ("maintenance.missed", None, window_id)
+    # Another window may be scheduled at once, and a late deploy may still begin the missed one
+    # only while none is open.
+    await schedule(superadmin)
+    async with sessionmaker() as db:
+        with pytest.raises(ProblemError):
+            await maintenance.begin(db, window_id)
+
+
+async def test_a_dismissal_follows_the_account(
+    sign_in: SignIn, superadmin: httpx2.AsyncClient, make_client: ClientFactory
+) -> None:
+    window = await schedule(superadmin)
+    email = f"user-{uuid.uuid4().hex[:8]}@example.org"
+    first, _ = await sign_in(email)
+    assert (await first.get("/v1/me")).json()["maintenanceDismissed"] is None
+    dismissed = await first.put("/v1/me/maintenance-dismissal", json={"windowId": window["id"]})
+    assert dismissed.status_code == 204, dismissed.text
+    second, _ = await sign_in(email)
+    assert (await second.get("/v1/me")).json()["maintenanceDismissed"] == window["id"]
+
+
 # --- Command line -----------------------------------------------------------------------------
 
 
@@ -231,6 +322,19 @@ async def test_command_line_schedules_begins_and_finishes(
     assert stored.created_by is None
 
 
+async def test_command_line_takes_the_public_note(settings: Settings) -> None:
+    window = await admin.maintenance_command(
+        settings, args("schedule", "--note", "  Back   by noon. ", "--replace")
+    )
+    assert window.note == "Back by noon."
+    with pytest.raises(ProblemError) as refused:
+        await admin.maintenance_command(
+            settings, args("schedule", "--note", "x" * 281, "--replace")
+        )
+    assert refused.value.slug == "invalid-note"
+    await admin.maintenance_command(settings, args("cancel", str(window.id)))
+
+
 def test_command_line_prints_one_json_object(
     settings: Settings, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -244,6 +348,7 @@ def test_command_line_prints_one_json_object(
         "durationMinutes",
         "state",
         "reason",
+        "note",
         "beganAt",
         "endedAt",
     }

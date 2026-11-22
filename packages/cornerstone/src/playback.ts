@@ -24,7 +24,12 @@ export interface PlaybackOptions {
 export interface PlaybackState {
   readonly playing: boolean;
   readonly rate: number;
+  /** Playing goes on from the first frame after the last. */
+  readonly loop: boolean;
 }
+
+/** Clips up to this long (seconds: a heart cycle, an echo loop) loop by default. */
+export const LOOP_UP_TO = 10;
 
 const nextPaint = () =>
   new Promise<void>((resolve) => {
@@ -34,7 +39,7 @@ const nextPaint = () =>
 export class Playback {
   private times: readonly number[] = [];
   private duration = 0;
-  private state: PlaybackState = { playing: false, rate: 1 };
+  private state: PlaybackState = { playing: false, rate: 1, loop: false };
   /** Bumped by every pause, seek and rate change: a playback loop of an older run stops. */
   private run = 0;
   /** The frame being shown, if any: the next one is shown after it. */
@@ -73,6 +78,12 @@ export class Playback {
     this.pause();
     this.times = times;
     this.duration = duration;
+    this.set({ loop: duration <= LOOP_UP_TO });
+  }
+
+  /** Whether playing goes on from the first frame after the last. */
+  setLoop(loop: boolean): void {
+    if (loop !== this.state.loop) this.set({ loop });
   }
 
   play(): void {
@@ -133,19 +144,26 @@ export class Playback {
     const count = times.length;
     const current = this.options.current();
     const start = current >= count - 1 ? 0 : current;
-    const from = times[start] ?? 0;
+    let from = times[start] ?? 0;
     const rate = this.state.rate;
     try {
       if (start !== current) await this.show(start);
-      const clock = this.now();
+      let clock = this.now();
       while (run === this.run) {
         const at = from + ((this.now() - clock) / 1000) * rate;
         const next = frameAt(times, at);
         if (next !== this.options.current()) await this.show(next);
         if (run !== this.run) return;
         if (next >= count - 1 && at >= this.duration) {
-          this.pause();
-          return;
+          if (!this.state.loop) {
+            this.pause();
+            return;
+          }
+          // Again from the first frame.
+          await this.show(0);
+          if (run !== this.run) return;
+          from = times[0] ?? 0;
+          clock = this.now();
         }
         await this.tick();
       }

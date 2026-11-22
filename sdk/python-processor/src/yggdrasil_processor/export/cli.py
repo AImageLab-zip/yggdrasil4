@@ -5,6 +5,7 @@ the environment (``YGG_EXPORT_WORKER_TOKEN``) or a file (``--token-file``). Keys
 ``ygg-processor keygen``; the descriptor to register is ``ygg-export-worker descriptor``'s output,
 byte for byte.
 
+    ygg-export-worker pair ABCD-2345 --url https://ygg.example.org
     ygg-export-worker descriptor > export-worker.json
     ygg-export-worker check --url https://ygg.example.org --processor <id> --root <root> …
     ygg-export-worker run --url … --processor <id> --root <root> [--output-dir /exports]
@@ -12,7 +13,9 @@ byte for byte.
 Archives go to the host's export storage (``host``, the default) and, for exports an admin sends
 to the worker's own storage (``worker``), under ``--output-dir``, which the worker also cleans up
 when those exports expire or are revoked. An institution runs one ``run`` process per
-registration (each project registers the worker and gives it a token and a root).
+registration. ``pair`` registers it with the code a project admin reads out: it makes the keys if
+needed, sends them with the descriptor, waits for the admin, checks the project's log against the
+root it receives, keeps the token in ``<keys>.token`` and prints the ``run`` settings.
 
 The hosting server's own worker (the `export-worker` service of deploy/compose.yml) runs
 ``bundled`` instead: one identity for the instance, its keys made in ``--state-dir``, announced to
@@ -39,7 +42,7 @@ from pathlib import Path
 import httpx2
 
 from .. import __version__, telemetry
-from ..cli import Config, ConfigError
+from ..cli import Config, ConfigError, add_pairing_arguments, run_pairing
 from ..client import ApiError
 from ..keys import KeyFileError, ProcessorKeys
 from ..trust import TrustError
@@ -236,6 +239,12 @@ async def _bundled(args: argparse.Namespace, env: dict[str, str], settings: Work
     return 0
 
 
+async def _verify(config: Config, http: httpx2.AsyncClient) -> None:
+    """A paired registration checks as ``check`` checks one."""
+    async with httpx2.AsyncClient(timeout=httpx2.Timeout(60.0)) as storage:
+        await _worker(config, WorkerSettings(), http, storage).runner.refresh()
+
+
 def _health(args: argparse.Namespace, env: dict[str, str]) -> int:
     state = Path(args.state_dir or env.get(_ENV + "STATE_DIR") or "export-worker-state")
     age = alive_age(state)
@@ -295,6 +304,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=__version__)
     parser.add_argument("-v", "--verbose", action="store_true", help="debug logging")
     commands = parser.add_subparsers(dest="command", required=True)
+    paired = commands.add_parser(
+        "pair", help="register with the code a project admin gives you, then print the settings"
+    )
+    add_pairing_arguments(paired, _ENV, "the one shipped")
     descriptor = commands.add_parser(
         "descriptor", help="print the descriptor to register, byte for byte"
     )
@@ -373,6 +386,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             sys.stdout.flush()
             return 0
         env = dict(os.environ)
+        if args.command == "pair":
+            return run_pairing(
+                args,
+                env,
+                prefix=_ENV,
+                kind="export-worker",
+                program="ygg-export-worker",
+                descriptor=DESCRIPTOR,
+                verify=_verify,
+                run_hint="ygg-export-worker run",
+            )
         if args.command == "health":
             return _health(args, env)
         if args.command in ("bundled", "run"):

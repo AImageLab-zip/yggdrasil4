@@ -14,7 +14,7 @@ import {
 } from "./helpers.ts";
 
 const projects = (page: Page) => page.getByRole("heading", { name: "Projects" });
-const unlockScreen = (page: Page) => page.getByRole("heading", { name: "Unlock your keys" });
+const unlockScreen = (page: Page) => page.getByRole("heading", { name: "Confirm it's you" });
 
 /** Calls a key operation in the page's own crypto worker; resolves to its error code or "ok". */
 function tryKeyOperation(page: Page): Promise<string> {
@@ -41,20 +41,31 @@ test("the first sign-in needs only the email code; a reload unlocks with the dev
 }) => {
   const email = createUser(uniqueEmail());
   await signInWithOtp(page, email);
-  // No prompt: the keys are made and this browser trusted.
-  await setUpKeys(page);
+  // No prompt: the keys are made and this browser trusted; a toast says it is the only way in
+  // and leads to Security, which says so too.
+  await expect(projects(page)).toBeVisible();
+  const oneWay = page.getByRole("alertdialog").filter({ hasText: "Add a second way to sign in" });
+  await expect(oneWay).toBeVisible();
+  await oneWay.getByRole("button", { name: "Add a passkey" }).click();
+  await expect(page).toHaveURL("/account/security");
+  await expect(page.locator('[data-guide="security-one-way"]')).toBeVisible();
 
-  await accountMenu(page, email, "Security");
-  const slots = page.locator('[data-guide="key-slot"]');
-  await expect(slots).toHaveCount(1);
-  await expect(slots).toHaveAttribute("data-kind", "device");
-  await expect(slots).toContainText("This device");
   await expect(page.locator('[data-guide="identity-fingerprint"]')).toHaveText(
     /^([0-9a-f]{4} ){15}[0-9a-f]{4}$/,
   );
+  // Your devices: this browser once, signed in and holding the one device slot.
+  await accountMenu(page, email, "Devices");
+  const slots = page.locator('[data-guide="device"][data-slot]');
+  await expect(slots).toHaveCount(1);
+  await expect(slots).toHaveAttribute("data-slot", "device");
+  await expect(slots).toHaveAttribute("data-session", "");
+  await expect(slots).toContainText("This device");
+  await expect(slots).toContainText(/Chrome on \w+/);
 
   await page.goto("/");
   await expect(projects(page)).toBeVisible();
+  // Home's "Needs you" never lists the second way in: Account → Security keeps it.
+  await expect(page.locator('[data-guide="needs-second-way"]')).toHaveCount(0);
   await page.reload();
   await expect(projects(page)).toBeVisible();
   await expect(unlockScreen(page)).not.toBeVisible();
@@ -71,8 +82,8 @@ test("a new browser is approved by QR code from a trusted one", async ({ browser
   await signInWithOtp(other, email);
   await expect(unlockScreen(other)).toBeVisible();
   // No device key and no passkey here: another device, or starting over.
-  await expect(other.getByRole("button", { name: "Unlock with this device" })).toHaveCount(0);
-  await expect(other.getByRole("button", { name: "Unlock with passkey" })).toHaveCount(0);
+  await expect(other.getByRole("button", { name: "Continue on this browser" })).toHaveCount(0);
+  await expect(other.getByRole("button", { name: "Continue with a passkey" })).toHaveCount(0);
 
   await approveDevice(page, other);
   await expect(projects(other)).toBeVisible();
@@ -80,8 +91,10 @@ test("a new browser is approved by QR code from a trusted one", async ({ browser
   await other.reload();
   await expect(projects(other)).toBeVisible();
   expect(await tryKeyOperation(other)).toBe("ok");
-  await page.reload();
-  await expect(page.locator('[data-guide="key-slot"][data-kind="device"]')).toHaveCount(2);
+  // Both browsers listed once each, signed in and holding their device slots.
+  await page.goto("/account/devices");
+  await expect(page.locator('[data-guide="device"][data-slot="device"]')).toHaveCount(2);
+  await expect(page.locator('[data-guide="device"]')).toHaveCount(2);
   await context.close();
 });
 
@@ -98,16 +111,14 @@ test("codes that differ approve nothing", async ({ browser, page }) => {
   // Typed on the Security page, in lower case.
   await accountMenu(page, email, "Security");
   const panel = page.locator('[data-guide="approve-device"]');
-  await panel
-    .getByRole("textbox", { name: "Code shown on the new device" })
-    .fill(code.toLowerCase());
+  await panel.getByRole("textbox", { name: "Code on new device" }).fill(code.toLowerCase());
   await panel.getByRole("button", { name: "Continue" }).click();
   await expect(other.locator('[data-guide="approval-verification"]')).toHaveText(/^\d{6}$/);
   await expect(panel.locator('[data-guide="approve-device-verification"]')).toHaveText(/^\d{6}$/);
   await expectNoViolations(page);
   await panel.getByRole("button", { name: "They differ" }).click();
-  await expect(panel.getByText("Not approved. The request was cancelled.")).toBeVisible();
-  await expect(other.getByText("The request expired or was cancelled.")).toBeVisible();
+  await expect(panel.getByText("Request cancelled.")).toBeVisible();
+  await expect(other.getByText("Request expired or cancelled.")).toBeVisible();
   await expect(unlockScreen(other)).toBeVisible();
   await context.close();
 });
@@ -122,10 +133,67 @@ test("after Lock, key operations fail until the keys are unlocked again", async 
   await expect(unlockScreen(page)).toBeVisible();
   expect(await tryKeyOperation(page)).toBe("locked");
 
-  // A trusted device still unlocks, but only when asked to.
-  await page.getByRole("button", { name: "Unlock with this device" }).click();
+  // The Lock holds through a reload and in a new tab (owner answer 37).
+  await page.reload();
+  await expect(unlockScreen(page)).toBeVisible();
+  const tab = await page.context().newPage();
+  await tab.goto("/");
+  await expect(unlockScreen(tab)).toBeVisible();
+  await tab.close();
+
+  // A trusted device still unlocks, but only when asked to; then a reload stays unlocked.
+  await page.getByRole("button", { name: "Continue on this browser" }).click();
   await expect(projects(page)).toBeVisible();
   expect(await tryKeyOperation(page)).toBe("ok");
+  await page.reload();
+  await expect(projects(page)).toBeVisible();
+});
+
+test("a shared computer asks for a passkey before the app opens, and is forgotten at sign-out", async ({
+  page,
+}) => {
+  await addVirtualAuthenticator(page);
+  const email = createUser(uniqueEmail());
+  await signInWithOtp(page, email, { sharedComputer: true });
+
+  // Owner decision (Q5): first setup does not finish until a passkey opens the data.
+  const step = page.locator('[data-guide="shared-passkey"]');
+  await expect(step).toBeVisible();
+  await expect(projects(page)).toHaveCount(0);
+  await expect(page.getByRole("alertdialog").filter({ hasText: "second way" })).toHaveCount(0);
+  await expectNoViolations(page);
+  await page.goto("/");
+  await expect(step).toBeVisible();
+  await step.getByRole("button", { name: "Add a passkey" }).click();
+  await expect(projects(page)).toBeVisible();
+  await accountMenu(page, email, "Devices");
+  await expect(page.locator('[data-guide="device"][data-slot]')).toHaveCount(2);
+
+  // Signing out forgets this browser: back in by email code, only the passkey opens.
+  await accountMenu(page, email, "Sign out");
+  await expect(page).toHaveURL("/sign-in");
+  await signInWithOtp(page, email);
+  await expect(unlockScreen(page)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Continue on this browser" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Continue with a passkey" }).click();
+  // Not offered to be remembered: the person said it is shared.
+  await expect(projects(page)).toBeVisible();
+  await accountMenu(page, email, "Devices");
+  await expect(page.locator('[data-guide="device"][data-slot="passkey-prf"]')).toHaveCount(1);
+  await expect(page.locator('[data-guide="device"][data-slot="device"]')).toHaveCount(0);
+});
+
+test("not a shared computer after all: the browser is remembered without a passkey", async ({
+  page,
+}) => {
+  const email = createUser(uniqueEmail());
+  await signInWithOtp(page, email, { sharedComputer: true });
+  const step = page.locator('[data-guide="shared-passkey"]');
+  await expect(step).toBeVisible();
+  await step.getByRole("button", { name: "Not a shared computer" }).click();
+  await expect(projects(page)).toBeVisible();
+  await page.reload();
+  await expect(projects(page)).toBeVisible();
 });
 
 test("a passkey unlocks an untrusted browser, from sign-in or from the unlock screen", async ({
@@ -136,24 +204,33 @@ test("a passkey unlocks an untrusted browser, from sign-in or from the unlock sc
   await signInWithOtp(page, email);
   await setUpKeys(page);
   await accountMenu(page, email, "Security");
+  // Passkeys are added in one place, the Passkeys page.
   await page.locator('[data-guide="security-add-passkey"]').click();
-  await expect(page.getByText("The passkey now unlocks your keys")).toBeVisible();
+  await page.locator('[data-guide="passkey-add"]').click();
+  await expect(page.getByText("Passkey added. It signs in and opens your data.")).toBeVisible();
+  // And renamed there.
+  await page.locator('[data-guide="passkey-rename"]').click();
+  await page.locator('[data-guide="passkey-rename-name"] input').fill("Work laptop");
+  await page.locator('[data-guide="passkey-rename-confirm"]').click();
+  await expect(page.locator('[data-guide="passkey"]')).toContainText("Work laptop");
+  await accountMenu(page, email, "Security");
   // This browser stops being a trusted device: only the passkey unlocks here.
   await page.locator('[data-guide="security-remove-device"]').click();
-  await expect(page.locator('[data-guide="key-slot"][data-kind="device"]')).toHaveCount(0);
+  await page.locator('[data-guide="key-slot-remove-confirm"]').click();
+  await expect(page.locator('[data-guide="security-trust-device"]')).toBeVisible();
 
   // The sign-in ceremony also evaluates PRF: no second prompt.
   await accountMenu(page, email, "Sign out");
   await expect(page).toHaveURL("/sign-in");
   await page.getByRole("button", { name: "Sign in with passkey" }).click();
-  await expect(page.getByRole("heading", { name: "Trust this device?" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Remember this browser?" })).toBeVisible();
   await page.getByRole("button", { name: "Not now" }).click();
   await expect(projects(page)).toBeVisible();
 
   await accountMenu(page, email, "Lock");
   await expect(unlockScreen(page)).toBeVisible();
-  await page.getByRole("button", { name: "Unlock with passkey" }).click();
-  await page.getByRole("button", { name: "Trust this device" }).click();
+  await page.getByRole("button", { name: "Continue with a passkey" }).click();
+  await page.getByRole("button", { name: "Remember this browser" }).click();
   await expect(projects(page)).toBeVisible();
 
   await page.reload();
@@ -215,15 +292,15 @@ test("a device key whose slot is gone is kept until the user forgets it", async 
   await signInWithOtp(page, email);
   await setUpKeys(page);
 
-  // Another browser, approved by this one, removes this one's device slot.
+  // Another browser, approved by this one, removes this one: signed out, its slot gone.
   const context = await browser.newContext();
   const other = await context.newPage();
   await signInWithOtp(other, email);
   await approveDevice(page, other);
-  await accountMenu(other, email, "Security");
+  await accountMenu(other, email, "Devices");
   // Both browsers' device slots, and which is the other's own (read after the list renders, so
   // until then neither says "This device" and the filter below would match both).
-  const deviceSlots = other.locator('[data-guide="key-slot"][data-kind="device"]');
+  const deviceSlots = other.locator('[data-guide="device"][data-slot="device"]');
   await expect(deviceSlots).toHaveCount(2);
   await expect(deviceSlots.filter({ hasText: "This device" })).toHaveCount(1);
   await deviceSlots
@@ -231,17 +308,20 @@ test("a device key whose slot is gone is kept until the user forgets it", async 
     .getByRole("button", { name: "Remove" })
     .click();
   await other
-    .getByRole("alertdialog", { name: "Remove this way to unlock?" })
+    .getByRole("alertdialog", { name: "Remove this device?" })
     .getByRole("button", { name: "Remove" })
     .click();
-  await expect(other.locator('[data-guide="key-slot"][data-kind="device"]')).toHaveCount(1);
+  await expect(other.locator('[data-guide="device"]')).toHaveCount(1);
   await context.close();
 
-  // This browser no longer unlocks by itself; it says why and offers to forget its key.
+  // This browser was signed out. Back in, it no longer unlocks by itself; it says why and
+  // offers to forget its key.
   await page.reload();
+  await expect(page).toHaveURL(/\/sign-in/);
+  await signInWithOtp(page, email);
   await expect(unlockScreen(page)).toBeVisible();
   await expect(
-    page.getByText("This browser holds a device key that your keys no longer list."),
+    page.getByText("This browser is no longer one of your devices", { exact: false }),
   ).toBeVisible();
   await page.locator('[data-guide="unlock-forget-device"]').click();
   await expect(page.locator('[data-guide="unlock-forget-device"]')).toHaveCount(0);
@@ -258,21 +338,24 @@ test("sign out everywhere else ends the other sessions only", async ({ browser, 
   await signInWithOtp(other, email);
   await expect(unlockScreen(other)).toBeVisible();
 
-  await accountMenu(page, email, "Security");
+  await accountMenu(page, email, "Devices");
   await page.locator('[data-guide="security-sign-out-others"]').click();
-  await expect(page.getByText("Every other session is signed out")).toBeVisible();
+  await expect(page.getByText("Other sessions signed out")).toBeVisible();
 
   await other.reload();
   await expect(other).toHaveURL(/\/sign-in/);
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Security" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Devices" })).toBeVisible();
+  await expect(page.locator('[data-guide="device"]')).toHaveCount(1);
   await context.close();
 });
 
-/** The project's secret as a member's app decrypts it on the overview. */
-async function expectSecret(page: Page, project: FreshProject): Promise<void> {
-  const secret = page.locator('[data-guide="project-secret"]').filter({ hasText: "deid-uid" });
-  await expect(secret.locator("code")).toHaveText(project.secret);
+/**
+ * Proof that a member holds the key: the app decrypts the project's protocol on the overview
+ * (project secrets are for admins).
+ */
+async function expectKey(page: Page, project: FreshProject): Promise<void> {
+  await expect(page.locator('[data-guide="project-protocol"]')).toContainText(project.protocol);
 }
 
 test("a rewritten history stays blocked whatever the code; the whole history clears it", async ({
@@ -286,21 +369,21 @@ test("a rewritten history stays blocked whatever the code; the whole history cle
   await signInWithOtp(page, member.email);
   await unlockWithDeviceKey(page, member.device);
   await page.getByRole("link", { name: project.title }).click();
-  await expectSecret(page, project);
+  await expectKey(page, project);
 
   // The operator rewrites the pinned head in the database: the browser stops the project.
   await project.forkHead();
   await page.reload();
   const alert = page.locator('[data-guide="log-alert"]');
-  await expect(alert).toContainText("The server rewrote part of this project's signed history.");
+  await expect(alert).toContainText("The server changed the project's history.");
   await expectNoViolations(page);
 
-  await alert.getByRole("button", { name: "Reset trust for this project" }).click();
-  const dialog = page.getByRole("alertdialog", { name: "Reset trust for this project" });
+  await alert.getByRole("button", { name: "Confirm with an admin" }).click();
+  const dialog = page.getByRole("alertdialog", { name: "Confirm with an admin" });
   await dialog.getByRole("button", { name: /Admin$/ }).click();
   await page.getByRole("option", { name: project.admin.email }).click();
   await expectNoViolations(page);
-  // What the admin's app shows for this member (Members → Safety code), computed the same way:
+  // What the admin's app shows for this member (Members → Numbers to compare), computed the same way:
   // the project safety code over the root the admin pinned (YGG1 §15.1).
   const { x25519, ed25519 } = project.admin.identity;
   const root = Uint8Array.from(Buffer.from(await project.root(), "hex"));
@@ -309,31 +392,32 @@ test("a rewritten history stays blocked whatever the code; the whole history cle
     { x25519: x25519.publicKey, ed25519: ed25519.publicKey },
     { x25519: member.identity.x25519.publicKey, ed25519: member.identity.ed25519.publicKey },
   );
-  const field = dialog.getByRole("textbox", { name: /Safety code/ });
+  const field = dialog.getByRole("textbox", { name: /Numbers the admin reads you/ });
   const error = dialog.locator('[data-guide="reset-trust-error"]');
   // The code binds the project's first record only: the same genesis with another head is no
   // code's to clear (YGG1 1.3 §14.2, review finding R1-M1).
   await field.fill(code);
-  await dialog.getByRole("button", { name: "Reset trust" }).click();
-  await expect(error).toContainText("No safety code clears that");
+  await dialog.getByRole("button", { name: "Numbers match" }).click();
+  await expect(error).toContainText("Numbers can't fix this");
   await expectNoViolations(page);
 
   // The operator stops rewriting: the whole history holds the pinned head again.
   await project.restoreHead();
   const wrong = code.replace(/\d$/, (d) => String((Number(d) + 1) % 10));
   await field.fill(wrong);
-  await dialog.getByRole("button", { name: "Reset trust" }).click();
-  await expect(error).toContainText("The codes differ");
+  await dialog.getByRole("button", { name: "Numbers match" }).click();
+  await expect(error).toContainText("The numbers differ");
   await field.fill(code);
-  await dialog.getByRole("button", { name: "Reset trust" }).click();
+  await dialog.getByRole("button", { name: "Numbers match" }).click();
   await expect(dialog).toBeHidden();
 
-  // Trusted again: the alert is gone, the reset is recorded, and the secret decrypts.
+  // Trusted again: the alert is gone and the secret decrypts. The reset is kept in this browser,
+  // not shown: no history view for members (owner, 21 Nov 2026).
   await expect(alert).toHaveCount(0);
-  await expectSecret(page, project);
-  await expect(page.locator('[data-guide="trust-resets"]')).toContainText(project.admin.email);
+  await expectKey(page, project);
+  await expect(page.locator('[data-guide="trust-resets"]')).toHaveCount(0);
   await page.reload();
-  await expectSecret(page, project);
+  await expectKey(page, project);
 });
 
 /** How many index-cache parts this browser keeps for `projectId`. */

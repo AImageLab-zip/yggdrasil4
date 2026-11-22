@@ -6,7 +6,7 @@ import { uuidv7 } from "@yggdrasil/crypto";
 import { PluginRegistry } from "@yggdrasil/plugin-api";
 import type { Selector, Task } from "@yggdrasil/specs";
 import { expectNoAxeViolations } from "@yggdrasil/ui/testing";
-import { PointerValue, type ShapeLayer, UndoStack } from "@yggdrasil/viewer-shell";
+import { PointerValue, type ShapeLayer, ShownValues, UndoStack } from "@yggdrasil/viewer-shell";
 import { IntlProvider } from "react-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { messages } from "../i18n/index.ts";
@@ -65,6 +65,7 @@ const noLabelmaps = (session: AnnotationSession): WorkspaceLabelmaps => ({
     ranged: false,
     range: {},
     tolerance: 100,
+    toleranceShare: 0.08,
     grow3d: false,
     reach: 30,
     follow: true,
@@ -72,6 +73,7 @@ const noLabelmaps = (session: AnnotationSession): WorkspaceLabelmaps => ({
   picking: null,
   setPicking: () => {},
   pointer: new PointerValue(),
+  values: new ShownValues(),
   geometry: undefined,
   geometryOf: () => undefined,
   millimetres: () => true,
@@ -91,6 +93,8 @@ const noLabelmaps = (session: AnnotationSession): WorkspaceLabelmaps => ({
   arm: () => {},
   disarm: () => {},
   setBrush: () => {},
+  paintOver: () => ({ on: false, locked: false }),
+  setPaintOver: () => {},
   opacity: 0.55,
   setOpacity: () => {},
   labelDisplay: () => ({ visible: true, opacity: 1 }),
@@ -255,6 +259,16 @@ describe("geometry tasks in the panel", () => {
     expect(layer.current?.shapes[0]?.selector).toEqual(point(1));
     await expectNoAxeViolations();
 
+    // Delete on a row deletes its shape, from the list alone (the last row, as reported).
+    const rows = container.querySelectorAll('[data-guide="shape-select"]');
+    (rows[1] as HTMLElement).focus();
+    await user.keyboard("{Delete}");
+    await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(1));
+    act(() => {
+      undo.undo();
+    });
+    await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(2));
+
     // Leaving annotation mode submits both shapes (explicit submission); no chip says so.
     act(() => leave.run());
     await waitFor(
@@ -292,7 +306,9 @@ describe("relabelling", () => {
       body: { label: "centre" },
       selector: point(1),
     });
-    expect(screen.getByText("Lesion centre 1")).toBeTruthy();
+    // Numbered per label: the only Lesion centre has no number.
+    expect(screen.queryByText("Lesion centre 1")).toBeNull();
+    expect(screen.getAllByText("Lesion centre").length).toBeGreaterThan(0);
     await expectNoAxeViolations();
     act(() => {
       undo.undo();
@@ -334,11 +350,9 @@ describe("relabelling from a long label list", () => {
     const undo = new UndoStack();
     const { layer, container } = renderShapes(session, undo, { items: many });
     const user = userEvent.setup();
-    // More than five labels: one picker, not a row of buttons.
-    expect(screen.queryByRole("radio", { name: "Spleen" })).toBeNull();
-    const picker = container.querySelector('[data-guide="shape-labels"]') as HTMLElement;
-    await user.click(within(picker).getByRole("button"));
-    await user.click(screen.getByRole("option", { name: "Spleen" }));
+    // Up to twelve labels: one list, a row each.
+    const list = container.querySelector('[data-guide="shape-labels"]') as HTMLElement;
+    await user.click(within(list).getByRole("radio", { name: "Spleen" }));
     act(() => layer.current?.add({ kind: "series", id: seriesId }, point(1)));
     await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1), { timeout: 5000 });
     const edit = container.querySelector('[data-guide="shape-edit"]') as HTMLElement;
@@ -416,7 +430,7 @@ describe("a hole in progress", () => {
     act(() => layer.current?.change(key, ring(12)));
     const saved = await screen.findByRole(
       "button",
-      { name: "Use the saved one" },
+      { name: "Use server version" },
       { timeout: 5000 },
     );
     expect(container.querySelector('[data-guide="annotation-conflict"]')).toBeTruthy();

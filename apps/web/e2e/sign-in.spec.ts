@@ -15,8 +15,12 @@ test("email code sign-in and sign-out", async ({ page }) => {
   await signInWithOtp(page, email);
   await setUpKeys(page);
   await expect(page).toHaveURL("/");
-  // The signed-in app's footer links the terms of use and the privacy notice.
-  await expectLegalLinks(page.locator("footer"));
+  // The signed-in app's About dialog (in the Help menu) links the terms of use and the privacy
+  // notice.
+  await page.getByRole("button", { name: "Help" }).click();
+  await page.getByRole("menuitem", { name: "About Yggdrasil" }).click();
+  await expectLegalLinks(page.getByRole("dialog", { name: "About Yggdrasil" }));
+  await page.getByRole("button", { name: "Close" }).click();
 
   await page.getByRole("button", { name: email }).click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();
@@ -39,7 +43,7 @@ test("the sign-in page links the terms of use and the privacy notice", async ({ 
   await legal.getByRole("link", { name: /^Terms of use/ }).click();
   const terms = await opened;
   await expect(terms.getByRole("heading", { name: "Terms of use", level: 1 })).toBeVisible();
-  await expect(terms.getByText("DRAFT, pending review.", { exact: true })).toBeVisible();
+  await expect(terms.getByText("Version 1.0", { exact: false })).toBeVisible();
   await terms.close();
   await expect(page.getByRole("button", { name: "Send code" })).toBeVisible();
 });
@@ -56,7 +60,7 @@ test("sign-in returns to the page that asked for it", async ({ page }) => {
   const code = await readOtp(email, requested);
   await page.getByLabel("Code").fill(`${code.slice(0, 3)} ${code.slice(3)}`);
 
-  await expect(page).toHaveURL("/devices");
+  await expect(page).toHaveURL("/account/devices");
   await completeWelcome(page);
   await expect(page.getByRole("heading", { name: "Devices" })).toBeVisible();
 });

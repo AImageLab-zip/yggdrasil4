@@ -26,43 +26,42 @@ const messages = defineMessages({
   name: { id: "snapshots.new.name", defaultMessage: "Name" },
   nameHelp: {
     id: "snapshots.new.nameHelp",
-    defaultMessage: "For example v1.0. Encrypted: only members read it.",
+    defaultMessage: "e.g. v1.0. Encrypted.",
   },
   notes: { id: "snapshots.new.notes", defaultMessage: "Notes" },
   consensus: {
     id: "snapshots.new.consensus",
-    defaultMessage:
-      "Apply the consensus and the corrections: where one is recorded, it replaces the readers' answers",
+    defaultMessage: "Apply consensus and corrections",
   },
   scope: {
     id: "snapshots.new.scope",
-    defaultMessage:
-      "Takes every patient, study, series and image of the project, and each annotation at its current revision. Later edits do not change it.",
+    defaultMessage: "Freezes the whole project as it is now.",
   },
   loadingIndex: {
     id: "snapshots.new.loadingIndex",
-    defaultMessage: "Decrypting the project index…",
+    defaultMessage: "Decrypting index…",
   },
   make: { id: "snapshots.new.make", defaultMessage: "Make the snapshot" },
   empty: {
     id: "snapshots.new.empty",
-    defaultMessage: "The project holds nothing to snapshot yet.",
+    defaultMessage: "Nothing to snapshot yet.",
   },
-  noName: { id: "snapshots.new.noName", defaultMessage: "Give the snapshot a name." },
+  noName: { id: "snapshots.new.noName", defaultMessage: "Name required." },
 });
 
-const madeMessage = defineMessage<{ name: string; count: number }>({
+const madeMessage = defineMessage<{ name: string; patients: number; annotations: number }>({
   id: "snapshots.new.made",
-  defaultMessage: "Snapshot {name} sealed with {count, plural, one {# object} other {# objects}}.",
+  defaultMessage:
+    "Snapshot {name} sealed: {patients, plural, one {# patient} other {# patients}}, {annotations, plural, one {# annotation} other {# annotations}}.",
 });
 const leftOutMessage = defineMessage<{ count: number }>({
   id: "snapshots.new.leftOut",
   defaultMessage:
-    "{count, plural, one {# object did not decrypt or verify and was left out.} other {# objects did not decrypt or verify and were left out.}}",
+    "{count, plural, one {# item could not be checked and was left out.} other {# items could not be checked and were left out.}}",
 });
 const phaseMessages = defineMessages({
-  collect: { id: "snapshots.phase.collect", defaultMessage: "Checking the project's objects" },
-  entries: { id: "snapshots.phase.entries", defaultMessage: "Listing the snapshot's objects" },
+  collect: { id: "snapshots.phase.collect", defaultMessage: "Checking the data" },
+  entries: { id: "snapshots.phase.entries", defaultMessage: "Listing the data" },
   seal: { id: "snapshots.phase.seal", defaultMessage: "Signing the snapshot" },
 });
 
@@ -95,6 +94,8 @@ export function NewSnapshot({ project }: { project: Project }) {
 
   const update = (change: Partial<SnapshotForm>) =>
     setForm((current) => ({ ...current, ...change }));
+  // "Name required." only once the field was left empty, not on first paint.
+  const [touched, setTouched] = useState(false);
   const make = useMutation({
     mutationFn: async () => {
       if (!index.data) throw new Error("the index is not loaded");
@@ -115,6 +116,8 @@ export function NewSnapshot({ project }: { project: Project }) {
     },
     onSuccess: (result) => {
       setMade(result);
+      // The cleared field is ready for the next snapshot, not an error.
+      setTouched(false);
       setForm(EMPTY_SNAPSHOT_FORM);
       void clearSnapshotForm(project.id).catch(() => undefined);
     },
@@ -125,13 +128,13 @@ export function NewSnapshot({ project }: { project: Project }) {
   const named = form.name.trim().length > 0;
   return (
     <section
-      className="flex flex-col gap-3 rounded-control border border-line p-4"
+      className="flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto rounded-panel border border-line bg-surface p-4"
       data-guide="snapshots-new"
     >
-      <h2 className="text-lg font-semibold">
+      <h2 className="text-sm font-semibold">
         <FormattedMessage {...messages.title} />
       </h2>
-      <p className="text-sm text-fg-muted" data-guide="snapshots-scope">
+      <p className="text-xs text-fg-muted" data-guide="snapshots-scope">
         <FormattedMessage {...messages.scope} />
       </p>
       <TextField
@@ -139,6 +142,7 @@ export function NewSnapshot({ project }: { project: Project }) {
         description={intl.formatMessage(messages.nameHelp)}
         value={form.name}
         onChange={(name) => update({ name })}
+        onBlur={() => setTouched(true)}
         maxLength={200}
         data-guide="snapshots-name"
       />
@@ -178,7 +182,8 @@ export function NewSnapshot({ project }: { project: Project }) {
           <p className="font-semibold text-ok-fg">
             {intl.formatMessage(madeMessage, {
               name: made.name,
-              count: made.result.scope.inputs.length,
+              patients: made.result.scope.counts.patient,
+              annotations: made.result.scope.counts.annotation,
             })}
           </p>
           {made.result.scope.leftOut.length > 0 && (
@@ -188,7 +193,7 @@ export function NewSnapshot({ project }: { project: Project }) {
           )}
         </div>
       )}
-      {!named && (
+      {!named && touched && (
         <p className="text-sm text-fg-muted">
           <FormattedMessage {...messages.noName} />
         </p>

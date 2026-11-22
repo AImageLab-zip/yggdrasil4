@@ -46,7 +46,7 @@ from ygg_api.processors.models import (
     ProcessorKind,
     ProcessorStatus,
 )
-from ygg_api.processors.schema import Epoch, JobTarget, LocalId, ProcessorOut
+from ygg_api.processors.schema import Epoch, JobTarget, LocalId, ProcessorOut, utc
 from ygg_api.projects import epochs, log
 from ygg_api.projects.authz import Permission, ProjectAccess, allowed
 from ygg_api.projects.models import KeyWrap, Project
@@ -123,6 +123,9 @@ class ProjectProcessor(ProcessorOut):
     """For full-project access, whether it holds the current epoch's key; always false for
     per-job access."""
     revoked_at: datetime | None
+    last_seen_at: datetime | None
+    """When the processor last reached the server (its token or a signed claim), to the minute;
+    null if it never did. Nothing picks up its jobs when this is old."""
 
 
 async def project_processor(db: AsyncSession, row: Processor, project: Project) -> ProjectProcessor:
@@ -135,6 +138,7 @@ async def project_processor(db: AsyncSession, row: Processor, project: Project) 
         descriptor_bytes=row.descriptor_bytes,
         holds_key=holds,
         revoked_at=row.revoked_at,
+        last_seen_at=None if row.last_seen_at is None else utc(row.last_seen_at),
     )
 
 

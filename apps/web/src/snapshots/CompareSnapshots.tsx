@@ -9,6 +9,7 @@ import type { Manifest } from "@yggdrasil/specs";
 import {
   Cell,
   Column,
+  cn,
   Row,
   Select,
   SelectItem,
@@ -19,6 +20,7 @@ import {
 import { useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { errorMessage } from "../errors.ts";
+import { formatDateTime } from "../i18n/DateTime.tsx";
 import type { Project } from "../projects/data.ts";
 import {
   checkedSnapshotQuery,
@@ -33,18 +35,18 @@ const messages = defineMessages({
   title: { id: "snapshots.compare.title", defaultMessage: "Compare two snapshots" },
   help: {
     id: "snapshots.compare.help",
-    defaultMessage: "What the later snapshot added, removed or holds at another revision.",
+    defaultMessage: "Added, removed or changed since.",
   },
   before: { id: "snapshots.compare.before", defaultMessage: "Earlier snapshot" },
   after: { id: "snapshots.compare.after", defaultMessage: "Later snapshot" },
   fewer: {
     id: "snapshots.compare.fewer",
-    defaultMessage: "Make two snapshots to compare them.",
+    defaultMessage: "Needs two snapshots.",
   },
   checking: { id: "snapshots.compare.checking", defaultMessage: "Checking both snapshots…" },
   unverified: {
     id: "snapshots.compare.unverified",
-    defaultMessage: "A snapshot's signature does not verify: it is not compared.",
+    defaultMessage: "Not verified: not compared.",
   },
   kind: { id: "snapshots.compare.kind", defaultMessage: "Objects" },
   task: { id: "snapshots.compare.task", defaultMessage: "Task" },
@@ -52,8 +54,8 @@ const messages = defineMessages({
   later: { id: "snapshots.compare.laterCount", defaultMessage: "Later" },
   added: { id: "snapshots.compare.added", defaultMessage: "Added" },
   removed: { id: "snapshots.compare.removed", defaultMessage: "Removed" },
-  revised: { id: "snapshots.compare.revised", defaultMessage: "Other revision" },
-  restatused: { id: "snapshots.compare.restatused", defaultMessage: "Other status" },
+  revised: { id: "snapshots.compare.revised", defaultMessage: "Changed" },
+  restatused: { id: "snapshots.compare.restatused", defaultMessage: "Status changed" },
   patient: { id: "snapshots.kind.patient", defaultMessage: "Patients" },
   study: { id: "snapshots.kind.study", defaultMessage: "Studies" },
   series: { id: "snapshots.kind.series", defaultMessage: "Series" },
@@ -74,7 +76,7 @@ function Option({ project, row }: { project: Project; row: SnapshotRow }) {
     <>
       {intl.formatMessage(optionMessage, {
         name: notes.data?.name ?? row.id.slice(0, 8),
-        when: intl.formatDate(row.sealed ?? row.created, { dateStyle: "medium" }),
+        when: formatDateTime(intl, row.sealed ?? row.created, "date"),
       })}
     </>
   );
@@ -182,9 +184,11 @@ function Diff({
 export function CompareSnapshots({
   project,
   manifest,
+  className,
 }: {
   project: Project;
   manifest: Manifest | undefined;
+  className?: string;
 }) {
   const intl = useIntl();
   const snapshots = useQuery(snapshotsQuery(project.id));
@@ -200,8 +204,17 @@ export function CompareSnapshots({
       </SelectItem>
     ));
   return (
-    <section className="flex flex-col gap-3" data-guide="snapshots-compare">
-      <h2 className="text-lg font-semibold">
+    <section
+      className={cn(
+        "flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto rounded-panel border border-line bg-surface p-4 outline-none focus-visible:focus-ring",
+        className,
+      )}
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: the panel scrolls, so it scrolls by keyboard too
+      tabIndex={0}
+      aria-labelledby="snapshots-compare-title"
+      data-guide="snapshots-compare"
+    >
+      <h2 id="snapshots-compare-title" className="text-sm font-semibold">
         <FormattedMessage {...messages.title} />
       </h2>
       {before === undefined || after === undefined ? (
@@ -210,7 +223,7 @@ export function CompareSnapshots({
         </p>
       ) : (
         <>
-          <p className="text-sm text-fg-muted">
+          <p className="text-xs text-fg-muted">
             <FormattedMessage {...messages.help} />
           </p>
           <div className="grid gap-2 sm:grid-cols-2">

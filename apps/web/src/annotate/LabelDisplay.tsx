@@ -5,8 +5,9 @@
  * page is open.
  */
 import type { ShapeLabel, TextLookup } from "@yggdrasil/plugin-api";
-import { Button, Checkbox, IconButton, Popover, PopoverTrigger, Slider } from "@yggdrasil/ui";
-import { Eye } from "lucide-react";
+import { Button, Checkbox, Popover, PopoverTrigger, Slider } from "@yggdrasil/ui";
+import { ToolAction } from "@yggdrasil/viewer-shell";
+import { SlidersHorizontal } from "lucide-react";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
 import type { LabelDisplay } from "./labelmaps.ts";
 
@@ -16,7 +17,7 @@ const messages = defineMessages({
   hideAll: { id: "labelDisplay.hideAll", defaultMessage: "Hide all" },
   share: {
     id: "labelDisplay.share",
-    defaultMessage: "A share of the mask opacity, on every mask of this task, until you leave.",
+    defaultMessage: "Fraction of mask opacity, this task.",
   },
 });
 
@@ -49,7 +50,12 @@ export function LabelDisplayButton({
   };
   return (
     <PopoverTrigger>
-      <IconButton icon={Eye} label={title} data-guide="label-display" />
+      <ToolAction
+        icon={SlidersHorizontal}
+        label={title}
+        className="size-6.5 [&_svg]:size-3.5"
+        data-guide="label-display"
+      />
       <Popover title={title} placement="bottom end">
         <div className="flex gap-2">
           <Button className="px-2 text-xs" onPress={() => all(true)}>

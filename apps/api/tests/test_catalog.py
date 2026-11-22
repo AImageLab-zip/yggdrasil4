@@ -109,10 +109,13 @@ async def test_superadmins_add_edit_and_withdraw_entries(
 async def test_withdrawn_entries_are_deleted_for_good(
     superadmin: httpx2.AsyncClient, sign_in: SignIn
 ) -> None:
+    unused = await add(superadmin)
+    assert unused["usedBy"] == 0
+    # No project uses it: deleted at once, without withdrawing it first.
+    deleted = await superadmin.delete(f"{ADMIN}/{unused['id']}")
+    assert deleted.status_code == 204, deleted.text
     entry = await add(superadmin)
     url = f"{ADMIN}/{entry['id']}"
-    offered = await superadmin.delete(url)
-    assert (offered.status_code, problem_type(offered)) == (409, "catalog-offered")
     assert (await superadmin.post(f"{url}/withdraw")).status_code == 200
     deleted = await superadmin.delete(url)
     assert deleted.status_code == 204, deleted.text
@@ -126,7 +129,9 @@ async def test_withdrawn_entries_are_deleted_for_good(
     events = [
         event for event in await instance_actions(superadmin) if event[0].startswith("processor-")
     ]
-    assert events[:3] == [
+    assert events[:5] == [
+        ("processor-catalog.add", unused["id"]),
+        ("processor-catalog.delete", unused["id"]),
         ("processor-catalog.add", entry["id"]),
         ("processor-catalog.withdraw", entry["id"]),
         ("processor-catalog.delete", entry["id"]),
@@ -208,6 +213,11 @@ async def test_the_instance_names_its_institution(
     text_part, html_part = (part.get_content() for part in msg.iter_parts())
     assert text_part.endswith("Body\n\n-- \nYggdrasil at AImageLab, University of Modena\n")
     assert "Yggdrasil at AImageLab, University of Modena</p>" in html_part
+    # In the email's language.
+    italian = mail.message(
+        named, to="a@example.org", subject="S", text="Corpo\n", html="<p>C</p>", locale="it"
+    )
+    assert "Yggdrasil presso AImageLab, University of Modena" in italian.as_string()
     plain = mail.message(settings, to="a@example.org", subject="S", text="Body\n", html="<p>B</p>")
     assert next(part.get_content() for part in plain.iter_parts()) == "Body\n"
     assert "AImageLab" not in plain.as_string()

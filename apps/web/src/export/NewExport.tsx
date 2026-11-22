@@ -26,8 +26,8 @@ import {
   Tree,
   TreeItem,
 } from "@yggdrasil/ui";
-import { Info, PackageOpen, ShieldAlert } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { ChevronDown, Info, PackageOpen, ShieldAlert } from "lucide-react";
+import { type ReactNode, type Ref, useEffect, useMemo, useRef, useState } from "react";
 import { Collection, type Key, type Selection } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { formatBytes } from "../admin/format.ts";
@@ -36,6 +36,7 @@ import { KEYED } from "../crypto/keys.ts";
 import type { ProjectIndex } from "../data/projectIndex.ts";
 import { projectIndexQuery } from "../data/sync.ts";
 import { errorMessage } from "../errors.ts";
+import { formatDateTime } from "../i18n/DateTime.tsx";
 import { registry } from "../plugins.ts";
 import {
   asText,
@@ -91,6 +92,7 @@ import { LinkFields } from "./LinkFields.tsx";
 import {
   choose,
   countOf,
+  everything,
   type Filters,
   keptIds,
   resolve,
@@ -102,36 +104,34 @@ import {
 const STATUSES: readonly AnnotationStatus[] = ["submitted", "proposal", "draft"];
 
 const messages = defineMessages({
-  title: { id: "export.new.title", defaultMessage: "New export" },
+  title: { id: "export.new.title", defaultMessage: "New release" },
+  what: { id: "export.new.what", defaultMessage: "What" },
+  nameAndCard: { id: "export.new.nameAndCard", defaultMessage: "Name and card" },
   source: { id: "export.new.source", defaultMessage: "What to export" },
-  sourceSelection: {
-    id: "export.new.sourceSelection",
-    defaultMessage: "Patients, studies and series chosen below",
-  },
+  sourceEverything: { id: "export.new.sourceEverything", defaultMessage: "Everything" },
+  sourceSelection: { id: "export.new.sourceChosen", defaultMessage: "A selection" },
   snapshotChecking: {
     id: "export.new.snapshotChecking",
-    defaultMessage: "Checking the snapshot's signature…",
+    defaultMessage: "Verifying snapshot…",
   },
   snapshotUnverified: {
     id: "export.new.snapshotUnverified",
-    defaultMessage: "The snapshot's signature does not verify: it cannot be exported.",
+    defaultMessage: "Snapshot signature invalid: can't export.",
   },
   snapshotHelp: {
     id: "export.new.snapshotHelp",
-    defaultMessage:
-      "The snapshot's objects, and its annotations at the revisions it froze. What was deleted since is left out.",
+    defaultMessage: "Exactly as frozen.",
   },
   noWorker: {
     id: "export.new.noWorker",
-    defaultMessage: "Register an export worker first: it decrypts and packages the export.",
+    defaultMessage: "Register an export worker first.",
   },
   worker: { id: "export.new.worker", defaultMessage: "Export worker" },
-  loadingIndex: { id: "export.new.loadingIndex", defaultMessage: "Decrypting the project index…" },
+  loadingIndex: { id: "export.new.loadingIndex", defaultMessage: "Decrypting index…" },
   selection: { id: "export.new.selection", defaultMessage: "Patients, studies and series" },
   selectionHelp: {
     id: "export.new.selectionHelp",
-    defaultMessage:
-      "Filter, then choose rows: a patient or study takes what it holds (as filtered), with its parents.",
+    defaultMessage: "Filter, then select rows.",
   },
   search: { id: "export.new.search", defaultMessage: "Search pseudonyms" },
   site: { id: "export.new.site", defaultMessage: "Site" },
@@ -146,15 +146,14 @@ const messages = defineMessages({
   field: { id: "export.new.field", defaultMessage: "Clinical field" },
   noField: { id: "export.new.noField", defaultMessage: "None" },
   value: { id: "export.new.value", defaultMessage: "Contains" },
-  chooseShown: { id: "export.new.chooseShown", defaultMessage: "Choose every patient shown" },
+  chooseShown: { id: "export.new.chooseShown", defaultMessage: "Select all shown" },
   clear: { id: "export.new.clear", defaultMessage: "Clear the choice" },
   tree: { id: "export.new.tree", defaultMessage: "Rows to export" },
-  noMatch: { id: "export.new.noMatch", defaultMessage: "No patient matches the filters." },
-  annotations: { id: "export.new.annotations", defaultMessage: "Annotations" },
+  noMatch: { id: "export.new.noMatch", defaultMessage: "No matches" },
+  annotations: { id: "export.new.annotations", defaultMessage: "Include" },
   annotationsHelp: {
     id: "export.new.annotationsHelp",
-    defaultMessage:
-      "Annotations of the chosen tasks on the chosen rows. Labels are read from the decrypted annotations.",
+    defaultMessage: "Chosen tasks on the chosen rows.",
   },
   noTasks: { id: "export.new.noTasks", defaultMessage: "The manifest has no tasks." },
   labels: { id: "export.new.labels", defaultMessage: "Labels" },
@@ -162,53 +161,47 @@ const messages = defineMessages({
   submittedOnly: { id: "export.new.submittedOnly", defaultMessage: "Submitted only" },
   processLog: {
     id: "export.new.processLog",
-    defaultMessage:
-      "Also the readers' process log: how they annotated, as annotation_log.jsonl (readers by user ID)",
+    defaultMessage: "Include process log (annotation_log.jsonl)",
   },
   archived: {
     id: "export.new.archived",
-    defaultMessage:
-      "Also archived annotations of these tasks (kept when a manifest edit took what they used)",
+    defaultMessage: "Include archived annotations",
   },
   allStatuses: { id: "export.new.allStatuses", defaultMessage: "Every status" },
   submitted: { id: "export.status.submitted", defaultMessage: "Submitted" },
   proposal: { id: "export.status.proposal", defaultMessage: "Proposal" },
   draft: { id: "export.status.draft", defaultMessage: "Draft" },
-  options: { id: "export.new.options", defaultMessage: "Options" },
+  options: { id: "export.new.options", defaultMessage: "Format and delivery" },
   formats: { id: "export.new.formats", defaultMessage: "Formats" },
   formatsHelp: {
     id: "export.new.formatsHelp",
-    defaultMessage:
-      "Every export holds the native layout. Tables list the answers, shapes and clinical form; labelmaps keep only the selected labels. Standard formats take what they can hold and list the rest in their report.",
+    defaultMessage: "Native layout is always included.",
   },
   destination: { id: "export.new.destination", defaultMessage: "Destination" },
-  host: { id: "export.new.host", defaultMessage: "This server's export storage, behind a link" },
-  workerStorage: { id: "export.new.workerStorage", defaultMessage: "The export worker's storage" },
-  protectLink: { id: "export.new.protectLink", defaultMessage: "Protect the link with a code" },
+  host: { id: "export.new.host", defaultMessage: "This server (link)" },
+  workerStorage: { id: "export.new.workerStorage", defaultMessage: "Worker storage" },
+  protectLink: { id: "export.new.protectLink", defaultMessage: "Require a code" },
   protectLinkHelp: {
     id: "export.new.protectLinkHelp",
-    defaultMessage:
-      "Downloads then need the link and a code made here. Send the code by another channel than the link.",
+    defaultMessage: "Send the code separately.",
   },
   startedLink: {
     id: "export.new.startedLink",
-    defaultMessage: "The link is ready to share now; the archive downloads once it is ready.",
+    defaultMessage: "Link ready to share. Downloads start when done.",
   },
-  days: { id: "export.new.days", defaultMessage: "Keep the archive for (days)" },
+  days: { id: "export.new.days", defaultMessage: "Keep (days)" },
   daysHelp: {
     id: "export.new.daysHelp",
-    defaultMessage:
-      "1 to 30 days from when it is ready; then the link stops and the files are deleted.",
+    defaultMessage: "Then the link stops and files are deleted.",
   },
   names: { id: "export.new.names", defaultMessage: "Folder names" },
   trackFrames: {
     id: "export.new.trackFrames",
-    defaultMessage: "Tables: tracked shapes on every frame between and after their keyframes",
+    defaultMessage: "Tracked shapes on every frame",
   },
   trackFramesHelp: {
     id: "export.new.trackFramesHelp",
-    defaultMessage:
-      "Adds a row per video frame a tracked shape is shown on without a keyframe, interpolated or held, marked as such.",
+    defaultMessage: "Interpolated and held frames are marked.",
   },
   namesIds: { id: "export.new.namesIds", defaultMessage: "IDs" },
   namesPseudonyms: { id: "export.new.namesPseudonyms", defaultMessage: "Pseudonym codes" },
@@ -218,74 +211,70 @@ const messages = defineMessages({
   cardNotes: { id: "export.new.cardNotes", defaultMessage: "Notes" },
   includeProtocol: {
     id: "export.new.includeProtocol",
-    defaultMessage: "Include the project's protocol and the labels' guidelines",
+    defaultMessage: "Include protocol and guidelines",
   },
   licence: { id: "export.new.licence", defaultMessage: "Licence" },
   licenceSpdx: { id: "export.new.licenceSpdx", defaultMessage: "SPDX identifier" },
   licenceUrl: { id: "export.new.licenceUrl", defaultMessage: "Licence URL" },
-  summary: { id: "export.new.summary", defaultMessage: "What the export takes" },
+  summary: { id: "export.new.summary", defaultMessage: "What the release takes" },
   quota: {
     id: "export.new.quota",
-    defaultMessage: "The archive counts against the project's storage quota until it is deleted.",
+    defaultMessage: "Counts against storage quota until deleted.",
   },
   countingAnnotations: {
     id: "export.new.countingAnnotations",
     defaultMessage: "Counting annotations…",
   },
-  disclosure: { id: "export.new.disclosure", defaultMessage: "Who can read this export" },
+  disclosure: { id: "export.new.disclosure", defaultMessage: "Who can read this release" },
   decryptsBundled: {
     id: "export.disclosure.bundled",
     defaultMessage:
-      "The hosting server's export worker decrypts this export. The operator of this server can see the exported data while it is packaged.",
+      "The server's worker decrypts it: the operator can see the data while packaging.",
   },
   storedWorker: {
     id: "export.disclosure.worker",
-    defaultMessage: "Stored on the export worker's own storage. This server keeps no copy.",
+    defaultMessage: "Stored by the worker. No copy on this server.",
   },
   nothingChosen: {
     id: "export.new.nothingChosen",
-    defaultMessage: "Choose at least one patient, study or series.",
+    defaultMessage: "Select at least one item.",
   },
   unverified: {
     id: "export.new.unverified",
-    defaultMessage: "The worker's descriptor does not check against its signed registration.",
+    defaultMessage: "Worker descriptor not verified.",
   },
-  working: { id: "export.new.working", defaultMessage: "Creating the export…" },
-  startedTitle: { id: "export.new.startedTitle", defaultMessage: "Export started" },
+  working: { id: "export.new.working", defaultMessage: "Creating the release…" },
+  startedTitle: { id: "export.new.startedTitle", defaultMessage: "Release started" },
   startedText: {
     id: "export.new.startedText",
-    defaultMessage:
-      "The export continues without the browser: you can close this page or sign out. Its progress and link are in the list below.",
+    defaultMessage: "Runs on the server; you can close this page. Track it in Releases.",
   },
-  another: { id: "export.new.another", defaultMessage: "Start another export" },
+  another: { id: "export.new.another", defaultMessage: "Start another release" },
   interrupted: {
     id: "export.new.interrupted",
-    defaultMessage:
-      "The creation of an export was interrupted before it started. Resume it with the same choice, or delete it.",
+    defaultMessage: "A release was interrupted. Resume or delete it.",
   },
   resume: { id: "export.new.resume", defaultMessage: "Resume" },
   draftMismatch: {
     id: "export.new.draftMismatch",
-    defaultMessage:
-      "The server's draft names another export worker or destination than the one confirmed here. Nothing was shared; delete the draft.",
+    defaultMessage: "Draft names a different worker or destination. Nothing shared; delete it.",
   },
   delete: { id: "export.new.delete", defaultMessage: "Delete it" },
 });
 
 const decryptsExternal = defineMessage<{ name: string }>({
   id: "export.disclosure.external",
-  defaultMessage:
-    "Export worker {name}, registered as run by your institution, decrypts this export. Its signed registration is not this server's worker.",
+  defaultMessage: "Decrypted by {name}, run by your institution.",
 });
 const storedHostProtected = defineMessage<{ date: string }>({
   id: "export.disclosure.hostProtected",
   defaultMessage:
-    "Stored unencrypted on this server until {date}. Anyone with the link and its code, the server's operator and anyone with access to its storage can read it until then.",
+    "Unencrypted on this server until {date}: link+code holders and the operator can read it.",
 });
 const storedHost = defineMessage<{ date: string }>({
   id: "export.disclosure.host",
   defaultMessage:
-    "Stored unencrypted on this server until {date}. Anyone with the link, the server's operator and anyone with access to its storage can read it until then.",
+    "Unencrypted on this server until {date}: link holders and the operator can read it.",
 });
 const confirmMessage = defineMessage<{
   patients: number;
@@ -314,19 +303,19 @@ const annotationCount = defineMessage<{ count: number }>({
 });
 const sizeMessage = defineMessage<{ size: string }>({
   id: "export.new.size",
-  defaultMessage: "About {size} before annotations' files",
+  defaultMessage: "~{size} + annotations",
 });
 const leftOutMessage = defineMessage<{ count: number }>({
   id: "export.new.leftOut",
   defaultMessage:
-    "{count, plural, one {# object did not decrypt or verify and was left out.} other {# objects did not decrypt or verify and were left out.}}",
+    "{count, plural, one {# object failed verification and was left out.} other {# objects failed verification and were left out.}}",
 });
 const phaseMessages = defineMessages({
-  collect: { id: "export.phase.collect", defaultMessage: "Checking the chosen objects" },
+  collect: { id: "export.phase.collect", defaultMessage: "Checking objects" },
   draft: { id: "export.phase.draft", defaultMessage: "Sealing the parameters" },
-  inputs: { id: "export.phase.inputs", defaultMessage: "Granting keys to the export worker" },
+  inputs: { id: "export.phase.inputs", defaultMessage: "Granting keys" },
   link: { id: "export.phase.link", defaultMessage: "Making the link" },
-  start: { id: "export.phase.start", defaultMessage: "Starting the export" },
+  start: { id: "export.phase.start", defaultMessage: "Starting the release" },
 });
 const studyName = defineMessage<{ ordinal: number }>({
   id: "export.new.studyOrdinal",
@@ -337,18 +326,18 @@ const studyName = defineMessage<{ ordinal: number }>({
 const formatNames = defineMessages({
   "ygg-native": {
     id: "export.format.native",
-    defaultMessage: "Native layout: originals, metadata, annotations, dataset card (always)",
+    defaultMessage: "Native (always included)",
   },
   "tables-csv": { id: "export.format.tablesCsv", defaultMessage: "Tables as CSV" },
   "tables-jsonl": { id: "export.format.tablesJsonl", defaultMessage: "Tables as JSON Lines" },
   "tables-parquet": { id: "export.format.tablesParquet", defaultMessage: "Tables as Parquet" },
   "nifti-labelmaps": {
     id: "export.format.niftiLabelmaps",
-    defaultMessage: "NIfTI labelmaps with the selected labels",
+    defaultMessage: "NIfTI labelmaps",
   },
   "dicom-seg": {
     id: "export.format.dicomSeg",
-    defaultMessage: "DICOM SEG: masks of DICOM images, one segment per label",
+    defaultMessage: "DICOM SEG (masks)",
   },
   "dicom-seg-labelmap": {
     id: "export.format.dicomSegLabelmap",
@@ -356,7 +345,7 @@ const formatNames = defineMessages({
   },
   "dicom-sr": {
     id: "export.format.dicomSr",
-    defaultMessage: "DICOM SR (TID 1500): shapes, measurements and answers on DICOM images",
+    defaultMessage: "DICOM SR (shapes, measurements, answers)",
   },
   nnunet: {
     id: "export.format.nnunet",
@@ -367,7 +356,7 @@ const formatNames = defineMessages({
   coco: { id: "export.format.coco", defaultMessage: "COCO: shapes and masks on 2D images" },
   huggingface: {
     id: "export.format.huggingface",
-    defaultMessage: "Hugging Face dataset: one configuration per task",
+    defaultMessage: "Hugging Face dataset",
   },
 });
 
@@ -412,27 +401,95 @@ function usableWorkers(workers: readonly ExportWorker[]): ExportWorker[] {
   return workers.filter((w) => w.status === "active" && !w.stale);
 }
 
+const registeredOnMessage = defineMessage<{ name: string; date: string }>({
+  id: "export.new.workerRegistered",
+  defaultMessage: "{name}, registered {date}",
+});
+
+const optionsSummary = defineMessage<{ worker: string; formats: string; days: number }>({
+  id: "export.new.optionsSummary",
+  defaultMessage: "{worker} · {formats} · {days, plural, one {# day} other {# days}}",
+});
+
 function addDays(days: number): Date {
   return new Date(Date.now() + days * 86_400_000);
 }
 
+/** The New release panel: its title, a body that scrolls on its own and a pinned footer. */
 function Section({
   title,
   guide,
   children,
+  footer,
+  headingRef,
 }: {
   title: ReactNode;
   guide: string;
   children: ReactNode;
+  footer?: ReactNode;
+  /** The heading, focusable by script: "Make again" moves there. */
+  headingRef?: Ref<HTMLHeadingElement>;
 }) {
   return (
     <section
-      className="flex flex-col gap-3 rounded-control border border-line p-4"
+      className="flex min-h-0 min-w-0 flex-col rounded-panel border border-line bg-surface"
       data-guide={guide}
     >
-      <h3 className="text-base font-semibold">{title}</h3>
-      {children}
+      <h2
+        ref={headingRef}
+        tabIndex={-1}
+        className="px-4 pt-4 pb-2 text-sm font-semibold outline-none"
+      >
+        {title}
+      </h2>
+      <div className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4">
+        {children}
+      </div>
+      {footer && <div className="flex flex-col gap-2 border-t border-line px-4 py-3">{footer}</div>}
     </section>
+  );
+}
+
+/**
+ * A titled group of the New release form. With `summary`, it is folded until opened, its title
+ * followed by what it holds now (the defaults suit most releases).
+ */
+function Group({
+  title,
+  guide,
+  summary,
+  children,
+}: {
+  title: ReactNode;
+  guide: string;
+  summary?: ReactNode;
+  children: ReactNode;
+}) {
+  const heading = (
+    <h3 className="text-xs font-semibold tracking-wide text-fg-muted uppercase">{title}</h3>
+  );
+  if (summary === undefined) {
+    return (
+      <div className="flex flex-col gap-2" data-guide={guide}>
+        {heading}
+        {children}
+      </div>
+    );
+  }
+  return (
+    <details className="group" data-guide={guide}>
+      <summary className="flex w-fit max-w-full cursor-pointer list-none items-center gap-2 rounded-control outline-none focus-visible:focus-ring [&::-webkit-details-marker]:hidden">
+        <ChevronDown
+          aria-hidden
+          className="size-4 shrink-0 -rotate-90 text-fg-muted transition-transform group-open:rotate-0 rtl:rotate-90 rtl:group-open:rotate-0"
+        />
+        {heading}
+        <span className="min-w-0 wrap-break-word text-xs text-fg-muted group-open:hidden">
+          {summary}
+        </span>
+      </summary>
+      <div className="mt-2 flex flex-col gap-2">{children}</div>
+    </details>
   );
 }
 
@@ -450,7 +507,8 @@ function SelectionTree({
   const intl = useIntl();
   const [expanded, setExpanded] = useState<Set<Key>>(new Set());
   const render = (node: SelectionNode): ReactNode => {
-    const box = <Checkbox slot="selection" />;
+    // Space on the row toggles it: the box is no Tab stop of its own (one stop for the tree).
+    const box = <Checkbox slot="selection" excludeFromTabOrder />;
     if (node.kind === "patient") {
       return (
         <TreeItem
@@ -460,7 +518,7 @@ function SelectionTree({
           content={
             <span className="flex min-w-0 flex-1 items-center gap-2">
               {box}
-              <span className="truncate font-medium">{node.entry.meta.pseudonym}</span>
+              <span className="wrap-anywhere font-medium">{node.entry.meta.pseudonym}</span>
             </span>
           }
         >
@@ -483,7 +541,7 @@ function SelectionTree({
           content={
             <span className="flex min-w-0 flex-1 items-center gap-2">
               {box}
-              <span className="truncate">{name}</span>
+              <span className="wrap-break-word">{name}</span>
             </span>
           }
         >
@@ -500,7 +558,7 @@ function SelectionTree({
         content={
           <span className="flex min-w-0 flex-1 items-center gap-2">
             {box}
-            <span className="truncate">{name}</span>
+            <span className="wrap-anywhere">{name}</span>
             <span className="ms-auto shrink-0 font-mono text-xs text-fg-muted">
               {node.entry.modality}
             </span>
@@ -746,7 +804,7 @@ export function Disclosure({
   protectLink?: boolean;
 }) {
   const intl = useIntl();
-  const date = intl.formatDate(addDays(days), { dateStyle: "long" });
+  const date = formatDateTime(intl, addDays(days), "long");
   const name =
     check?.status === "verified" ? check.descriptor.name : workerDescriptorOf(worker).name;
   const bundled = operatorRuns(worker, check);
@@ -827,11 +885,17 @@ export function NewExport({
   project,
   manifest,
   snapshot: asked,
+  again,
 }: {
   project: Project;
   manifest: Manifest | undefined;
   /** A snapshot to export, as the Snapshots page asks. */
   snapshot?: string | undefined;
+  /**
+   * "Make again" on a failed release: the form opens again on what it was made from (the live
+   * selection as this device left it, or its snapshot). A new `at` asks again.
+   */
+  again?: { readonly snapshot: string | null; readonly at: number } | undefined;
 }) {
   const intl = useIntl();
   const queryClient = useQueryClient();
@@ -862,6 +926,18 @@ export function NewExport({
       live = false;
     };
   }, [project.id, queryClient, asked]);
+
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (!again || !loaded) return;
+    setCreated(null);
+    setForm((current) => ({ ...current, snapshot: again.snapshot }));
+    // After the form has rendered again in place of "Started".
+    requestAnimationFrame(() => {
+      heading.current?.scrollIntoView({ block: "nearest" });
+      heading.current?.focus();
+    });
+  }, [again, loaded]);
 
   const update = (change: Partial<ExportForm>) => setForm((current) => ({ ...current, ...change }));
   const usable = usableWorkers(workers.data ?? []);
@@ -933,8 +1009,13 @@ export function NewExport({
   );
   const snapshotVerified = checked.data?.verification.status === "verified";
   const chosen = useMemo(
-    () => (index.data ? keptIds(index.data, form.chosen) : new Set<string>()),
-    [index.data, form.chosen],
+    () =>
+      !index.data
+        ? new Set<string>()
+        : form.scope === "everything"
+          ? everything(index.data)
+          : keptIds(index.data, form.chosen),
+    [index.data, form.chosen, form.scope],
   );
   const tree = useMemo(
     () => (index.data ? selectionTree(index.data, form.filters) : []),
@@ -1117,7 +1198,11 @@ export function NewExport({
   if (workers.isPending || !loaded) return null;
   if (usable.length === 0) {
     return (
-      <Section title={<FormattedMessage {...messages.title} />} guide="export-new">
+      <Section
+        title={<FormattedMessage {...messages.title} />}
+        guide="export-new"
+        headingRef={heading}
+      >
         <p className="text-sm text-fg-muted" data-guide="export-no-worker">
           <FormattedMessage {...messages.noWorker} />
         </p>
@@ -1126,14 +1211,86 @@ export function NewExport({
   }
   if (created) {
     return (
-      <Section title={<FormattedMessage {...messages.title} />} guide="export-new">
+      <Section
+        title={<FormattedMessage {...messages.title} />}
+        guide="export-new"
+        headingRef={heading}
+      >
         <Started created={created} onAnother={() => setCreated(null)} />
       </Section>
     );
   }
 
   return (
-    <Section title={<FormattedMessage {...messages.title} />} guide="export-new">
+    <Section
+      title={<FormattedMessage {...messages.title} />}
+      guide="export-new"
+      headingRef={heading}
+      footer={
+        <>
+          <div className="flex flex-col gap-0.5 text-sm" data-guide="export-summary">
+            <p className="font-medium" data-guide="export-counts">
+              {intl.formatMessage(countsMessage, shown)}
+              {snapshotRow && snapshotCounts && (
+                <>
+                  {" · "}
+                  {intl.formatMessage(annotationCount, { count: snapshotCounts.annotation })}
+                </>
+              )}
+              {!snapshotRow && choice.tasks.length > 0 && (
+                <>
+                  {" · "}
+                  {annotations === undefined
+                    ? intl.formatMessage(messages.countingAnnotations)
+                    : intl.formatMessage(annotationCount, { count: annotations })}
+                </>
+              )}
+            </p>
+            {!snapshotRow && (
+              <p className="text-xs text-fg-muted" data-guide="export-size">
+                {intl.formatMessage(sizeMessage, { size: formatBytes(intl, counts.bytes) })}
+              </p>
+            )}
+            {destination === "host" && (
+              <p className="text-xs text-fg-muted">
+                <FormattedMessage {...messages.quota} />
+              </p>
+            )}
+          </div>
+          {!snapshotRow && chosen.size === 0 && (
+            <p className="text-sm text-fg-muted">
+              <FormattedMessage {...messages.nothingChosen} />
+            </p>
+          )}
+          {progress && <ProgressLine progress={progress} />}
+          {(start.error ?? resume.error ?? discard.error) && (
+            <p role="alert" className="text-sm text-error-fg">
+              {(start.error ?? resume.error) instanceof DraftMismatch
+                ? intl.formatMessage(messages.draftMismatch)
+                : errorMessage(intl, start.error ?? resume.error ?? discard.error)}
+            </p>
+          )}
+          <Button
+            variant="primary"
+            className="h-auto min-h-control max-w-full shrink self-start py-1 text-start whitespace-normal"
+            isDisabled={!ready || busy || pendingRow !== undefined}
+            isPending={start.isPending}
+            onPress={() => start.mutate()}
+            data-guide="export-confirm"
+          >
+            {intl.formatMessage(confirmMessage, {
+              ...shown,
+              annotations: snapshotRow ? (snapshotCounts?.annotation ?? 0) : (annotations ?? 0),
+            })}
+          </Button>
+          {busy && (
+            <p role="status" className="sr-only">
+              <FormattedMessage {...messages.working} />
+            </p>
+          )}
+        </>
+      }
+    >
       {pendingRow && (
         <div
           className="flex flex-wrap items-center gap-2 rounded-control border border-line p-3 text-sm"
@@ -1153,7 +1310,6 @@ export function NewExport({
             <FormattedMessage {...messages.resume} />
           </Button>
           <Button
-            variant="danger"
             onPress={() => discard.mutate()}
             isPending={discard.isPending}
             isDisabled={busy}
@@ -1163,34 +1319,30 @@ export function NewExport({
           </Button>
         </div>
       )}
-      <Select
-        label={intl.formatMessage(messages.worker)}
-        selectedKey={worker?.id ?? null}
-        onSelectionChange={(key) => typeof key === "string" && update({ worker: key })}
-        data-guide="export-worker-select"
-      >
-        {usable.map((w) => (
-          <SelectItem key={w.id} id={w.id}>
-            {`${workerDescriptorOf(w).name} · ${w.id.slice(0, 8)}`}
-          </SelectItem>
-        ))}
-      </Select>
-      {check.data && check.data.status !== "verified" && (
-        <p role="alert" className="text-sm text-error-fg">
-          <FormattedMessage {...messages.unverified} />
-        </p>
-      )}
-
-      <div className="flex flex-col gap-2" data-guide="export-source">
+      <Group title={<FormattedMessage {...messages.what} />} guide="export-source">
         <Select
           label={intl.formatMessage(messages.source)}
-          selectedKey={snapshotRow?.id ?? ""}
+          selectedKey={snapshotRow?.id ?? form.scope}
           onSelectionChange={(key) =>
-            update({ snapshot: typeof key === "string" && key !== "" ? key : null })
+            key === "everything" || key === "selection"
+              ? update({ snapshot: null, scope: key })
+              : typeof key === "string" && update({ snapshot: key })
           }
+          data-guide="export-scope"
         >
           {[
-            <SelectItem key="" id="" textValue={intl.formatMessage(messages.sourceSelection)}>
+            <SelectItem
+              key="everything"
+              id="everything"
+              textValue={intl.formatMessage(messages.sourceEverything)}
+            >
+              {intl.formatMessage(messages.sourceEverything)}
+            </SelectItem>,
+            <SelectItem
+              key="selection"
+              id="selection"
+              textValue={intl.formatMessage(messages.sourceSelection)}
+            >
               {intl.formatMessage(messages.sourceSelection)}
             </SelectItem>,
             ...sealedSnapshots.map((row) => (
@@ -1201,7 +1353,7 @@ export function NewExport({
           ]}
         </Select>
         {snapshotRow && (
-          <p className="text-sm text-fg-muted">
+          <p className="text-xs text-fg-muted">
             <FormattedMessage {...messages.snapshotHelp} />
           </p>
         )}
@@ -1220,14 +1372,11 @@ export function NewExport({
             <FormattedMessage {...messages.snapshotUnverified} />
           </p>
         )}
-      </div>
+      </Group>
 
-      {!snapshotRow && (
-        <div className="flex flex-col gap-2" data-guide="export-selection">
-          <h4 className="text-sm font-semibold">
-            <FormattedMessage {...messages.selection} />
-          </h4>
-          <p className="text-sm text-fg-muted">
+      {!snapshotRow && form.scope === "selection" && (
+        <Group title={<FormattedMessage {...messages.selection} />} guide="export-selection">
+          <p className="text-xs text-fg-muted">
             <FormattedMessage {...messages.selectionHelp} />
           </p>
           {!index.data ? (
@@ -1272,22 +1421,54 @@ export function NewExport({
               />
             </>
           )}
-        </div>
+        </Group>
       )}
 
       {!snapshotRow && (
-        <div className="flex flex-col gap-2" data-guide="export-annotations">
-          <h4 className="text-sm font-semibold">
-            <FormattedMessage {...messages.annotations} />
-          </h4>
+        <Group title={<FormattedMessage {...messages.annotations} />} guide="export-annotations">
           <AnnotationChoices tasks={tasks} form={form} update={update} />
-        </div>
+        </Group>
       )}
 
-      <div className="flex flex-col gap-3" data-guide="export-options">
-        <h4 className="text-sm font-semibold">
-          <FormattedMessage {...messages.options} />
-        </h4>
+      <Group
+        title={<FormattedMessage {...messages.options} />}
+        guide="export-options"
+        summary={intl.formatMessage(optionsSummary, {
+          worker: worker ? workerDescriptorOf(worker).name : "–",
+          formats: intl.formatList(
+            formats.map((format) => {
+              const name = formatName(format);
+              return name ? intl.formatMessage(name) : format;
+            }),
+            { type: "unit" },
+          ),
+          days: form.days,
+        })}
+      >
+        <Select
+          label={intl.formatMessage(messages.worker)}
+          selectedKey={worker?.id ?? null}
+          onSelectionChange={(key) => typeof key === "string" && update({ worker: key })}
+          data-guide="export-worker-select"
+        >
+          {usable.map((w) => {
+            const name = workerDescriptorOf(w).name;
+            // Told apart by when they were registered, only when two share a name.
+            const twin = usable.some((o) => o.id !== w.id && workerDescriptorOf(o).name === name);
+            const label = twin
+              ? intl.formatMessage(registeredOnMessage, {
+                  name,
+                  date: formatDateTime(intl, w.created),
+                })
+              : name;
+            return (
+              <SelectItem key={w.id} id={w.id} textValue={label}>
+                {label}
+              </SelectItem>
+            );
+          })}
+        </Select>
+
         {descriptor && (
           <CheckboxGroup
             label={intl.formatMessage(messages.formats)}
@@ -1314,7 +1495,7 @@ export function NewExport({
             >
               {intl.formatMessage(messages.trackFrames)}
             </Checkbox>
-            <p className="text-sm text-fg-muted">
+            <p className="text-xs text-fg-muted">
               <FormattedMessage {...messages.trackFramesHelp} />
             </p>
           </div>
@@ -1341,7 +1522,7 @@ export function NewExport({
             >
               {intl.formatMessage(messages.protectLink)}
             </Checkbox>
-            <p className="text-sm text-fg-muted">
+            <p className="text-xs text-fg-muted">
               <FormattedMessage {...messages.protectLinkHelp} />
             </p>
           </div>
@@ -1368,8 +1549,18 @@ export function NewExport({
           <Radio value="ids">{intl.formatMessage(messages.namesIds)}</Radio>
           <Radio value="pseudonyms">{intl.formatMessage(messages.namesPseudonyms)}</Radio>
         </RadioGroup>
+      </Group>
+
+      {/* Outside the folded options, so it shows while they are closed. */}
+      {check.data && check.data.status !== "verified" && (
+        <p role="alert" className="text-sm text-error-fg">
+          <FormattedMessage {...messages.unverified} />
+        </p>
+      )}
+
+      <Group title={<FormattedMessage {...messages.nameAndCard} />} guide="export-name">
         <fieldset className="flex flex-col gap-2" data-guide="export-card">
-          <legend className="text-sm font-medium">
+          <legend className="sr-only">
             <FormattedMessage {...messages.card} />
           </legend>
           <TextField
@@ -1417,40 +1608,7 @@ export function NewExport({
             />
           </div>
         </fieldset>
-      </div>
-
-      <div className="flex flex-col gap-1 text-sm" data-guide="export-summary">
-        <h4 className="font-semibold">
-          <FormattedMessage {...messages.summary} />
-        </h4>
-        <p data-guide="export-counts">
-          {intl.formatMessage(countsMessage, shown)}
-          {snapshotRow && snapshotCounts && (
-            <>
-              {" · "}
-              {intl.formatMessage(annotationCount, { count: snapshotCounts.annotation })}
-            </>
-          )}
-          {!snapshotRow && choice.tasks.length > 0 && (
-            <>
-              {" · "}
-              {annotations === undefined
-                ? intl.formatMessage(messages.countingAnnotations)
-                : intl.formatMessage(annotationCount, { count: annotations })}
-            </>
-          )}
-        </p>
-        {!snapshotRow && (
-          <p className="text-fg-muted" data-guide="export-size">
-            {intl.formatMessage(sizeMessage, { size: formatBytes(intl, counts.bytes) })}
-          </p>
-        )}
-        {destination === "host" && (
-          <p className="text-fg-muted">
-            <FormattedMessage {...messages.quota} />
-          </p>
-        )}
-      </div>
+      </Group>
 
       {worker && (
         <Disclosure
@@ -1460,38 +1618,6 @@ export function NewExport({
           days={form.days}
           protectLink={form.protectLink}
         />
-      )}
-
-      {!snapshotRow && chosen.size === 0 && (
-        <p className="text-sm text-fg-muted">
-          <FormattedMessage {...messages.nothingChosen} />
-        </p>
-      )}
-      {progress && <ProgressLine progress={progress} />}
-      {(start.error ?? resume.error ?? discard.error) && (
-        <p role="alert" className="text-sm text-error-fg">
-          {(start.error ?? resume.error) instanceof DraftMismatch
-            ? intl.formatMessage(messages.draftMismatch)
-            : errorMessage(intl, start.error ?? resume.error ?? discard.error)}
-        </p>
-      )}
-      <Button
-        variant="primary"
-        className="self-start"
-        isDisabled={!ready || busy || pendingRow !== undefined}
-        isPending={start.isPending}
-        onPress={() => start.mutate()}
-        data-guide="export-confirm"
-      >
-        {intl.formatMessage(confirmMessage, {
-          ...shown,
-          annotations: snapshotRow ? (snapshotCounts?.annotation ?? 0) : (annotations ?? 0),
-        })}
-      </Button>
-      {busy && (
-        <p role="status" className="sr-only">
-          <FormattedMessage {...messages.working} />
-        </p>
       )}
     </Section>
   );

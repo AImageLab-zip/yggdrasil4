@@ -560,6 +560,12 @@ def card_markdown(card: Mapping[str, Any]) -> bytes:
         if flags:
             lines += ["", "Risk flags the de-identification could not remove:", ""]
             lines += [f"- `{flag}`: {count} series" for flag, count in flags.items()]
+        if check := card.get("pixelCheck"):
+            lines += [
+                "",
+                f"Pixels checked by a person before upload: {check['checked']} of "
+                f"{check['flagged']} series with risk flags.",
+            ]
     else:
         lines.append("- No de-identification receipts among the exported series.")
     protocol = card["annotationProtocol"]

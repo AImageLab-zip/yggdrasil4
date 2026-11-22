@@ -12,7 +12,7 @@ import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-
 import { api, type Schemas, unwrap } from "../api/client.ts";
 import { errorMessage } from "../errors.ts";
 import type { Project } from "../projects/data.ts";
-import type { Member } from "../projects/members.ts";
+import { type Member, readerNames } from "../projects/members.ts";
 import { manifestQuery } from "../projects/published.ts";
 
 export type Assignment = Schemas["Assignment"];
@@ -59,19 +59,18 @@ const messages = defineMessages({
   title: { id: "assignments.title", defaultMessage: "Task assignments" },
   intro: {
     id: "assignments.intro",
-    defaultMessage:
-      "Only the members assigned to these tasks annotate them; each item still takes the task's readers.",
+    defaultMessage: "Only the people assigned annotate these tasks.",
   },
   noAnnotators: {
     id: "assignments.noAnnotators",
-    defaultMessage: "No member annotates yet: invite annotators first.",
+    defaultMessage: "No annotators yet.",
   },
   saving: { id: "assignments.saving", defaultMessage: "Saving…" },
 });
 
 const splitTitle = defineMessage({
   id: "assignments.splitTitle",
-  defaultMessage: "Items per annotator",
+  defaultMessage: "Items per reader",
 });
 
 const loadMessage = defineMessage<{ name: string; items: number; done: number }>({
@@ -161,7 +160,7 @@ function SplitLoads({
   members: readonly Member[];
 }) {
   const intl = useIntl();
-  const emails = new Map(members.map((member) => [member.userId, member.email]));
+  const names = readerNames(members);
   return (
     <div className="flex flex-col gap-1" data-guide="split-loads" data-task={split.task}>
       <h3 className="text-sm font-medium">
@@ -171,7 +170,7 @@ function SplitLoads({
         {split.readers.map((reader) => (
           <li key={reader.userId}>
             {intl.formatMessage(loadMessage, {
-              name: emails.get(reader.userId) ?? reader.userId,
+              name: names.get(reader.userId) ?? reader.userId,
               items: reader.items,
               done: reader.done,
             })}
@@ -187,7 +186,7 @@ function SplitLoads({
             {split.correctors.map((corrector) => (
               <li key={corrector.userId}>
                 {intl.formatMessage(correctorLoadMessage, {
-                  name: emails.get(corrector.userId) ?? corrector.userId,
+                  name: names.get(corrector.userId) ?? corrector.userId,
                   items: corrector.items,
                   done: corrector.done,
                 })}

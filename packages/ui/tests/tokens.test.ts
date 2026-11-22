@@ -83,7 +83,17 @@ describe.each(themes)("%s theme", (theme) => {
     for (const bg of ["surface", "canvas"]) {
       expect(contrast(c("line-strong"), c(bg)), `line-strong on ${bg}`).toBeGreaterThanOrEqual(3);
       expect(contrast(c("ash-600"), c(bg)), `ash-600 on ${bg}`).toBeGreaterThanOrEqual(3);
+      // The warning icon often stands alone.
+      expect(contrast(c("warn"), c(bg)), `warn on ${bg}`).toBeGreaterThanOrEqual(3);
     }
+  });
+
+  test("chart tracks and the lowest heat-map step are at least 3:1 (WCAG 1.4.11)", () => {
+    for (const bg of ["surface", "canvas"]) {
+      expect(contrast(c("track"), c(bg)), `track on ${bg}`).toBeGreaterThanOrEqual(3);
+    }
+    // The console's weekly heat map, drawn on a panel, starts its ramp at ash-400.
+    expect(contrast(c("ash-400"), c("surface")), "ash-400 on surface").toBeGreaterThanOrEqual(3);
   });
 
   test("the focus ring stands out from every surface", () => {
@@ -91,6 +101,8 @@ describe.each(themes)("%s theme", (theme) => {
     for (const bg of surfaces) {
       const best = Math.max(contrast(c("guide-amber"), c(bg)), contrast(c("focus-core"), c(bg)));
       expect(best, bg).toBeGreaterThanOrEqual(3);
+      // The 2 px outline alone, not only its 1 px core (WCAG 1.4.11).
+      expect(contrast(c("focus-ring"), c(bg)), `focus-ring on ${bg}`).toBeGreaterThanOrEqual(3);
     }
   });
 });
@@ -113,6 +125,6 @@ test("LABEL_PALETTE matches the label tokens, in order", () => {
 test("touch screens get the comfortable density, compact subtrees included", () => {
   const touch = css.slice(css.indexOf("@media (pointer: coarse)"));
   expect(touch).toMatch(
-    /:root,\s*\[data-density="compact"\]\s*\{[^}]*--ygg-control-height: 2\.5rem/,
+    /:root,\s*\[data-theme\],\s*\[data-density="compact"\]\s*\{[^}]*--ygg-control-height: 2\.5rem/,
   );
 });

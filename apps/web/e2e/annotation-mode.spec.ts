@@ -162,7 +162,7 @@ test("the sync cloud: saved, kept on the device while offline, saved once back",
   await expect(syncCloud(page)).toHaveAttribute("data-state", "offline", { timeout: 30_000 });
   await syncCloud(page).click();
   await expect(page.locator('[data-guide="sync-details-state"]')).toHaveText(
-    "Offline. Changes are kept on this device and saved when the connection returns.",
+    "Offline. Changes sync when back online.",
   );
   await expectNoViolations(page);
   await page.keyboard.press("Escape");

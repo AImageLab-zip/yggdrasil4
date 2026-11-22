@@ -9,6 +9,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   Button,
   Dialog,
+  IconButton,
   Menu,
   MenuItem,
   MenuTrigger,
@@ -87,7 +88,7 @@ const messages = defineMessages({
   guidelinesIntro: {
     id: "wizard.assistant.guidelinesIntro",
     defaultMessage:
-      "The assistant drafts a guideline for each task, option, level and label that has none, from the draft. Guidelines you wrote stay as they are. Check every text before using them: annotators follow them.",
+      "The assistant drafts a guideline for each task, option, level and label that has none, from the draft. Guidelines you wrote stay as they are. Check every text before using them: readers follow them.",
   },
   translateIntro: {
     id: "wizard.assistant.translateIntro",
@@ -136,7 +137,15 @@ const removalMessage = defineMessage<{ holder: string; id: string; items: string
 type Open = "edit" | TextsKind | null;
 
 /** The menu of the assistant's other uses, when the instance has an assistant. */
-export function AssistantMenu({ wizard }: { wizard: WizardState }) {
+export function AssistantMenu({
+  wizard,
+  compact = false,
+}: {
+  wizard: WizardState;
+  /** An icon button with a tooltip (Settings' header), not a labelled one. */
+  compact?: boolean;
+}) {
+  const intl = useIntl();
   const assistant = useQuery(assistantQuery);
   const [open, setOpen] = useState<Open>(null);
   if (!assistant.data?.enabled || wizard.readOnly) return null;
@@ -146,10 +155,19 @@ export function AssistantMenu({ wizard }: { wizard: WizardState }) {
   return (
     <>
       <MenuTrigger>
-        <Button data-guide="wizard-assistant">
-          <Sparkles aria-hidden />
-          <FormattedMessage {...messages.menu} />
-        </Button>
+        {compact ? (
+          <IconButton
+            icon={Sparkles}
+            label={intl.formatMessage(messages.menu)}
+            variant="secondary"
+            data-guide="wizard-assistant"
+          />
+        ) : (
+          <Button data-guide="wizard-assistant">
+            <Sparkles aria-hidden />
+            <FormattedMessage {...messages.menu} />
+          </Button>
+        )}
         <Menu placement="bottom end" onAction={(key) => setOpen(key as Open)}>
           <MenuItem id="edit">
             <FormattedMessage {...messages.edit} />

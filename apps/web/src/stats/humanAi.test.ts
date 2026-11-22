@@ -241,6 +241,26 @@ describe("human–AI figures", () => {
     ]);
   });
 
+  it("count the AI proposals members dismissed", () => {
+    const opinions = [opinion("grade", "p1", "ann", { value: "low" })];
+    const proposal = (target: string, readers: number) => ({
+      task: "grade",
+      target,
+      processor: "processor:ai",
+      readers,
+    });
+    expect(humanAiStats(input([grade], opinions, { dismissals: [proposal("p1", 0)] }), {})).toEqual(
+      [],
+    );
+    const [task] = humanAiStats(
+      input([grade], opinions, {
+        dismissals: [proposal("p1", 2), proposal("p2", 0), proposal("p3", 1)],
+      }),
+      {},
+    );
+    expect(task?.dismissal).toEqual({ proposals: 3, dismissed: 2, readers: 3 });
+  });
+
   it("count the AI proposals taken and how much they changed", () => {
     const box = (max: number): Selector => ({
       space: "pixel",

@@ -23,7 +23,7 @@ const switchToMessage = defineMessage<{ language: string }>({
 const messages = defineMessages({
   notSaved: {
     id: "language.notSaved",
-    defaultMessage: "The language changed here, but the account did not keep it. Try again later.",
+    defaultMessage: "Language changed here only. Try again later.",
   },
 });
 

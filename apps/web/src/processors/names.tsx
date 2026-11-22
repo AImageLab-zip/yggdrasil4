@@ -31,7 +31,7 @@ const removedLabel = defineMessage<{ name: string }>({
 
 const unverifiedName = defineMessage<{ entry: string }>({
   id: "processors.unverifiedName",
-  defaultMessage: "Processor {entry} (descriptor not verified)",
+  defaultMessage: "Processor {entry} (unverified)",
 });
 
 /** The verified descriptors of a project's registrations, by registration ID. */

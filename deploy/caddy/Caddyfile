@@ -99,10 +99,15 @@ http://127.0.0.1:2080 {
 		file_server
 	}
 
-	# Hashed file names: cache them for good. A missing one is a 404, never the app's page.
+	# Hashed file names: cache them for good. A missing one is a 404, never the app's page, and
+	# never cached: a tab of the previous build asking for a chunk during an upgrade must not keep
+	# the 404 for a year.
 	handle /assets/* {
 		root * /srv/app
-		header Cache-Control "public, max-age=31536000, immutable"
+		@found file {
+			root /srv/app
+		}
+		header @found Cache-Control "public, max-age=31536000, immutable"
 		encode zstd gzip
 		file_server
 	}
@@ -114,6 +119,14 @@ http://127.0.0.1:2080 {
 		encode zstd gzip
 		try_files {path} /index.html
 		file_server
+	}
+
+	# Caddy's own error answers (a missing file, the API unreachable) carry the same headers as
+	# every other answer, no Server header, and are never cached.
+	handle_errors {
+		import security_headers
+		header Cache-Control "no-store"
+		respond "{err.status_code} {err.status_text}" {err.status_code}
 	}
 }
 

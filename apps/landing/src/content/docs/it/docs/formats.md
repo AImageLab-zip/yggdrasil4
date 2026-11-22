@@ -3,7 +3,7 @@ title: Formati supportati
 description: Quali file legge Yggdrasil, come li riconosce, quale modalità accetta ciascuno e quale visualizzatore lo apre.
 ---
 
-Un progetto accetta i formati elencati dalle sue modalità: il passo Modalità della procedura guidata mostra i formati di ogni modalità e un amministratore del progetto sceglie tra questi. La pagina Carica dati e il [comando `ygg`](/it/docs/cli/) leggono un file solo quando una delle modalità del progetto ne accetta il formato, e dicono perché escludono ogni altro file. Nulla viene convertito: la piattaforma conserva ogni file com'è arrivato, togliendo solo ciò che identifica il paziente, e i visualizzatori leggono il formato conservato.
+Un progetto accetta i formati elencati dalle sue modalità: la sezione **Modalità** delle **Impostazioni** del progetto mostra i formati di ogni modalità e un amministratore del progetto sceglie tra questi. La pagina Carica dati e il [comando `ygg`](/it/docs/cli/) leggono un file solo quando una delle modalità del progetto ne accetta il formato, e dicono perché escludono ogni altro file. Nulla viene convertito: la piattaforma conserva ogni file com'è arrivato, togliendo solo ciò che identifica il paziente, e i visualizzatori leggono il formato conservato.
 
 ## Formati
 
@@ -52,7 +52,7 @@ Una modalità è un plugin: dice quali formati accetta e, per DICOM, quali valor
 | Segnali (`ygg.signal`) | DICOM, EDF, BDF, WFDB | `ECG`, `EEG`, `EMG`, `EOG`, `HD`, `RESP` |
 | Solo moduli (`ygg.forms`) | nessuno | nessuna |
 
-La procedura guidata le raggruppa per categoria: radiografia proiettiva (immagini 2D), radiologia volumetrica (volumi), ecografia, video, patologia digitale (vetrini digitali), mesh di superficie, segnali e moduli.
+**Impostazioni** › **Modalità** le raggruppa per categoria: radiografia proiettiva (immagini 2D), radiologia volumetrica (volumi), ecografia, video, patologia digitale (vetrini digitali), mesh di superficie, segnali e moduli.
 
 Quando due modalità di un progetto accettano lo stesso formato (una modalità ecografica e una video accettano entrambe MP4), il file va alla prima del manifest che lo accetta. Ogni istanza DICOM di forma d'onda è una serie a sé. Le immagini etichetta, panoramica e miniatura di un vetrino digitale DICOM sono escluse, perché mostrano l'etichetta del vetrino.
 
@@ -70,7 +70,7 @@ I plugin del catalogo possono aggiungere modalità e formati propri: vedi [Scriv
 | Mesh di superficie | `mesh` | Visualizzatore di mesh 3D |
 | Segnali | `waveform` | Visualizzatore di forme d'onda con canali, guadagno e scala dei tempi |
 
-Il manifest di un progetto sceglie il layout di ogni modalità; la procedura guidata offre i layout che il suo plugin elenca.
+Il manifest di un progetto sceglie il layout di ogni modalità; **Impostazioni** › **Modalità** offre i layout che il suo plugin elenca.
 
 ## Non supportati
 

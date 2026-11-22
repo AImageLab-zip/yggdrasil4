@@ -22,7 +22,7 @@ import {
   TAG_BYTES,
   uuidv7,
 } from "@yggdrasil/crypto";
-import { importUidKey, patientDateShift } from "@yggdrasil/deid";
+import { importUidKey, patientDateShift, withPixelCheck } from "@yggdrasil/deid";
 import { encodePng, thumbnailOf } from "@yggdrasil/ingest/thumbnail";
 import type { IngestContext } from "@yggdrasil/plugin-api";
 import type {
@@ -37,6 +37,7 @@ import { containerReader } from "@yggdrasil/upload/container";
 import {
   assetIdentity,
   fileGeometry,
+  firstOfIdentity,
   type SealedMeta,
   seriesLayout,
 } from "@yggdrasil/upload/layout";
@@ -534,7 +535,9 @@ export async function runUpload(
               modality: series.modality,
               plugin: series.plugin,
               encMeta: project.sealMeta(seriesId, meta, studyId),
-              deidReceipt: { ...described.receipt },
+              // A flagged series reaches the upload only with `--include-flagged`.
+              deidReceipt: { ...withPixelCheck(described.receipt, "cli", true) },
+              ...(scanned.assets.length > 0 && { expectedAssets: scanned.assets.length }),
             },
           }),
         ),
@@ -560,7 +563,9 @@ export async function runUpload(
           const identity = await assetIdentity(prepared.bytes, prepared.meta);
           run.identities.set(`${series.key}@${i}`, identity);
           const key = `${series.key}#${identity}`;
-          if (run.complete.has(key)) continue;
+          // Stored by an earlier run, or a byte-identical file of this series (in this batch or
+          // an earlier one): stored once, and the series expects one fewer (below).
+          if (run.complete.has(key) || keys.includes(key)) continue;
           bytes += prepared.bytes.byteLength;
           const plaintext = new Uint8Array(prepared.bytes);
           const layout = await fileGeometry(prepared.bytes, prepared.meta);
@@ -622,9 +627,11 @@ export async function runUpload(
         const layout = await fileGeometry(prepared.bytes, prepared.meta);
         run.assetMetas.set(key, { id, meta: prepared.meta, ...layout });
       }
+      // Byte-identical files are one asset: its metadata once.
+      const firsts = firstOfIdentity(scanned.assets.map((_, i) => keyOf(i)));
       const metas = scanned.assets.flatMap((_, i) => {
         const key = keyOf(i);
-        const meta = key === undefined ? undefined : run.assetMetas.get(key);
+        const meta = key === undefined || !firsts[i] ? undefined : run.assetMetas.get(key);
         return meta ? [meta] : [];
       });
       if (adopted) await writeAdoptedLayout(seriesId, metas);
@@ -642,6 +649,22 @@ export async function runUpload(
         }
       }
       run.written.add(geometryKey);
+    }
+    // Byte-identical files were stored once: the series this run created expects as many
+    // assets as it holds distinct files, or it would stay marked incomplete.
+    const expectedKey = `expected:${series.key}`;
+    const distinct = firstOfIdentity(scanned.assets.map((_, i) => keyOf(i))).filter(Boolean).length;
+    if (!adopted && distinct < total && !run.written.has(expectedKey)) {
+      await write(async () =>
+        unwrap(
+          await api.PATCH("/v1/projects/{project_id}/series/{series_id}", {
+            params: { path: { project_id: projectId, series_id: seriesId } },
+            body: { expectedAssets: distinct },
+            signal,
+          }),
+        ),
+      );
+      run.written.add(expectedKey);
     }
     const thumbnailKey = `thumbnail:${series.key}`;
     if (!run.written.has(thumbnailKey)) {

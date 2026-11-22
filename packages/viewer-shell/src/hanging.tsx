@@ -5,11 +5,14 @@
  * library; each viewer follows them its own way.
  */
 import type { HangingProtocol, ModalityPlugin } from "@yggdrasil/plugin-api";
-import { ToggleButton } from "@yggdrasil/ui";
+import { cn } from "@yggdrasil/ui";
+import { Grid2x2, Square } from "lucide-react";
 import { createContext, type ReactNode, useContext, useMemo, useState } from "react";
 import { Button, ToggleButtonGroup } from "react-aria-components";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
+import { useShell } from "./context.ts";
 import { ToolbarGroup } from "./slots.tsx";
+import { ToolButton } from "./ToolButton.tsx";
 
 const messages = defineMessages({
   protocols: { id: "viewerShell.hangingProtocols", defaultMessage: "Hanging protocol" },
@@ -24,7 +27,15 @@ const noSeries = defineMessage({
 });
 const activate = defineMessage<{ label: string }>({
   id: "viewerShell.activateCell",
-  defaultMessage: "{label}: use the tools here",
+  defaultMessage: "{label}: make active",
+});
+const oneSeries = defineMessage({
+  id: "viewerShell.protocolSingle",
+  defaultMessage: "One series",
+});
+const gridProtocol = defineMessage<{ rows: number; columns: number; cells: string }>({
+  id: "viewerShell.protocolGrid",
+  defaultMessage: "{rows} × {columns}: {cells}",
 });
 
 /** A patient position, in LPS millimetres. */
@@ -75,6 +86,20 @@ const CellContext = createContext<ViewerCell>(ALONE);
 /** The calling viewer's cell; a viewer outside a hanging protocol is alone and active. */
 export function useViewerCell(): ViewerCell {
   return useContext(CellContext);
+}
+
+/**
+ * Gives the viewers inside it their cell: a viewer that lays out several viewers of its own
+ * (pictures side by side) makes one of them active, as a hanging protocol does.
+ */
+export function ViewerCellProvider({
+  value,
+  children,
+}: {
+  value: ViewerCell;
+  children: ReactNode;
+}) {
+  return <CellContext.Provider value={value}>{children}</CellContext.Provider>;
 }
 
 /** A series a protocol may hang. */
@@ -128,9 +153,48 @@ export function assignSeries(
   return cells.map((cell) => cell ?? take(remaining[0]));
 }
 
+/**
+ * The protocol a study opens in: the preferred one (else the plugin's first) when it can fill
+ * every cell, else the first that can, else the one with the fewest empty cells (a single cell
+ * when there is one), so a study of one series is not shown as a grid of empty cells.
+ */
+export function openingProtocol(
+  plugin: ModalityPlugin,
+  preferred: string | undefined,
+  series: readonly HangingSeries[],
+  sequences: readonly SequenceName[],
+): string | undefined {
+  const ids = hangingProtocols(plugin);
+  const ordered = [
+    ...(preferred !== undefined && ids.includes(preferred) ? [preferred] : []),
+    ...ids.filter((id) => id !== preferred),
+  ];
+  const empty = (id: string) => {
+    const protocol = plugin.hangingProtocols?.[id];
+    if (!protocol) return Number.POSITIVE_INFINITY;
+    return assignSeries(protocol, series, sequences).filter((cell) => cell === undefined).length;
+  };
+  let best = ordered[0];
+  let fewest = best === undefined ? 0 : empty(best);
+  for (const id of ordered) {
+    const count = empty(id);
+    if (count < fewest) {
+      best = id;
+      fewest = count;
+    }
+  }
+  return best;
+}
+
 /** The hanging protocols `plugin` defines, in descriptor order. */
 export function hangingProtocols(plugin: ModalityPlugin): string[] {
   return (plugin.descriptor.hangingProtocols ?? []).filter((id) => plugin.hangingProtocols?.[id]);
+}
+
+/** Where a series hangs: the protocol shown and the cell's position in it, from 0. */
+export interface HangingPlace {
+  readonly protocol: string;
+  readonly cell: number;
 }
 
 export interface HangingViewProps {
@@ -142,14 +206,23 @@ export interface HangingViewProps {
   /** The entry's sequences, in manifest order. */
   sequences: readonly SequenceName[];
   /**
-   * A series' viewer, with the cell's layout (undefined: the entry's default) and the volume it
-   * names (a series of several volumes; undefined: the first).
+   * A series' viewer, with the cell's layout (undefined: the entry's default), the volume it
+   * names (a series of several volumes; undefined: the first) and where it hangs: the protocol
+   * shown and the cell's position in it, from 0 (a host keeps each cell's view by it).
    */
   renderSeries: (
     series: HangingSeries,
     layout: string | undefined,
     volume: number | undefined,
+    place: HangingPlace,
   ) => ReactNode;
+  /**
+   * The protocol the reader chose, as the host keeps it (the workspace's address); used when the
+   * plugin defines it. Without it, the view keeps the choice itself.
+   */
+  chosen?: string | undefined;
+  /** The reader chose another protocol. */
+  onChoose?: (protocol: string) => void;
   /** Shown when the plugin has no hanging protocol. */
   fallback: ReactNode;
 }
@@ -165,12 +238,22 @@ export function HangingView({
   sequences,
   renderSeries,
   fallback,
+  chosen: kept,
+  onChoose,
 }: HangingViewProps) {
   const intl = useIntl();
   const ids = hangingProtocols(plugin);
-  const [chosen, setChosen] = useState<string>();
-  const [active, setActive] = useState(0);
-  const id = [chosen, preferred, ids[0]].find(
+  const [picked, setChosen] = useState<string>();
+  const chosen = picked ?? kept;
+  const [active, setActive] = useState<number>();
+  // A cell double-clicked fills the viewer area until double-clicked again (or another protocol).
+  const [enlarged, setEnlarged] = useState<number | null>(null);
+  const { annotationTool } = useShell();
+  const opening = useMemo(
+    () => openingProtocol(plugin, preferred, series, sequences),
+    [plugin, preferred, series, sequences],
+  );
+  const id = [chosen, opening].find(
     (candidate) => candidate !== undefined && ids.includes(candidate),
   );
   const protocol = id === undefined ? undefined : plugin.hangingProtocols?.[id];
@@ -182,7 +265,26 @@ export function HangingView({
   );
   if (!protocol || id === undefined) return fallback;
   const shared = protocol.cells.length > 1;
-  const activeCell = Math.min(active, protocol.cells.length - 1);
+  // The active cell is one with a series: the first, until the reader picks another.
+  const firstFilled = Math.max(
+    0,
+    assigned.findIndex((item) => item !== undefined),
+  );
+  const activeCell = Math.min(active ?? firstFilled, protocol.cells.length - 1);
+  const sequenceName = (rule: string) =>
+    sequences.find(({ id: seq, name }) => [seq, name].some((s) => simple(s) === simple(rule)))
+      ?.name ?? rule;
+  const protocolName = (option: string) => {
+    const shape = plugin.hangingProtocols?.[option];
+    if (!shape || shape.cells.length <= 1) return intl.formatMessage(oneSeries);
+    return intl.formatMessage(gridProtocol, {
+      rows: shape.rows,
+      columns: shape.columns,
+      cells: shape.cells
+        .map(({ sequence }) => (sequence ? sequenceName(sequence) : "·"))
+        .join(", "),
+    });
+  };
 
   return (
     <>
@@ -197,15 +299,21 @@ export function HangingView({
               const [next] = keys;
               if (typeof next === "string") {
                 setChosen(next);
-                setActive(0);
+                setActive(undefined);
+                setEnlarged(null);
+                onChoose?.(next);
               }
             }}
             className="flex"
           >
             {ids.map((option) => (
-              <ToggleButton key={option} id={option} className="font-mono text-xs">
-                {option}
-              </ToggleButton>
+              <ToolButton
+                key={option}
+                id={option}
+                icon={(plugin.hangingProtocols?.[option]?.cells.length ?? 1) > 1 ? Grid2x2 : Square}
+                label={protocolName(option)}
+                data-guide={`hanging-protocol-${option}`}
+              />
             ))}
           </ToggleButtonGroup>
         </ToolbarGroup>
@@ -223,22 +331,38 @@ export function HangingView({
           const item = assigned[index];
           const isActive = !shared || index === activeCell;
           const label = item?.label ?? cell.sequence;
+          const big = shared && enlarged === index;
           return (
             <section
-              // Each cell keeps its viewer while another becomes active.
+              // Each cell keeps its viewer while another becomes active or fills the area: the
+              // cells keep their places, and an enlarged one lies over them all.
               key={`${id}:${index}`}
               aria-label={label}
-              className="relative min-h-0 min-w-0 overflow-hidden bg-bark-950"
+              className={cn(
+                "min-h-0 min-w-0 overflow-hidden bg-bark-950",
+                big ? "absolute inset-0 z-20" : "relative",
+              )}
+              style={{
+                gridRow: Math.floor(index / protocol.columns) + 1,
+                gridColumn: (index % protocol.columns) + 1,
+              }}
               data-guide="hanging-cell"
               data-active={isActive}
+              data-enlarged={big || undefined}
               data-series={item?.id}
               onPointerDownCapture={() => setActive(index)}
+              // Double-click enlarges a cell, as reading software does; not while a tool of the
+              // tasks is armed, whose double-clicks are its own (closing a polygon).
+              onDoubleClick={() => {
+                if (!shared || !item || annotationTool) return;
+                setEnlarged(big ? null : index);
+              }}
             >
               <CellContext.Provider value={{ active: isActive, shared, link }}>
                 {item ? (
-                  renderSeries(item, cell.layout, cell.volume)
+                  renderSeries(item, cell.layout, cell.volume, { protocol: id, cell: index })
                 ) : (
-                  <EmptyCell sequence={cell.sequence} />
+                  <EmptyCell sequence={cell.sequence && sequenceName(cell.sequence)} />
                 )}
               </CellContext.Provider>
               {shared && isActive && (
@@ -248,7 +372,7 @@ export function HangingView({
                   className="pointer-events-none absolute inset-0 z-10 ring-2 ring-ash-400 ring-inset"
                 />
               )}
-              {shared && label !== undefined && (
+              {shared && item && label !== undefined && (
                 <Button
                   aria-label={intl.formatMessage(activate, { label })}
                   aria-pressed={isActive}
@@ -267,11 +391,12 @@ export function HangingView({
   );
 }
 
+/** A cell no series of the study fills: one line in its corner. */
 function EmptyCell({ sequence }: { sequence: string | undefined }) {
   const intl = useIntl();
   return (
-    <div className="flex h-full items-center justify-center p-4 text-center">
-      <p className="text-sm text-fg-muted">
+    <div className="h-full p-2">
+      <p className="text-xs text-fg-muted">
         {sequence === undefined
           ? intl.formatMessage(noSeries)
           : intl.formatMessage(emptyCell, { sequence })}

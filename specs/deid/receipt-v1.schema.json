@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:ygg:schema:deid:receipt:1",
   "title": "DeidReceipt",
-  "description": "How a series was de-identified (spec §4, §7). The uploader's client writes it and the server stores it as plaintext with the series; the server cannot check it against the ciphertext.",
+  "description": "How a series was de-identified (spec §4, §7). The uploader's client writes it and the server stores it as plaintext with the series; the server cannot check it against the ciphertext. Receipt 1.1 (contracts 1.56.0) adds `pixelCheck`.",
   "type": "object",
   "required": ["profile", "options", "tool", "riskFlags"],
   "properties": {
@@ -66,7 +66,23 @@
         "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$(?!\\n)",
         "maxLength": 64
       }
+    },
+    "pixelCheck": {
+      "title": "DeidPixelCheck",
+      "description": "Since receipt 1.1: a person confirmed that the pixels of this series, which has risk flags, show no identifying text or face before it was uploaded (spec §7 step 4). Absent on a series without risk flags, and on receipts written before 1.1.",
+      "type": "object",
+      "required": ["client"],
+      "properties": {
+        "client": {
+          "description": "Where the uploader confirmed: `web`, the upload page, after its pixel preview (where text can be found and masked); `cli`, the `ygg` command line's `--include-flagged`, by which the uploader states they checked the pixels in another viewer.",
+          "enum": ["web", "cli"]
+        }
+      },
+      "additionalProperties": false
     }
+  },
+  "dependentSchemas": {
+    "pixelCheck": { "properties": { "riskFlags": { "minItems": 1 } } }
   },
   "additionalProperties": false
 }

@@ -67,27 +67,31 @@ const ROUTES = [
   "download",
   "/",
   "projects/$projectId",
+  "projects/$projectId/people",
   "projects/$projectId/members",
   "projects/$projectId/processors",
+  "projects/$projectId/releases",
   "projects/$projectId/export",
   "projects/$projectId/snapshots",
   "projects/$projectId/statistics",
   "projects/$projectId/archive",
-  "projects/$projectId/key-changes",
   "projects/$projectId/workspace",
   "projects/$projectId/upload",
   "projects/$projectId/setup",
+  "account",
   "devices",
   "profile",
   "passkeys",
   "security",
   "admin",
   "projects",
+  "status",
   "health",
   "maintenance",
   "activity",
   "requests",
   "requests/$requestId",
+  "feedback",
   "users",
   "users/$userId",
   "processors",
@@ -121,6 +125,26 @@ async function visit(page: Page, path: string, ready: Locator): Promise<void> {
   await expectNoViolations(page);
   // Work autosaves (CLAUDE.md's invariant): no route has a Save button.
   await expect(page.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
+  // Every page names itself in the document title (WCAG 2.4.2): "People · Project · Yggdrasil".
+  await expect(page).toHaveTitle(/^.+ · Yggdrasil$/);
+  await expectNoPageScroll(page);
+}
+
+/**
+ * The page never scrolls as a whole at a desktop size: its panes do. Hidden inputs and `sr-only`
+ * text escaping an unpositioned scroller would stretch the document into an empty canvas, and
+ * longer labels (the Italian run of the sweep) must not push it sideways.
+ */
+async function expectNoPageScroll(page: Page): Promise<void> {
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight))
+    .toBeLessThanOrEqual(0);
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
+    .toBeLessThanOrEqual(0);
+  if (size) await page.setViewportSize(size);
 }
 
 for (const language of LANGUAGES) {
@@ -177,18 +201,30 @@ for (const language of LANGUAGES) {
       await visit(page, base, page.getByRole("heading", { name: project.title }));
       await visit(
         page,
-        `${base}/members`,
+        `${base}/people`,
         page
           .getByRole("grid", { name: t("members.tableLabel") })
           .getByRole("row")
           .nth(1),
       );
-      await visit(page, `${base}/processors`, page.locator('[data-guide="processors-panel"]'));
+      await visit(page, `${base}/people?view=readers`, page.locator('[data-guide="readers-none"]'));
+      await visit(page, `${base}/processors`, page.locator('[data-guide="pipeline"]'));
+      await visit(page, `${base}/processors?view=jobs`, page.locator('[data-guide="jobs-panel"]'));
+      await visit(
+        page,
+        `${base}/processors?view=connections`,
+        page.locator('[data-guide="processors-panel"]'),
+      );
+      await visit(page, `${base}/releases`, page.locator('[data-guide="export-no-worker"]'));
+      // The former Export, Snapshots and Archive addresses open the Releases page's views.
       await visit(page, `${base}/export`, page.locator('[data-guide="export-no-worker"]'));
       await visit(page, `${base}/snapshots`, page.locator('[data-guide="snapshots-new"]'));
+      await visit(page, `${base}/archive`, page.getByText(t("archive.noAnnotations")).first());
       await visit(page, `${base}/statistics`, page.locator('[data-guide="stats-dataset"]'));
-      await visit(page, `${base}/archive`, page.getByText(t("archive.noAnnotations")));
-      await visit(page, `${base}/key-changes`, page.locator('[data-guide="key-change"]').first());
+      for (const tab of ["labels", "agreement", "effort", "methods"]) {
+        await page.locator(`[data-guide="stats-tab-${tab}"]`).click();
+        await expectNoViolations(page);
+      }
       await visit(page, `${base}/workspace?item=${patient}`, page.locator('[data-guide="rail"]'));
       // The side bar's panels: what is open, then the answers.
       await openPanel(page, "info");
@@ -206,7 +242,7 @@ for (const language of LANGUAGES) {
       await visit(
         page,
         `${base}/setup`,
-        page.getByRole("heading", { name: t("projectSetup.title", { title: project.title }) }),
+        page.getByRole("heading", { level: 1, name: t("projectSetup.settings") }),
       );
       // The wizard's workspace preview, open on the tasks step with its sample volume.
       await page.locator('[data-guide="wizard-step-tasks"]').click();
@@ -216,10 +252,14 @@ for (const language of LANGUAGES) {
       ).toHaveAttribute("data-loaded", "true", { timeout: 30_000 });
       await expect(page.locator('[data-guide="preview-task-grade"]')).toBeVisible();
       await expectNoViolations(page);
-      await visit(page, "/devices", page.getByText(t("devices.thisDevice")));
-      await visit(page, "/profile", page.locator('[data-guide="terms-accepted"]'));
-      await visit(page, "/passkeys", page.getByRole("heading", { name: t("passkeys.title") }));
-      await visit(page, "/security", page.locator('[data-guide="key-slot"]').first());
+      await visit(page, "/account/devices", page.getByText(t("devices.thisDevice")));
+      await visit(page, "/account/profile", page.locator('[data-guide="terms-accepted"]'));
+      await visit(
+        page,
+        "/account/passkeys",
+        page.getByRole("heading", { name: t("passkeys.title"), exact: true }),
+      );
+      await visit(page, "/account/security", page.locator('[data-guide="security-slots"]'));
     });
 
     test(`axe on every console route, with content (${language})`, async ({ page }) => {
@@ -264,32 +304,36 @@ for (const language of LANGUAGES) {
 
       await signInAsSuperadmin(page);
       await speak(page);
-      await visit(page, "/admin/projects", page.getByRole("heading", { name: t("admin.title") }));
+      await visit(page, "/admin", page.getByRole("heading", { name: t("admin.overview.heading") }));
       await expect(page.locator("html")).toHaveAttribute("lang", language);
+      await visit(
+        page,
+        "/admin/projects",
+        page.getByRole("heading", { name: t("admin.projects.heading") }),
+      );
       await visit(
         page,
         `/admin/projects/${project.id}`,
         page.getByRole("heading", { name: project.title }),
       );
-      await visit(
-        page,
+      // The Status page, also where Health, Live users and Maintenance used to be.
+      for (const path of [
+        "/admin/status",
         "/admin/health",
-        page.getByRole("heading", { name: t("admin.health.heading") }),
-      );
-      await visit(
-        page,
         "/admin/maintenance",
-        page.getByRole("heading", { name: t("admin.maintenance.heading"), level: 2 }),
-      );
-      await visit(
-        page,
         "/admin/activity",
-        page.getByRole("heading", { name: t("admin.activity.heading"), level: 2 }),
-      );
+      ]) {
+        await visit(page, path, page.getByRole("heading", { name: t("admin.status.heading") }));
+      }
       await visit(
         page,
         "/admin/requests",
         page.getByRole("heading", { name: t("admin.requests.heading") }),
+      );
+      await visit(
+        page,
+        "/admin/feedback",
+        page.getByRole("heading", { name: t("admin.feedback.heading") }),
       );
       await visit(
         page,
@@ -316,11 +360,8 @@ for (const language of LANGUAGES) {
         "/admin/plugins",
         page.getByRole("heading", { name: t("admin.plugins.heading") }),
       );
-      await visit(
-        page,
-        "/admin/audit",
-        page.getByRole("heading", { name: t("admin.auditPage.heading") }),
-      );
+      // The audit log, unfolded on the Status page.
+      await visit(page, "/admin/audit", page.locator('[data-guide="console-audit-row"]').first());
     });
   });
 }
@@ -368,7 +409,7 @@ test("keyboard only: sign in, unlock, open the workspace, answer and submit", as
   await page.keyboard.press("Space");
   await tabTo(page, welcome.getByRole("textbox", { name: "Institution" }));
   await page.keyboard.type("Keyboard Institute");
-  await tabTo(page, welcome.getByRole("checkbox", { name: "I accept the research-use terms" }));
+  await tabTo(page, welcome.getByRole("checkbox", { name: "I accept the terms" }));
   await page.keyboard.press("Space");
   await tabTo(page, welcome.getByRole("button", { name: "Accept and continue" }));
   await page.keyboard.press("Enter");

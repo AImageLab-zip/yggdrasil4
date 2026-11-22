@@ -130,7 +130,7 @@ test("(g) a Lock in a second tab keeps a typed answer", async ({ context, page }
   await unlockWithDeviceKey(second, project.admin.device);
   await field(page).fill("kept across a Lock elsewhere");
   await accountMenu(second, project.admin.email, "Lock");
-  await expect(page.getByRole("button", { name: "Unlock with this device" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Continue on this browser" })).toBeVisible();
   await second.close();
   await unlockInPlace(page);
   await answerIsBack(page, "kept across a Lock elsewhere");

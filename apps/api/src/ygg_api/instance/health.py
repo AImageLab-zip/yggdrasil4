@@ -1,5 +1,6 @@
-"""Instance health for the superadmin console (spec §13): database, storage, job queue, email
-delivery, version and pending migrations.
+"""Instance health for the superadmin console (spec §13): database, storage (reachable, and how
+much the projects use of what their quotas allow), job queue, the hosting server's export worker,
+email delivery, the last backup, version and pending migrations.
 
 `GET /v1/health/ready` stays the load balancer's probe; this report is for people and says what
 is wrong. Each probe has its own timeout, so one dependency that hangs does not hide the others.
@@ -14,15 +15,19 @@ from typing import Any, Literal
 
 from alembic.script import ScriptDirectory
 from fastapi import APIRouter, Request
-from sqlalchemy import text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ygg_api import __version__, mail, migrations
+from ygg_api import __version__, audit, mail, migrations
 from ygg_api.auth.otp import send_otp_email
 from ygg_api.auth.sessions import AppSettings, Superadmin
 from ygg_api.db import Session
+from ygg_api.exports import instance as bundled_worker
+from ygg_api.instance.usage import storage_used
+from ygg_api.projects.models import Project
 from ygg_api.projects.notify import send_invitation_email
 from ygg_api.schema import ApiModel
+from ygg_api.settings import Settings
 from ygg_api.storage import Storage
 
 router = APIRouter(prefix="/admin/health", tags=["admin"])
@@ -79,15 +84,43 @@ class MigrationState(ApiModel):
     pending: bool
 
 
+class StorageUse(ApiModel):
+    """What the projects store, against what their quotas allow (the storage service reports no
+    capacity of its own)."""
+
+    used_bytes: int
+    """Live assets and export archives on the host, every project."""
+    allocated_bytes: int
+    """Every project's storage quota, together."""
+
+
+class ExportWorkerHealth(ApiModel):
+    """The hosting server's export worker."""
+
+    status: Literal["ok", "not-seen", "off"]
+    """`off`: no instance token is set, so none runs; `not-seen`: none asked for work lately."""
+    seen_at: datetime | None
+    version: str | None
+
+
+class BackupHealth(ApiModel):
+    last_at: datetime | None
+    """When `ygg-admin backup` last completed, if it ever did."""
+
+
 class InstanceHealth(ApiModel):
     status: Literal["ok", "degraded"]
-    """`degraded` when any probe failed, no worker is alive or migrations are pending."""
+    """`degraded` when any probe failed, no worker is alive, the export worker is configured
+    but not seen, or migrations are pending."""
     version: str
     checked_at: datetime
     database: HealthProbe
     storage: HealthProbe
+    storage_use: StorageUse
     queue: QueueHealth
+    export_worker: ExportWorkerHealth
     email: EmailHealth
+    backup: BackupHealth
     migrations: MigrationState
 
 
@@ -157,6 +190,32 @@ async def _email_jobs(db: AsyncSession, now: datetime) -> dict[str, int]:
     return {kind: count for kind, count in rows}
 
 
+async def _storage_use(db: AsyncSession) -> StorageUse:
+    allocated = await db.scalar(select(func.coalesce(func.sum(Project.quota_storage_bytes), 0)))
+    return StorageUse(used_bytes=await storage_used(db), allocated_bytes=int(allocated or 0))
+
+
+async def _export_worker(db: AsyncSession, settings: Settings, now: datetime) -> ExportWorkerHealth:
+    if settings.export_worker_token is None:
+        return ExportWorkerHealth(status="off", seen_at=None, version=None)
+    row = await bundled_worker.announced(db)
+    if row is None:
+        return ExportWorkerHealth(status="not-seen", seen_at=None, version=None)
+    live = bundled_worker.is_live(row, now)
+    return ExportWorkerHealth(
+        status="ok" if live else "not-seen", seen_at=row.seen_at, version=row.version
+    )
+
+
+async def _last_backup(db: AsyncSession) -> BackupHealth:
+    last = await db.scalar(
+        select(func.max(audit.AuditEvent.occurred_at)).where(
+            audit.in_chain(None), audit.AuditEvent.action == audit.AuditAction.INSTANCE_BACKUP
+        )
+    )
+    return BackupHealth(last_at=last)
+
+
 async def _migrations(db: AsyncSession) -> MigrationState:
     current = sorted(await db.scalars(text("SELECT version_num FROM alembic_version")))
     heads = sorted(ScriptDirectory.from_config(migrations.config()).get_heads())
@@ -167,7 +226,8 @@ async def _migrations(db: AsyncSession) -> MigrationState:
 async def instance_health(
     request: Request, _: Superadmin, db: Session, settings: AppSettings
 ) -> InstanceHealth:
-    """Probe the database, storage and SMTP server; report the job queue and migrations."""
+    """Probe the database, storage and SMTP server; report storage use, the job queue, the
+    export worker, the last backup and migrations."""
     storage: Storage = request.app.state.storage
     now = datetime.now(UTC)
     database, storage_probe, smtp = await asyncio.gather(
@@ -178,9 +238,13 @@ async def instance_health(
     queue = await _queue(db, now)
     sent: dict[str, Any] = await _email_jobs(db, now)
     schema = await _migrations(db)
+    use = await _storage_use(db)
+    exporter = await _export_worker(db, settings, now)
+    last_backup = await _last_backup(db)
     healthy = (
         database.status == storage_probe.status == smtp.status == "ok"
         and queue.status == "ok"
+        and exporter.status != "not-seen"
         and not schema.pending
     )
     return InstanceHealth(
@@ -189,7 +253,9 @@ async def instance_health(
         checked_at=now,
         database=database,
         storage=storage_probe,
+        storage_use=use,
         queue=queue,
+        export_worker=exporter,
         email=EmailHealth(
             status=smtp.status,
             latency_ms=smtp.latency_ms,
@@ -197,5 +263,6 @@ async def instance_health(
             retried_24h=sent.get("deferred_for_retry", 0),
             failed_24h=sent.get("failed", 0),
         ),
+        backup=last_backup,
         migrations=schema,
     )

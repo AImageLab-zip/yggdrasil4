@@ -6,10 +6,13 @@ import {
   dicomCine,
   edgeLabels,
   exifPresentation,
+  isClip,
   orientationLabel,
   scaleBar,
+  sliceThickness,
   stackImages,
   windowPresets,
+  zoomPercent,
 } from "../src/stack.ts";
 
 const instance = (id: string, dicom: NonNullable<ViewerAsset["meta"]["dicom"]>): ViewerAsset => ({
@@ -113,6 +116,27 @@ describe("exifPresentation", () => {
   });
 });
 
+describe("zoomPercent", () => {
+  it("is 100 at one image pixel per screen pixel", () => {
+    expect(zoomPercent(0.78, 0.78)).toBe(100);
+    expect(zoomPercent(0.7, 0.5)).toBe(140);
+    expect(zoomPercent(1, 0)).toBeUndefined();
+  });
+});
+
+describe("sliceThickness", () => {
+  const identity = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+  it("is the spacing along the normal", () => {
+    expect(sliceThickness(identity, [0.78, 0.78, 2.5], [0, 0, 1])).toBe(2.5);
+    expect(sliceThickness(identity, [0.78, 0.78, 2.5], [0, -1, 0])).toBe(0.78);
+    expect(sliceThickness(identity, [1, 1, 1], [0, 0, 0])).toBeUndefined();
+  });
+  it("follows an oblique normal", () => {
+    const n = [0, Math.SQRT1_2, Math.SQRT1_2];
+    expect(sliceThickness(identity, [1, 2, 2], n)).toBe(2);
+  });
+});
+
 describe("scaleBar", () => {
   it("picks the longest round length that fits", () => {
     expect(scaleBar(0.5, 200)).toEqual({ mm: 100, pixels: 200 });
@@ -176,5 +200,23 @@ describe("dicomCine", () => {
     expect(untimed.timed).toBe(false);
     expect(untimed.times[1]).toBeCloseTo(1 / ASSUMED_FRAME_RATE);
     expect(dicomCine({})).toEqual({ times: [0], duration: 1 / ASSUMED_FRAME_RATE, timed: false });
+  });
+});
+
+describe("isClip", () => {
+  it("plays frames the instance does not place, and steps through placed ones", () => {
+    expect(isClip({ frames: 227 })).toBe(true);
+    expect(
+      isClip({
+        frames: 3,
+        framePositions: [
+          [0, 0, 0],
+          [0, 0, 1],
+          [0, 0, 2],
+        ],
+      }),
+    ).toBe(false);
+    expect(isClip({ frames: 1 })).toBe(false);
+    expect(isClip(undefined)).toBe(false);
   });
 });

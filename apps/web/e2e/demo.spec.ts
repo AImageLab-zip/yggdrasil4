@@ -248,9 +248,10 @@ test("a visitor sees what a demo project publishes, and its own work stays in th
   await expect(page.locator('[data-guide="annotation-publish"]')).toHaveCount(0);
   const authors = await page.locator('[data-guide="review-author"]').allTextContents();
   expect(authors.join(" ")).not.toContain(project.admin.email);
+  // Opinions show answers as text.
   await expect(
-    items.filter({ has: page.getByRole("textbox", { name: "Note" }) }).getByRole("textbox"),
-  ).toHaveValue("the reference reading");
+    items.locator('[data-guide="field-answer"]', { hasText: "the reference reading" }),
+  ).toHaveCount(1);
   await expectNoViolations(page);
 
   // The visitor's own answer stays in the tab: nothing is written to the server.
@@ -270,8 +271,8 @@ test("a visitor sees what a demo project publishes, and its own work stays in th
   await expect(proposal.locator('[data-guide="annotation-published"]')).toBeVisible();
   await expect(proposal.locator('[data-guide="proposal-unverifiable"]')).toHaveCount(0);
   // The series has no image: the viewer says so, legibly in both themes.
-  await expect(page.locator('[data-guide="volume-viewer"]').getByRole("alert")).toHaveText(
-    "The volume could not be shown.",
+  await expect(page.locator('[data-guide="volume-viewer"]').getByRole("alert")).toContainText(
+    "Volume failed to load.",
     { timeout: 30_000 },
   );
   await expectNoViolations(page);

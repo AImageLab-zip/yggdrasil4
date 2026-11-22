@@ -263,12 +263,12 @@ test("a processor's 3D box shows on each slice it spans while annotating, and is
     );
   }
 
-  // Listed in the task, with "Use this answer".
+  // Listed in the task, with "Use".
   const task = page.locator('[data-guide="task-extent"]');
   const item = task.locator('[data-guide="proposal"]');
   await expect(item).toContainText("Detector 1.0.0");
   await expectNoViolations(page);
-  // "Show in the view" brings its slice back.
+  // "Show" brings its slice back.
   await axialAt(page, 15);
   await expect(inView(page, "axial", proposed)).toHaveCount(0);
   await item.locator('[data-guide="proposal-show"]').click();

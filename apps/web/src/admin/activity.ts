@@ -50,22 +50,38 @@ export interface QuietSlot {
   readonly average: number;
 }
 
+/** Whether a local hour is at night (00:00 to 05:59), when maintenance disturbs fewest. */
+function isNight(at: Date): boolean {
+  return at.getHours() < 6;
+}
+
 /**
- * The `count` hours of the next `days` days, from the next full local hour, with the lowest
- * average; of equal ones, the sooner. Sorted by time.
+ * The `count` hours of the next `days` days, from the next full local hour (or from `leadHours`
+ * ahead), with the lowest average; of equal ones, the sooner, or with `preferNight` a night hour
+ * first. Sorted by time.
  */
-export function quietSlots(pattern: WeeklyPattern, now: Date, count = 3, days = 7): QuietSlot[] {
-  const next = new Date(now);
+export function quietSlots(
+  pattern: WeeklyPattern,
+  now: Date,
+  count = 3,
+  days = 7,
+  { leadHours = 0, preferNight = false }: { leadHours?: number; preferNight?: boolean } = {},
+): QuietSlot[] {
+  const next = new Date(now.getTime() + leadHours * HOUR);
   next.setMinutes(0, 0, 0);
-  if (next.getTime() <= now.getTime()) next.setTime(next.getTime() + HOUR);
+  if (next.getTime() <= now.getTime() + leadHours * HOUR) next.setTime(next.getTime() + HOUR);
   const slots: QuietSlot[] = [];
   for (let i = 0; i < days * 24; i++) {
     const start = new Date(next.getTime() + i * HOUR);
     slots.push({ start, average: averageAt(pattern, start) });
   }
+  const night = (slot: QuietSlot) => (preferNight && !isNight(slot.start) ? 1 : 0);
   return slots
     .map((slot, index) => ({ slot, index }))
-    .sort((a, b) => a.slot.average - b.slot.average || a.index - b.index)
+    .sort(
+      (a, b) =>
+        a.slot.average - b.slot.average || night(a.slot) - night(b.slot) || a.index - b.index,
+    )
     .slice(0, count)
     .sort((a, b) => a.index - b.index)
     .map(({ slot }) => slot);

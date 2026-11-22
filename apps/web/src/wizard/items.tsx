@@ -20,17 +20,15 @@ import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { type ReactNode, useCallback } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { registry } from "../plugins.ts";
+import { useSelectItem } from "./ItemList.tsx";
 import type { DraftProblem } from "./manifest.ts";
 import type { DraftField } from "./model.ts";
 import { ProblemList } from "./ProblemList.tsx";
+import { useUndoableRemoval } from "./removal.tsx";
 
 const messages = defineMessages({
   name: { id: "wizard.item.name", defaultMessage: "Name" },
   id: { id: "wizard.item.id", defaultMessage: "ID" },
-  idHelp: {
-    id: "wizard.item.idHelp",
-    defaultMessage: "Stored with the data. Letters, digits, dot, underscore and hyphen.",
-  },
   idInvalid: {
     id: "wizard.item.idInvalid",
     defaultMessage:
@@ -143,7 +141,6 @@ export function IdField({
   return (
     <TextField
       label={intl.formatMessage(messages.id)}
-      description={valid && !error ? intl.formatMessage(messages.idHelp) : undefined}
       value={value}
       onChange={onChange}
       mono
@@ -231,7 +228,10 @@ export function RequiredField({
   );
 }
 
-/** A card per item: heading, problems, reordering and removal around the item's fields. */
+/**
+ * The selected item's editor (`ItemList`): heading, problems, reordering and removal around the
+ * item's fields.
+ */
 export function ItemCard({
   title,
   guide,
@@ -256,36 +256,42 @@ export function ItemCard({
   children: ReactNode;
 }) {
   const intl = useIntl();
+  const removal = useUndoableRemoval();
+  const select = useSelectItem();
+  const move = (to: number) => {
+    onMove(to);
+    select?.(to);
+  };
   return (
-    <li
+    <section
       className="flex flex-col gap-3 rounded-panel border border-line p-4"
       data-guide={guide}
       data-pointer={pointer}
       aria-label={title}
     >
       <div className="flex items-center gap-2">
-        <h4 className="min-w-0 flex-1 truncate text-sm font-semibold">{title}</h4>
+        <h4 className="min-w-0 flex-1 wrap-break-word text-sm font-semibold">{title}</h4>
         <IconButton
           icon={ArrowUp}
           label={intl.formatMessage(cardMessages.moveUp, { name: title })}
           isDisabled={index === 0}
-          onPress={() => onMove(index - 1)}
+          onPress={() => move(index - 1)}
         />
         <IconButton
           icon={ArrowDown}
           label={intl.formatMessage(cardMessages.moveDown, { name: title })}
           isDisabled={index === count - 1}
-          onPress={() => onMove(index + 1)}
+          onPress={() => move(index + 1)}
         />
         <IconButton
           icon={Trash2}
           label={intl.formatMessage(cardMessages.remove, { name: title })}
-          onPress={onRemove}
+          onPress={() => removal(title, onRemove)}
         />
       </div>
       {children}
       <ProblemList problems={problems} located={false} />
-    </li>
+    </section>
   );
 }
 

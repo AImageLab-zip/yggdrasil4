@@ -79,6 +79,27 @@ async def test_chains_verify(
     assert instance[0]["objectId"] == str(setup.id)
     assert (await setup.admin.get("/v1/admin/audit")).status_code == 403
 
+    # Superadmins narrow a chain on the server: actions, actor, object, time.
+    url = f"/v1/admin/projects/{setup.id}/audit"
+    narrowed = (
+        await superadmin.get(url, params={"action": ["project.create", "project.genesis"]})
+    ).json()
+    assert [e["action"] for e in narrowed] == ["project.create", "project.genesis"]
+    by_actor = (await superadmin.get(url, params={"actor": str(setup.admin_id)})).json()
+    assert by_actor and all(e["actorId"] == str(setup.admin_id) for e in by_actor)
+    by_object = (await superadmin.get(url, params={"object": events[4]["objectId"]})).json()
+    assert [e["seq"] for e in by_object] == [5]
+    after = events[3]["occurredAt"]
+    later = (await superadmin.get(url, params={"since": after, "order": "desc"})).json()
+    assert [e["seq"] for e in later] == [6, 5, 4]
+    earlier = (await superadmin.get(url, params={"until": after})).json()
+    assert [e["seq"] for e in earlier] == [1, 2, 3]
+    newest = await superadmin.get(url, params={"since": after, "order": "desc", "before": 6})
+    assert [e["seq"] for e in newest.json()] == [5, 4]
+    assert (await superadmin.get(url, params={"action": "no.such"})).json() == []
+    assert (await superadmin.get(url, params={"action": "No such"})).status_code == 422
+    assert (await superadmin.get(url, params={"since": "2026-01-01T00:00:00"})).status_code == 422
+
 
 @pytest.mark.parametrize(
     "tamper",
@@ -153,11 +174,12 @@ async def test_append_needs_a_chain(sessionmaker: async_sessionmaker[AsyncSessio
             await audit.append(db, "test.reason", actor_id=None, instance=True, reason=reason)
 
 
-async def test_site_scoped_members_see_only_their_sites_events(
+async def test_only_admins_read_the_chain(
     lab: Lab,  # noqa: F811
     sessionmaker: async_sessionmaker[AsyncSession],
 ) -> None:
-    """Review finding M10: the chain gave a site-scoped member other sites' review reasons."""
+    """Review finding M10 gave a site-scoped member other sites' review reasons; since SEC-15
+    no member but an admin reads the chain."""
     theirs, mine = await lab.tree(site=0), await lab.tree(site=1)
     hidden_asset = await lab.asset(theirs.series[0])
     finding = await lab.annotate(
@@ -176,7 +198,7 @@ async def test_site_scoped_members_see_only_their_sites_events(
             site_id=uuid.UUID(lab.data.sites[0]),
         )
         await db.commit()
-    own = await lab.annotate(lab.scoped.http, "finding", "series", mine.series[0])
+    await lab.annotate(lab.scoped.http, "finding", "series", mine.series[0])
     hidden = {
         theirs.patient,
         *theirs.studies,
@@ -189,15 +211,11 @@ async def test_site_scoped_members_see_only_their_sites_events(
     assert {event["objectId"] for event in everything} >= hidden
     assert [event["reason"] for event in everything if event["reason"]] == [reason]
 
-    seen = (await lab.scoped.http.get(f"{lab.url}/audit")).json()
-    assert not hidden & {event["objectId"] for event in seen}
-    assert all(event["reason"] is None for event in seen)
-    objects = {event["objectId"] for event in seen}
-    assert {mine.patient, *mine.series, own["id"], str(lab.data.ring.setup.id)} <= objects
-    # Pages continue after the last event the caller saw.
-    first = (await lab.scoped.http.get(f"{lab.url}/audit", params={"limit": 2})).json()
-    rest = await lab.scoped.http.get(f"{lab.url}/audit", params={"after": first[-1]["seq"]})
-    assert first + rest.json() == seen
+    # Who did what and when is for admins only (owner decision on audit SEC-15): a member,
+    # site-scoped or not, is refused.
+    for member in (lab.scoped.http, lab.annotator.http):
+        refused = await member.get(f"{lab.url}/audit")
+        assert refused.status_code == 403, refused.text
 
     # Every event about a site's object names its site; the others none.
     async with sessionmaker() as db:

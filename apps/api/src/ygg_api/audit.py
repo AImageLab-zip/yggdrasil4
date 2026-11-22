@@ -17,6 +17,10 @@ zero bytes for event 1) and ``hash = SHA-256(encoding)``, where::
 - ``action`` is UTF-8; ``time`` is microseconds since 1970-01-01T00:00:00Z;
 - ``reason`` is empty, or ``u32be(epoch) ‖ id ‖ enc`` of its `EncryptedText`.
 
+An event with a ``note`` (plaintext, such as a superadmin's reason for a status change) is
+encoded as version 2: ``"YGG-AUDIT" ‖ u8(2)``, the same fields, then ``f(note)`` in UTF-8. Events
+without one keep version 1, so chains written before notes existed verify unchanged.
+
 Changing any stored field, deleting an event or reordering events breaks the chain;
 ``verify_chain`` finds the first event where it breaks.
 
@@ -42,6 +46,7 @@ from sqlalchemy import (
     DateTime,
     LargeBinary,
     String,
+    Text,
     UniqueConstraint,
     and_,
     or_,
@@ -58,6 +63,9 @@ from ygg_api.schema import ApiModel, Base64Bytes, EncryptedText
 HASH_BYTES = 32
 GENESIS_HASH = bytes(HASH_BYTES)
 _MAGIC = b"YGG-AUDIT\x01"
+_MAGIC_NOTE = b"YGG-AUDIT\x02"
+MAX_NOTE = 500
+"""Characters of an event's plaintext note."""
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 
@@ -134,6 +142,10 @@ class AuditAction(StrEnum):
     that session, or restoring an earlier one)."""
     ANNOTATION_PUBLISH = "annotation.publish"
     """An admin published an annotation to a demo project's visitors, or withdrew it (spec §9)."""
+    ANNOTATION_DISMISS = "annotation.dismiss"
+    """A member dismissed a processor's proposal (it leaves their task panel)."""
+    ANNOTATION_RESTORE = "annotation.restore"
+    """A member brought back a processor's proposal they had dismissed."""
     ANNOTATION_ARCHIVE = "annotation.archive"
     """A manifest version's publication archived the annotation."""
     ANNOTATION_MIGRATE = "annotation.migrate"
@@ -155,6 +167,13 @@ class AuditAction(StrEnum):
     the actor), which rotated the token."""
     PROCESSOR_OFFER = "processor.offer"
     """An admin chose which of a processor's runs annotators are offered proposals of."""
+    PROCESSOR_PAIRING_CREATE = "processor.pairing-create"
+    """An admin made a pairing code for a processor or export worker another institution runs."""
+    PROCESSOR_PAIRING_REDEEM = "processor.pairing-redeem"
+    """A processor entered a pairing code with its descriptor and public keys (no actor)."""
+    PROCESSOR_PAIRING_COMPLETE = "processor.pairing-complete"
+    """An admin registered the processor of a pairing and handed it the project's root."""
+    PROCESSOR_PAIRING_CANCEL = "processor.pairing-cancel"
     JOB_CREATE = "job.create"
     JOB_GRANT = "job.grant"
     JOB_CANCEL = "job.cancel"
@@ -216,12 +235,21 @@ class AuditAction(StrEnum):
     PLUGIN_REMOVE = "plugin.remove"
     INSTANCE_TERMS_NOTICE = "instance.terms-notice"
     """A superadmin emailed every project's admins that the terms of use change."""
+    INSTANCE_BACKUP = "instance.backup"
+    """`ygg-admin backup` completed (no actor); the console's health page reads the last one."""
     MAINTENANCE_SCHEDULED = "maintenance.schedule"
     """A superadmin, or the command line (no actor) for a deploy, scheduled a maintenance
     window."""
     MAINTENANCE_RESCHEDULED = "maintenance.reschedule"
     """A maintenance window moved, or started now."""
     MAINTENANCE_CANCELLED = "maintenance.cancel"
+    MAINTENANCE_ENDED = "maintenance.end"
+    """A superadmin ended a window that had begun, or whose start had passed ("End now")."""
+    MAINTENANCE_MISSED = "maintenance.missed"
+    """A scheduled window expired without a deploy beginning it (no actor)."""
+    FEEDBACK_CLOSE = "feedback.close"
+    """A superadmin closed a piece of feedback (instance chain)."""
+    FEEDBACK_REOPEN = "feedback.reopen"
 
 
 SITE_SCOPED = ("patient", "study", "series", "asset", "annotation", "job")
@@ -262,6 +290,9 @@ class AuditEvent(IdMixin, Base):
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     reason: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     """An `EncryptedText` under the project's keys (project chain only)."""
+    note: Mapped[str | None] = mapped_column(Text)
+    """Plaintext a superadmin wrote, such as the reason for a status change (spec §4); in both
+    chains, hashed (encoding version 2)."""
     prev_hash: Mapped[bytes] = mapped_column(LargeBinary)
     hash: Mapped[bytes] = mapped_column(LargeBinary)
 
@@ -286,7 +317,7 @@ def event_hash(event: AuditEvent) -> bytes:
     micros = (event.occurred_at - _EPOCH) // timedelta(microseconds=1)
     encoding = b"".join(
         (
-            _MAGIC,
+            _MAGIC if event.note is None else _MAGIC_NOTE,
             event.prev_hash,
             _field(_id(event.project_id)),
             _field(event.seq.to_bytes(8, "big")),
@@ -296,6 +327,7 @@ def event_hash(event: AuditEvent) -> bytes:
             _field(_id(event.object_id)),
             _field(micros.to_bytes(8, "big")),
             _field(_reason(event.reason)),
+            b"" if event.note is None else _field(event.note.encode("utf-8")),
         )
     )
     return hashlib.sha256(encoding).digest()
@@ -317,6 +349,7 @@ async def _append_to(
     occurred_at: datetime,
     reason: dict[str, Any] | None,
     site_id: uuid.UUID | None = None,
+    note: str | None = None,
 ) -> AuditEvent:
     chain = f"ygg.audit:{project_id or 'instance'}"
     await db.execute(
@@ -341,6 +374,7 @@ async def _append_to(
         site_id=site_id,
         occurred_at=occurred_at,
         reason=reason,
+        note=note,
         prev_hash=prev_hash,
     )
     event.hash = event_hash(event)
@@ -359,12 +393,14 @@ async def append(
     instance: bool = False,
     reason: EncryptedText | None = None,
     site_id: uuid.UUID | None = None,
+    note: str | None = None,
 ) -> None:
     """Record an event in the project's chain, the instance chain (``instance``), or both.
 
     Call it inside the action's transaction; the caller commits. ``reason`` goes only to the
     project chain, whose keys encrypt it, and so does ``site_id``: the site of the object, which
-    events about a site's objects (`SITE_ACTIONS`) must name.
+    events about a site's objects (`SITE_ACTIONS`) must name. ``note`` is plaintext (spec §4)
+    and goes to both chains.
     """
     if project_id is None and not instance:
         raise ValueError("An audit event needs a project chain, the instance chain, or both")
@@ -375,9 +411,11 @@ async def append(
     occurred_at = datetime.now(UTC)
     if project_id is not None:
         stored = reason.model_dump(mode="json") if reason else None
-        await _append_to(db, project_id, action, actor_id, object_id, occurred_at, stored, site_id)
+        await _append_to(
+            db, project_id, action, actor_id, object_id, occurred_at, stored, site_id, note
+        )
     if instance:
-        await _append_to(db, None, action, actor_id, object_id, occurred_at, None)
+        await _append_to(db, None, action, actor_id, object_id, occurred_at, None, note=note)
 
 
 @dataclass(frozen=True)
@@ -426,6 +464,8 @@ class AuditEventOut(ApiModel):
     object_id: uuid.UUID | None
     occurred_at: datetime
     reason: EncryptedText | None
+    note: str | None = None
+    """Plaintext a superadmin wrote, such as the reason for a status change."""
     prev_hash: Base64Bytes
     hash: Base64Bytes
 
@@ -439,6 +479,7 @@ class AuditEventOut(ApiModel):
             object_id=event.object_id,
             occurred_at=event.occurred_at,
             reason=EncryptedText.model_validate(event.reason) if event.reason else None,
+            note=event.note,
             prev_hash=event.prev_hash,
             hash=event.hash,
         )

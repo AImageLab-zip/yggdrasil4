@@ -1,10 +1,13 @@
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { getRouteApi, Link } from "@tanstack/react-router";
+import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import {
   Badge,
+  Button,
   Cell,
   Column,
   Meter,
+  Popover,
+  PopoverTrigger,
   Row,
   Tab,
   TabList,
@@ -13,19 +16,30 @@ import {
   TableHeader,
   TabPanel,
   Tabs,
+  TextField,
   ToggleButton,
   ToggleButtonGroup,
 } from "@yggdrasil/ui";
-import { ArrowLeft, TriangleAlert } from "lucide-react";
+import { Activity, Cpu, History, Info, TriangleAlert, Users } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
-import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import {
+  defineMessage,
+  defineMessages,
+  FormattedMessage,
+  type IntlShape,
+  useIntl,
+} from "react-intl";
 import { ApiError } from "../api/client.ts";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
+import { formatDateTime } from "../i18n/DateTime.tsx";
+import { modalityName } from "../pluginText.ts";
+import { AccessBadge } from "../processors/ProcessorBadges.tsx";
 import { DemoBadge } from "../projects/demo.tsx";
 import { EncryptionBadge, RoleName, StatusBadge } from "../projects/ProjectBadges.tsx";
-import { AuditTable, ExportButton } from "./AuditTable.tsx";
+import { AuditTable, ExportButton, shortId } from "./AuditTable.tsx";
+import { ConsolePage } from "./ConsolePage.tsx";
 import { BarList, DailyColumns, fillDays, lastDays, StatTile } from "./charts.tsx";
 import {
   type AdminProject,
@@ -35,15 +49,52 @@ import {
 } from "./data.ts";
 import { formatBytes, formatWhen } from "./format.ts";
 import { ProjectActions } from "./ProjectActions.tsx";
+import { membershipStates } from "./UserPage.tsx";
 
 const route = getRouteApi("/app/admin/projects/$projectId");
+
+const TABS = ["usage", "members", "processors", "audit"] as const;
+
+const jobStatusMessages = defineMessages({
+  queued: { id: "admin.project.job.queued", defaultMessage: "Queued" },
+  claimed: { id: "admin.project.job.claimed", defaultMessage: "Claimed" },
+  running: { id: "admin.project.job.running", defaultMessage: "Running" },
+  uploading: { id: "admin.project.job.uploading", defaultMessage: "Uploading" },
+  succeeded: { id: "admin.project.job.succeeded", defaultMessage: "Succeeded" },
+  failed: { id: "admin.project.job.failed", defaultMessage: "Failed" },
+  expired: { id: "admin.project.job.expired", defaultMessage: "Expired" },
+  cancelled: { id: "admin.project.job.cancelled", defaultMessage: "Cancelled" },
+});
+
+const operatorsSee = defineMessage({
+  id: "admin.project.operatorsSee",
+  defaultMessage: "Operators see usage and membership only, never images, annotations or keys.",
+});
+
+/** The app's plugins, loaded apart from the console (only Storage by modality names them). */
+const pluginsQuery = {
+  queryKey: ["plugins", "registry"],
+  queryFn: async () => (await import("../plugins.ts")).registry,
+  staleTime: Number.POSITIVE_INFINITY,
+};
+
+/** A modality plugin's name from its reference (`ygg.volume@1`); attachments have none. */
+function pluginName(
+  intl: IntlShape,
+  registry: { modality(ref: string): Parameters<typeof modalityName>[1] | undefined } | undefined,
+  ref: string,
+): string {
+  if (!ref) return intl.formatMessage(messages.attachments);
+  const plugin = registry?.modality(ref);
+  return plugin ? modalityName(intl, plugin) : ref;
+}
 
 const messages = defineMessages({
   back: { id: "admin.project.back", defaultMessage: "Projects" },
   loading: { id: "admin.project.loading", defaultMessage: "Loading the project…" },
   notFound: {
     id: "admin.project.notFound",
-    defaultMessage: "No such project. It may have been deleted.",
+    defaultMessage: "Project not found.",
   },
   sections: { id: "admin.project.sections", defaultMessage: "Project sections" },
   usage: { id: "admin.project.usage", defaultMessage: "Usage" },
@@ -73,11 +124,15 @@ const messages = defineMessages({
   tasks: { id: "admin.project.tasks", defaultMessage: "Task completion" },
   noTasks: { id: "admin.project.noTasks", defaultMessage: "No published tasks." },
   derived: { id: "admin.project.derived", defaultMessage: "derived" },
+  attachments: { id: "admin.project.attachments", defaultMessage: "Attachments" },
   source: { id: "admin.project.source", defaultMessage: "source" },
   thumbnail: { id: "admin.project.thumbnail", defaultMessage: "thumbnails" },
   example: { id: "admin.project.example", defaultMessage: "example images" },
   banner: { id: "admin.project.banner", defaultMessage: "banner" },
   email: { id: "admin.project.email", defaultMessage: "Email" },
+  person: { id: "admin.project.person", defaultMessage: "Person" },
+  searchMembers: { id: "admin.project.searchMembers", defaultMessage: "Search by name or email" },
+  noMemberMatch: { id: "admin.project.noMemberMatch", defaultMessage: "Nobody matches." },
   role: { id: "admin.project.role", defaultMessage: "Role" },
   state: { id: "admin.project.state", defaultMessage: "State" },
   joined: { id: "admin.project.joined", defaultMessage: "Joined" },
@@ -96,16 +151,23 @@ const messages = defineMessages({
   job: { id: "admin.project.job", defaultMessage: "Job" },
   created: { id: "admin.project.created", defaultMessage: "Created" },
   updated: { id: "admin.project.updated", defaultMessage: "Updated" },
-  expiries: { id: "admin.project.expiries", defaultMessage: "Lease expiries" },
+  expiries: { id: "admin.project.expiries", defaultMessage: "Retries" },
+  expiriesHelp: {
+    id: "admin.project.expiriesHelp",
+    defaultMessage: "Times the processor's lease ran out and the job went back to the queue.",
+  },
   noJobs: { id: "admin.project.noJobs", defaultMessage: "No jobs." },
-  chain: { id: "admin.project.chain", defaultMessage: "The project's audit chain" },
+  chain: { id: "admin.project.chain", defaultMessage: "Audit chain" },
   site: { id: "admin.project.site", defaultMessage: "Site" },
   allSites: { id: "admin.project.allSites", defaultMessage: "All sites" },
+  details: { id: "admin.project.details", defaultMessage: "Details" },
+  keyVersion: { id: "admin.project.keyVersion", defaultMessage: "Project key version" },
+  projectId: { id: "admin.project.projectId", defaultMessage: "Project ID" },
 });
 
-const facts = defineMessage<{ created: string; version: string; epoch: number }>({
-  id: "admin.project.facts",
-  defaultMessage: "Created {created} · manifest {version} · key epoch {epoch, number}",
+const facts = defineMessage<{ slug: string; created: string; version: string }>({
+  id: "admin.project.summary",
+  defaultMessage: "{slug} · created {created} · settings {version}",
 });
 
 const ofQuota = defineMessage<{ used: string; quota: string }>({
@@ -120,7 +182,7 @@ const seenIn = defineMessage<{ days: number }>({
 
 const contributedIn = defineMessage<{ days: number }>({
   id: "admin.project.contributedIn",
-  defaultMessage: "Changed something, last {days, number} days",
+  defaultMessage: "Active, last {days, number} days",
 });
 
 const completion = defineMessage<{ completed: number; targets: number }>({
@@ -140,7 +202,7 @@ const taskFacts = defineMessage<{ level: string; readers: number }>({
 
 const taskById = defineMessage<{ id: string }>({
   id: "admin.project.taskById",
-  defaultMessage: "{id} (task ID; the name is encrypted)",
+  defaultMessage: "{id} (name encrypted)",
 });
 
 const jobSummary = defineMessage<{ succeeded: number; failed: number; open: number }>({
@@ -198,14 +260,13 @@ function Usage({
     intl.formatNumber(usage.processors),
     intl.formatNumber(quotas.processors),
   );
+  const plugins = useQuery(pluginsQuery);
   const storage = project.storageByModality.map((share) => ({
     key: `${share.modality}/${share.role}`,
     label: (
       <span>
-        <span className="font-mono">{share.modality}</span>{" "}
-        <span className="text-fg-muted">
-          {share.plugin} · {intl.formatMessage(messages[share.role])}
-        </span>
+        {pluginName(intl, plugins.data, share.plugin)}{" "}
+        <span className="text-fg-muted">· {intl.formatMessage(messages[share.role])}</span>
       </span>
     ),
     value: share.bytes,
@@ -367,53 +428,107 @@ function Usage({
   );
 }
 
+/** Members whose name or email holds `text` (case-insensitive). */
+export function matchMembers<T extends { email: string; displayName?: string | null }>(
+  members: readonly T[],
+  text: string,
+): T[] {
+  const q = text.trim().toLocaleLowerCase();
+  if (!q) return [...members];
+  return members.filter((member) =>
+    `${member.displayName ?? ""} ${member.email}`.toLocaleLowerCase().includes(q),
+  );
+}
+
 function Members({ project }: { project: AdminProjectDetail }) {
   const intl = useIntl();
   const sites = new Map(project.sites.map((site) => [site.id, site.name]));
   const never = intl.formatMessage(messages.never);
+  const [text, setText] = useState("");
+  // Removed members stay in the API and the audit; the table lists the current ones.
+  const current = project.members.filter((member) => member.state !== "removed");
+  const shown = matchMembers(current, text);
   return (
-    <div className="overflow-x-auto">
-      <Table aria-label={intl.formatMessage(messages.members)} data-guide="console-members">
-        <TableHeader>
-          <Column isRowHeader>{intl.formatMessage(messages.email)}</Column>
-          <Column>{intl.formatMessage(messages.role)}</Column>
-          <Column>{intl.formatMessage(messages.state)}</Column>
-          <Column>{intl.formatMessage(messages.site)}</Column>
-          <Column>{intl.formatMessage(messages.joined)}</Column>
-          <Column>{intl.formatMessage(messages.lastSignIn)}</Column>
-          <Column>{intl.formatMessage(messages.lastSeen)}</Column>
-        </TableHeader>
-        <TableBody
-          items={project.members.map((member) => ({ ...member, id: member.userId }))}
-          renderEmptyState={() => intl.formatMessage(messages.noMembers)}
-        >
-          {(member) => (
-            <Row id={member.userId}>
-              <Cell>{member.email}</Cell>
-              <Cell>
-                <RoleName role={member.role} />
-              </Cell>
-              <Cell className="font-mono text-xs">{member.state}</Cell>
-              <Cell>
-                {member.siteId
-                  ? (sites.get(member.siteId) ?? (
-                      <span className="font-mono text-xs" title={member.siteId}>
-                        {member.siteId.slice(0, 8)}
-                      </span>
-                    ))
-                  : intl.formatMessage(messages.allSites)}
-              </Cell>
-              <Cell className="whitespace-nowrap">{formatWhen(intl, member.joinedAt, never)}</Cell>
-              <Cell className="whitespace-nowrap">
-                {formatWhen(intl, member.lastSignInAt, never)}
-              </Cell>
-              <Cell className="whitespace-nowrap">
-                {formatWhen(intl, member.lastSeenAt, never)}
-              </Cell>
-            </Row>
-          )}
-        </TableBody>
-      </Table>
+    <div className="flex flex-col gap-3">
+      {current.length > 5 && (
+        <TextField
+          label={intl.formatMessage(messages.searchMembers)}
+          value={text}
+          onChange={setText}
+          type="search"
+          className="w-72 max-w-full"
+          data-guide="console-member-search"
+        />
+      )}
+      <div className="overflow-x-auto">
+        <Table aria-label={intl.formatMessage(messages.members)} data-guide="console-members">
+          <TableHeader>
+            <Column isRowHeader>{intl.formatMessage(messages.person)}</Column>
+            <Column>{intl.formatMessage(messages.role)}</Column>
+            <Column>{intl.formatMessage(messages.state)}</Column>
+            <Column>{intl.formatMessage(messages.site)}</Column>
+            <Column>{intl.formatMessage(messages.joined)}</Column>
+            <Column>{intl.formatMessage(messages.lastSignIn)}</Column>
+            <Column>{intl.formatMessage(messages.lastSeen)}</Column>
+          </TableHeader>
+          <TableBody
+            items={shown.map((member) => ({ ...member, id: member.userId }))}
+            renderEmptyState={() =>
+              intl.formatMessage(text.trim() ? messages.noMemberMatch : messages.noMembers)
+            }
+          >
+            {(member) => (
+              <Row id={member.userId}>
+                <Cell>
+                  {/* The name over the email, one link to the account. */}
+                  <Link
+                    to="/admin/users/$userId"
+                    params={{ userId: member.userId }}
+                    className="flex min-w-48 flex-col rounded-control underline-offset-2 outline-none hover:underline focus-visible:focus-ring"
+                  >
+                    {member.displayName && (
+                      <span className="font-medium">{member.displayName}</span>
+                    )}
+                    <span
+                      className={
+                        member.displayName ? "text-xs break-all text-fg-muted" : "font-medium"
+                      }
+                    >
+                      {member.email}
+                    </span>
+                  </Link>
+                </Cell>
+                <Cell>
+                  <RoleName role={member.role} />
+                </Cell>
+                <Cell>
+                  <Badge tone={member.state === "awaiting_key" ? "warn" : "neutral"}>
+                    <FormattedMessage {...membershipStates[member.state]} />
+                  </Badge>
+                </Cell>
+                <Cell>
+                  {member.siteId
+                    ? (sites.get(member.siteId) ?? (
+                        <span className="font-mono text-xs" title={member.siteId}>
+                          {shortId(member.siteId)}
+                        </span>
+                      ))
+                    : intl.formatMessage(messages.allSites)}
+                </Cell>
+                <Cell className="whitespace-nowrap">
+                  {formatWhen(intl, member.joinedAt, never)}
+                </Cell>
+                <Cell className="whitespace-nowrap">
+                  {formatWhen(intl, member.lastSignInAt, never)}
+                </Cell>
+                <Cell className="whitespace-nowrap">
+                  {formatWhen(intl, member.lastSeenAt, never)}
+                </Cell>
+              </Row>
+            )}
+          </TableBody>
+        </Table>
+      </div>
     </div>
   );
 }
@@ -421,7 +536,7 @@ function Members({ project }: { project: AdminProjectDetail }) {
 function Processors({ project }: { project: AdminProjectDetail }) {
   const intl = useIntl();
   const never = intl.formatMessage(messages.never);
-  const names = new Map(project.processors.map((p) => [p.id, p.name ?? p.id.slice(0, 8)]));
+  const names = new Map(project.processors.map((p) => [p.id, p.name ?? shortId(p.id)]));
   return (
     <div className="flex flex-col gap-6">
       <div className="overflow-x-auto">
@@ -430,12 +545,12 @@ function Processors({ project }: { project: AdminProjectDetail }) {
             <Column isRowHeader>{intl.formatMessage(messages.processor)}</Column>
             <Column>{intl.formatMessage(messages.entry)}</Column>
             <Column>{intl.formatMessage(messages.access)}</Column>
-            <Column>{intl.formatMessage(messages.status)}</Column>
             <Column>{intl.formatMessage(messages.jobs)}</Column>
             <Column>{intl.formatMessage(messages.lastJob)}</Column>
           </TableHeader>
           <TableBody
-            items={project.processors}
+            // Revoked registrations stay in the API and the audit; the table lists the live ones.
+            items={project.processors.filter((processor) => processor.status === "active")}
             renderEmptyState={() => intl.formatMessage(messages.noProcessors)}
           >
             {(processor) => {
@@ -449,18 +564,15 @@ function Processors({ project }: { project: AdminProjectDetail }) {
                 <Row id={processor.id}>
                   <Cell>
                     <div className="flex flex-col">
-                      <span>{processor.name ?? processor.id.slice(0, 8)}</span>
+                      <span>{processor.name ?? shortId(processor.id)}</span>
                       {processor.version && (
                         <span className="font-mono text-xs text-fg-muted">{processor.version}</span>
                       )}
                     </div>
                   </Cell>
                   <Cell className="font-mono text-xs">{processor.entryId}</Cell>
-                  <Cell className="font-mono text-xs">{processor.access}</Cell>
                   <Cell>
-                    <Badge tone={processor.status === "active" ? "ok" : "neutral"}>
-                      {processor.status}
-                    </Badge>
+                    <AccessBadge access={processor.access} />
                   </Cell>
                   <Cell className="text-xs">
                     {intl.formatMessage(jobSummary, {
@@ -487,7 +599,11 @@ function Processors({ project }: { project: AdminProjectDetail }) {
               <Column>{intl.formatMessage(messages.status)}</Column>
               <Column>{intl.formatMessage(messages.created)}</Column>
               <Column>{intl.formatMessage(messages.updated)}</Column>
-              <Column className="text-end">{intl.formatMessage(messages.expiries)}</Column>
+              <Column className="text-end">
+                <span title={intl.formatMessage(messages.expiriesHelp)}>
+                  {intl.formatMessage(messages.expiries)}
+                </span>
+              </Column>
             </TableHeader>
             <TableBody
               items={project.recentJobs}
@@ -497,10 +613,10 @@ function Processors({ project }: { project: AdminProjectDetail }) {
                 <Row id={job.id}>
                   <Cell>
                     <span className="font-mono text-xs" title={job.id}>
-                      {job.id.slice(0, 8)}
+                      {shortId(job.id)}
                     </span>
                   </Cell>
-                  <Cell>{names.get(job.processorId) ?? job.processorId.slice(0, 8)}</Cell>
+                  <Cell>{names.get(job.processorId) ?? shortId(job.processorId)}</Cell>
                   <Cell>
                     <Badge
                       tone={
@@ -511,7 +627,7 @@ function Processors({ project }: { project: AdminProjectDetail }) {
                             : "neutral"
                       }
                     >
-                      {job.status}
+                      {intl.formatMessage(jobStatusMessages[job.status])}
                     </Badge>
                   </Cell>
                   <Cell className="whitespace-nowrap">
@@ -536,8 +652,10 @@ function Audit({ project }: { project: AdminProjectDetail }) {
   const chain = useInfiniteQuery(projectAuditQuery(project.id));
   const names = useMemo(() => {
     const map = new Map<string, string>([[project.id, project.slug]]);
-    for (const member of project.members) map.set(member.userId, member.email);
-    for (const p of project.processors) map.set(p.id, p.name ?? p.id.slice(0, 8));
+    for (const member of project.members) {
+      map.set(member.userId, member.displayName ?? member.email);
+    }
+    for (const p of project.processors) map.set(p.id, p.name ?? shortId(p.id));
     for (const site of project.sites) map.set(site.id, site.name);
     return map;
   }, [project]);
@@ -565,20 +683,19 @@ function Audit({ project }: { project: AdminProjectDetail }) {
 }
 
 const notKeyed = defineMessage({
-  id: "admin.projects.notKeyed",
-  defaultMessage: "Re-share: not keyed yet",
+  id: "admin.projects.notSetUp",
+  defaultMessage: "Key holders: no key yet",
 });
 
 const recoveryMessage = defineMessage<{ count: number }>({
   id: "admin.projects.recoveryState",
-  defaultMessage:
-    "Re-share: {count, plural, =0 {no admin holds the key} one {# admin holds the key} other {# admins hold the key}}",
+  defaultMessage: "Key holders: {count, plural, =0 {no admin} one {# admin} other {# admins}}",
 });
 
 const openRecoveryMessage = defineMessage<{ count: number }>({
   id: "admin.projects.openRecoveryState",
   defaultMessage:
-    "Re-share: the server holds the key; {count, plural, =0 {no admin} one {# admin} other {# admins}}",
+    "Key holders: the server and {count, plural, =0 {no admin} one {# admin} other {# admins}}",
 });
 
 /**
@@ -612,39 +729,33 @@ export function AdminProjectPage() {
   usePageGuide(TOURS["console.project"]);
   const intl = useIntl();
   const { projectId } = route.useParams();
+  // The tab is in the address: reload and Back keep it, and a tab can be linked.
+  const { tab: wanted } = route.useSearch();
+  const tab = TABS.find((name) => name === wanted) ?? "usage";
+  const navigate = useNavigate({ from: "/admin/projects/$projectId" });
   const [days, setDays] = useState<number>(90);
   const detail = useQuery({
     ...adminProjectQuery(projectId, days),
     placeholderData: keepPreviousData,
   });
 
-  const back = (
-    <Link
-      to="/admin/projects"
-      className="inline-flex items-center gap-1 self-start rounded-control text-sm text-fg-muted outline-none hover:text-fg focus-visible:focus-ring"
-    >
-      <ArrowLeft aria-hidden className="size-4" />
-      <FormattedMessage {...messages.back} />
-    </Link>
-  );
+  const back = { to: "/admin/projects" as const, label: <FormattedMessage {...messages.back} /> };
   if (detail.error instanceof ApiError && detail.error.status === 404) {
     return (
-      <div className="flex flex-col gap-3">
-        {back}
+      <ConsolePage title={<FormattedMessage {...messages.back} />} back={back}>
         <p role="alert" className="text-sm" data-guide="console-project-not-found">
           <FormattedMessage {...messages.notFound} />
         </p>
-      </div>
+      </ConsolePage>
     );
   }
   if (detail.isError) {
     return (
-      <div className="flex flex-col gap-3">
-        {back}
+      <ConsolePage title={<FormattedMessage {...messages.back} />} back={back}>
         <p role="alert" className="text-sm text-error-fg">
           {errorMessage(intl, detail.error)}
         </p>
-      </div>
+      </ConsolePage>
     );
   }
   const project = detail.data;
@@ -656,59 +767,96 @@ export function AdminProjectPage() {
     );
   }
   return (
-    <div className="flex flex-col gap-4" data-guide="console-project">
-      {back}
-      <header className="flex flex-col gap-1.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-xl font-semibold">{project.title}</h2>
+    <ConsolePage
+      title={project.title}
+      badges={
+        <>
           <StatusBadge status={project.status} />
           <EncryptionBadge project={project} />
           <DemoBadge project={project} />
           <RecoveryCell project={project} />
-        </div>
-        <span className="font-mono text-xs text-fg-muted">{project.slug}</span>
-        <span className="text-xs text-fg-muted">
-          {intl.formatMessage(facts, {
-            created: intl.formatDate(project.createdAt, { dateStyle: "medium" }),
-            version:
-              project.manifestVersion === null
-                ? intl.formatMessage(unpublished)
-                : intl.formatMessage(versionLabel, { version: project.manifestVersion }),
-            epoch: project.epoch,
-          })}
-        </span>
-      </header>
-      <ProjectActions project={project} />
-      <Tabs>
+        </>
+      }
+      help={intl.formatMessage(facts, {
+        slug: project.slug,
+        created: formatDateTime(intl, project.createdAt, "date"),
+        version:
+          project.manifestVersion === null
+            ? intl.formatMessage(unpublished)
+            : intl.formatMessage(versionLabel, { version: project.manifestVersion }),
+      })}
+      back={back}
+      actions={
+        <>
+          <PopoverTrigger>
+            <Button variant="ghost" data-guide="console-project-details">
+              <Info aria-hidden />
+              <FormattedMessage {...messages.details} />
+            </Button>
+            <Popover aria-label={intl.formatMessage(messages.details)} placement="bottom end">
+              <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+                <dt className="text-fg-muted">
+                  <FormattedMessage {...messages.keyVersion} />
+                </dt>
+                <dd className="tabular-nums">{intl.formatNumber(project.epoch)}</dd>
+                <dt className="text-fg-muted">
+                  <FormattedMessage {...messages.projectId} />
+                </dt>
+                <dd className="font-mono break-all">{project.id}</dd>
+              </dl>
+            </Popover>
+          </PopoverTrigger>
+          <ProjectActions project={project} />
+        </>
+      }
+      guide="console-project"
+    >
+      <p className="-mt-1 text-xs text-fg-muted" data-guide="console-project-boundary">
+        <FormattedMessage {...operatorsSee} />
+      </p>
+      <Tabs
+        selectedKey={tab}
+        onSelectionChange={(key) =>
+          void navigate({
+            search: { tab: key === "usage" ? undefined : String(key) },
+            replace: true,
+          })
+        }
+        className="flex min-h-0 flex-1 flex-col rounded-panel border border-line bg-surface px-3 pt-1"
+      >
         <TabList aria-label={intl.formatMessage(messages.sections)}>
           <Tab id="usage" data-guide="console-tab-usage">
+            <Activity aria-hidden />
             <FormattedMessage {...messages.usage} />
           </Tab>
           <Tab id="members" data-guide="console-tab-members">
+            <Users aria-hidden />
             <FormattedMessage {...messages.members} />
           </Tab>
           <Tab id="processors" data-guide="console-tab-processors">
+            <Cpu aria-hidden />
             <FormattedMessage {...messages.processors} />
           </Tab>
           <Tab id="audit" data-guide="console-tab-audit">
+            <History aria-hidden />
             <FormattedMessage {...messages.audit} />
           </Tab>
         </TabList>
-        <TabPanel id="usage">
+        <TabPanel id="usage" className="min-h-0 flex-1 overflow-auto py-3">
           <div className={`flex flex-col gap-4 ${detail.isPlaceholderData ? "opacity-60" : ""}`}>
             <Usage project={project} days={days} setDays={setDays} />
           </div>
         </TabPanel>
-        <TabPanel id="members">
+        <TabPanel id="members" className="min-h-0 flex-1 overflow-auto pb-2">
           <Members project={project} />
         </TabPanel>
-        <TabPanel id="processors">
+        <TabPanel id="processors" className="min-h-0 flex-1 overflow-auto py-3">
           <Processors project={project} />
         </TabPanel>
-        <TabPanel id="audit">
+        <TabPanel id="audit" className="min-h-0 flex-1 overflow-auto py-3">
           <Audit project={project} />
         </TabPanel>
       </Tabs>
-    </div>
+    </ConsolePage>
   );
 }

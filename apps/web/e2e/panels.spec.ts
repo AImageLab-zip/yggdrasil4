@@ -1,7 +1,7 @@
 /**
  * The workspace's side panels (spec §12): dragged wider or narrower from their inner edge, the
- * viewer gives or takes the width; closed, they give their space back to the viewer, and the image
- * keeps its zoom and its centre. Whatever changes the viewer's size (a panel, focus mode, the window), every viewport's
+ * viewer gives or takes the width; closed, they give their space back to the viewer, and a fitted
+ * image is fitted again to the viewer's new size, centred. Whatever changes the viewer's size (a panel, focus mode, the window), every viewport's
  * canvas follows it, so an image is never stretched: its pixels are as wide as they are tall.
  */
 import { gzipSync } from "node:zlib";
@@ -42,6 +42,7 @@ test.use({ launchOptions: { args: LOCAL_SERVICES_ARGS }, viewport: { width: 1440
 
 let project: FreshProject;
 let photo = "";
+let pair = "";
 let volume = "";
 
 test.beforeAll(async () => {
@@ -57,6 +58,15 @@ test.beforeAll(async () => {
     mediaType: "image/png",
     image: { width, height },
   });
+  ({ series: pair } = await project.createSeries(site, "PAN-003", "photo", "ygg.image2d@1"));
+  for (const _ of [1, 2]) {
+    await project.uploadAsset(pair, orientationPng(), {
+      kind: "asset",
+      format: "png",
+      mediaType: "image/png",
+      image: { width, height },
+    });
+  }
   ({ series: volume } = await project.createSeries(site, "PAN-002", "mr", "ygg.volume@1"));
   await project.uploadAsset(volume, gzipSync(orientationPhantom("sform-las")), {
     kind: "asset",
@@ -93,7 +103,7 @@ const widthOf = async (locator: Locator) => (await locator.boundingBox())?.width
  */
 async function placement(
   page: Page,
-): Promise<{ size: [number, number]; offset: [number, number] }> {
+): Promise<{ size: [number, number]; offset: [number, number]; fill: number }> {
   const hook = viewerHook(page, photo);
   await hook.render();
   const { width, height } = ORIENTATION_PNG;
@@ -107,24 +117,34 @@ async function placement(
   return {
     size: [x1 - x0, y1 - y0],
     offset: [(x0 + x1) / 2 - (box.x + box.width / 2), (y0 + y1) / 2 - (box.y + box.height / 2)],
+    // How much of the viewport the picture fills along its limiting side.
+    fill: Math.max((x1 - x0) / box.width, (y1 - y0) / box.height),
   };
 }
 
-/** Waits until the picture is where `expected` says, within a pixel. */
-const placedAs = (page: Page, expected: Awaited<ReturnType<typeof placement>>) => {
-  const want = [...expected.size, ...expected.offset];
-  return expect
+/**
+ * Waits until the picture is fitted as `expected` was: the same share of the viewport along its
+ * limiting side and the same centre, within a hundredth.
+ */
+const fittedAs = (page: Page, expected: Awaited<ReturnType<typeof placement>>) =>
+  expect
     .poll(
       async () => {
         const now = await placement(page);
         return Math.max(
-          ...[...now.size, ...now.offset].map((v, i) => Math.abs(v - (want[i] ?? 0))),
+          Math.abs(now.fill - expected.fill) * 100,
+          // The offset in hundredths of the picture: its centre's place, whatever its scale.
+          ...now.offset.map(
+            (v, i) =>
+              Math.abs(
+                v / (now.size[i] ?? 1) - (expected.offset[i] ?? 0) / (expected.size[i] ?? 1),
+              ) * 100,
+          ),
         );
       },
       { timeout: 5_000 },
     )
     .toBeLessThanOrEqual(1);
-};
 
 async function open(page: Page, series: string, guide: string): Promise<void> {
   await page.goto(`/projects/${project.id}/workspace?item=${series}`);
@@ -174,23 +194,23 @@ test("panels resize, close giving the viewer their space, and never stretch the 
     await expect(page.locator('[data-guide="rail-panel"]')).toHaveCount(0);
     await expect.poll(() => widthOf(viewer)).toBeCloseTo(before + tasks, 0);
     await notStretched(page);
-    // Same zoom, same centre: neither stretched nor fitted again.
-    await placedAs(page, shown);
+    // Neither stretched nor cropped: fitted again to the wider viewer, centred.
+    await fittedAs(page, shown);
     await page.getByRole("button", { name: "Hide the worklist" }).click();
     await expect.poll(() => widthOf(viewer)).toBeCloseTo(before + tasks + worklist, 0);
     await notStretched(page);
-    await placedAs(page, shown);
+    await fittedAs(page, shown);
     await openPanel(page, "info");
     await page.getByRole("button", { name: "Show the worklist" }).click();
     await expect.poll(() => widthOf(viewer)).toBeCloseTo(before, 0);
     await notStretched(page);
-    await placedAs(page, shown);
+    await fittedAs(page, shown);
   });
 
   await test.step("dragging an edge gives the viewer's width to the panel, and back", async () => {
     const before = await widthOf(viewer);
     await drag(page, worklistEdge, 120);
-    await expect(worklistEdge).toHaveAttribute("aria-valuenow", "408");
+    await expect(worklistEdge).toHaveAttribute("aria-valuenow", "424");
     expect(await widthOf(viewer)).toBeCloseTo(before - 120, 0);
     await notStretched(page);
     await drag(page, tasksEdge, 100);
@@ -200,7 +220,7 @@ test("panels resize, close giving the viewer their space, and never stretch the 
     await page.reload();
     await unlockHere(page);
     await openPanel(page, "info");
-    await expect(worklistEdge).toHaveAttribute("aria-valuenow", "408");
+    await expect(worklistEdge).toHaveAttribute("aria-valuenow", "424");
     await expect(tasksEdge).toHaveAttribute("aria-valuenow", "256");
   });
 
@@ -230,5 +250,77 @@ test("panels resize, close giving the viewer their space, and never stretch the 
     await notStretched(page);
     await page.keyboard.press("f");
     await notStretched(page);
+  });
+});
+
+test("narrow screens: pictures side by side, three planes stacked, a top bar without overlaps", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await signInWithOtp(page, project.admin.email);
+  await unlockWithDeviceKey(page, project.admin.device);
+
+  await test.step("two pictures of a series side by side", async () => {
+    await open(page, pair, "stack-viewer");
+    await page.locator('[data-guide="viewer-layout-side-by-side"]').click();
+    const cells = page.locator('[data-guide="side-by-side-cell"]');
+    await expect(cells).toHaveCount(2);
+    for (const [index, cell] of (await cells.all()).entries()) {
+      await expect(cell.locator('[data-guide="stack-viewer"]')).toHaveAttribute(
+        "data-state",
+        "ready",
+        { timeout: 30_000 },
+      );
+      // Each cell opens on its own picture.
+      await expect(cell.locator('[data-guide="stack-position"]')).toHaveText(
+        `Image ${index + 1} of 2`,
+      );
+    }
+    // The cell pressed last has the toolbar.
+    await cells.nth(1).click();
+    await expect(cells.nth(1)).toHaveAttribute("data-active", "true");
+    await expect(cells.nth(0)).toHaveAttribute("data-active", "false");
+    // A single picture offers no such layout.
+    await open(page, photo, "stack-viewer");
+    await expect(page.locator('[data-guide="viewer-layout-side-by-side"]')).toHaveCount(0);
+  });
+
+  await test.step("a tall, narrow viewer puts the axial plane across the top", async () => {
+    await open(page, volume, "volume-viewer");
+    await expect(page.locator('[data-guide="volume-viewer"]')).not.toHaveAttribute(
+      "data-tall",
+      "true",
+    );
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await openPanel(page, "info");
+    const viewer = page.locator('[data-guide="volume-viewer"]');
+    await expect(viewer).toHaveAttribute("data-tall", "true");
+    const axial = await page.locator('[data-guide="volume-axial"]').boundingBox();
+    const sagittal = await page.locator('[data-guide="volume-sagittal"]').boundingBox();
+    expect(axial && sagittal && axial.width > sagittal.width * 1.8).toBe(true);
+    expect(axial && sagittal && axial.y + axial.height <= sagittal.y + 1).toBe(true);
+    await notStretched(page);
+  });
+
+  await test.step("at 200 % zoom (720 px) no top bar control lies under another", async () => {
+    await page.setViewportSize({ width: 720, height: 450 });
+    const bar = page.locator('[data-guide="workspace-top-bar"]');
+    await expect(bar.locator('[data-guide="workspace-more"]')).toBeVisible();
+    const covered = await bar.evaluate((header) =>
+      [...header.querySelectorAll<HTMLElement>("button, a[href]")]
+        .filter((control) => {
+          const box = control.getBoundingClientRect();
+          // Out of sight in the bar's scrolling content: a swipe or the focus brings it in.
+          return box.width > 0 && box.right <= window.innerWidth && box.left >= 0;
+        })
+        .filter((control) => {
+          const box = control.getBoundingClientRect();
+          const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+          return !(hit && control.contains(hit));
+        })
+        .map((control) => control.getAttribute("aria-label") ?? control.textContent),
+    );
+    expect(covered).toEqual([]);
+    await page.setViewportSize({ width: 1440, height: 900 });
   });
 });

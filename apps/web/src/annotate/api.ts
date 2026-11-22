@@ -222,11 +222,17 @@ export async function fetchAnnotation(
   return opened ?? null;
 }
 
-/** The next target of the caller's queue after `after` (the current item's), or null. */
+/**
+ * The next target of the caller's queue after `after` (the current item's), or null. Once nothing
+ * required is left, the queue offers optional work (`optional` on the item).
+ */
 export async function nextItem(projectId: string, after?: string): Promise<NextItem | null> {
   const next = unwrap(
     await api.GET("/v1/projects/{project_id}/annotations/next", {
-      params: { path: { project_id: projectId }, query: after ? { after } : {} },
+      params: {
+        path: { project_id: projectId },
+        query: { optional: true, ...(after && { after }) },
+      },
     }),
   );
   return next.item;

@@ -19,10 +19,13 @@ import { Form } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { formatBytes } from "../admin/format.ts";
 import type { Schemas } from "../api/client.ts";
+import { instanceQuery } from "../api/instance.ts";
 import { CODE_HEADER } from "../export/api.ts";
 import { LinkFields } from "../export/LinkFields.tsx";
 import { GuideButton, usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
+import { formatDateTime } from "../i18n/DateTime.tsx";
+import { LanguageButton } from "../i18n/LocaleSwitch.tsx";
 import { AboutButton } from "../shell/AboutDialog.tsx";
 import { DevelopedBy, InstitutionName } from "../shell/Credit.tsx";
 import { LegalLinks } from "../shell/LegalLinks.tsx";
@@ -32,75 +35,86 @@ type LinkIndex = Schemas["LinkIndex"];
 const TOKEN = /^ygx_[A-Za-z0-9_-]{43}$/;
 
 const messages = defineMessages({
-  title: { id: "download.title", defaultMessage: "Export download" },
+  checksums: {
+    id: "download.checksums",
+    defaultMessage: "Verify with `sha256sum`.",
+  },
+  title: { id: "download.title", defaultMessage: "Release download" },
   intro: {
     id: "download.intro",
-    defaultMessage:
-      "A plain zip archive exported from a Yggdrasil project. Whoever has this link, and its code if it has one, can download it until it expires.",
+    defaultMessage: "A zip archive from a Yggdrasil project.",
   },
   loading: { id: "download.loading", defaultMessage: "Reading the link…" },
   unknown: {
     id: "download.unknown",
-    defaultMessage: "This link is not known. Check that it was copied whole.",
+    defaultMessage: "Unknown link. Check it was copied whole.",
   },
   revoked: {
     id: "download.revoked",
-    defaultMessage: "This link was revoked: the archive's files are deleted.",
+    defaultMessage: "Link revoked; files deleted.",
   },
   expired: {
     id: "download.expired",
-    defaultMessage: "This link expired: the archive's files are deleted.",
+    defaultMessage: "Link expired; files deleted.",
   },
   gone: {
     id: "download.gone",
-    defaultMessage: "This export did not finish: it has no files.",
+    defaultMessage: "Release did not finish.",
   },
   notReady: {
     id: "download.notReady",
-    defaultMessage: "This export is not ready yet. Try again later.",
+    defaultMessage: "Not ready yet. Try later.",
   },
   tooMany: {
     id: "download.tooMany",
-    defaultMessage:
-      "Too many unknown links or wrong codes from this network, or for this link. Wait a minute and try again.",
+    defaultMessage: "Too many attempts. Wait a minute.",
   },
   code: {
     id: "download.code",
-    defaultMessage: "This link is protected: enter the code you were given with it.",
+    defaultMessage: "Enter the access code.",
   },
   codeWrong: {
     id: "download.codeWrong",
-    defaultMessage: "Wrong code. Check it and try again.",
+    defaultMessage: "Wrong code.",
   },
   codeLabel: { id: "download.codeLabel", defaultMessage: "Code" },
   codeHelp: {
     id: "download.codeHelp",
-    defaultMessage: "20 letters and digits, in groups of five.",
+    defaultMessage: "20 characters, groups of five",
   },
   open: { id: "download.open", defaultMessage: "Open" },
   downloadFailed: {
     id: "download.downloadFailed",
-    defaultMessage: "The download could not start. Try again.",
+    defaultMessage: "Download failed. Try again.",
   },
   failed: {
     id: "download.failed",
-    defaultMessage: "The link could not be read. Try again later.",
+    defaultMessage: "Link unreadable. Try later.",
   },
   parts: { id: "download.parts", defaultMessage: "Files" },
   part: { id: "download.part", defaultMessage: "Part" },
   size: { id: "download.size", defaultMessage: "Size" },
   sha256: { id: "download.sha256", defaultMessage: "SHA-256" },
+  verify: { id: "download.verify", defaultMessage: "Verify the file" },
   download: { id: "download.download", defaultMessage: "Download" },
-  checksums: {
-    id: "download.checksums",
-    defaultMessage: "Check a downloaded file with `sha256sum`: it must print the SHA-256 shown.",
+  askAgain: {
+    id: "download.askAgain",
+    defaultMessage: "Ask the person who sent it for a new link.",
   },
+  home: { id: "download.home", defaultMessage: "About Yggdrasil" },
+});
+
+/** The states after which only a new link helps. */
+const DEAD_ENDS = new Set(["unknown", "revoked", "expired", "gone"]);
+
+const projectMessage = defineMessage<{ project: string }>({
+  id: "download.project",
+  defaultMessage: "From the project {project}.",
 });
 
 const summaryMessage = defineMessage<{ size: string; parts: number; date: string }>({
   id: "download.summary",
-  defaultMessage:
-    "{size} in {parts, plural, one {# part} other {# parts}}, each a complete zip archive. Available until {date}.",
+  defaultMessage: "{size} in {parts, plural, one {# part} other {# parts}}. Until {date}.",
 });
 const partName = defineMessage<{ number: number }>({
   id: "download.partName",
@@ -154,12 +168,25 @@ async function readLink(token: string, code: string | null): Promise<Outcome> {
 }
 
 function Shell({ children }: { children: ReactNode }) {
+  const intl = useIntl();
+  const site = useQuery(instanceQuery).data?.siteUrl;
   return (
     <div className="flex min-h-dvh flex-col bg-canvas text-fg">
       <main className="flex flex-1 items-start justify-center px-4 py-[6vh]">
         <div className="flex w-full max-w-3xl flex-col gap-6">
           <div className="flex flex-col gap-1">
-            <Lockup size="lg" />
+            {site ? (
+              <a
+                href={site}
+                aria-label={intl.formatMessage(messages.home)}
+                className="self-start rounded-control outline-none focus-visible:focus-ring"
+                data-guide="download-home"
+              >
+                <Lockup size="lg" />
+              </a>
+            ) : (
+              <Lockup size="lg" />
+            )}
             <InstitutionName />
           </div>
           {children}
@@ -169,6 +196,7 @@ function Shell({ children }: { children: ReactNode }) {
         <LegalLinks />
         <DevelopedBy />
         <div className="flex gap-2">
+          <LanguageButton guide="download-language" />
           <GuideButton />
           <AboutButton />
         </div>
@@ -232,11 +260,16 @@ function Index({ token, index, code }: { token: string; index: LinkIndex; code: 
   const link = `${window.location.origin}/x/${token}`;
   return (
     <>
+      {index.project && (
+        <p className="text-sm" data-guide="download-project">
+          {intl.formatMessage(projectMessage, { project: index.project })}
+        </p>
+      )}
       <p className="text-sm" data-guide="download-summary">
         {intl.formatMessage(summaryMessage, {
           size: formatBytes(intl, index.size),
           parts: index.parts.length,
-          date: intl.formatDate(index.expires, { dateStyle: "long", timeStyle: "short" }),
+          date: formatDateTime(intl, index.expires),
         })}
       </p>
       <section className="flex flex-col gap-2" data-guide="download-parts">
@@ -255,15 +288,20 @@ function Index({ token, index, code }: { token: string; index: LinkIndex; code: 
               </span>
               <span className="text-fg-muted">{formatBytes(intl, part.size)}</span>
               <PartDownload url={part.url} code={code} />
-              <span className="basis-full break-all font-mono text-xs text-fg-muted">
-                <FormattedMessage {...messages.sha256} />: {part.sha256}
-              </span>
+              <details className="basis-full text-xs text-fg-muted" data-guide="download-verify">
+                <summary className="cursor-default rounded-control outline-none hover:text-fg focus-visible:focus-ring">
+                  <FormattedMessage {...messages.verify} />
+                </summary>
+                <p className="mt-1 break-all font-mono">
+                  <FormattedMessage {...messages.sha256} />: {part.sha256}
+                </p>
+                <p className="mt-1">
+                  <FormattedMessage {...messages.checksums} />
+                </p>
+              </details>
             </li>
           ))}
         </ul>
-        <p className="text-xs text-fg-muted">
-          <FormattedMessage {...messages.checksums} />
-        </p>
       </section>
       <section className="flex flex-col gap-2" data-guide="download-curl">
         <LinkFields link={link} parts={index.parts.length} code={code} />
@@ -370,14 +408,20 @@ export function DownloadPage() {
           />
         )}
         {result && result.kind !== "index" && !asking && (
-          <p
-            role="alert"
-            className="text-sm font-medium"
-            data-guide="download-state"
-            data-state={result.kind}
-          >
-            <FormattedMessage {...messages[result.kind]} />
-          </p>
+          <div role="alert" className="flex flex-col gap-1 text-sm">
+            <p
+              className="font-medium text-error-fg"
+              data-guide="download-state"
+              data-state={result.kind}
+            >
+              <FormattedMessage {...messages[result.kind]} />
+            </p>
+            {DEAD_ENDS.has(result.kind) && (
+              <p className="text-fg-muted">
+                <FormattedMessage {...messages.askAgain} />
+              </p>
+            )}
+          </div>
         )}
       </section>
     </Shell>

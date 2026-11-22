@@ -7,7 +7,7 @@ import { uuidv7 } from "@yggdrasil/crypto";
 import { PluginRegistry } from "@yggdrasil/plugin-api";
 import type { Task } from "@yggdrasil/specs";
 import { expectNoAxeViolations } from "@yggdrasil/ui/testing";
-import { PointerValue } from "@yggdrasil/viewer-shell";
+import { PointerValue, ShownValues } from "@yggdrasil/viewer-shell";
 import { useSyncExternalStore } from "react";
 import { IntlProvider } from "react-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -80,6 +80,7 @@ const noLabelmaps = (session: AnnotationSession): WorkspaceLabelmaps => ({
     ranged: false,
     range: {},
     tolerance: 100,
+    toleranceShare: 0.08,
     grow3d: false,
     reach: 30,
     follow: true,
@@ -87,6 +88,7 @@ const noLabelmaps = (session: AnnotationSession): WorkspaceLabelmaps => ({
   picking: null,
   setPicking: () => {},
   pointer: new PointerValue(),
+  values: new ShownValues(),
   geometry: undefined,
   geometryOf: () => undefined,
   millimetres: () => true,
@@ -106,6 +108,8 @@ const noLabelmaps = (session: AnnotationSession): WorkspaceLabelmaps => ({
   arm: () => {},
   disarm: () => {},
   setBrush: () => {},
+  paintOver: () => ({ on: false, locked: false }),
+  setPaintOver: () => {},
   opacity: 0.55,
   setOpacity: () => {},
   labelDisplay: () => ({ visible: true, opacity: 1 }),
@@ -324,9 +328,7 @@ describe("AnnotateSection", () => {
     const { leaveMode } = renderSection(session, { section: withRelation });
     const user = userEvent.setup();
 
-    expect(
-      screen.getByText("Same lesion: this field type or its settings are not usable here."),
-    ).toBeTruthy();
+    expect(screen.getByText("Same lesion: not available here.")).toBeTruthy();
     await user.click(screen.getByRole("radio", { name: /Normal/ }));
     leaveMode();
     await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
@@ -393,9 +395,9 @@ describe("AnnotateSection", () => {
     const user = userEvent.setup();
 
     const card = container.querySelector('[data-guide="annotation-conflict"]') as HTMLElement;
-    expect(card.textContent).toContain("changed in another tab or on another device");
+    expect(card.textContent).toContain("Changed elsewhere.");
     // The reader's answer is in the field, locked; the saved one is shown beside it.
-    const saved = within(card).getByRole("radiogroup", { name: "Saved answer" });
+    const saved = within(card).getByRole("radiogroup", { name: "Server version" });
     expect(within(saved).getByRole("radio", { name: /Normal/ })).toHaveProperty("checked", true);
     const radios = screen.getAllByRole("radio", { name: /Lesion/ });
     expect(radios[0]).toHaveProperty("checked", true);
@@ -434,7 +436,7 @@ describe("AnnotateSection", () => {
     const item = screen.getByText("Processor classifier 2.0.0").closest("li") as HTMLElement;
     expect(within(item).queryByRole("button", { name: "Accept" })).toBeNull();
     await expectNoAxeViolations();
-    await user.click(within(item).getByRole("button", { name: "Use this answer" }));
+    await user.click(within(item).getByRole("button", { name: "Use" }));
     expect(session.get(FINDING)?.value).toEqual({ choice: "lesion" });
     leaveMode();
     await waitFor(() => expect(api.create).toHaveBeenCalled());
@@ -469,11 +471,11 @@ describe("AnnotateSection", () => {
     const { leaveMode } = renderSection(session, { annotations: [reading], section: corrected });
     const user = userEvent.setup();
 
-    const list = screen.getByText("Readers' annotations to correct").closest("section");
+    const list = screen.getByText("To correct").closest("section");
     const item = (list as HTMLElement).querySelector("li") as HTMLElement;
     expect(within(item).getByText("Reader 1")).toBeTruthy();
     await expectNoAxeViolations();
-    await user.click(within(item).getByRole("button", { name: "Use this answer" }));
+    await user.click(within(item).getByRole("button", { name: "Use" }));
     expect(session.get(FINDING)?.value).toEqual({ choice: "lesion" });
     leaveMode();
     await waitFor(() => expect(api.create).toHaveBeenCalled());
@@ -508,7 +510,7 @@ describe("AnnotateSection", () => {
       annotations: [reading(READER), reading(uuidv7())],
       section: corrected,
     });
-    expect(screen.queryByText("Readers' annotations to correct")).toBeNull();
+    expect(screen.queryByText("To correct")).toBeNull();
     session.dispose();
   });
 
@@ -530,11 +532,8 @@ describe("AnnotateSection", () => {
     } as unknown as OpenedAnnotation;
     renderSection(session, { annotations: [injected] });
     const item = screen.getByText("Processor classifier 2.0.0").closest("li") as HTMLElement;
-    expect(within(item).getByText(/cannot be decrypted or verified/)).toBeTruthy();
-    expect(within(item).getByRole("button", { name: "Use this answer" })).toHaveProperty(
-      "disabled",
-      true,
-    );
+    expect(within(item).getByText(/Cannot be verified: not usable/)).toBeTruthy();
+    expect(within(item).getByRole("button", { name: "Use" })).toHaveProperty("disabled", true);
     await expectNoAxeViolations();
     session.dispose();
   });

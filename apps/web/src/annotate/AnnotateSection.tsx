@@ -22,6 +22,7 @@ import type { AssetParent } from "../upload/sealing.ts";
 import { itemStagesQuery, type OpenedAnnotation } from "./api.ts";
 import { maskComplete, masksComplete, shapesDone } from "./completion.ts";
 import { DictationPanel } from "./DictationPanel.tsx";
+import { useDismissedProposals } from "./dismissed.ts";
 import { LabelmapTaskField } from "./LabelmapTaskField.tsx";
 import type { WorkspaceLabelmaps } from "./labelmaps.ts";
 import type { LeaveHooks } from "./leave.ts";
@@ -43,31 +44,30 @@ import { keyOf, type RegionParent, type RegionSection, readingIn, type Section }
 const messages = defineMessages({
   recovered: {
     id: "annotate.recovered",
-    defaultMessage: "Recovered unsaved changes from this device.",
+    defaultMessage: "Recovered unsynced changes.",
   },
   missing: { id: "annotate.missing", defaultMessage: "Answer the required tasks first." },
   readOnly: {
     id: "annotate.readOnly",
-    defaultMessage: "You can view these tasks but not answer them.",
+    defaultMessage: "View only.",
   },
   conflictChanged: {
     id: "annotate.conflict.changed",
-    defaultMessage: "This answer was changed in another tab or on another device.",
+    defaultMessage: "Changed elsewhere.",
   },
   conflictDeleted: {
     id: "annotate.conflict.deleted",
-    defaultMessage: "This answer was deleted in another tab or on another device.",
+    defaultMessage: "Deleted elsewhere.",
   },
   keepMine: { id: "annotate.keepMine", defaultMessage: "Keep my answer" },
-  useSaved: { id: "annotate.useSaved", defaultMessage: "Use the saved answer" },
-  savedVersion: { id: "annotate.savedVersion", defaultMessage: "Saved answer" },
-  noSavedValue: { id: "annotate.noSavedValue", defaultMessage: "No saved answer." },
+  useSaved: { id: "annotate.useSaved", defaultMessage: "Use server version" },
+  savedVersion: { id: "annotate.savedVersion", defaultMessage: "Server version" },
+  noSavedValue: { id: "annotate.noSavedValue", defaultMessage: "No server version." },
 });
 
 const knownAnswersMessage = defineMessage<{ tasks: string }>({
   id: "annotate.knownAnswers",
-  defaultMessage:
-    "Your answers to {tasks} are known answers: annotators never see them, and statistics measure the readers against them.",
+  defaultMessage: "Known answers for {tasks}: hidden from readers, used as reference.",
 });
 
 /** Manifest text as shown here: opened names, or a placeholder for one that could not be opened. */
@@ -88,7 +88,7 @@ const regionHeading = defineMessage<{ name: string }>({
 
 const saveError = defineMessage<{ code: string }>({
   id: "annotate.saveError",
-  defaultMessage: "Not saved ({code}).",
+  defaultMessage: "Not synced ({code}).",
 });
 
 interface ConflictProps {
@@ -271,6 +271,12 @@ export function AnnotateSection({
   });
   const stageOf = (task: Task, targetId: string) =>
     stages.data?.find((stage) => stage.task === task.id && stage.targetId === targetId);
+  const dismissed = useDismissedProposals(projectId);
+  /** The answers of readable proposals the reader has not dismissed. */
+  const proposedAnswers = (proposals: readonly OpenedAnnotation[]) =>
+    proposals.flatMap(({ row, body }) =>
+      body === undefined || dismissed.ids.has(row.id) ? [] : [body],
+    );
   // The panel's services, with file storage on this section's target.
   const outer = useAnnotationServices();
   const services = useMemo(() => ({ ...outer, attach }), [outer, attach]);
@@ -576,10 +582,22 @@ export function AnnotateSection({
    */
   const taskCard = (isActive: boolean) =>
     shows
-      ? // One task at a time (the switcher): the panel is its card.
-        "relative flex flex-col gap-3"
+      ? // One task at a time (the switcher): the panel is its card, its sections edge to edge.
+        "relative flex flex-col"
       : cn(
           "relative flex flex-col gap-2 rounded-panel border bg-surface p-3",
+          isActive ? "border-ash-500 ring-1 ring-ash-500" : "border-line",
+        );
+
+  /**
+   * A drawn task's card (shapes, a mask): its sections edge to edge, the task named in the first
+   * one's heading; with the switcher, the panel itself.
+   */
+  const drawnCard = (isActive: boolean) =>
+    shows
+      ? "relative flex flex-col"
+      : cn(
+          "relative flex flex-col overflow-hidden rounded-panel border bg-surface [&>*:last-child]:border-b-0",
           isActive ? "border-ash-500 ring-1 ring-ash-500" : "border-line",
         );
 
@@ -605,7 +623,10 @@ export function AnnotateSection({
                 "flex flex-col gap-1.5 rounded-control border-s-2 ps-2",
                 active === key ? "border-ash-500" : "border-transparent",
               )
-            : taskCard(active === key)
+            : shows
+              ? // A question of the page: padded, ruled off from the next.
+                "relative flex flex-col gap-2 border-b border-line px-3 py-3"
+              : taskCard(active === key)
         }
         data-guide={`task-${task.id}`}
         data-active={active === key || undefined}
@@ -616,6 +637,10 @@ export function AnnotateSection({
           values={values}
           onChange={(_, value) => onChange(key, task, value)}
           {...(onItemFocus && { onItemFocus: (_, item) => onItemFocus(key, item) })}
+          // Processors' answers, marked on the question (the reader's dismissed ones left out).
+          proposed={{
+            [task.id]: proposedAnswers(processorProposals(annotations, task.id, targetId)),
+          }}
           registry={registry}
           context={context}
           showMissing={showMissing}
@@ -635,15 +660,18 @@ export function AnnotateSection({
           />
         )}
         <Proposals
+          projectId={projectId}
           task={task}
           proposals={processorProposals(annotations, task.id, targetId)}
           registry={registry}
           withBodies
           canWrite={writable}
           onAdopt={(proposal) => onChange(key, task, proposal.body, [proposal.row.id])}
+          compact={shows !== undefined && !nested}
         />
         {!nested && (
           <Proposals
+            projectId={projectId}
             task={task}
             proposals={correctable(
               annotations,
@@ -658,6 +686,7 @@ export function AnnotateSection({
             correcting
             canWrite={writable}
             onAdopt={(reading) => onChange(key, task, reading.body, [reading.row.id])}
+            compact={shows !== undefined}
           />
         )}
         {state?.conflict && (
@@ -707,18 +736,27 @@ export function AnnotateSection({
       <section
         hidden={sectionHidden}
         className={cn(
-          "flex flex-col gap-4",
-          !shows && "border-t border-line pt-3 first:border-t-0 first:pt-0",
+          "flex flex-col",
+          shows ? "empty:hidden" : "gap-4 border-t border-line pt-3 first:border-t-0 first:pt-0",
         )}
         data-guide={`task-section-${section.level}`}
       >
         {/* The switcher names the task; an image's section still says which image it is. */}
-        {(!shows || section.level === "asset") && (
-          <h3 className="text-sm font-semibold">{heading}</h3>
+        {!shows && <h3 className="text-sm font-semibold">{heading}</h3>}
+        {shows && section.level === "asset" && (
+          <h3 className="flex min-h-8.5 items-center py-1 wrap-break-word border-b border-line px-3 text-[0.8125rem] font-semibold">
+            {heading}
+          </h3>
         )}
         {children}
         {recovered && (
-          <p role="status" className="text-sm text-info-fg" data-guide="draft-recovered">
+          <p
+            role="status"
+            className={
+              shows ? "wrap-break-word px-3 py-1.5 text-xs text-info-fg" : "text-sm text-info-fg"
+            }
+            data-guide="draft-recovered"
+          >
             <FormattedMessage {...messages.recovered} />
           </p>
         )}
@@ -728,7 +766,20 @@ export function AnnotateSection({
           </p>
         )}
         {canWrite && knownTasks.length > 0 && (
-          <p className="text-sm text-info-fg" data-guide="known-answers">
+          <p
+            className={
+              shows ? "wrap-break-word px-3 py-1.5 text-xs text-info-fg" : "text-sm text-info-fg"
+            }
+            title={intl.formatMessage(knownAnswersMessage, {
+              tasks: intl.formatList(
+                knownTasks.map((task) => taskName(task)),
+                {
+                  type: "conjunction",
+                },
+              ),
+            })}
+            data-guide="known-answers"
+          >
             {intl.formatMessage(knownAnswersMessage, {
               tasks: intl.formatList(
                 knownTasks.map((task) => taskName(task)),
@@ -748,7 +799,7 @@ export function AnnotateSection({
               <div
                 key={key}
                 hidden={hide(key)}
-                className={taskCard(active === key)}
+                className={drawnCard(active === key)}
                 data-guide={`task-${task.id}`}
                 data-active={active === key || undefined}
                 onFocusCapture={() => onActivate(key)}
@@ -767,7 +818,8 @@ export function AnnotateSection({
                   active={active === key}
                   text={(name) => (typeof name === "string" ? name : "…")}
                   region={regionBlock(regionOfTask(task))}
-                  compact={shows !== undefined}
+                  compact
+                  {...(!shows && { heading: taskName(task) })}
                 />
                 {entry.type.shape.geometry === "Polygon" && (
                   <SmartSegment
@@ -776,10 +828,12 @@ export function AnnotateSection({
                     labels={entry.labels}
                     kind="polygon"
                     canWrite={canWrite}
+                    compact
                     text={(name) => (typeof name === "string" ? name : "…")}
                   />
                 )}
                 <Proposals
+                  projectId={projectId}
                   task={task}
                   proposals={processorProposals(annotations, task.id, section.target.id)}
                   registry={registry}
@@ -788,6 +842,7 @@ export function AnnotateSection({
                   onAdopt={(proposal) => shapes.adopt(proposal)}
                   onShow={(proposal) => shapes.reveal(proposal)}
                   taken={shapes.taken}
+                  compact
                 />
               </div>
             );
@@ -815,7 +870,7 @@ export function AnnotateSection({
               <div
                 key={key}
                 hidden={hide(key)}
-                className={taskCard(active === key)}
+                className={drawnCard(active === key)}
                 data-guide={`task-${task.id}`}
                 data-active={active === key || undefined}
                 onFocusCapture={() => onActivate(key)}
@@ -837,15 +892,18 @@ export function AnnotateSection({
                   renderProposals={(extra) => (
                     <>
                       <Proposals
+                        projectId={projectId}
                         task={task}
                         proposals={proposals}
                         registry={registry}
                         withBodies={false}
                         canWrite={canWrite}
                         onAdopt={() => {}}
+                        compact
                         {...extra}
                       />
                       <Proposals
+                        projectId={projectId}
                         task={task}
                         proposals={readings}
                         registry={registry}
@@ -853,12 +911,14 @@ export function AnnotateSection({
                         correcting
                         canWrite={canWrite}
                         onAdopt={() => {}}
+                        compact
                         {...extra}
                       />
                     </>
                   )}
                   text={(name) => (typeof name === "string" ? name : "…")}
-                  compact={shows !== undefined}
+                  compact
+                  {...(!shows && { heading: taskName(task) })}
                   {...(isFramed(task) && {
                     // A propagation's other frames the reader has no mask of yet: its masks
                     // there start theirs (never one they have).
@@ -896,6 +956,7 @@ export function AnnotateSection({
                   labels={mask.labels}
                   kind="labelmap"
                   canWrite={canWrite}
+                  compact
                   text={(name) => (typeof name === "string" ? name : "…")}
                 />
                 {regionBlock(regionOfTask(task))}
@@ -905,7 +966,11 @@ export function AnnotateSection({
           return fieldBlock(key, task, values, context, section.target.id);
         })}
         {submitError && (
-          <p role="alert" className="text-sm text-error-fg" data-guide="submit-error">
+          <p
+            role="alert"
+            className={shows ? "px-3 py-1.5 text-xs text-error-fg" : "text-sm text-error-fg"}
+            data-guide="submit-error"
+          >
             {submitError}
           </p>
         )}

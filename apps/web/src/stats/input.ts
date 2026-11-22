@@ -34,6 +34,7 @@ import {
   CORRECTION,
   type ConfidenceRating,
   type DatasetRows,
+  type Dismissal,
   type PairComparison,
   REFERENCE,
   type ResearchInput,
@@ -548,6 +549,24 @@ export function confidenceRatings(
 
 const sortedValue = (value: StatsOpinion["value"]) =>
   Array.isArray(value) ? JSON.stringify([...value].sort()) : JSON.stringify(value);
+
+/**
+ * The live processor proposals among `annotations`, each with how many members dismissed it
+ * (`counts`, by annotation ID: the server's `proposal-dismissals/counts`).
+ */
+export function dismissals(
+  annotations: readonly OpenedAnnotation[],
+  counts: ReadonlyMap<string, number>,
+): Dismissal[] {
+  return annotations
+    .filter(({ row }) => row.deletedAt === null && row.provenance.actor.kind === "processor")
+    .map(({ row }) => ({
+      task: taskIdOf(row.task),
+      target: row.target.id,
+      processor: readerKey(row),
+      readers: counts.get(row.id) ?? 0,
+    }));
+}
 
 /**
  * Members' readings made from a processor's proposal (`provenance.derivedFrom` naming it), each

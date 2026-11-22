@@ -30,8 +30,12 @@ import {
 } from "@cornerstonejs/tools";
 import type { ViewerProps } from "@yggdrasil/plugin-api";
 import type { VolumeGeometry, VolumeKey } from "@yggdrasil/specs";
-import { IconButton, Spinner, ToggleButton } from "@yggdrasil/ui";
+import { Button, cn, ToggleButton } from "@yggdrasil/ui";
 import {
+  LOADING_ONLY,
+  releaseFocus,
+  SizeObserver,
+  ToolAction,
   ToolButton,
   ToolbarGroup,
   useLabelmapLayer,
@@ -40,6 +44,7 @@ import {
   useShortcut,
   useUndo,
   useViewerCell,
+  ViewerSpinner,
   type WorldPoint,
 } from "@yggdrasil/viewer-shell";
 import {
@@ -52,7 +57,15 @@ import {
   RotateCcw,
   ZoomIn,
 } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   ListBox,
   ListBoxItem,
@@ -64,7 +77,9 @@ import {
 } from "react-aria-components";
 import { defineMessage, defineMessages, type IntlShape, useIntl } from "react-intl";
 import { AssistOverlay } from "./AssistOverlay.tsx";
+import { applyCamera, type ShownCamera, shownCamera } from "./camera.ts";
 import { followSize, renderingEngine, startCornerstone } from "./engine.ts";
+import { causeMessages, type FailureCause, failureCause } from "./failure.ts";
 import {
   add,
   cross,
@@ -86,23 +101,29 @@ import {
   type ShapeView,
   useShapeEditing,
 } from "./ShapeOverlay.tsx";
+import { type Slab, SlabButton } from "./Slab.tsx";
 import StackViewer from "./StackViewer.tsx";
 import {
   edgeLabels,
   NEAREST_FROM,
   scaleBar,
+  sliceThickness,
   stackFraction,
   type WindowPreset,
   windowPresets,
+  zoomPercent,
 } from "./stack.ts";
 import { exposeRenderingSurfaces, exposeVolume } from "./testHooks.ts";
 import { showGrey, useRenderingSurfaces } from "./volumeRendering.ts";
 import { loadVolume, type Volume, type VolumeErrorCode, VolumeLoadError } from "./volumes.ts";
 import {
   appliedPreset,
+  exactWindow,
   IMAGE_WINDOW,
+  InvertButton,
   presetName,
   type ShownWindow,
+  useImageKeys,
   WindowPresetButtons,
 } from "./WindowPresets.tsx";
 import { useCtrlWheel } from "./wheel.ts";
@@ -115,30 +136,35 @@ const messages = defineMessages({
   windowLevel: { id: "volumeViewer.windowLevel", defaultMessage: "Window/level" },
   pan: { id: "volumeViewer.pan", defaultMessage: "Pan" },
   zoom: { id: "volumeViewer.zoom", defaultMessage: "Zoom" },
-  zoomNote: { id: "volumeViewer.zoomNote", defaultMessage: "Ctrl+wheel zooms with any tool" },
+  zoomNote: { id: "volumeViewer.zoomNote", defaultMessage: "Ctrl+wheel to zoom" },
   planes: { id: "volumeViewer.planes", defaultMessage: "Plane" },
   rendering: { id: "volumeViewer.rendering", defaultMessage: "3D" },
   reset: { id: "volumeViewer.reset", defaultMessage: "Reset the view" },
   previous: { id: "volumeViewer.previous", defaultMessage: "Previous slice" },
   next: { id: "volumeViewer.next", defaultMessage: "Next slice" },
   loading: { id: "volumeViewer.loading", defaultMessage: "Loading the volume…" },
-  streaming: { id: "volumeViewer.streaming", defaultMessage: "Loading the other slices…" },
-  failed: { id: "volumeViewer.failed", defaultMessage: "The volume could not be shown." },
+  streaming: { id: "volumeViewer.streaming", defaultMessage: "Loading slices…" },
+  failed: { id: "volumeViewer.failed", defaultMessage: "Volume failed to load." },
+  retry: { id: "volumeViewer.retry", defaultMessage: "Try again" },
+  first: { id: "volumeViewer.first", defaultMessage: "First slice" },
+  last: { id: "volumeViewer.last", defaultMessage: "Last slice" },
+  back10: { id: "volumeViewer.back10", defaultMessage: "Back 10 slices" },
+  forward10: { id: "volumeViewer.forward10", defaultMessage: "Forward 10 slices" },
   someFailed: {
     id: "volumeViewer.someFailed",
-    defaultMessage: "Some slices of this volume could not be loaded.",
+    defaultMessage: "Some slices failed to load.",
   },
   unsupported: {
     id: "volumeViewer.unsupported",
-    defaultMessage: "This file uses a variant of its format that the viewer does not read.",
+    defaultMessage: "Unsupported format variant.",
   },
   sheared: {
     id: "volumeViewer.sheared",
-    defaultMessage: "The axes of this volume are not orthogonal, so it cannot be shown.",
+    defaultMessage: "Non-orthogonal axes: can't display.",
   },
   asStack: {
     id: "volumeViewer.asStack",
-    defaultMessage: "Not a regular volume: shown image by image.",
+    defaultMessage: "Irregular volume: shown as images.",
   },
   volume: { id: "volumeViewer.volume", defaultMessage: "Volume" },
   previousVolume: { id: "volumeViewer.previousVolume", defaultMessage: "Previous volume" },
@@ -217,6 +243,14 @@ const scaleValue = defineMessage<{ mm: number }>({
   id: "volumeViewer.scale",
   defaultMessage: "{mm} mm",
 });
+const thicknessValue = defineMessage<{ mm: number }>({
+  id: "volumeViewer.thickness",
+  defaultMessage: "{mm} mm thick",
+});
+const zoomValue = defineMessage<{ zoom: number }>({
+  id: "volumeViewer.zoomValue",
+  defaultMessage: "{zoom}%",
+});
 const windowChange = defineMessage<{ preset: string }>({
   id: "volumeViewer.windowChange",
   defaultMessage: "Window: {preset}",
@@ -248,12 +282,23 @@ interface Overlay {
   readonly voi?: { width: number; center: number };
   readonly scale?: { mm: number; pixels: number };
   readonly edges?: ReturnType<typeof edgeLabels>;
+  /** The zoom and pan, as the address keeps them. */
+  readonly camera?: ShownCamera;
+  /** The distance between this view's slices, in millimetres. */
+  readonly thickness?: number;
+  /** The zoom in percent: 100 is one voxel per CSS pixel. */
+  readonly zoom?: number;
 }
 
 type Status =
   | { kind: "loading" }
   | { kind: "ready"; modality?: string; hounsfield: boolean }
-  | { kind: "error"; message: "failed" | "unsupported" | "sheared" };
+  | {
+      kind: "error";
+      message: "failed" | "unsupported" | "sheared";
+      /** Why a failed load failed, when the error says (`failureCause`). */
+      cause?: FailureCause | undefined;
+    };
 
 /** One viewer's Cornerstone state, while it is open. */
 interface Session {
@@ -282,11 +327,18 @@ export default function VolumeViewer(props: ViewerProps) {
   // A DICOM series of several volumes (§7): one is shown at a time.
   const split = useMemo(() => (dicom ? splitVolumes(assets) : null), [assets, dicom]);
   const [own, setOwn] = useState(requestedVolume ?? 0);
+  /** "Try again" on a failed load opens the views afresh. */
+  const [attempt, setAttempt] = useState(0);
   const requested = onVolume ? (requestedVolume ?? 0) : own;
   /** A NIfTI file's volume count, once its header is read. */
   const [fileVolumes, setFileVolumes] = useState<number | null>(null);
-  const count = split?.length ?? fileVolumes;
+  // A DICOM series that does not split holds one volume.
+  const count = split?.length ?? (dicom ? 1 : fileVolumes);
   const selected = count !== null && requested >= count ? 0 : requested;
+  // A volume the series does not hold leaves the address (a link kept from another series).
+  useEffect(() => {
+    if (onVolume && count !== null && requested >= count && requested > 0) onVolume(0);
+  }, [onVolume, count, requested]);
   const choose = (next: number) => {
     if (next === selected) return;
     if (onVolume) onVolume(next);
@@ -339,6 +391,8 @@ export default function VolumeViewer(props: ViewerProps) {
   }
   return (
     <VolumeViews
+      key={attempt}
+      onRetry={() => setAttempt((n) => n + 1)}
       {...props}
       assets={shown}
       volume={selected}
@@ -392,7 +446,7 @@ function VolumeSelector({
   const label = intl.formatMessage(messages.volume);
   return (
     <ToolbarGroup label={label} data-guide="volume-volumes">
-      <IconButton
+      <ToolAction
         icon={ChevronLeft}
         label={intl.formatMessage(messages.previousVolume)}
         isDisabled={selected <= 0}
@@ -428,7 +482,7 @@ function VolumeSelector({
           </ListBox>
         </Popover>
       </RACSelect>
-      <IconButton
+      <ToolAction
         icon={ChevronRight}
         label={intl.formatMessage(messages.nextVolume)}
         isDisabled={selected >= last}
@@ -509,6 +563,8 @@ interface VolumeViewsProps extends ViewerProps {
   readonly selector: ReactNode;
   /** How many volumes the loaded file holds (a 4D NIfTI file's). */
   readonly onVolumes: (count: number) => void;
+  /** Opens the views afresh after a failed load. */
+  readonly onRetry: () => void;
 }
 
 /** Cameras of a volume being replaced by another volume of the series, kept for it. */
@@ -527,6 +583,9 @@ function VolumeViews({
   canonical,
   selector,
   onVolumes,
+  onRetry,
+  view,
+  onView,
 }: VolumeViewsProps) {
   const intl = useIntl();
   const { active, link } = useViewerCell();
@@ -540,9 +599,12 @@ function VolumeViews({
   const slices = keys.length > 0;
   const root = useRef<HTMLDivElement>(null);
   useCtrlWheel(root);
+  const tall = useTallPlanes(root, mpr && !threeD);
   const elements = useRef(new Map<string, HTMLDivElement>());
   const renderingElement = useRef<HTMLDivElement>(null);
   const session = useRef<Session | null>(null);
+  /** The view to open on (the address'), read once when the views first show the series. */
+  const openingView = useRef(view);
   const [status, setStatus] = useState<Status>({ kind: "loading" });
   const [overlays, setOverlays] = useState<Readonly<Record<string, Overlay>>>({});
   const [tool, setTool] = useState<Tool>(mpr ? "crosshairs" : "window-level");
@@ -555,6 +617,8 @@ function VolumeViews({
   armed.current = annotationTool !== null;
   const [plane, setPlane] = useState<Plane>("axial");
   const [loadFailed, setLoadFailed] = useState(false);
+  const [loadCause, setLoadCause] = useState<FailureCause | undefined>();
+  const [slab, setSlab] = useState<Slab | null>(null);
   /** Every slice is in; DICOM slices keep streaming in after the views appear. */
   const [complete, setComplete] = useState(false);
   const [shapeViews, setShapeViews] = useState<ReadonlyMap<string, ShapeView>>(new Map());
@@ -586,6 +650,7 @@ function VolumeViews({
     setStatus({ kind: "loading" });
     setComplete(false);
     setLoadFailed(false);
+    setLoadCause(undefined);
     const id = ++viewers;
     const toolGroupId = `ygg-volume-${id}-tools`;
     const syncId = `ygg-volume-${id}-voi`;
@@ -681,8 +746,14 @@ function VolumeViews({
         if (camera) viewport.setCamera(camera);
       }
       if (keep && rendering && carry.renderingCamera) rendering.setCamera(carry.renderingCamera);
+      // The address' view, once: the window of every plane and the first plane's slice.
+      const opening = keep ? undefined : openingView.current;
+      openingView.current = undefined;
+      const openingWindow =
+        opening?.window &&
+        utilities.windowLevel.toLowHighRange(opening.window.width, opening.window.center);
       for (const viewport of viewports.values()) {
-        if (range) viewport.setProperties({ voiRange: range });
+        if (openingWindow ?? range) viewport.setProperties({ voiRange: openingWindow ?? range });
         // Each view is a thin slab through the volume. Composited, the slab's one sample is not
         // fully opaque (the slice shows dimmer, by how the clipping planes fall); its maximum is
         // the slice's value itself.
@@ -820,6 +891,12 @@ function VolumeViews({
         const range = viewport.getProperties()?.voiRange;
         const window = range && utilities.windowLevel.toWindowLevel(range.lower, range.upper);
         const element = elements.current.get(key);
+        const data = viewport.getImageData();
+        const thickness =
+          data && camera.viewPlaneNormal
+            ? sliceThickness(data.direction, data.spacing, camera.viewPlaneNormal)
+            : undefined;
+        const zoom = zoomPercent(spacing, mmPerPixel);
         setOverlays((previous) => ({
           ...previous,
           [key]: {
@@ -831,6 +908,9 @@ function VolumeViews({
               center: Math.round(window.windowCenter),
             },
             scale: scaleBar(mmPerPixel, (element?.clientWidth ?? 0) / 4),
+            camera: shownCamera(viewport),
+            ...(thickness !== undefined && { thickness }),
+            ...(zoom !== undefined && { zoom }),
             edges:
               camera.viewUp && camera.viewPlaneNormal
                 ? edgeLabels(camera.viewUp as Vec3, camera.viewPlaneNormal as Vec3)
@@ -846,7 +926,7 @@ function VolumeViews({
         // The tools cancel mousedown, which would leave the focus where it was (say, in the
         // worklist, which keeps the arrow keys): pressing the image releases it.
         listen(element, "pointerdown", () => {
-          if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+          releaseFocus(element);
           if (session.current) session.current.current = key;
         });
         listen(element, "pointerenter", () => {
@@ -879,9 +959,19 @@ function VolumeViews({
       }
       listen(eventTarget, Enums.Events.IMAGE_LOAD_ERROR, ((event: CustomEvent) => {
         const imageId = String(event.detail?.imageId ?? "");
-        if (assets.some(({ id }) => imageId.startsWith(`ygg:${id}`))) setLoadFailed(true);
+        if (assets.some(({ id }) => imageId.startsWith(`ygg:${id}`))) {
+          setLoadFailed(true);
+          setLoadCause(failureCause(event.detail?.error));
+        }
       }) as EventListener);
 
+      const main = keys[0] === undefined ? undefined : viewports.get(keys[0]);
+      if (main && opening?.slice !== undefined && opening.slice <= main.getNumberOfSlices()) {
+        await utilities.jumpToSlice(main.element, { imageIndex: opening.slice - 1 });
+        if (closed) return;
+      }
+      // The address' zoom and pan, on the first plane.
+      if (main && opening) applyCamera(main, opening);
       for (const viewport of viewports.values()) viewport.render();
       rendering?.render();
       for (const key of viewports.keys()) update(key);
@@ -889,7 +979,11 @@ function VolumeViews({
       setStatus({ kind: "ready", modality: volume.modality, hounsfield: volume.hounsfield });
       // Annotations lie on the series' geometry: volume 0's when it holds several (§7).
       const geometry = canonical === undefined ? volume.geometry : canonical;
-      const shown = { hounsfield: volume.hounsfield, volumeId: volume.volumeId };
+      const shown = {
+        hounsfield: volume.hounsfield,
+        volumeId: volume.volumeId,
+        span: volume.span,
+      };
       setShapeViews(
         new Map(
           [...viewports].map(([key, viewport]): [string, ShapeView] => [
@@ -912,6 +1006,7 @@ function VolumeViews({
                   at: (world: Vec3) => sampleVolume(shown.volumeId, world),
                   step: Math.min(...(geometry?.spacing ?? [1])),
                 },
+                span: shown.span(),
               }),
               half: () => {
                 // A volume dropped from the cache (the keys locked) leaves the viewport no data
@@ -934,16 +1029,26 @@ function VolumeViews({
       const { volumeId } = volume;
       setSampler(() => (world: Vec3) => sampleVolume(volumeId, world));
       labelmapLayer.current?.geometry(target.id, geometry);
-      void volume.loaded.then(() => {
-        if (!closed) setComplete(true);
+      const taken = volume;
+      void volume.loaded.then(async () => {
+        // Slices another viewer of this volume failed to load are requested again.
+        const missing = taken.refetch?.();
+        if (missing) await missing;
+        if (closed) return;
+        setComplete(true);
+        if (missing) for (const viewport of viewports.values()) viewport.render();
       });
     })().catch((error: unknown) => {
       if (closed) return;
       console.error(error);
+      // The views failed on a loaded volume: the next attempt (another layout, Try again) loads
+      // it afresh rather than taking this one.
+      volume?.discard();
       labelmapLayer.current?.geometry(target.id, null);
       setStatus({
         kind: "error",
         message: errorOf(error instanceof VolumeLoadError ? error.code : undefined),
+        cause: failureCause(error),
       });
     });
 
@@ -988,6 +1093,84 @@ function VolumeViews({
   }, [target.id, assets, read, layout, link, order, volumeIndex, canonical]);
 
   const ready = status.kind === "ready";
+  // The view as the reader moves (the address keeps it): the first plane's slice and the window.
+  const reportView = useRef(onView);
+  reportView.current = onView;
+  const mainOverlay = keys[0] === undefined ? undefined : overlays[keys[0]];
+  const mainSlice = mainOverlay?.index;
+  const mainWidth = mainOverlay?.voi?.width;
+  const mainCenter = mainOverlay?.voi?.center;
+  const mainZoom = mainOverlay?.camera?.zoom;
+  const [mainPanX, mainPanY] = mainOverlay?.camera?.pan ?? [];
+  useEffect(() => {
+    if (!ready || mainSlice === undefined) return;
+    // The window as the view has it, not as the overlay rounds it: the address opens on the
+    // same range again.
+    const main = keys[0] === undefined ? undefined : session.current?.viewports.get(keys[0]);
+    const range = main?.getProperties()?.voiRange;
+    const window = range
+      ? exactWindow(range)
+      : mainWidth !== undefined && mainCenter !== undefined
+        ? { width: mainWidth, center: mainCenter }
+        : undefined;
+    reportView.current?.({
+      slice: mainSlice + 1,
+      ...(window && { window }),
+      ...(mainZoom !== undefined && { zoom: mainZoom }),
+      ...(mainPanX !== undefined &&
+        mainPanY !== undefined && { pan: [mainPanX, mainPanY] as const }),
+    });
+  }, [ready, mainSlice, mainWidth, mainCenter, mainZoom, mainPanX, mainPanY]);
+  // The slab (a projection through a thickness) of the slice views, kept across layouts.
+  // Views no slab ever touched keep Cornerstone's own rendering (a reset slab thickness is not
+  // the default one: it samples a thicker slice).
+  const slabbed = useRef(false);
+  useEffect(() => {
+    const current = session.current;
+    if (!ready || !current) return;
+    if (!slab && !slabbed.current) return;
+    slabbed.current = slab !== null;
+    const blend = slab
+      ? {
+          mip: Enums.BlendModes.MAXIMUM_INTENSITY_BLEND,
+          minip: Enums.BlendModes.MINIMUM_INTENSITY_BLEND,
+          mean: Enums.BlendModes.AVERAGE_INTENSITY_BLEND,
+        }[slab.mode]
+      : Enums.BlendModes.COMPOSITE;
+    for (const viewport of current.viewports.values()) {
+      viewport.setBlendMode(blend);
+      if (slab) viewport.setSlabThickness(slab.thickness);
+      else viewport.resetSlabThickness();
+      viewport.render();
+    }
+  }, [ready, slab]);
+  /**
+   * Try again: when the views are up and only some slices failed, only those are requested
+   * again (the others stay); otherwise the views open afresh.
+   */
+  const retry = useCallback(() => {
+    const current = session.current;
+    const missing = loadFailed ? current?.volume.refetch?.() : undefined;
+    if (!current || !missing) {
+      onRetry();
+      return;
+    }
+    setLoadFailed(false);
+    setLoadCause(undefined);
+    setComplete(false);
+    void missing.then(() => {
+      if (session.current !== current) return;
+      setComplete(true);
+      for (const viewport of current.viewports.values()) viewport.render();
+    });
+  }, [loadFailed, onRetry]);
+  // A load that failed is tried again by itself once the connection is back.
+  const failedLoad = (status.kind === "error" && status.message === "failed") || loadFailed;
+  useEffect(() => {
+    if (!failedLoad) return;
+    window.addEventListener("online", retry);
+    return () => window.removeEventListener("online", retry);
+  }, [failedLoad, retry]);
 
   // The rendering shows the scan in grey and the shown masks of the series as surfaces (the
   // owner's review of 10 November 2026: the scan always shows, there is no toggle).
@@ -1127,7 +1310,20 @@ function VolumeViews({
     );
   };
 
-  const resetView = () =>
+  // Invert: the grey scale the other way round in every plane (not a 3D rendering's colours).
+  const [inverted, setInverted] = useState(false);
+  const invert = (next: boolean) => {
+    const current = session.current;
+    if (!current) return;
+    for (const viewport of current.viewports.values()) {
+      viewport.setProperties({ invert: next });
+      viewport.render();
+    }
+    setInverted(next);
+  };
+
+  const resetView = () => {
+    if (inverted) invert(false);
     change(
       intl.formatMessage(messages.reset),
       (viewport) => {
@@ -1138,6 +1334,7 @@ function VolumeViews({
       },
       { camera: true, toRendering: (rendering) => rendering.resetCamera() },
     );
+  };
 
   /** A stroke in view `painted`: the other planes move through it, so they show it. */
   const followStroke = (centre: Vec3, painted: string) => {
@@ -1172,6 +1369,16 @@ function VolumeViews({
   /** A shortcut of the views of slices, which `3d` has none of. */
   const sliceShortcut = (id: string, keys: string, label: string, run: () => void) =>
     slices ? shortcut(id, keys, label, run) : null;
+  // Jumps through the slices of the view under the pointer; fallbacks, so Page Up and Down still
+  // pick the volume of a series of several, and a video's keys win.
+  const jump = (id: string, keys: string, label: string, delta: number) => {
+    const found = sliceShortcut(id, keys, label, () => step(delta));
+    return found && { ...found, fallback: true };
+  };
+  useShortcut(jump("first", "home", intl.formatMessage(messages.first), -1_000_000));
+  useShortcut(jump("last", "end", intl.formatMessage(messages.last), 1_000_000));
+  useShortcut(jump("back-10", "pageup", intl.formatMessage(messages.back10), -10));
+  useShortcut(jump("forward-10", "pagedown", intl.formatMessage(messages.forward10), 10));
   useShortcut(
     mpr
       ? shortcut("crosshairs", "x", intl.formatMessage(messages.crosshairs), () =>
@@ -1223,6 +1430,13 @@ function VolumeViews({
   // CT window presets are in Hounsfield units: they apply to a volume whose values are.
   const presets = windowPresets(status.kind === "ready" && status.hounsfield ? "CT" : undefined);
   const shownWindow = overlays[keys[0] ?? ""]?.voi;
+  useImageKeys({
+    enabled: controls && slices,
+    group,
+    presets: presets.length > 0 || shownWindow ? presets : null,
+    onApply: applyPreset,
+    invert: () => invert(!inverted),
+  });
   const tools: [Tool, typeof Contrast, keyof typeof messages, string][] = [
     ...(mpr
       ? [
@@ -1242,11 +1456,16 @@ function VolumeViews({
   return (
     <div
       ref={root}
-      className={
-        mpr
-          ? "absolute inset-0 grid grid-cols-2 grid-rows-2 gap-px bg-bark-900"
-          : "absolute inset-0 grid"
-      }
+      className={cn(
+        "absolute inset-0 grid",
+        mpr && "grid-cols-2 grid-rows-2 gap-px bg-bark-900",
+        // Until the first image, only the spinner: no pane borders, crosshairs or overlays.
+        status.kind === "loading" && `bg-black ${LOADING_ONLY}`,
+        // A tall, narrow viewer (a tablet in portrait, beside the task panel): the axial plane
+        // across the top, the other two below, rather than three thin columns of image.
+        tall && "grid-rows-[3fr_2fr]",
+      )}
+      data-tall={tall || undefined}
       data-guide="volume-viewer"
       data-layout={layout}
       data-state={status.kind}
@@ -1314,14 +1533,19 @@ function VolumeViews({
           data-guide="volume-image"
         >
           {slices && (
-            <WindowPresetButtons
-              presets={presets}
-              selected={appliedPreset(presets, shownWindow, chosen)}
-              onApply={applyPreset}
-              guide="volume"
-            />
+            <>
+              <WindowPresetButtons
+                presets={presets}
+                selected={appliedPreset(presets, shownWindow, chosen)}
+                shown={shownWindow}
+                onApply={applyPreset}
+                guide="volume"
+              />
+              <SlabButton slab={slab} onChange={setSlab} />
+              <InvertButton inverted={inverted} onChange={invert} guide="volume" />
+            </>
           )}
-          <IconButton
+          <ToolAction
             icon={RotateCcw}
             label={intl.formatMessage(messages.reset)}
             onPress={resetView}
@@ -1335,11 +1559,18 @@ function VolumeViews({
           aria-label={intl.formatMessage(
             planeNames[overlays[key]?.plane ?? (key === "plane" ? plane : (key as Plane))],
           )}
-          className={
-            mpr && !threeD && key === "axial"
-              ? "relative row-span-2 min-h-0 min-w-0 bg-black"
-              : "relative min-h-0 min-w-0 bg-black"
-          }
+          className={cn(
+            // A size container: a narrow view drops its window and scale texts (`Overlays`).
+            "@container relative min-h-0 min-w-0 bg-black outline-none focus-visible:focus-ring focus-visible:outline-offset-[-2px]",
+            mpr && !threeD && key === "axial" && (tall ? "col-span-2" : "row-span-2"),
+          )}
+          // Focusable: the focused view is the current one, which the arrow keys and the other
+          // viewer keys (the shell's shortcuts) act on (spec §12).
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: the viewport takes the keyboard focus
+          tabIndex={0}
+          onFocus={() => {
+            if (session.current) session.current.current = key;
+          }}
           data-guide={`volume-${key}`}
         >
           {/* Cornerstone draws into this element and sets its inline cursor; over the image the
@@ -1349,7 +1580,22 @@ function VolumeViews({
               if (element) elements.current.set(key, element);
               else elements.current.delete(key);
             }}
-            className="absolute inset-0 [&_canvas]:cursor-crosshair"
+            // Named for screen readers: the slice on screen (the view names the plane).
+            role="img"
+            aria-label={
+              overlays[key]
+                ? intl.formatMessage(position, {
+                    index: (overlays[key]?.index ?? 0) + 1,
+                    count: overlays[key]?.count ?? 0,
+                  })
+                : intl.formatMessage(planeNames[key === "plane" ? plane : (key as Plane)])
+            }
+            // A volume that failed shows its message alone: no black field crossed by the
+            // crosshair lines of views with nothing to show.
+            className={cn(
+              "absolute inset-0 [&_canvas]:cursor-crosshair",
+              status.kind === "error" && "invisible",
+            )}
             data-guide="volume-canvas"
           />
           <LabelmapOverlay
@@ -1365,7 +1611,7 @@ function VolumeViews({
             drafts={drafts}
           />
           <AssistOverlay view={shapeViews.get(key) ?? null} seriesId={target.id} />
-          {ready && overlays[key] && <Overlays overlay={overlays[key]} />}
+          {ready && overlays[key] && <Overlays overlay={overlays[key]} slab={slab} />}
         </section>
       ))}
       <ShapeKeys seriesId={target.id} drafts={drafts} enabled={controls} />
@@ -1394,6 +1640,10 @@ function VolumeViews({
           data-guide="volume-load-failed"
         >
           {intl.formatMessage(messages.someFailed)}
+          {loadCause && ` ${intl.formatMessage(causeMessages[loadCause])}`}{" "}
+          <Button variant="ghost" className="ms-2" onPress={retry}>
+            {intl.formatMessage(messages.retry)}
+          </Button>
         </p>
       )}
       {ready && !complete && (
@@ -1406,21 +1656,79 @@ function VolumeViews({
         </p>
       )}
       {status.kind === "loading" && (
-        <Spinner
+        <ViewerSpinner
           label={intl.formatMessage(messages.loading)}
           className="pointer-events-none absolute inset-0"
         />
       )}
-      {status.kind === "error" && <Note alert>{intl.formatMessage(messages[status.message])}</Note>}
+      {status.kind === "error" && (
+        <Note
+          alert
+          {...(status.message === "failed" && {
+            action: <Button onPress={onRetry}>{intl.formatMessage(messages.retry)}</Button>,
+          })}
+        >
+          {[
+            intl.formatMessage(messages[status.message]),
+            status.message === "failed" && status.cause
+              ? intl.formatMessage(causeMessages[status.cause])
+              : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
+        </Note>
+      )}
     </div>
   );
 }
 
-function Overlays({ overlay }: { overlay: Overlay }) {
+/** How much taller than wide the three planes' area is before the axial plane goes on top. */
+export const TALL_RATIO = 1.25;
+
+/**
+ * Whether the three planes' area (`element`, while `enabled`) is tall and narrow, kept current as
+ * it resizes: the planes then stack the axial plane above the other two. The layout stays the
+ * one the manifest and the address chose; only its arrangement follows the room.
+ */
+function useTallPlanes(element: RefObject<HTMLElement | null>, enabled: boolean): boolean {
+  const [tall, setTall] = useState(false);
+  useEffect(() => {
+    const node = element.current;
+    if (!enabled || !node || typeof ResizeObserver === "undefined") {
+      setTall(false);
+      return;
+    }
+    const observer = new SizeObserver(([entry]) => {
+      if (!entry) return;
+      const { width, height } = entry.contentRect;
+      setTall(width > 0 && height > width * TALL_RATIO);
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [element, enabled]);
+  return tall;
+}
+
+/**
+ * The corner texts a view narrower than 16rem leaves out (its container's width): the window, the
+ * scale, the thickness and the zoom, which would run into the slice counter. The plane, the slice
+ * and the orientation stay.
+ */
+const NARROW_HIDDEN = "@max-[16rem]:hidden";
+
+function Overlays({ overlay, slab }: { overlay: Overlay; slab: Slab | null }) {
   const intl = useIntl();
-  const { plane, index, count, voi, scale, edges } = overlay;
+  const { plane, index, count, voi, scale, edges, zoom } = overlay;
+  // A slab shows its own thickness, not the slices'.
+  const thickness = slab?.thickness ?? overlay.thickness;
+  const details = [
+    thickness === undefined ? "" : intl.formatMessage(thicknessValue, { mm: thickness }),
+    zoom === undefined ? "" : intl.formatMessage(zoomValue, { zoom }),
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const text =
-    "pointer-events-none absolute font-mono text-xs text-white/85 [text-shadow:0_0_2px_black]";
+    "pointer-events-none absolute font-mono text-xs text-white/90 [text-shadow:0_0_2px_black,0_0_1px_black,1px_1px_0_black,-1px_-1px_0_black]";
   return (
     <>
       <p
@@ -1430,22 +1738,32 @@ function Overlays({ overlay }: { overlay: Overlay }) {
       >
         {intl.formatMessage(planeNames[plane])}
       </p>
-      <p className={`${text} start-2 bottom-2`} data-guide="volume-position">
-        {intl.formatMessage(position, { index: index + 1, count })}
-      </p>
+      <div className={`${text} start-2 bottom-2 flex max-w-[calc(50%-0.75rem)] flex-col`}>
+        {details && (
+          <p className={`${NARROW_HIDDEN} truncate`} data-guide="volume-details">
+            {details}
+          </p>
+        )}
+        <p className="truncate" data-guide="volume-position">
+          {intl.formatMessage(position, { index: index + 1, count })}
+        </p>
+      </div>
       {voi && (
-        <p className={`${text} end-2 bottom-2`} data-guide="volume-voi">
+        <p
+          className={`${text} ${NARROW_HIDDEN} end-2 bottom-2 max-w-[calc(50%-0.75rem)] truncate`}
+          data-guide="volume-voi"
+        >
           {intl.formatMessage(windowValue, voi)}
         </p>
       )}
       {scale && (
         <div
-          className={`${text} bottom-8 end-2 flex flex-col items-end gap-0.5`}
+          className={`${text} ${NARROW_HIDDEN} bottom-8 end-2 flex flex-col items-end gap-0.5`}
           data-guide="volume-scale"
         >
           <span>{intl.formatMessage(scaleValue, { mm: scale.mm })}</span>
           <span
-            className="block h-1.5 border-x border-b border-white/85"
+            className="block h-1.5 border-x border-b border-white/90 [filter:drop-shadow(0_0_1px_black)]"
             style={{ width: `${scale.pixels}px` }}
           />
         </div>
@@ -1453,10 +1771,11 @@ function Overlays({ overlay }: { overlay: Overlay }) {
       {edges &&
         (
           [
-            ["top", "left-1/2 top-2 -translate-x-1/2"], // rtl: physical
-            ["bottom", "left-1/2 bottom-2 -translate-x-1/2"], // rtl: physical
-            ["left", "top-1/2 left-2 -translate-y-1/2"], // rtl: physical
-            ["right", "top-1/2 right-2 -translate-y-1/2"], // rtl: physical
+            // Beside the crosshair lines, which run through the middle of each edge.
+            ["top", "left-[calc(50%+0.375rem)] top-2"], // rtl: physical
+            ["bottom", "left-[calc(50%+0.375rem)] bottom-2"], // rtl: physical
+            ["left", "top-[calc(50%+0.375rem)] left-2"], // rtl: physical
+            ["right", "top-[calc(50%+0.375rem)] right-2"], // rtl: physical
           ] as const
         ).map(([edge, place]) => (
           <span
@@ -1471,15 +1790,25 @@ function Overlays({ overlay }: { overlay: Overlay }) {
   );
 }
 
-function Note({ children, alert = false }: { children: string; alert?: boolean }) {
+function Note({
+  children,
+  alert = false,
+  action,
+}: {
+  children: string;
+  alert?: boolean;
+  /** A way out of the state the note describes (Try again). */
+  action?: ReactNode;
+}) {
   return (
-    <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center">
+    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 p-6 text-center">
       <p
         role={alert ? "alert" : "status"}
         className="max-w-sm rounded-control bg-surface px-3 py-2 text-sm text-fg-muted"
       >
         {children}
       </p>
+      {action && <div className="pointer-events-auto">{action}</div>}
     </div>
   );
 }

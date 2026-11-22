@@ -9,6 +9,7 @@ import { LABEL_PALETTE } from "@yggdrasil/ui";
 import { describe, expect, it } from "vitest";
 import type { Annotation, OpenedAnnotation } from "./api.ts";
 import {
+  agreementOf,
   answerConsensus,
   consensusOf,
   maskConsensus,
@@ -242,4 +243,28 @@ describe("mask consensus", () => {
       ]);
     });
   }
+});
+
+describe("agreement of answers", () => {
+  const opinion = (id: string, body: unknown) => ({ row: { id }, body });
+  it("the most common answer's share, and who gave another", () => {
+    const result = agreementOf([
+      opinion("a", { choice: "x" }),
+      opinion("b", { choice: "x" }),
+      opinion("c", { choice: "y" }),
+    ]);
+    expect(result?.agree).toBe(2);
+    expect(result?.total).toBe(3);
+    expect([...(result?.odd ?? [])]).toEqual(["c"]);
+  });
+
+  it("a tie marks everyone; one answer is no agreement", () => {
+    const tie = agreementOf([opinion("a", { level: "1" }), opinion("b", { level: "2" })]);
+    expect(tie?.agree).toBe(1);
+    expect(tie?.odd.size).toBe(2);
+    expect(agreementOf([opinion("a", { level: "1" })])).toBeUndefined();
+    expect(
+      agreementOf([opinion("a", { level: "1" }), opinion("b", { level: "1" })])?.odd.size,
+    ).toBe(0);
+  });
 });

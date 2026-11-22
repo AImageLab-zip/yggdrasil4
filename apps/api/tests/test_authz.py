@@ -40,6 +40,7 @@ ROW_PERMISSIONS: dict[str, tuple[Permission, ...]] = {
     "Record a consensus of several readers": (P.ANNOTATIONS_CONSENSUS,),
     "Authorize processors and run jobs": (P.PROCESSORS_MANAGE, P.JOBS_RUN),
     "Export datasets": (P.DATA_EXPORT,),
+    "Read the audit chain, and other readers' drafts and annotation sessions": (P.AUDIT_READ,),
 }
 # Cell text → (the flag it needs or None, the row permissions it grants: None for all).
 CELLS: dict[str, tuple[Flag | None, frozenset[Permission] | None] | None] = {
@@ -317,6 +318,15 @@ def test_transition_table_shape() -> None:
         assert status not in targets
         if status is not S.SUSPENDED:
             assert S.SUSPENDED in targets
-    # Nothing returns to shell, and only keyed leads to active from before activation.
-    assert all(S.SHELL not in targets for targets in TRANSITIONS.values())
-    assert {s for s, targets in TRANSITIONS.items() if S.KEYED in targets} == {S.SHELL}
+    # Only restoring an archive of a never-active project returns to shell or keyed (spec §13,
+    # owner decisions of 21 Nov 2026: `restore_status`), and only keyed leads to active from
+    # before activation.
+    assert {s for s, targets in TRANSITIONS.items() if S.SHELL in targets} == {S.ARCHIVED}
+    assert {s for s, targets in TRANSITIONS.items() if S.KEYED in targets} == {
+        S.SHELL,
+        S.ARCHIVED,
+    }
+    assert {s for s, targets in TRANSITIONS.items() if S.ACTIVE in targets} == {
+        S.KEYED,
+        S.READ_ONLY,
+    }

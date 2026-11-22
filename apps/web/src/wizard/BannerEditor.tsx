@@ -22,28 +22,22 @@ import {
 } from "../projects/banner.ts";
 import { type Project, projectKeysQuery } from "../projects/data.ts";
 import { ProjectBanner } from "../projects/ProjectBanner.tsx";
-import { Failure, Notice, Section } from "./parts.tsx";
+import { Failure, GoToStep, Notice, Section } from "./parts.tsx";
 
 const messages = defineMessages({
   title: { id: "wizard.banner.title", defaultMessage: "Banner" },
   text: {
     id: "wizard.banner.text",
     defaultMessage:
-      "Shown on the project's card and page. A PNG or JPEG picture of at most 20 MB, cropped to three times as wide as tall, stripped of its metadata and encrypted on this device: only members see it. Without one, a pattern in the colour of the first modality is shown. Never put patient data in it.",
+      "Shown on the project's card and page. PNG or JPEG up to 20 MB, cropped to 3:1, stripped of metadata and encrypted on this device: only members see it. Without one, a pattern is drawn. Never put patient data in it.",
   },
   later: {
     id: "wizard.banner.later",
-    defaultMessage:
-      "Available once the project key exists and your app holds it (step Declarations and keys).",
+    defaultMessage: "Needs encryption on (Declarations and encryption).",
   },
   choose: { id: "wizard.banner.choose", defaultMessage: "Choose a picture" },
   remove: { id: "wizard.banner.remove", defaultMessage: "Remove the banner" },
   position: { id: "wizard.banner.position", defaultMessage: "Crop position" },
-  positionText: {
-    id: "wizard.banner.positionText",
-    defaultMessage:
-      "Moves the crop from the top to the bottom of the picture, or from left to right.",
-  },
   preview: { id: "wizard.banner.preview", defaultMessage: "The banner as it will be stored" },
   use: { id: "wizard.banner.use", defaultMessage: "Use as banner" },
   cancel: { id: "wizard.banner.cancel", defaultMessage: "Cancel" },
@@ -159,14 +153,16 @@ export function BannerEditor({ project }: { project: Project }) {
   };
 
   return (
-    <Section title={intl.formatMessage(messages.title)} guide="wizard-banner">
-      <p className="text-sm text-fg-muted">
-        <FormattedMessage {...messages.text} />
-      </p>
+    <Section
+      title={intl.formatMessage(messages.title)}
+      guide="wizard-banner"
+      help={<FormattedMessage {...messages.text} />}
+    >
       <Failure error={keys.error} />
       {!holdsKey ? (
         <Notice>
           <FormattedMessage {...messages.later} />
+          <GoToStep step="keys" />
         </Notice>
       ) : cropping ? (
         <div className="flex flex-col gap-3">
@@ -174,7 +170,6 @@ export function BannerEditor({ project }: { project: Project }) {
           <Slider
             className="max-w-md"
             label={intl.formatMessage(messages.position)}
-            description={intl.formatMessage(messages.positionText)}
             unit="%"
             minValue={0}
             maxValue={100}

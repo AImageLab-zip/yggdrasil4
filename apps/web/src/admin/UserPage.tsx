@@ -19,8 +19,19 @@ import {
   TableHeader,
   TabPanel,
   Tabs,
+  TextField,
 } from "@yggdrasil/ui";
-import { ArrowLeft, Ban, KeyRound, LogOut, Play, ShieldCheck, Trash2, UserX } from "lucide-react";
+import {
+  Ban,
+  FolderKanban,
+  KeyRound,
+  LogOut,
+  MonitorSmartphone,
+  Play,
+  ShieldCheck,
+  Trash2,
+  UserX,
+} from "lucide-react";
 import { type ReactNode, useState } from "react";
 import {
   defineMessage,
@@ -37,6 +48,8 @@ import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
 import { RoleName, StatusBadge } from "../projects/ProjectBadges.tsx";
 import { toasts } from "../toasts.ts";
+import { browserName } from "./browser.ts";
+import { ConsolePage } from "./ConsolePage.tsx";
 import {
   type AdminUserDetail,
   adminUserQuery,
@@ -51,7 +64,13 @@ import {
 } from "./data.ts";
 import { formatWhen } from "./format.ts";
 import { ActionDialog, Failure, Footer } from "./ProjectActions.tsx";
-import { DemoBadge, KeysText, SuperadminBadge, UserStatusBadge } from "./UsersPage.tsx";
+import {
+  DemoBadge,
+  identityMessage,
+  KeysText,
+  SuperadminBadge,
+  UserStatusBadge,
+} from "./UsersPage.tsx";
 
 const termsAccepted = defineMessage<{ version: string; when: string }>({
   id: "admin.user.termsAccepted",
@@ -79,8 +98,7 @@ const messages = defineMessages({
   noTerms: { id: "admin.user.noTerms", defaultMessage: "Not accepted" },
   own: {
     id: "admin.user.own",
-    defaultMessage:
-      "This is your account. Another superadmin changes its status or identity, or ygg-admin on the server.",
+    defaultMessage: "Your account. Another superadmin must change it.",
   },
   sections: { id: "admin.user.sections", defaultMessage: "Account sections" },
   memberships: { id: "admin.user.memberships", defaultMessage: "Projects" },
@@ -88,7 +106,7 @@ const messages = defineMessages({
   sessions: { id: "admin.user.sessions", defaultMessage: "Sign-in history" },
   sessionsHelp: {
     id: "admin.user.sessionsHelp",
-    defaultMessage: "Open sessions and those that ended in the last 30 days, newest first.",
+    defaultMessage: "Open and last 30 days.",
   },
   project: { id: "admin.user.project", defaultMessage: "Project" },
   role: { id: "admin.user.role", defaultMessage: "Role" },
@@ -116,14 +134,13 @@ const messages = defineMessages({
   sessionEnded: { id: "admin.user.sessionEnded", defaultMessage: "Ended" },
   sessionRevoked: { id: "admin.user.sessionRevoked", defaultMessage: "Revoked" },
   unknown: { id: "admin.user.unknown", defaultMessage: "Unknown" },
-  noSessions: { id: "admin.user.noSessions", defaultMessage: "No sign-ins in the last 30 days." },
+  noSessions: { id: "admin.user.noSessions", defaultMessage: "No sign-ins in 30 days." },
   // Actions.
   suspend: { id: "admin.user.suspend", defaultMessage: "Suspend" },
   suspendTitle: { id: "admin.user.suspendTitle", defaultMessage: "Suspend this account?" },
   suspendText: {
     id: "admin.user.suspendText",
-    defaultMessage:
-      "The person can no longer sign in or use the API, and every session of the account ends now. Their memberships and keys stay; reinstating lets them sign in again.",
+    defaultMessage: "They can't sign in; all sessions end. Memberships and keys stay.",
   },
   suspendConfirm: { id: "admin.user.suspendConfirm", defaultMessage: "Suspend account" },
   suspended: { id: "admin.user.suspended", defaultMessage: "Account suspended." },
@@ -131,62 +148,65 @@ const messages = defineMessages({
   reinstateTitle: { id: "admin.user.reinstateTitle", defaultMessage: "Reinstate this account?" },
   reinstateText: {
     id: "admin.user.reinstateText",
-    defaultMessage:
-      "The person can sign in again. Their sessions ended at the suspension, so they sign in anew.",
+    defaultMessage: "They can sign in again.",
   },
   reinstateConfirm: { id: "admin.user.reinstateConfirm", defaultMessage: "Reinstate account" },
   reinstated: { id: "admin.user.reinstated", defaultMessage: "Account reinstated." },
   grant: { id: "admin.user.grant", defaultMessage: "Make superadmin" },
-  grantTitle: { id: "admin.user.grantTitle", defaultMessage: "Make this account a superadmin?" },
+  grantTitle: { id: "admin.user.grantTitle", defaultMessage: "Make superadmin?" },
   grantText: {
     id: "admin.user.grantText",
     defaultMessage:
-      "They can then do everything you can in this console: create and delete projects, approve requests, manage accounts and superadmins, and offer processors. They never see a project's data unless a project admin invites them. To reach the console they sign in with a passkey, which they register at their next sign-in if they have none.",
+      "Full console access. No project data unless invited. Every superadmin is emailed.",
+  },
+  grantNoPasskey: {
+    id: "admin.user.grantNoPasskey",
+    defaultMessage: "No passkey yet: they must set one up at their next sign-in.",
+  },
+  grantEmail: { id: "admin.user.grantEmail", defaultMessage: "Type the account's email" },
+  grantEmailHelp: {
+    id: "admin.user.grantEmailHelp",
+    defaultMessage: "Your passkey confirms the change next.",
   },
   grantConfirm: { id: "admin.user.grantConfirm", defaultMessage: "Make superadmin" },
-  granted: { id: "admin.user.granted", defaultMessage: "The account is a superadmin." },
+  granted: { id: "admin.user.granted", defaultMessage: "Now a superadmin." },
   revoke: { id: "admin.user.revoke", defaultMessage: "Remove superadmin" },
   revokeTitle: {
     id: "admin.user.revokeTitle",
-    defaultMessage: "Stop this account being a superadmin?",
+    defaultMessage: "Remove superadmin?",
   },
   revokeText: {
     id: "admin.user.revokeText",
-    defaultMessage:
-      "They lose the console at once. Their projects and memberships stay as they are.",
+    defaultMessage: "Console access ends now. Projects are unchanged.",
   },
   revokeConfirm: { id: "admin.user.revokeConfirm", defaultMessage: "Remove superadmin" },
-  revoked: { id: "admin.user.revoked", defaultMessage: "The account is no longer a superadmin." },
+  revoked: { id: "admin.user.revoked", defaultMessage: "No longer a superadmin." },
   noDemoSuperadmin: {
     id: "admin.user.noDemoSuperadmin",
-    defaultMessage: "A demo account cannot be a superadmin.",
+    defaultMessage: "Demo accounts can't be superadmins.",
   },
   reset: { id: "admin.user.reset", defaultMessage: "Reset identity" },
-  resetTitle: { id: "admin.user.resetTitle", defaultMessage: "Reset this account's identity?" },
+  resetTitle: { id: "admin.user.resetTitle", defaultMessage: "Reset identity?" },
   resetWhen: {
     id: "admin.user.resetWhen",
-    defaultMessage:
-      "Use this only for someone who lost every way to unlock their keys (passkeys and trusted devices) and cannot start over themselves, after verifying who they are outside this app. People can also start over on their own unlock screen.",
+    defaultMessage: "Only after verifying identity, when every unlock method is lost.",
   },
   resetKeys: {
     id: "admin.user.resetKeys",
-    defaultMessage:
-      "Their identity keys and key slots are deleted. Nothing they could read is decrypted or removed: it stays encrypted until it is shared with them again.",
+    defaultMessage: "Their keys are deleted. Data stays encrypted until re-shared.",
   },
   resetSetup: {
     id: "admin.user.resetSetup",
-    defaultMessage:
-      "At their next sign-in their browser sets up new keys. They and the account's email address are told the keys were replaced.",
+    defaultMessage: "New keys are set up at next sign-in. They are notified.",
   },
   resetSessions: {
     id: "admin.user.resetSessions",
-    defaultMessage:
-      "Every session of the account ends, so whoever held one must sign in again. Their passkeys keep working for sign-in.",
+    defaultMessage: "All sessions end. Passkeys keep working.",
   },
   resetConfirm: { id: "admin.user.resetConfirm", defaultMessage: "Reset identity" },
   resetDone: {
     id: "admin.user.resetDone",
-    defaultMessage: "Identity reset. The project admins re-share the keys once new keys exist.",
+    defaultMessage: "Identity reset. Admins re-share keys once new ones exist.",
   },
   resetPasskeys: {
     id: "admin.user.resetPasskeys",
@@ -194,48 +214,52 @@ const messages = defineMessages({
   },
   resetPasskeysHelp: {
     id: "admin.user.resetPasskeysHelp",
-    defaultMessage:
-      "For a lost or stolen device: its passkey would otherwise still sign in. They then sign in with an email code and register a new passkey.",
+    defaultMessage: "For a lost device. They re-register with an email code.",
   },
   signOut: { id: "admin.user.signOut", defaultMessage: "Sign out all sessions" },
   signOutTitle: {
     id: "admin.user.signOutTitle",
-    defaultMessage: "Sign out every session of this account?",
+    defaultMessage: "Sign out all sessions?",
   },
   signOutText: {
     id: "admin.user.signOutText",
     defaultMessage:
-      "Every browser and device signed in to this account is signed out now. The account stays active: the person signs in again with a passkey or an email code. To stop a lost device's passkey too, remove it on the Passkeys tab.",
+      "All sessions end now. Passkeys still work; remove a lost device's passkey separately.",
   },
   signOutConfirm: { id: "admin.user.signOutConfirm", defaultMessage: "Sign out all sessions" },
-  signedOut: { id: "admin.user.signedOut", defaultMessage: "Every session of the account ended." },
+  signedOut: { id: "admin.user.signedOut", defaultMessage: "All sessions ended." },
   remove: { id: "admin.user.remove", defaultMessage: "Remove" },
   actions: { id: "admin.user.actions", defaultMessage: "Actions" },
   removeTitle: { id: "admin.user.removeTitle", defaultMessage: "Remove this passkey?" },
   removeText: {
     id: "admin.user.removeText",
-    defaultMessage:
-      "It no longer signs in, and the sessions it opened end now. Use this for a lost or stolen device. The account stays active; its other passkeys and email codes still sign in.",
+    defaultMessage: "It stops signing in. Other passkeys and email codes still work.",
   },
   removeConfirm: { id: "admin.user.removeConfirm", defaultMessage: "Remove passkey" },
   removed: { id: "admin.user.removed", defaultMessage: "Passkey removed." },
+  details: { id: "admin.user.details", defaultMessage: "Details" },
+  identity: { id: "admin.user.identity", defaultMessage: "Identity" },
+  accountId: { id: "admin.user.accountId", defaultMessage: "Account ID" },
+  noOpenSessions: { id: "admin.user.noOpenSessions", defaultMessage: "No open sessions." },
+  operatorsSee: {
+    id: "admin.user.operatorsSee",
+    defaultMessage: "Operators see account and usage data only, never images, annotations or keys.",
+  },
   noKeysToReset: {
     id: "admin.user.noKeysToReset",
-    defaultMessage: "The account has no identity keys to reset.",
+    defaultMessage: "No identity keys to reset.",
   },
   delete: { id: "admin.user.delete", defaultMessage: "Delete account" },
   deleteTitle: { id: "admin.user.deleteTitle", defaultMessage: "Delete this account?" },
   deleteText: {
     id: "admin.user.deleteText",
-    defaultMessage:
-      "The account never signed in, never had keys and is in no project, as after an invitation sent to a wrong address. It is deleted for good, with any revoked invitations; the audit log keeps its ID. Inviting the address again creates a new account.",
+    defaultMessage: "This unused account is deleted permanently.",
   },
   deleteConfirm: { id: "admin.user.deleteConfirm", defaultMessage: "Delete account" },
   deleted: { id: "admin.user.deleted", defaultMessage: "Account deleted." },
   notDeletable: {
     id: "admin.user.notDeletable",
-    defaultMessage:
-      "Only an account that never signed in, never had keys and is in no project can be deleted; suspend this one instead.",
+    defaultMessage: "Only unused accounts can be deleted. Suspend instead.",
   },
 });
 
@@ -247,10 +271,10 @@ const removeNamed = defineMessage<{ name: string }>({
 const resetReshare = defineMessage<{ count: number }>({
   id: "admin.user.resetReshare",
   defaultMessage:
-    "{count, plural, =0 {They are an active member of no project, so nothing needs re-sharing.} one {Their membership of # project then waits for the key: an admin of it compares safety codes with them and re-shares the project key.} other {Their memberships of # projects then wait for the key: an admin of each compares safety codes with them and re-shares the project key.}}",
+    "{count, plural, =0 {No projects need re-sharing.} one {# project needs an admin to re-share the key.} other {# projects need an admin to re-share the key.}}",
 });
 
-const membershipStates = defineMessages({
+export const membershipStates = defineMessages({
   invited: { id: "admin.user.membership.invited", defaultMessage: "Invited" },
   awaiting_key: { id: "admin.user.membership.awaitingKey", defaultMessage: "Waiting for the key" },
   active: { id: "admin.user.membership.active", defaultMessage: "Active" },
@@ -259,9 +283,9 @@ const membershipStates = defineMessages({
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-0.5 rounded-control border border-line bg-surface p-3">
-      <dt className="text-xs text-fg-muted">{label}</dt>
-      <dd className="text-sm">{children}</dd>
+    <div className="flex justify-between gap-3 border-b border-line py-1.5 last:border-0">
+      <dt className="shrink-0 text-sm text-fg-muted">{label}</dt>
+      <dd className="min-w-0 text-end text-sm break-words">{children}</dd>
     </div>
   );
 }
@@ -299,6 +323,7 @@ function StatusDialog({
       guide="console-user-status-dialog"
       alert={suspend}
     >
+      <p className="text-sm font-medium break-all">{user.email}</p>
       <p className="text-sm">
         <FormattedMessage {...(suspend ? messages.suspendText : messages.reinstateText)} />
       </p>
@@ -320,8 +345,10 @@ function SuperadminDialog({ user, close }: { user: AdminUserDetail; close: () =>
   const intl = useIntl();
   const queryClient = useQueryClient();
   const grant = !user.isSuperadmin;
+  const [typed, setTyped] = useState("");
+  const matches = typed.trim().toLowerCase() === user.email.toLowerCase();
   const change = useMutation({
-    mutationFn: () => setSuperadmin(queryClient, user.id, grant),
+    mutationFn: () => setSuperadmin(queryClient, user.id, grant, grant ? typed.trim() : undefined),
     onSuccess: () => {
       toasts.add(
         { title: intl.formatMessage(grant ? messages.granted : messages.revoked), tone: "ok" },
@@ -338,12 +365,34 @@ function SuperadminDialog({ user, close }: { user: AdminUserDetail; close: () =>
       guide="console-superadmin-dialog"
       alert
     >
+      <p className="text-sm font-medium break-all">{user.email}</p>
       <p className="text-sm">
         <FormattedMessage {...(grant ? messages.grantText : messages.revokeText)} />
       </p>
+      {grant && user.passkeys.length === 0 && (
+        <p className="text-sm" data-guide="console-superadmin-no-passkey">
+          <FormattedMessage {...messages.grantNoPasskey} />
+        </p>
+      )}
+      {grant && (
+        <TextField
+          label={intl.formatMessage(messages.grantEmail)}
+          description={intl.formatMessage(messages.grantEmailHelp)}
+          value={typed}
+          onChange={setTyped}
+          autoComplete="off"
+          autoFocus
+          data-guide="console-superadmin-email"
+        />
+      )}
       <Failure error={change.error} />
       <Footer close={close}>
-        <Button variant="danger" onPress={() => change.mutate()} isPending={change.isPending}>
+        <Button
+          variant="danger"
+          onPress={() => change.mutate()}
+          isPending={change.isPending}
+          isDisabled={grant && !matches}
+        >
           <ShieldCheck aria-hidden />
           <FormattedMessage {...(grant ? messages.grantConfirm : messages.revokeConfirm)} />
         </Button>
@@ -373,6 +422,7 @@ function ResetDialog({ user, close }: { user: AdminUserDetail; close: () => void
       alert
       className="max-h-[90dvh] overflow-y-auto"
     >
+      <p className="text-sm font-medium break-all">{user.email}</p>
       <p className="text-sm">
         <FormattedMessage {...messages.resetWhen} />
       </p>
@@ -433,6 +483,7 @@ function SignOutDialog({ user, close }: { user: AdminUserDetail; close: () => vo
       guide="console-sign-out-dialog"
       alert
     >
+      <p className="text-sm font-medium break-all">{user.email}</p>
       <p className="text-sm">
         <FormattedMessage {...messages.signOutText} />
       </p>
@@ -537,9 +588,14 @@ function UserActions({ user }: { user: AdminUserDetail }) {
   const deletable = canDeleteUser(user);
   return (
     <div className="flex flex-col gap-1.5">
-      <div className="flex flex-wrap gap-2" data-guide="console-user-actions">
+      <div
+        className="flex flex-col gap-2 [&>button]:justify-start"
+        data-guide="console-user-actions"
+      >
+        {/* Outlined: the solid red belongs to the confirmation, not to every healthy account. */}
         <Button
-          variant={active ? "danger" : "primary"}
+          variant={active ? "secondary" : "primary"}
+          className={active ? "text-error-fg" : undefined}
           onPress={() => setOpen("status")}
           data-guide={active ? "console-user-suspend" : "console-user-reinstate"}
         >
@@ -571,7 +627,6 @@ function UserActions({ user }: { user: AdminUserDetail }) {
           <FormattedMessage {...(user.isSuperadmin ? messages.revoke : messages.grant)} />
         </Button>
         <Button
-          variant="danger"
           onPress={() => setOpen("delete")}
           isDisabled={!deletable}
           data-guide="console-user-delete"
@@ -588,6 +643,11 @@ function UserActions({ user }: { user: AdminUserDetail }) {
       {!user.hasKeys && (
         <p className="text-xs text-fg-muted">
           <FormattedMessage {...messages.noKeysToReset} />
+        </p>
+      )}
+      {!user.sessions.some((session) => session.active) && (
+        <p className="text-xs text-fg-muted">
+          <FormattedMessage {...messages.noOpenSessions} />
         </p>
       )}
       {open === "status" && (
@@ -621,7 +681,10 @@ function Memberships({ user }: { user: AdminUserDetail }) {
           <Column>{intl.formatMessage(messages.projectStatus)}</Column>
         </TableHeader>
         <TableBody
-          items={user.memberships.map((m) => ({ ...m, id: m.projectId }))}
+          // Removed memberships stay in the API and the audit; the table lists the current ones.
+          items={user.memberships
+            .filter((m) => m.state !== "removed")
+            .map((m) => ({ ...m, id: m.projectId }))}
           renderEmptyState={() => intl.formatMessage(messages.noMemberships)}
         >
           {(membership) => (
@@ -762,8 +825,8 @@ function Sessions({ user }: { user: AdminUserDetail }) {
                   {session.ipPrefix ?? unknown}
                 </Cell>
                 <Cell>
-                  <span className="line-clamp-2 max-w-80 text-xs" title={session.userAgent ?? ""}>
-                    {session.userAgent ?? unknown}
+                  <span className="text-xs" title={session.userAgent ?? ""}>
+                    {session.userAgent ? browserName(session.userAgent) : unknown}
                   </span>
                 </Cell>
                 <Cell>
@@ -794,19 +857,10 @@ export function AdminUserPage() {
   const { userId } = route.useParams();
   const detail = useQuery(adminUserQuery(userId));
   const me = useQuery(meQuery);
-  const back = (
-    <Link
-      to="/admin/users"
-      className="inline-flex items-center gap-1 self-start rounded-control text-sm text-fg-muted outline-none hover:text-fg focus-visible:focus-ring"
-    >
-      <ArrowLeft aria-hidden className="size-4" />
-      <FormattedMessage {...messages.back} />
-    </Link>
-  );
+  const back = { to: "/admin/users" as const, label: <FormattedMessage {...messages.back} /> };
   if (detail.isError) {
     return (
-      <div className="flex flex-col gap-3">
-        {back}
+      <ConsolePage title={<FormattedMessage {...messages.back} />} back={back}>
         <p role="alert" className="text-sm text-error-fg">
           {detail.error instanceof ApiError && detail.error.status === 404 ? (
             <FormattedMessage {...messages.notFound} />
@@ -814,7 +868,7 @@ export function AdminUserPage() {
             errorMessage(intl, detail.error)
           )}
         </p>
-      </div>
+      </ConsolePage>
     );
   }
   const user = detail.data;
@@ -827,86 +881,127 @@ export function AdminUserPage() {
   }
   const never = intl.formatMessage(messages.never);
   const own = me.data?.id === user.id;
+  const name = user.profile
+    ? `${user.profile.givenName} ${user.profile.familyName}`
+    : intl.formatMessage(messages.noProfile);
   return (
-    <div className="flex flex-col gap-4" data-guide="console-user">
-      {back}
-      <header className="flex flex-wrap items-center gap-2">
-        <h2 className="text-xl font-semibold break-all">{user.email}</h2>
-        <UserStatusBadge status={user.status} />
-        {user.isSuperadmin && <SuperadminBadge />}
-        {user.tier === "demo" && <DemoBadge />}
-      </header>
-      <dl
-        aria-label={intl.formatMessage(messages.facts)}
-        className="grid grid-cols-[repeat(auto-fit,minmax(12rem,1fr))] gap-2"
-        data-guide="console-user-facts"
-      >
-        <Fact label={intl.formatMessage(messages.personName)}>
-          <span data-guide="console-user-name">
-            {user.profile
-              ? `${user.profile.givenName} ${user.profile.familyName}`
-              : intl.formatMessage(messages.noProfile)}
-          </span>
-        </Fact>
-        <Fact label={intl.formatMessage(messages.affiliation)}>
-          {user.profile
-            ? `${intl.formatMessage(affiliationNames[user.profile.affiliation])} · ${user.profile.institution}`
-            : intl.formatMessage(messages.noProfile)}
-        </Fact>
-        <Fact label={intl.formatMessage(messages.terms)}>
-          <span data-guide="console-user-terms">
-            {user.termsVersion && user.termsAcceptedAt
-              ? intl.formatMessage(termsAccepted, {
-                  version: user.termsVersion,
-                  when: formatWhen(intl, user.termsAcceptedAt, never),
-                })
-              : intl.formatMessage(messages.noTerms)}
-          </span>
-        </Fact>
-        <Fact label={intl.formatMessage(messages.created)}>
-          {formatWhen(intl, user.createdAt, never)}
-        </Fact>
-        <Fact label={intl.formatMessage(messages.lastSignIn)}>
-          {formatWhen(intl, user.lastSignInAt, never)}
-        </Fact>
-        <Fact label={intl.formatMessage(messages.keys)}>
-          <span data-guide="console-user-keys">
-            <KeysText user={user} />
-          </span>
-        </Fact>
-        <Fact label={intl.formatMessage(messages.keysUpdated)}>
-          {formatWhen(intl, user.keysUpdatedAt, never)}
-        </Fact>
-      </dl>
-      {own ? (
-        <p className="text-sm text-fg-muted" data-guide="console-user-own">
-          <FormattedMessage {...messages.own} />
-        </p>
-      ) : (
-        <UserActions user={user} />
-      )}
-      <Tabs>
-        <TabList aria-label={intl.formatMessage(messages.sections)}>
-          <Tab id="projects" data-guide="console-user-tab-projects">
-            <FormattedMessage {...messages.memberships} />
-          </Tab>
-          <Tab id="passkeys" data-guide="console-user-tab-passkeys">
-            <FormattedMessage {...messages.passkeys} />
-          </Tab>
-          <Tab id="sessions" data-guide="console-user-tab-sessions">
-            <FormattedMessage {...messages.sessions} />
-          </Tab>
-        </TabList>
-        <TabPanel id="projects">
-          <Memberships user={user} />
-        </TabPanel>
-        <TabPanel id="passkeys">
-          <Passkeys user={user} own={own} />
-        </TabPanel>
-        <TabPanel id="sessions">
-          <Sessions user={user} />
-        </TabPanel>
-      </Tabs>
-    </div>
+    <ConsolePage
+      title={<span className="break-all">{user.email}</span>}
+      badges={
+        <>
+          <UserStatusBadge status={user.status} />
+          {user.isSuperadmin && <SuperadminBadge />}
+          {user.tier === "demo" && <DemoBadge />}
+        </>
+      }
+      back={back}
+      guide="console-user"
+    >
+      <div className="grid min-h-0 flex-1 gap-3 overflow-auto lg:grid-cols-[22rem_minmax(0,1fr)] lg:overflow-hidden">
+        <div className="flex min-h-0 flex-col gap-3 lg:overflow-auto">
+          <section
+            aria-label={intl.formatMessage(messages.facts)}
+            className="rounded-panel border border-line bg-surface px-4 py-2"
+          >
+            <dl data-guide="console-user-facts">
+              <Fact label={intl.formatMessage(messages.personName)}>
+                <span data-guide="console-user-name">{name}</span>
+              </Fact>
+              <Fact label={intl.formatMessage(messages.affiliation)}>
+                {user.profile
+                  ? `${intl.formatMessage(affiliationNames[user.profile.affiliation])} · ${user.profile.institution}`
+                  : intl.formatMessage(messages.noProfile)}
+              </Fact>
+              <Fact label={intl.formatMessage(messages.terms)}>
+                <span data-guide="console-user-terms">
+                  {user.termsVersion && user.termsAcceptedAt
+                    ? intl.formatMessage(termsAccepted, {
+                        version: user.termsVersion,
+                        when: formatWhen(intl, user.termsAcceptedAt, never),
+                      })
+                    : intl.formatMessage(messages.noTerms)}
+                </span>
+              </Fact>
+              <Fact label={intl.formatMessage(messages.created)}>
+                {formatWhen(intl, user.createdAt, never)}
+              </Fact>
+              <Fact label={intl.formatMessage(messages.lastSignIn)}>
+                {formatWhen(intl, user.lastSignInAt, never)}
+              </Fact>
+              <Fact label={intl.formatMessage(messages.keys)}>
+                <span data-guide="console-user-keys">
+                  <KeysText user={user} />
+                </span>
+              </Fact>
+              <Fact label={intl.formatMessage(messages.keysUpdated)}>
+                {formatWhen(intl, user.keysUpdatedAt, never)}
+              </Fact>
+            </dl>
+            <p className="py-1 text-xs text-fg-muted" data-guide="console-user-boundary">
+              <FormattedMessage {...messages.operatorsSee} />
+            </p>
+            <details className="py-2 text-xs" data-guide="console-user-details">
+              <summary className="w-fit cursor-pointer rounded-control text-fg-muted underline underline-offset-2 outline-none focus-visible:focus-ring">
+                <FormattedMessage {...messages.details} />
+              </summary>
+              <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-fg-muted">
+                <dt>
+                  <FormattedMessage {...messages.identity} />
+                </dt>
+                <dd>
+                  {user.hasKeys
+                    ? intl.formatMessage(identityMessage, { generation: user.keyGeneration })
+                    : intl.formatMessage(messages.never)}
+                </dd>
+                <dt>
+                  <FormattedMessage {...messages.accountId} />
+                </dt>
+                <dd className="font-mono break-all">{user.id}</dd>
+              </dl>
+            </details>
+          </section>
+          <section
+            aria-labelledby="user-actions"
+            className="flex flex-col gap-2 rounded-panel border border-line bg-surface p-4"
+          >
+            <h2 id="user-actions" className="text-sm font-semibold">
+              <FormattedMessage {...messages.actions} />
+            </h2>
+            {own ? (
+              <p className="text-sm text-fg-muted" data-guide="console-user-own">
+                <FormattedMessage {...messages.own} />
+              </p>
+            ) : (
+              <UserActions user={user} />
+            )}
+          </section>
+        </div>
+        <Tabs className="flex min-h-0 flex-col rounded-panel border border-line bg-surface px-3 pt-1">
+          <TabList aria-label={intl.formatMessage(messages.sections)}>
+            <Tab id="projects" data-guide="console-user-tab-projects">
+              <FolderKanban aria-hidden />
+              <FormattedMessage {...messages.memberships} />
+            </Tab>
+            <Tab id="passkeys" data-guide="console-user-tab-passkeys">
+              <KeyRound aria-hidden />
+              <FormattedMessage {...messages.passkeys} />
+            </Tab>
+            <Tab id="sessions" data-guide="console-user-tab-sessions">
+              <MonitorSmartphone aria-hidden />
+              <FormattedMessage {...messages.sessions} />
+            </Tab>
+          </TabList>
+          <TabPanel id="projects" className="min-h-0 flex-1 overflow-auto pb-2">
+            <Memberships user={user} />
+          </TabPanel>
+          <TabPanel id="passkeys" className="min-h-0 flex-1 overflow-auto pb-2">
+            <Passkeys user={user} own={own} />
+          </TabPanel>
+          <TabPanel id="sessions" className="min-h-0 flex-1 overflow-auto pb-2">
+            <Sessions user={user} />
+          </TabPanel>
+        </Tabs>
+      </div>
+    </ConsolePage>
   );
 }

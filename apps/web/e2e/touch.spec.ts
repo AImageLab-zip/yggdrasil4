@@ -219,10 +219,16 @@ test("touch on a tablet: taps draw a polygon, a finger paints and grows a mask, 
     await expect
       .poll(async () => JSON.stringify(await viewOf(page, series)))
       .not.toBe(JSON.stringify(before));
+    // On a colour picture that finger pans (there is no window to change): Reset puts the
+    // picture back where the steps below expect it.
+    await page.locator('[data-guide="stack-reset"]').tap();
+    await expect
+      .poll(async () => JSON.stringify(await viewOf(page, series)))
+      .toBe(JSON.stringify(before));
   });
 
   // Every tool below leaves the camera and the window as they are now.
-  const still = await viewOf(page, series);
+  let still = await viewOf(page, series);
   const unmoved = async () => expect(await viewOf(page, series)).toEqual(still);
 
   await test.step("taps draw a polygon, closed by a tap on its first vertex", async () => {
@@ -260,9 +266,12 @@ test("touch on a tablet: taps draw a polygon, a finger paints and grows a mask, 
     // One task at a time: the mask's page.
     await showTask(page, "Lesion mask");
     await lesion.locator('[data-guide="labelmap-label-lesion"]').tap();
-    const size = lesion.getByRole("slider", { name: "Brush diameter" });
+    const size = lesion.getByRole("slider", { name: "Diameter" });
     await size.fill("3");
     await size.press("Tab");
+    // Another task page may change the viewer's size, and a resize fits the picture again
+    // (spec §12): the stroke is what must leave the view as it is.
+    still = await viewOf(page, series);
     await fingers.stroke(await at([36, 28]), await at([50, 28]));
     for (const pixel of [
       [36, 28],
@@ -306,8 +315,9 @@ test("touch on a tablet: taps draw a polygon, a finger paints and grows a mask, 
     await expectMask(page, series, [38, 9], SCAR);
     await expectMask(page, series, [4, 3], null);
     await expectMask(page, series, [width - 5, 3], null);
-    // As the brush does, growing paints over another label (the stroke, on grey too).
-    await expectMask(page, series, [43, 28], SCAR);
+    // With "Paint over other classes" off (the default), growing keeps another class's voxels:
+    // the lesion stroke on grey stays a lesion.
+    await expectMask(page, series, [43, 28], LESION);
     expect(await viewOf(page, series)).toEqual(zoomed);
     await page.screenshot({ path: test.info().outputPath("tablet-painted.png") });
   });
@@ -327,12 +337,13 @@ test("touch on a tablet: taps draw a polygon, a finger paints and grows a mask, 
       pixelGeometry(width, height),
     );
     const value = ([x, y]: [number, number]) => voxels[x + width * y] ?? 0;
-    expect(value([43, 28])).toBe(2);
+    // The lesion stroke kept its class (paint over off); the scar grew over the rest.
+    expect(value([43, 28])).toBe(1);
     expect(value([32, 12])).toBe(2);
     expect(value([4, 3])).toBe(0);
     // Exactly the grey background: every pixel but the two 12 × 8 markers.
-    expect([...voxels].filter((v) => v === 2).length).toBe(width * height - 2 * 12 * 8);
-    expect([...voxels].filter((v) => v !== 2 && v !== 0)).toEqual([]);
+    expect([...voxels].filter((v) => v === 1 || v === 2).length).toBe(width * height - 2 * 12 * 8);
+    expect([...voxels].filter((v) => v > 2)).toEqual([]);
   });
 
   await test.step("the workspace passes axe at tablet size, with no error", async () => {

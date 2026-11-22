@@ -6,7 +6,21 @@
  * Cancel while it runs, Delete for a draft whose creation was interrupted.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Badge, type BadgeTone, Button, Checkbox, Dialog, EmptyState, Modal } from "@yggdrasil/ui";
+import {
+  Badge,
+  type BadgeTone,
+  Button,
+  Checkbox,
+  cn,
+  Dialog,
+  EmptyState,
+  IconButton,
+  Menu,
+  MenuItem,
+  MenuTrigger,
+  Modal,
+} from "@yggdrasil/ui";
+import { Download, Ellipsis, Link2, RotateCcw } from "lucide-react";
 import { useState } from "react";
 import {
   defineMessage,
@@ -16,9 +30,12 @@ import {
   useIntl,
 } from "react-intl";
 import { formatBytes } from "../admin/format.ts";
+import { projectIndexQuery } from "../data/sync.ts";
 import { errorMessage } from "../errors.ts";
+import { formatDateTime } from "../i18n/DateTime.tsx";
 import type { Project } from "../projects/data.ts";
 import { membersQuery } from "../projects/members.ts";
+import { notesQuery, type SnapshotRow, snapshotsQuery } from "../snapshots/api.ts";
 import {
   cancelExport,
   draftInProgress,
@@ -28,23 +45,34 @@ import {
   exportsQuery,
   exportWorkersQuery,
   linkQuery,
+  releaseDownload,
   revokeExport,
   type SharedLink,
   setLink,
+  titleQuery,
   UNFINISHED,
   workerDescriptorOf,
 } from "./api.ts";
+import { namedIn } from "./failure.ts";
 import { LinkFields } from "./LinkFields.tsx";
 
 const messages = defineMessages({
-  title: { id: "export.list.title", defaultMessage: "Exports" },
-  none: { id: "export.list.none", defaultMessage: "No exports yet." },
+  title: { id: "export.list.title", defaultMessage: "Releases" },
+  help: {
+    id: "export.list.help",
+    defaultMessage: "Runs on the server; you can close the browser.",
+  },
+  live: { id: "export.list.live", defaultMessage: "Live data" },
+  frozenUnknown: { id: "export.list.frozenUnknown", defaultMessage: "A snapshot" },
+  none: { id: "export.list.none", defaultMessage: "No releases yet." },
   noneNext: {
     id: "export.list.noneNext",
-    defaultMessage: "Exports you start appear here, with their progress and link.",
+    defaultMessage: "Progress and links appear here.",
   },
-  loading: { id: "export.list.loading", defaultMessage: "Loading the exports…" },
-  copyLink: { id: "export.list.copyLink", defaultMessage: "Copy link" },
+  loading: { id: "export.list.loading", defaultMessage: "Loading the releases…" },
+  copyLink: { id: "export.list.copyLink", defaultMessage: "Link…" },
+  download: { id: "export.list.download", defaultMessage: "Download" },
+  downloadFailed: { id: "export.list.downloadFailed", defaultMessage: "Download failed." },
   replaceLink: { id: "export.list.replaceLink", defaultMessage: "Replace link" },
   revoke: { id: "export.list.revoke", defaultMessage: "Revoke" },
   cancel: { id: "export.list.cancel", defaultMessage: "Cancel" },
@@ -57,42 +85,48 @@ const messages = defineMessages({
   },
   host: { id: "export.list.host", defaultMessage: "On this server" },
   workerStorage: { id: "export.list.workerStorage", defaultMessage: "On the worker's storage" },
-  linkTitle: { id: "export.link.title", defaultMessage: "Export link" },
+  linkTitle: { id: "export.link.title", defaultMessage: "Release link" },
   linkText: {
     id: "export.link.text",
-    defaultMessage:
-      "Anyone with this link downloads the archive without signing in, until it expires or is revoked. Share it only with the people who should have the data.",
+    defaultMessage: "Anyone with the link can download until it expires or is revoked.",
   },
   linkTextProtected: {
     id: "export.link.textProtected",
-    defaultMessage:
-      "Anyone with this link and its code downloads the archive without signing in, until it expires or is revoked. Share them only with the people who should have the data.",
+    defaultMessage: "Anyone with the link and code can download until it expires or is revoked.",
   },
-  protectNew: { id: "export.replace.protect", defaultMessage: "Protect the new link with a code" },
+  protectNew: { id: "export.replace.protect", defaultMessage: "Require a code" },
   protectedBadge: { id: "export.list.protected", defaultMessage: "Link with a code" },
   replaceTitle: { id: "export.replace.title", defaultMessage: "Replace the link?" },
   replaceText: {
     id: "export.replace.text",
-    defaultMessage: "The current link stops working at once. People who have it need the new one.",
+    defaultMessage: "The current link stops working now.",
   },
-  revokeTitle: { id: "export.revoke.title", defaultMessage: "Revoke this export?" },
+  revokeTitle: { id: "export.revoke.title", defaultMessage: "Revoke this release?" },
   revokeText: {
     id: "export.revoke.text",
-    defaultMessage:
-      "The link stops working at once and the archive's files are deleted. This cannot be undone.",
+    defaultMessage: "The link stops and files are deleted. Cannot be undone.",
   },
-  cancelTitle: { id: "export.cancel.title", defaultMessage: "Cancel this export?" },
+  cancelTitle: { id: "export.cancel.title", defaultMessage: "Cancel this release?" },
   cancelText: {
     id: "export.cancel.text",
-    defaultMessage: "The worker stops and the parts stored so far are deleted.",
+    defaultMessage: "Stops and deletes the parts so far.",
   },
   deleteTitle: { id: "export.delete.title", defaultMessage: "Delete this draft?" },
   deleteText: {
     id: "export.delete.text",
-    defaultMessage:
-      "Its creation was interrupted before it started. Deleting it lets you start the export again.",
+    defaultMessage: "Interrupted before starting. Delete to retry.",
   },
-  failed: { id: "export.list.failedDetails", defaultMessage: "The worker reported:" },
+  failed: { id: "export.list.failedDetails", defaultMessage: "Technical details" },
+  failedPlain: {
+    id: "export.list.failedPlain",
+    defaultMessage: "Not packaged: nothing was released.",
+  },
+  failedNext: {
+    id: "export.list.failedNext",
+    defaultMessage:
+      "Make it again. If it fails again, send the technical details to whoever runs the export worker.",
+  },
+  again: { id: "export.list.again", defaultMessage: "Make again" },
 });
 
 const creatingMessage = defineMessage({
@@ -112,6 +146,9 @@ const statusMessages = defineMessages<ExportStatus>({
   failed: { id: "export.state.failed", defaultMessage: "Failed" },
   cancelled: { id: "export.state.cancelled", defaultMessage: "Cancelled" },
 });
+
+/** Ended releases the list no longer shows: nothing is left to download or do. */
+const GONE: ReadonlySet<ExportStatus> = new Set(["expired", "revoked", "cancelled"]);
 
 const TONES: Record<ExportStatus, BadgeTone> = {
   draft: "warn",
@@ -146,9 +183,21 @@ const downloadsMessage = defineMessage<{ count: number }>({
   id: "export.list.downloads",
   defaultMessage: "{count, plural, =0 {No downloads} one {# download} other {# downloads}}",
 });
+const affectedMessage = defineMessage<{ names: string }>({
+  id: "export.list.failedAffected",
+  defaultMessage: "Affected: {names}",
+});
+const frozenMessage = defineMessage<{ name: string }>({
+  id: "export.list.frozen",
+  defaultMessage: "Snapshot {name}",
+});
 const workerMessage = defineMessage<{ name: string }>({
   id: "export.list.worker",
   defaultMessage: "Decrypted by {name}",
+});
+const moreMessage = defineMessage<{ when: string }>({
+  id: "export.list.more",
+  defaultMessage: "More actions: release of {when}",
 });
 
 type Action = { kind: "link" | "replace" | "revoke" | "cancel" | "delete"; row: ExportRow };
@@ -264,18 +313,131 @@ function ConfirmDialog({
   );
 }
 
-function FailureDetails({ project, row }: { project: Project; row: ExportRow }) {
+/**
+ * A failed release in plain words with what to do next; the worker's own text (identifiers and an
+ * error code) only under "Technical details".
+ */
+function FailureDetails({
+  project,
+  row,
+  onAgain,
+}: {
+  project: Project;
+  row: ExportRow;
+  onAgain: (() => void) | undefined;
+}) {
+  const intl = useIntl();
   const details = useQuery(exportErrorQuery(project.id, row));
   const entry = details.data && "entry" in details.data ? details.data.entry : undefined;
-  if (!entry) return null;
+  const index = useQuery({ ...projectIndexQuery(project.id), enabled: entry !== undefined });
+  const names = entry && index.data ? namedIn(index.data, entry.message) : [];
   return (
-    <p className="basis-full text-sm text-error-fg" data-guide="export-failure">
-      <FormattedMessage {...messages.failed} /> {entry.message}
-    </p>
+    <div
+      className="flex max-w-prose flex-col items-start gap-1 text-sm"
+      data-guide="export-failure"
+    >
+      <p className="text-error-fg">
+        <FormattedMessage {...messages.failedPlain} />
+      </p>
+      {names.length > 0 && (
+        <p data-guide="export-failure-affected">
+          {intl.formatMessage(affectedMessage, { names: intl.formatList(names) })}
+        </p>
+      )}
+      <p className="text-xs text-fg-muted">
+        <FormattedMessage {...messages.failedNext} />
+      </p>
+      {onAgain && (
+        <Button onPress={onAgain} data-guide="export-again">
+          <RotateCcw aria-hidden />
+          <FormattedMessage {...messages.again} />
+        </Button>
+      )}
+      {entry && (
+        <details className="text-xs text-fg-muted" data-guide="export-failure-details">
+          <summary className="cursor-default rounded-control outline-none hover:text-fg focus-visible:focus-ring">
+            <FormattedMessage {...messages.failed} />
+          </summary>
+          <p className="mt-1 font-mono wrap-anywhere" translate="no">
+            {entry.message}
+          </p>
+        </details>
+      )}
+    </div>
   );
 }
 
-export function ExportsList({ project }: { project: Project }) {
+/** A snapshot's decrypted name. */
+function FrozenName({ project, row }: { project: Project; row: SnapshotRow }) {
+  const intl = useIntl();
+  const notes = useQuery(notesQuery(project.id, row));
+  return <>{intl.formatMessage(frozenMessage, { name: notes.data?.name ?? "…" })}</>;
+}
+
+/** What a release was made from: the live data, or a frozen version by its name. */
+function SourceName({ project, snapshot }: { project: Project; snapshot: string | null }) {
+  const snapshots = useQuery({ ...snapshotsQuery(project.id), enabled: snapshot !== null });
+  const row = snapshots.data?.find((r) => r.id === snapshot);
+  if (snapshot === null) return <FormattedMessage {...messages.live} />;
+  if (!row) return <FormattedMessage {...messages.frozenUnknown} />;
+  return <FrozenName project={project} row={row} />;
+}
+
+/**
+ * The admin's own Download of a ready release, through its link (counted as one of its
+ * downloads): the archive itself, or the link's page when it has several parts.
+ */
+function DownloadButton({ project, row }: { project: Project; row: ExportRow }) {
+  const intl = useIntl();
+  const queryClient = useQueryClient();
+  const start = useMutation({
+    mutationFn: () => releaseDownload(project.id, row),
+    onSuccess: ({ url, page }) => {
+      if (page) window.open(url, "_blank", "noopener,noreferrer");
+      else window.location.assign(url);
+      void queryClient.invalidateQueries({ queryKey: ["projects", project.id, "exports"] });
+    },
+  });
+  return (
+    <>
+      {start.isError && (
+        <span role="alert" className="self-center text-xs text-error-fg">
+          {intl.formatMessage(messages.downloadFailed)}
+        </span>
+      )}
+      <Button
+        variant="primary"
+        onPress={() => start.mutate()}
+        isPending={start.isPending}
+        data-guide="export-download"
+      >
+        <Download aria-hidden />
+        <FormattedMessage {...messages.download} />
+      </Button>
+    </>
+  );
+}
+
+/** A release by its title, else by what it was made from. */
+function ReleaseName({ project, row }: { project: Project; row: ExportRow }) {
+  const title = useQuery({ ...titleQuery(project.id, row), enabled: row.title !== null });
+  if (row.title === null) return <SourceName project={project} snapshot={row.snapshot} />;
+  return <>{title.data ?? "…"}</>;
+}
+
+export function ExportsList({
+  project,
+  className,
+  onAgain,
+  readOnly = false,
+}: {
+  project: Project;
+  className?: string;
+  /** Opens the New release form again on what `row` was made from (a failed row's shortcut). */
+  onAgain?: (row: ExportRow) => void;
+  /** Downloads and links only: no revoke, replace, cancel or delete (a phone). */
+  readOnly?: boolean;
+}) {
   const intl = useIntl();
   const exports = useQuery(exportsQuery(project.id));
   const workers = useQuery(exportWorkersQuery(project.id));
@@ -287,14 +449,25 @@ export function ExportsList({ project }: { project: Project }) {
   const [shown, setShown] = useState<{ row: ExportRow; link?: SharedLink } | null>(null);
   const emails = new Map(members.data?.map((m) => [m.userId, m.email]));
   const names = new Map(workers.data?.map((w) => [w.id, workerDescriptorOf(w).name]));
-  const rows = exports.data?.items ?? [];
-  const when = (value: string | null) =>
-    value ? intl.formatDate(value, { dateStyle: "medium", timeStyle: "short" }) : "";
+  // Revoked, expired and cancelled releases stay in the API for the record; the list drops them.
+  const rows = (exports.data?.items ?? []).filter((row) => !GONE.has(row.status));
+  const when = (value: string | null) => (value ? formatDateTime(intl, value) : "");
   return (
-    <section className="flex flex-col gap-3" data-guide="export-list">
-      <h2 className="text-lg font-semibold">
-        <FormattedMessage {...messages.title} />
-      </h2>
+    <section
+      className={cn(
+        "flex min-h-0 min-w-0 flex-col gap-2 rounded-panel border border-line bg-surface p-4",
+        className,
+      )}
+      data-guide="export-list"
+    >
+      <header className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-sm font-semibold">
+          <FormattedMessage {...messages.title} />
+        </h2>
+        <span className="text-xs text-fg-muted">
+          <FormattedMessage {...messages.help} />
+        </span>
+      </header>
       {exports.isError && (
         <p role="alert" className="text-sm text-error-fg">
           {errorMessage(intl, exports.error)}
@@ -304,18 +477,20 @@ export function ExportsList({ project }: { project: Project }) {
         <p role="status" className="text-sm text-fg-muted">
           <FormattedMessage {...messages.loading} />
         </p>
+      ) : rows.length === 0 ? (
+        <EmptyState
+          size="compact"
+          title={<FormattedMessage {...messages.none} />}
+          description={<FormattedMessage {...messages.noneNext} />}
+          data-guide="export-list-empty"
+        />
       ) : (
-        <ul className="flex flex-col gap-2">
-          {rows.length === 0 && (
-            <li>
-              <EmptyState
-                size="compact"
-                title={<FormattedMessage {...messages.none} />}
-                description={<FormattedMessage {...messages.noneNext} />}
-                data-guide="export-list-empty"
-              />
-            </li>
-          )}
+        <ul
+          className="-mx-4 flex min-h-0 flex-col overflow-y-auto border-t border-line outline-none focus-visible:focus-ring"
+          aria-label={intl.formatMessage(messages.title)}
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: the list scrolls, so it scrolls by keyboard too
+          tabIndex={0}
+        >
           {rows.map((row) => {
             const unfinished = UNFINISHED.has(row.status);
             // A draft another tab (or this one) is still filling, not an interrupted one.
@@ -326,13 +501,21 @@ export function ExportsList({ project }: { project: Project }) {
             return (
               <li
                 key={row.id}
-                className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-control border border-line p-3 text-sm"
+                className="flex flex-wrap items-start gap-x-4 gap-y-2 border-b border-line px-4 py-2 text-sm last:border-0 hover:bg-subtle"
                 data-guide="export-row"
                 data-export={row.id}
                 data-status={row.status}
               >
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="font-medium">
+                <div className="flex min-w-48 flex-1 flex-col gap-0.5">
+                  <span className="font-medium" data-guide="export-row-title">
+                    <ReleaseName project={project} row={row} />
+                  </span>
+                  {row.title !== null && (
+                    <span className="text-xs text-fg-muted">
+                      <SourceName project={project} snapshot={row.snapshot} />
+                    </span>
+                  )}
+                  <span className="text-xs text-fg-muted">
                     {intl.formatMessage(startedBy, {
                       when: when(row.created),
                       who: emails.get(row.createdBy) ?? row.createdBy.slice(0, 8),
@@ -344,87 +527,101 @@ export function ExportsList({ project }: { project: Project }) {
                       row.destination === "host" ? messages.host : messages.workerStorage,
                     )}
                   </span>
-                </div>
-                <Badge tone={creating ? "info" : TONES[row.status]} data-guide="export-status">
-                  {intl.formatMessage(creating ? creatingMessage : statusMessages[row.status])}
-                </Badge>
-                {row.operatorVisible && (
-                  <Badge tone="warn" data-guide="export-operator-visible">
-                    {intl.formatMessage(messages.operatorVisible)}
-                  </Badge>
-                )}
-                {row.linkProtected && row.destination === "host" && (
-                  <Badge tone="info" data-guide="export-link-protected">
-                    {intl.formatMessage(messages.protectedBadge)}
-                  </Badge>
-                )}
-                <div className="flex basis-full flex-wrap gap-x-4 gap-y-1 text-xs text-fg-muted">
-                  {row.status !== "draft" && (
-                    <span data-guide="export-progress-counts">
-                      {intl.formatMessage(progressMessage, {
-                        done: row.progress.objects,
-                        total: row.totals.objects,
-                        bytes: formatBytes(intl, row.progress.bytes),
-                        of: formatBytes(intl, row.totals.bytes),
-                      })}
-                    </span>
-                  )}
-                  {row.parts.length > 0 && (
-                    <span data-guide="export-size">
+                  {row.parts.length > 0 ? (
+                    <span className="text-xs text-fg-muted" data-guide="export-size">
                       {intl.formatMessage(sizeMessage, {
                         size: formatBytes(intl, row.size),
                         parts: row.parts.length,
                       })}
                     </span>
-                  )}
-                  {row.expires && (
-                    <span data-guide="export-expires">
-                      {intl.formatMessage(expiresMessage, { date: when(row.expires) })}
-                    </span>
-                  )}
-                  {row.destination === "host" && row.ready && (
-                    <span data-guide="export-downloads">
-                      {intl.formatMessage(downloadsMessage, { count: row.downloads })}
-                    </span>
+                  ) : (
+                    row.status !== "draft" && (
+                      <span className="text-xs text-fg-muted" data-guide="export-progress-counts">
+                        {intl.formatMessage(progressMessage, {
+                          done: row.progress.objects,
+                          total: row.totals.objects,
+                          bytes: formatBytes(intl, row.progress.bytes),
+                          of: formatBytes(intl, row.totals.bytes),
+                        })}
+                      </span>
+                    )
                   )}
                 </div>
-                <div className="flex basis-full flex-wrap gap-2">
+                <div className="flex flex-col items-start gap-1">
+                  <div className="flex flex-wrap gap-1">
+                    <Badge tone={creating ? "info" : TONES[row.status]} data-guide="export-status">
+                      {intl.formatMessage(creating ? creatingMessage : statusMessages[row.status])}
+                    </Badge>
+                    {row.operatorVisible && (
+                      <Badge tone="warn" data-guide="export-operator-visible">
+                        {intl.formatMessage(messages.operatorVisible)}
+                      </Badge>
+                    )}
+                    {row.linkProtected && row.destination === "host" && (
+                      <Badge tone="info" data-guide="export-link-protected">
+                        {intl.formatMessage(messages.protectedBadge)}
+                      </Badge>
+                    )}
+                  </div>
+                  <span className="flex flex-wrap gap-x-2 text-xs text-fg-muted">
+                    {row.expires && (
+                      <span data-guide="export-expires">
+                        {intl.formatMessage(expiresMessage, { date: when(row.expires) })}
+                      </span>
+                    )}
+                    {row.destination === "host" && row.ready && (
+                      <span data-guide="export-downloads">
+                        {intl.formatMessage(downloadsMessage, { count: row.downloads })}
+                      </span>
+                    )}
+                  </span>
+                </div>
+                <div className="ms-auto flex flex-wrap justify-end gap-1.5">
+                  {linkable && <DownloadButton project={project} row={row} />}
                   {linkable && (
-                    <>
-                      <Button
-                        variant="primary"
-                        onPress={() => setShown({ row })}
-                        data-guide="export-copy-link"
-                      >
-                        <FormattedMessage {...messages.copyLink} />
-                      </Button>
-                      <Button
-                        onPress={() => setAction({ kind: "replace", row })}
-                        data-guide="export-replace-link"
-                      >
-                        <FormattedMessage {...messages.replaceLink} />
-                      </Button>
-                    </>
-                  )}
-                  {row.status === "ready" && (
                     <Button
-                      variant="danger"
-                      onPress={() => setAction({ kind: "revoke", row })}
-                      data-guide="export-revoke"
+                      variant="secondary"
+                      onPress={() => setShown({ row })}
+                      data-guide="export-copy-link"
                     >
-                      <FormattedMessage {...messages.revoke} />
+                      <Link2 aria-hidden />
+                      <FormattedMessage {...messages.copyLink} />
                     </Button>
                   )}
-                  {unfinished && (
+                  {row.status === "ready" && !readOnly && (
+                    <MenuTrigger>
+                      <IconButton
+                        icon={Ellipsis}
+                        variant="secondary"
+                        label={intl.formatMessage(moreMessage, { when: when(row.created) })}
+                        data-guide="export-more"
+                      />
+                      <Menu
+                        placement="bottom end"
+                        onAction={(key) =>
+                          setAction({ kind: key === "replace" ? "replace" : "revoke", row })
+                        }
+                      >
+                        {linkable ? (
+                          <MenuItem id="replace" data-guide="export-replace-link">
+                            {intl.formatMessage(messages.replaceLink)}
+                          </MenuItem>
+                        ) : null}
+                        <MenuItem id="revoke" danger data-guide="export-revoke">
+                          {intl.formatMessage(messages.revoke)}
+                        </MenuItem>
+                      </Menu>
+                    </MenuTrigger>
+                  )}
+                  {unfinished && !readOnly && (
                     <Button
-                      variant="danger"
                       onPress={() => setAction({ kind: "cancel", row })}
                       data-guide="export-cancel"
                     >
                       <FormattedMessage {...messages.cancel} />
                     </Button>
                   )}
-                  {row.status === "draft" && !creating && (
+                  {row.status === "draft" && !creating && !readOnly && (
                     <Button
                       onPress={() => setAction({ kind: "delete", row })}
                       data-guide="export-delete"
@@ -433,7 +630,15 @@ export function ExportsList({ project }: { project: Project }) {
                     </Button>
                   )}
                 </div>
-                {row.status === "failed" && <FailureDetails project={project} row={row} />}
+                {row.status === "failed" && (
+                  <div className="basis-full wrap-anywhere">
+                    <FailureDetails
+                      project={project}
+                      row={row}
+                      onAgain={onAgain && (() => onAgain(row))}
+                    />
+                  </div>
+                )}
               </li>
             );
           })}

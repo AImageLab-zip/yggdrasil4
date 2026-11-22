@@ -15,8 +15,6 @@ describe("registered processor names (threat-model limit 11)", () => {
     } as unknown as Processor;
     const verified = new Map([["r1", { name: "Threshold" } as ProcessorDescriptor]]);
     expect(registeredName(intl, verified, processor)).toBe("Threshold");
-    expect(registeredName(intl, new Map(), processor)).toBe(
-      "Processor threshold (descriptor not verified)",
-    );
+    expect(registeredName(intl, new Map(), processor)).toBe("Processor threshold (unverified)");
   });
 });

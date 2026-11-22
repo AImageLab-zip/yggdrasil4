@@ -92,6 +92,37 @@ export function opinionsOf(
   );
 }
 
+/** How far readers' answers to one task agree: the most common answer's share. */
+export interface Agreement {
+  /** Readers who gave the most common answer (one, when no answer is shared). */
+  readonly agree: number;
+  readonly total: number;
+  /** The annotations whose answer is not the one most readers gave (all of them on a tie). */
+  readonly odd: ReadonlySet<string>;
+}
+
+/**
+ * The agreement of answers (no masks or shapes: their bodies are no equal-or-not values), by
+ * equal bodies; undefined for fewer than two.
+ */
+export function agreementOf(
+  opinions: readonly { readonly row: { readonly id: string }; readonly body?: unknown }[],
+): Agreement | undefined {
+  const answered = opinions.filter(({ body }) => body !== undefined);
+  if (answered.length < 2) return undefined;
+  const groups = new Map<string, string[]>();
+  for (const { row, body } of answered) {
+    const key = JSON.stringify(body);
+    groups.set(key, [...(groups.get(key) ?? []), row.id]);
+  }
+  const sizes = [...groups.values()].map((ids) => ids.length);
+  const agree = Math.max(...sizes);
+  const top = [...groups.values()].filter((ids) => ids.length === agree);
+  const kept = top.length === 1 ? new Set(top[0]) : new Set<string>();
+  const odd = new Set(answered.map(({ row }) => row.id).filter((id) => !kept.has(id)));
+  return { agree: top.length === 1 ? agree : 1, total: answered.length, odd };
+}
+
 /** The live consensus of task `taskId` on `targetId`, if any. */
 export function consensusOf(
   annotations: readonly OpenedAnnotation[],

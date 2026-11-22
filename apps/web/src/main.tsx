@@ -2,8 +2,7 @@ import "./styles.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";
-import { loadCatalogPlugins } from "./catalogPlugins.ts";
-import { registry } from "./plugins.ts";
+import { localeReady } from "./i18n/index.ts";
 import { applyTheme } from "./theme.ts";
 
 // The theme chosen in this browser is on <html> before anything renders (no inline script: CSP).
@@ -14,8 +13,9 @@ if (!root) {
   throw new Error("index.html is missing the #root element");
 }
 
-// The installation's catalog plugins join the registry before anything reads it.
-await loadCatalogPlugins(registry);
+// The interface language's catalog is in before the first render. The plugins load with the first
+// signed-in page (`pluginsReady`), before anything reads the registry.
+await localeReady();
 
 createRoot(root).render(
   <StrictMode>

@@ -41,11 +41,11 @@ test("the account keeps its language across reloads and browsers", async ({ page
     const second = await other.newPage();
     await signInWithOtp(second, email);
     // This browser holds no key of the account: it asks to unlock them, in Italian.
-    await expect(second.getByRole("heading", { name: "Sblocca le tue chiavi" })).toBeVisible();
+    await expect(second.getByRole("heading", { name: "Conferma che sei tu" })).toBeVisible();
     // And back to English from there.
     await second.getByRole("button", { name: email }).click();
     await second.getByRole("menuitem", { name: "Cambia la lingua in English" }).click();
-    await expect(second.getByRole("heading", { name: "Unlock your keys" })).toBeVisible();
+    await expect(second.getByRole("heading", { name: "Confirm it's you" })).toBeVisible();
   } finally {
     await other.close();
   }

@@ -1,6 +1,13 @@
 import { expect, test } from "@playwright/test";
 import { expectNoViolations } from "./axe.ts";
-import { accountMenu, createUser, setUpKeys, signInWithOtp, uniqueEmail } from "./helpers.ts";
+import {
+  accountMenu,
+  addVirtualAuthenticator,
+  createUser,
+  setUpKeys,
+  signInWithOtp,
+  uniqueEmail,
+} from "./helpers.ts";
 
 test("sign-in page has no axe violations", async ({ page }) => {
   await page.goto("/sign-in");
@@ -21,7 +28,8 @@ test("devices page and About dialog have no axe violations", async ({ page }) =>
   await expect(page.getByText("This device")).toBeVisible();
   await expectNoViolations(page);
 
-  await page.getByRole("button", { name: "About" }).click();
+  await page.getByRole("button", { name: "Help" }).click();
+  await page.getByRole("menuitem", { name: "About Yggdrasil" }).click();
   const about = page.getByRole("dialog", { name: "About Yggdrasil" });
   await expect(about.getByRole("link", { name: /^[0-9a-f]{12}$/ })).toHaveAttribute(
     "href",
@@ -71,19 +79,61 @@ test("key setup, unlock and security pages have no axe violations", async ({ pag
   await signInWithOtp(page, email);
   await setUpKeys(page);
   await accountMenu(page, email, "Security");
-  await expect(page.locator('[data-guide="key-slot"]')).toHaveCount(1);
+  await expect(page.locator('[data-guide="security-one-way"]')).toBeVisible();
   await expect(page.locator('[data-guide="approve-device"]')).toBeVisible();
   await expectNoViolations(page);
 
   await accountMenu(page, email, "Lock");
-  await expect(page.getByRole("heading", { name: "Unlock your keys" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Confirm it's you" })).toBeVisible();
   await expectNoViolations(page);
   // The new device's side of an approval: its QR code and code.
   await page.getByRole("button", { name: "Approve from another device" }).click();
   await expect(page.locator('[data-guide="approval-code"]')).toBeVisible();
   await expectNoViolations(page);
   await page.getByRole("button", { name: "Cancel" }).click();
-  await page.getByRole("button", { name: "I lost my keys: start over" }).click();
-  await expect(page.getByRole("alertdialog", { name: "Start over with new keys?" })).toBeVisible();
+  await page.getByRole("button", { name: "I lost them: start over" }).click();
+  await expect(page.getByRole("alertdialog", { name: "Start over?" })).toBeVisible();
+  await expectNoViolations(page);
+});
+
+// Audit ONB-20: axe reported unnamed role="img" elements while toasts or a failed key setup were
+// on screen.
+test("a failed key setup and toasts on the Passkeys page have no axe violations", async ({
+  page,
+}) => {
+  await addVirtualAuthenticator(page);
+  const email = createUser(uniqueEmail());
+  // The first save of the new keys fails: the setup page says so and offers Try again.
+  let failed = false;
+  await page.route("**/v1/me/keys", async (route) => {
+    if (route.request().method() !== "PUT" || failed) return route.fallback();
+    failed = true;
+    await route.fulfill({
+      status: 503,
+      contentType: "application/problem+json",
+      body: JSON.stringify({ type: "about:blank", title: "Unavailable", status: 503 }),
+    });
+  });
+  await signInWithOtp(page, email);
+  const setup = page.locator('[data-guide="key-setup"]');
+  await expect(setup.getByRole("alert")).toBeVisible();
+  await expectNoViolations(page);
+  await setup.getByRole("button", { name: "Try again" }).click();
+
+  // The "second way to sign in" toast stays; adding and renaming a passkey add two more.
+  await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
+  const toast = page.locator('[role="alertdialog"]').filter({ hasText: "second way" });
+  await expect(toast).toBeVisible();
+  await accountMenu(page, email, "Passkeys");
+  await page.getByLabel("Name (optional)").fill("First");
+  await page.getByRole("button", { name: "Add passkey" }).click();
+  const passkey = page.locator('[data-guide="passkey"]');
+  await expect(passkey).toContainText("First");
+  await passkey.locator('[data-guide="passkey-rename"]').click();
+  const dialog = page.getByRole("dialog", { name: "Rename this passkey" });
+  await dialog.getByRole("textbox", { name: "Name" }).fill("Renamed");
+  await dialog.locator('[data-guide="passkey-rename-confirm"]').click();
+  await expect(passkey).toContainText("Renamed");
+  expect(await page.locator('[role="alertdialog"]').count()).toBeGreaterThanOrEqual(2);
   await expectNoViolations(page);
 });

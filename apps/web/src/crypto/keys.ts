@@ -3,20 +3,78 @@
  * `/v1/me/keys`, the worker's lock status as a query, and locking across tabs.
  */
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
-import { type Remote, wrap } from "@yggdrasil/plugin-api/rpc";
+import { type Remote, RpcError, wrap } from "@yggdrasil/plugin-api/rpc";
+import { browserName } from "../account/browser.ts";
 import { ApiError, api, type Schemas, unwrap } from "../api/client.ts";
+import { retryWithBackoff } from "./retry.ts";
 import type { BundleSlot, KeyService, KeyStatus, StoredBundle } from "./service.ts";
 
 export type { BundleSlot, KeyStatus, StoredBundle } from "./service.ts";
 
 let worker: Remote<KeyService> | undefined;
+/** The worker behind `worker`, and whether it ever answered (so loaded, and may hold keys). */
+let thread: { readonly worker: Worker; answered: boolean } | undefined;
 
 /** The crypto worker of this tab, started on first use. */
 export function keyWorker(): Remote<KeyService> {
-  worker ??= wrap<KeyService>(
-    new Worker(new URL("./worker.ts", import.meta.url), { type: "module", name: "ygg-keys" }),
-  );
+  if (!worker) {
+    const started = new Worker(new URL("./worker.ts", import.meta.url), {
+      type: "module",
+      name: "ygg-keys",
+    });
+    const current = { worker: started, answered: false };
+    started.addEventListener("message", () => {
+      current.answered = true;
+    });
+    // A module that never loaded (a flaky network, a dev server's ERR_NETWORK_CHANGED) leaves a
+    // dead worker: drop it so the next call starts a new one. One that answered once stays,
+    // since it may hold the keys.
+    started.addEventListener("error", () => {
+      if (!current.answered) dropDeadWorker(current.worker);
+    });
+    thread = current;
+    worker = wrap<KeyService>(started);
+  }
   return worker;
+}
+
+function dropDeadWorker(dead: Worker): void {
+  if (thread?.worker !== dead || thread.answered) return;
+  dead.terminate();
+  thread = undefined;
+  worker = undefined;
+}
+
+/**
+ * How long a worker's first answer may take on the `attempt`-th start before it counts as never
+ * loaded: a module import that fails does not always fire the worker's `error` event.
+ */
+const FIRST_ANSWER_MS = 4000;
+
+/** The worker's status, failing as `worker-failed` when a worker that never answered stays silent. */
+function firstStatus(attempt: number): Promise<KeyStatus> {
+  const status = keyWorker().status();
+  const current = thread;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      if (current && !current.answered) reject(new RpcError("worker-failed", "no answer"));
+    }, FIRST_ANSWER_MS * attempt);
+    status.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
+/** A call that failed because the worker never loaded, worth starting it again. */
+function workerNeverLoaded(error: unknown): boolean {
+  return error instanceof RpcError && error.code === "worker-failed" && !thread?.answered;
 }
 
 export function fromBase64(text: string): Uint8Array<ArrayBuffer> {
@@ -41,6 +99,7 @@ function fromApi(userId: string, keys: Schemas["StoredKeys"]): StoredBundle {
       id: slot.id,
       wrapped: fromBase64(slot.wrapped),
       ...(slot.credentialId ? { credentialId: fromBase64(slot.credentialId) } : {}),
+      ...(slot.label ? { label: slot.label } : {}),
     })),
   };
 }
@@ -60,6 +119,7 @@ function toApi(
       id: slot.id,
       wrapped: toBase64(slot.wrapped),
       credentialId: slot.credentialId ? toBase64(slot.credentialId) : null,
+      label: slot.label ?? null,
     })),
   };
 }
@@ -79,9 +139,19 @@ export const keysQuery = (userId: string) =>
     staleTime: Number.POSITIVE_INFINITY,
   });
 
+/**
+ * The worker's lock status: the first call that starts it, so a worker whose module failed to
+ * load is started again a few times, with backoff, before the gate offers "Try again".
+ */
 export const keyStatusQuery = queryOptions({
   queryKey: ["keys", "status"],
-  queryFn: (): Promise<KeyStatus> => keyWorker().status(),
+  queryFn: (): Promise<KeyStatus> =>
+    retryWithBackoff(firstStatus, {
+      retryable: workerNeverLoaded,
+      onRetry: () => {
+        if (thread) dropDeadWorker(thread.worker);
+      },
+    }),
   staleTime: Number.POSITIVE_INFINITY,
 });
 
@@ -94,8 +164,9 @@ export const keyStatusQuery = queryOptions({
 export async function saveBundle(
   queryClient: QueryClient,
   previous: StoredBundle | null,
-  next: StoredBundle,
+  unlabelled: StoredBundle,
 ): Promise<void> {
+  const next = await labelThisDevice(unlabelled);
   const proof = previous
     ? {
         previous: previous.updatedAt,
@@ -104,6 +175,31 @@ export async function saveBundle(
     : undefined;
   const stored = unwrap(await api.PUT("/v1/me/keys", { body: toApi(next, proof) }));
   queryClient.setQueryData(keysQuery(next.userId).queryKey, fromApi(next.userId, stored));
+  relinkThisBrowser(queryClient, next.userId);
+}
+
+/** After this browser's device slot changed: tell the server again which one it holds. */
+export function relinkThisBrowser(queryClient: QueryClient, userId: string): void {
+  void queryClient.invalidateQueries({ queryKey: ["me", "browser-link", userId] });
+}
+
+/** This browser's name and system ("Chrome · Linux"), the label of the device slots it makes. */
+export function thisBrowserLabel(): string | undefined {
+  const { browser, system } = browserName(navigator.userAgent);
+  const label = [browser, system].filter(Boolean).join(" · ");
+  return label || undefined;
+}
+
+/** `bundle` with this browser's device slot labelled, when it has one without a label. */
+async function labelThisDevice(bundle: StoredBundle): Promise<StoredBundle> {
+  const label = thisBrowserLabel();
+  if (!label || !bundle.slots.some((slot) => slot.kind === "device" && !slot.label)) return bundle;
+  const own = await keyWorker().deviceSlot(bundle.userId);
+  if (!own) return bundle;
+  return {
+    ...bundle,
+    slots: bundle.slots.map((slot) => (slot.id === own && !slot.label ? { ...slot, label } : slot)),
+  };
 }
 
 /**
@@ -115,10 +211,15 @@ export async function saveStartOver(
   previous: StoredBundle,
   next: StoredBundle,
 ): Promise<void> {
-  const { previous: _previous, signature: _signature, ...keys } = toApi(next);
+  const {
+    previous: _previous,
+    signature: _signature,
+    ...keys
+  } = toApi(await labelThisDevice(next));
   const body = { ...keys, previous: previous.updatedAt ?? "" };
   const stored = unwrap(await api.POST("/v1/me/keys/start-over", { body }));
   queryClient.setQueryData(keysQuery(next.userId).queryKey, fromApi(next.userId, stored));
+  relinkThisBrowser(queryClient, next.userId);
 }
 
 /** The latest bundle from the server, for slot changes. */
@@ -136,7 +237,31 @@ export async function persistStorage(): Promise<void> {
   await navigator.storage?.persist?.().catch(() => false);
 }
 
-/** Adds a device key for this browser to the account's bundle and stores both. */
+/**
+ * Tells the server which of the account's device slots this browser holds (none: null), so
+ * "Your devices" lists the browser once and its Remove can both sign it out and forget its key.
+ * A slot the server no longer has (removed elsewhere) is not linked. Returns the slot's ID.
+ */
+export async function linkThisBrowser(userId: string): Promise<string | null> {
+  const slotId = (await keyWorker().deviceSlot(userId)) ?? null;
+  const { error } = await api.PUT("/v1/me/sessions/current/device-slot", { body: { slotId } });
+  if (error && slotId) {
+    await api.PUT("/v1/me/sessions/current/device-slot", { body: { slotId: null } });
+    return null;
+  }
+  return slotId;
+}
+
+/** `linkThisBrowser` once per sign-in of this page (and again after a slot change). */
+export const browserLinkQuery = (userId: string) =>
+  queryOptions({
+    queryKey: ["me", "browser-link", userId],
+    queryFn: () => linkThisBrowser(userId),
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: false,
+  });
+
+/** Remembers this browser: a device key for it in the account's bundle, both stored. */
 export async function trustThisDevice(queryClient: QueryClient, userId: string): Promise<void> {
   const worker = keyWorker();
   const latest = await latestBundle(queryClient, userId);
@@ -147,7 +272,61 @@ export async function trustThisDevice(queryClient: QueryClient, userId: string):
     await worker.forgetDevice(userId);
     throw error;
   }
+  // Asked for in so many words: not a shared computer after all.
+  setSharedBrowser(userId, false);
   await persistStorage();
+}
+
+/** Where the "shared computer" choice of an account is kept for this browser. */
+const sharedKey = (userId: string) => `ygg-shared:${userId}`;
+
+/**
+ * Whether the person said this is a shared computer: this browser is then not remembered once
+ * they sign out (`forgetSharedBrowser`), and is not offered to be remembered after a passkey.
+ */
+export function isSharedBrowser(userId: string): boolean {
+  try {
+    return localStorage.getItem(sharedKey(userId)) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function setSharedBrowser(userId: string, shared: boolean): void {
+  try {
+    if (shared) localStorage.setItem(sharedKey(userId), "1");
+    else localStorage.removeItem(sharedKey(userId));
+  } catch {
+    // Storage refused: the browser is remembered, as by default.
+  }
+}
+
+/**
+ * On a shared computer, at sign-out: removes this browser's way in from the bundle and deletes
+ * its device key, while the keys are still unlocked. Only when another way in remains
+ * (`"only-way"` otherwise: forgetting it would lose the account's data, so it stays).
+ */
+export async function forgetSharedBrowser(
+  queryClient: QueryClient,
+  userId: string,
+): Promise<"forgotten" | "only-way" | "nothing"> {
+  if (!isSharedBrowser(userId)) return "nothing";
+  const status = queryClient.getQueryData<KeyStatus>(keyStatusQuery.queryKey);
+  if (!status?.unlocked || status.userId !== userId) return "nothing";
+  const own = await keyWorker().deviceSlot(userId);
+  if (!own) return "nothing";
+  const latest = await latestBundle(queryClient, userId);
+  if (!latest.slots.some((slot) => slot.id !== own)) return "only-way";
+  if (latest.slots.some((slot) => slot.id === own)) {
+    await saveBundle(
+      queryClient,
+      latest,
+      withoutSlots(latest, (slot) => slot.id === own),
+    );
+  }
+  await keyWorker().forgetDevice(userId);
+  relinkThisBrowser(queryClient, userId);
+  return "forgotten";
 }
 
 /**
@@ -157,6 +336,8 @@ export async function trustThisDevice(queryClient: QueryClient, userId: string):
 export const KEYED = ["keyed"] as const;
 
 export function setKeyStatus(queryClient: QueryClient, status: KeyStatus): void {
+  // Unlocked by the person (or by a device key while no manual lock stands): the lock is over.
+  if (status.unlocked) rememberLock(false);
   queryClient.setQueryData(keyStatusQuery.queryKey, status);
 }
 
@@ -164,12 +345,33 @@ export type LockReason = "manual" | "sign-out";
 
 let autoUnlock = true;
 
+/** Where a manual lock is remembered for this browser, so a reload or a new tab stays locked. */
+const LOCKED = "ygg-locked";
+
+function rememberLock(locked: boolean): void {
+  try {
+    if (locked) localStorage.setItem(LOCKED, "1");
+    else localStorage.removeItem(LOCKED);
+  } catch {
+    // Storage refused: the lock lasts until the page reloads, as before.
+  }
+}
+
+function lockRemembered(): boolean {
+  try {
+    return localStorage.getItem(LOCKED) === "1";
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Whether the unlock screen may use this browser's device key without asking. A manual lock
- * turns it off until the page reloads; otherwise the device key would undo the lock at once.
+ * turns it off, in every tab and across reloads, until the person unlocks again; signing out
+ * ends it too. Otherwise the device key would undo the lock at once.
  */
 export function mayAutoUnlock(): boolean {
-  return autoUnlock;
+  return autoUnlock && !lockRemembered();
 }
 
 const channel =
@@ -193,6 +395,11 @@ export function beforeLock(listener: (reason: LockReason) => Promise<unknown>): 
   return () => beforeLockListeners.delete(listener);
 }
 
+/** Whether work held in page memory waits for a lock (it then reaches its device draft). */
+export function keepsWorkBeforeLock(): boolean {
+  return beforeLockListeners.size > 0;
+}
+
 /**
  * Runs `listener` whenever this tab locks, for plaintext kept outside TanStack Query (the asset
  * loaders' caches, a running upload). Returns the unsubscribe function.
@@ -211,7 +418,12 @@ function lockHere(queryClient: QueryClient, reason: LockReason): Promise<void> {
 }
 
 async function lockNow(queryClient: QueryClient, reason: LockReason): Promise<void> {
-  if (reason === "manual") autoUnlock = false;
+  if (reason === "manual") {
+    autoUnlock = false;
+    rememberLock(true);
+  } else {
+    rememberLock(false);
+  }
   // Work kept on the device first, while the keys can still seal it; a listener that fails or
   // takes too long does not keep the keys unlocked.
   let timer: ReturnType<typeof setTimeout> | undefined;

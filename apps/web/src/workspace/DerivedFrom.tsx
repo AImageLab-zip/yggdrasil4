@@ -62,15 +62,13 @@ export function DerivedBadge({
     processor: processorName(from.processor),
   });
   return (
+    // An icon only, so the series' name keeps the row's room; the provenance is its tooltip.
     <span
-      className="inline-flex shrink-0 items-center gap-1 rounded-control border border-border px-1 text-xs text-fg-muted"
+      className="inline-flex shrink-0 items-center rounded-control border border-border p-0.5 text-fg-muted"
       title={text}
       data-guide="worklist-derived"
     >
       <GitBranch aria-hidden className="size-3" />
-      <span aria-hidden>
-        <FormattedMessage {...messages.badge} />
-      </span>
       <span className="sr-only">{text}</span>
     </span>
   );
@@ -133,11 +131,11 @@ export function DerivedFrom({
   }
   return (
     <span
-      className="flex min-w-0 items-center gap-1 truncate text-xs text-fg-muted"
+      className="flex min-w-0 items-center gap-1 wrap-break-word text-xs text-fg-muted"
       data-guide="workspace-derived"
     >
       <GitBranch aria-hidden className="size-3 shrink-0" />
-      <span className="truncate">{text}</span>
+      <span className="wrap-break-word">{text}</span>
       {link}
     </span>
   );

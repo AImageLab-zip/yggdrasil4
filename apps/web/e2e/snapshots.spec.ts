@@ -62,7 +62,8 @@ test("snapshot, revise, compare, export the snapshot: it holds the old revision"
   await signInWithOtp(page, project.admin.email);
   await unlockWithDeviceKey(page, project.admin.device);
   await page.getByRole("link", { name: project.title }).click();
-  await page.locator('[data-guide="project-snapshots"]').click();
+  await page.locator('[data-guide="project-releases"]').click();
+  await page.locator('[data-guide="releases-view-snapshots"]').click();
   await expect(page.locator('[data-guide="snapshots-page"]')).toBeVisible();
 
   const make = async (name: string) => {
@@ -70,14 +71,16 @@ test("snapshot, revise, compare, export the snapshot: it holds the old revision"
     await form.getByLabel("Name").fill(name);
     await page.locator('[data-guide="snapshots-make"]').click();
     await expect(page.locator('[data-guide="snapshots-made"]')).toContainText(
-      `Snapshot ${name} sealed with 5 objects.`,
+      `Snapshot ${name} sealed: 1 patient, 1 annotation.`,
       { timeout: 60_000 },
     );
     const row = page.locator('[data-guide="snapshots-row"]').filter({ hasText: name });
-    await expect(row.locator('[data-guide="snapshots-verified"]')).toHaveText(
-      "Signature verified",
+    // The signature check passes silently: no badge, no warning.
+    await expect(row.locator('[data-guide="snapshots-check"][data-state="verified"]')).toHaveCount(
+      1,
       { timeout: 30_000 },
     );
+    await expect(row.locator('[data-guide="snapshots-unverified"]')).toHaveCount(0);
     await expect(row.locator('[data-guide="snapshots-counts"]')).toHaveText(
       "1 patient · 1 study · 1 series · 1 file · 1 annotation",
     );

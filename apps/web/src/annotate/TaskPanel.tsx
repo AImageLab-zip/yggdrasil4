@@ -9,6 +9,7 @@
  * focus mode).
  */
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
+import { stackImages } from "@yggdrasil/cornerstone/stack";
 import {
   type AnnotationServices,
   AnnotationServicesContext,
@@ -21,7 +22,7 @@ import {
   type TimeAxisServices,
 } from "@yggdrasil/plugin-api";
 import type { Manifest, Name, Task } from "@yggdrasil/specs";
-import { EmptyState, Select, SelectItem, ToggleButton, ToggleButtonGroup } from "@yggdrasil/ui";
+import { cn, EmptyState, Select, SelectItem, ToggleButton, ToggleButtonGroup } from "@yggdrasil/ui";
 import { isTransient } from "@yggdrasil/upload/retry";
 import {
   RailPanel,
@@ -32,30 +33,7 @@ import {
   useShortcut,
   useUndo,
 } from "@yggdrasil/viewer-shell";
-import {
-  Brush,
-  CircleDashed,
-  Crosshair,
-  Ellipse,
-  Eraser,
-  Lasso,
-  Layers,
-  type LucideIcon,
-  MapPin,
-  Paintbrush,
-  PencilLine,
-  Pentagon,
-  Radius,
-  RectangleHorizontal,
-  RulerDimensionLine,
-  Slash,
-  Sprout,
-  Square,
-  SquareDashed,
-  TriangleRight,
-  WandSparkles,
-  Waypoints,
-} from "lucide-react";
+import { Layers, Replace, ShieldCheck, WandSparkles } from "lucide-react";
 import {
   type ReactNode,
   useCallback,
@@ -65,15 +43,23 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import {
+  defineMessage,
+  defineMessages,
+  FormattedMessage,
+  type MessageDescriptor,
+  useIntl,
+} from "react-intl";
 import { KEYED, keyWorker } from "../crypto/keys.ts";
 import { seriesAssetsQuery } from "../data/assets.ts";
 import { errorMessage } from "../errors.ts";
 import type { FieldContext } from "../fields/check.ts";
+import { contactText } from "../processors/Contact.tsx";
 import { ProcessorNamesProvider } from "../processors/names.tsx";
+import { isSilent } from "../processors/pipeline.ts";
 import { startReadyJobs } from "../processors/trigger.ts";
 import { isVisitor, type Project, projectKeysQuery } from "../projects/data.ts";
-import { membersQuery } from "../projects/members.ts";
+import { membersQuery, readerNames } from "../projects/members.ts";
 import { toasts } from "../toasts.ts";
 import type { AssetParent } from "../upload/sealing.ts";
 import { AnnotateSection, type TaskStatus } from "./AnnotateSection.tsx";
@@ -81,12 +67,16 @@ import { assignmentsQuery } from "./Assignments.tsx";
 import { type OpenedAnnotation, patientAnnotationsQuery } from "./api.ts";
 import { useAssist } from "./assist.ts";
 import { serverAnnotation } from "./backend.ts";
+import { BRUSH_ICONS, BRUSH_MODE_MESSAGES } from "./brushModes.ts";
 import { DeviceDraftsNotice } from "./DeviceDraftsNotice.tsx";
 import { HistorySection } from "./HistorySection.tsx";
 import {
   HOLE_KEY,
   INTERPOLATE_KEY,
   MODE_KEYS,
+  NEXT_TASK_KEY,
+  PAINT_OVER_KEY,
+  PREVIOUS_TASK_KEY,
   SMART_SEGMENT_KEY,
   TOOL_KEYS,
   TOOL_KINDS,
@@ -114,10 +104,17 @@ import {
   shapeKey,
   slotKey,
 } from "./session.ts";
+import { SHAPE_KIND_ICONS, toolMessages } from "./shapeKinds.ts";
 import type { WorkspaceShapes } from "./shapes.ts";
 import type { DraftSync } from "./sync.ts";
 import { TaskGuidelines } from "./TaskGuidelines.tsx";
-import { TaskFooter, TaskSwitcher, taskPages, useQuestionsName } from "./TaskSwitcher.tsx";
+import {
+  TaskFooter,
+  TaskSwitcher,
+  taskPageMessages,
+  taskPages,
+  useQuestionsName,
+} from "./TaskSwitcher.tsx";
 import {
   type FrameRef,
   frameSlotsOf,
@@ -139,8 +136,7 @@ import { problemEntry, type UnsavedEntry } from "./UnsavedDrafts.tsx";
 const messages = defineMessages({
   offline: {
     id: "tasks.offline",
-    defaultMessage:
-      "Offline: answers saved earlier on this item are not shown. What you answer is kept on this device and saved when the connection is back.",
+    defaultMessage: "Offline: earlier answers hidden. New ones sync later.",
   },
   tasks: { id: "tasks.title", defaultMessage: "Tasks" },
   mode: { id: "tasks.mode", defaultMessage: "Show" },
@@ -152,34 +148,44 @@ const messages = defineMessages({
   noTasks: { id: "tasks.noTasks", defaultMessage: "No tasks for this item." },
   noTasksNext: {
     id: "tasks.noTasksNext",
-    defaultMessage:
-      "Tasks belong to a level and a modality: open a patient, a study or a series of another modality.",
+    defaultMessage: "No tasks at this level or modality.",
   },
-  noManifest: { id: "tasks.noManifest", defaultMessage: "The project has no published manifest." },
-  loading: { id: "tasks.loading", defaultMessage: "Decrypting the annotations…" },
+  noManifest: { id: "tasks.noManifest", defaultMessage: "No published manifest." },
+  loading: { id: "tasks.loading", defaultMessage: "Decrypting…" },
   patient: { id: "tasks.level.patient", defaultMessage: "Patient" },
   study: { id: "tasks.level.study", defaultMessage: "Study" },
   series: { id: "tasks.level.series", defaultMessage: "Series" },
   image: { id: "tasks.image", defaultMessage: "Image" },
   chooseImage: {
     id: "tasks.chooseImage",
-    defaultMessage: "Choose an image to answer its tasks.",
+    defaultMessage: "Select an image.",
   },
   shortcutGroup: { id: "tasks.shortcutGroup", defaultMessage: "Tasks" },
   encrypted: { id: "tasks.encrypted", defaultMessage: "Encrypted" },
   drawingGroup: { id: "tasks.drawingGroup", defaultMessage: "Drawing" },
   segmentationGroup: { id: "tasks.segmentationGroup", defaultMessage: "Segmentation" },
-  smartAccept: { id: "tasks.smartAccept", defaultMessage: "Accept the smart segment result" },
-  smartUndo: { id: "tasks.smartUndo", defaultMessage: "Take back the last smart segment prompt" },
+  smartAccept: { id: "tasks.smartAccept", defaultMessage: "Accept result" },
+  smartUndo: { id: "tasks.smartUndo", defaultMessage: "Undo last smart segment" },
   interpolate: { id: "tasks.interpolate", defaultMessage: "Interpolate slices" },
+  paintOver: { id: "tasks.paintOver", defaultMessage: "Paint over other classes" },
+  paintOverOn: { id: "tasks.paintOverOn", defaultMessage: "On: replaces other classes." },
+  paintOverOff: { id: "tasks.paintOverOff", defaultMessage: "Off: keeps other classes." },
+  paintOverLocked: { id: "tasks.paintOverLocked", defaultMessage: "Set by the task." },
   interpolateNote: {
     id: "tasks.interpolateNote",
-    defaultMessage: "Fills the slices between two painted slices of the current label.",
+    defaultMessage: "Fills slices between two painted slices.",
+  },
+  interpolateNeedsLabel: {
+    id: "tasks.interpolateNeedsLabel",
+    defaultMessage: "Pick a label and paint first.",
+  },
+  interpolateNeedsSeries: {
+    id: "tasks.interpolateNeedsSeries",
+    defaultMessage: "Only for masks on a series with several slices.",
   },
   nothingToInterpolate: {
     id: "tasks.nothingToInterpolate",
-    defaultMessage:
-      "Nothing to interpolate: paint the label on two slices with empty slices between them.",
+    defaultMessage: "Paint two slices with a gap first.",
   },
   smaller: { id: "tasks.brushSmaller", defaultMessage: "Smaller brush" },
   larger: { id: "tasks.brushLarger", defaultMessage: "Larger brush" },
@@ -187,35 +193,10 @@ const messages = defineMessages({
 
 const interpolated = defineMessage<{ count: number; from: number; to: number }>({
   id: "tasks.interpolated",
-  defaultMessage:
-    "Filled {count, plural, one {# slice} other {# slices}} between slices {from} and {to}.",
+  defaultMessage: "Filled {count, plural, one {# slice} other {# slices}} ({from}–{to}).",
 });
 
-const modeMessages = defineMessages({
-  brush: { id: "tasks.mode.brush", defaultMessage: "Brush" },
-  eraser: { id: "tasks.mode.eraser", defaultMessage: "Eraser" },
-  grow: { id: "tasks.mode.grow", defaultMessage: "Region grow" },
-  lasso: { id: "tasks.mode.lasso", defaultMessage: "Lasso fill" },
-  rectangle: { id: "tasks.mode.rectangle", defaultMessage: "Rectangle fill" },
-  circle: { id: "tasks.mode.circle", defaultMessage: "Circle fill" },
-});
-
-const toolMessages = defineMessages({
-  point: { id: "tasks.tool.point", defaultMessage: "Point tool" },
-  box: { id: "tasks.tool.box", defaultMessage: "Box tool" },
-  polygon: { id: "tasks.tool.polygon", defaultMessage: "Polygon tool" },
-  line: { id: "tasks.tool.line", defaultMessage: "Line tool" },
-  polyline: { id: "tasks.tool.polyline", defaultMessage: "Polyline tool" },
-  angle: { id: "tasks.tool.angle", defaultMessage: "Angle tool" },
-  cobb: { id: "tasks.tool.cobb", defaultMessage: "Cobb angle tool" },
-  bidirectional: { id: "tasks.tool.bidirectional", defaultMessage: "Bidirectional tool" },
-  ellipse: { id: "tasks.tool.ellipse", defaultMessage: "Ellipse tool" },
-  freehand: { id: "tasks.tool.freehand", defaultMessage: "Freehand tool" },
-  probe: { id: "tasks.tool.probe", defaultMessage: "Probe tool" },
-  "oriented-box": { id: "tasks.tool.orientedBox", defaultMessage: "Oriented box tool" },
-  "mesh-region": { id: "tasks.tool.meshRegion", defaultMessage: "Mesh region brush" },
-  hole: { id: "tasks.tool.hole", defaultMessage: "Cut a hole in the selected polygon" },
-});
+const modeMessages = BRUSH_MODE_MESSAGES;
 
 /** The keys that arm each drawing tool (spec §12: keyboard shortcuts for every tool). */
 const labelShortcut = defineMessage<{ n: number; task: string }>({
@@ -278,7 +259,16 @@ export interface TaskPanelProps {
    * "Next item" at the foot of the panel in annotation mode, hidden while a next task comes first
    * (`TaskFooter`).
    */
-  nextItem?: (hidden: boolean) => ReactNode;
+  nextItem?: (hidden: boolean, submits: boolean, missing: number) => ReactNode;
+  /** One line at the foot of the panel in annotation mode: where the reader's work stands. */
+  footerStatus?: ReactNode;
+  /**
+   * The task page to open on (annotation mode), as the host keeps it (the address' `task`): a
+   * page's `kind`. Another item opens on its own first task not done unless the host names one.
+   */
+  taskPage?: string | undefined;
+  /** The task page shown changed (annotation mode, once the item's answers are in). */
+  onTaskPage?: (kind: string) => void;
 }
 
 /**
@@ -367,6 +357,9 @@ export function TaskPanel({
   previewing = null,
   onPreview,
   nextItem,
+  footerStatus,
+  taskPage,
+  onTaskPage,
 }: TaskPanelProps) {
   const intl = useIntl();
   const queryClient = useQueryClient();
@@ -423,7 +416,14 @@ export function TaskPanel({
     enabled:
       series !== undefined && manifest !== undefined && hasAssetTasks(manifest, series.modality),
   });
-  const assetList = assets.data?.assets ?? [];
+  // Numbered as the stack viewer shows them ("Image 2 of 5" is the same picture in both), not
+  // as the server lists them.
+  const assetList = useMemo(() => {
+    const listed = assets.data?.assets ?? [];
+    const byId = new Map(listed.map((asset) => [asset.row.id, asset]));
+    const shown = stackImages(listed.map(({ row, meta }) => ({ id: row.id, meta })));
+    return [...new Set(shown.map(({ assetId }) => assetId))].flatMap((id) => byId.get(id) ?? []);
+  }, [assets.data]);
   // A series of one image answers its asset-level tasks on that image.
   const only = assetList.length === 1 ? assetList[0]?.row.id : undefined;
   const item = useMemo(
@@ -539,7 +539,8 @@ export function TaskPanel({
         : [],
     [drawing, sections, reports, placeholder, questionsName, intl],
   );
-  const [pageKind, setPageKind] = useState<string | null>(null);
+  // The host's page (the address'), else none yet: settled below once the answers are in.
+  const [pageKind, setPageKind] = useState<string | null>(taskPage ?? null);
   // The page picked, else the first required one not done, else the first not done, else the
   // first: what the item still needs comes first.
   const page =
@@ -550,7 +551,13 @@ export function TaskPanel({
   // The page shown stays when its task becomes done (the reader moves on with Next task), and on
   // another image of the series. Another item starts again at its first task not done.
   const itemKey = [item.patient?.id, item.study?.id, item.series?.id].join("/");
-  useEffect(() => setPageKind(null), [itemKey]);
+  const hostPage = useRef(taskPage);
+  hostPage.current = taskPage;
+  useEffect(() => setPageKind(hostPage.current ?? null), [itemKey]);
+  // The address changed the page (back, forward, a link on the same item): show it.
+  useEffect(() => {
+    if (taskPage !== undefined) setPageKind(taskPage);
+  }, [taskPage]);
   const onPage = (key: string) => page === undefined || page.keys.includes(key);
   const shows = drawing && page ? onPage : undefined;
   /**
@@ -571,6 +578,26 @@ export function TaskPanel({
     assistDisarm();
     setPageKind(next.kind);
   };
+  // Alt+↑ and Alt+↓: the previous and next task page.
+  const pageIndex = page ? pages.indexOf(page) : -1;
+  const pageShortcut = (id: string, keys: string, label: MessageDescriptor, step: number) =>
+    drawing && pages.length > 1
+      ? {
+          id,
+          keys,
+          label: intl.formatMessage(label),
+          group: intl.formatMessage(messages.shortcutGroup),
+          run: () => {
+            const next = pages[pageIndex + step];
+            if (!next) return false;
+            turnTo(next.id);
+          },
+        }
+      : null;
+  useShortcut(
+    pageShortcut("tasks.previous-page", PREVIOUS_TASK_KEY, taskPageMessages.previousTask, -1),
+  );
+  useShortcut(pageShortcut("tasks.next-page", NEXT_TASK_KEY, taskPageMessages.nextTask, 1));
 
   // A second reading shows none of the first readings (`inReading`).
   const repeat = opened.repeat;
@@ -694,6 +721,13 @@ export function TaskPanel({
   useEffect(() => {
     if (pageKind === null && page && ready) setPageKind(page.kind);
   }, [pageKind, page?.kind, ready]);
+  // The page shown goes to the host (the address), once the item's answers are in.
+  const reportPage = useRef(onTaskPage);
+  reportPage.current = onTaskPage;
+  const shownPage = drawing && ready ? page?.kind : undefined;
+  useEffect(() => {
+    if (shownPage !== undefined) reportPage.current?.(shownPage);
+  }, [shownPage]);
   useEffect(() => {
     if (!ready) return;
     session.load(slotInfos, mine.bySlot, drafts.data?.answers ?? []);
@@ -945,6 +979,24 @@ export function TaskPanel({
   useShortcut(brushShortcut("lasso"));
   useShortcut(brushShortcut("rectangle"));
   useShortcut(brushShortcut("circle"));
+  // Shift+B turns "Paint over other classes" of the brush's task on or off (not when it is locked).
+  const paintOver = brushTarget ? labelmaps.paintOver(brushTarget.task.id) : undefined;
+  const togglePaintOver = () => {
+    if (brushTarget && paintOver && !paintOver.locked) {
+      labelmaps.setPaintOver(brushTarget.task.id, !paintOver.on);
+    }
+  };
+  useShortcut(
+    brushTarget && paintOver && !paintOver.locked
+      ? {
+          id: "tasks.paint-over",
+          keys: PAINT_OVER_KEY,
+          label: intl.formatMessage(messages.paintOver),
+          group: intl.formatMessage(messages.segmentationGroup),
+          run: togglePaintOver,
+        }
+      : null,
+  );
   const segmentation = intl.formatMessage(messages.segmentationGroup);
   // Interpolation fills slices: volume masks only.
   const interpolates =
@@ -1026,6 +1078,12 @@ export function TaskPanel({
     smartTargets.find(({ task }) => task.id === smartTask) ??
     smartTargets.find(({ task }) => task.id === labelmaps.tool?.taskId) ??
     smartTargets[0];
+  // Before it is armed, the button says when no processor has been heard of for a while.
+  const smartProcessors = smartTarget ? (assist?.processorsFor(smartTarget.task.id) ?? []) : [];
+  const smartSilent =
+    smartProcessors.length > 0 && smartProcessors.every(({ processor }) => isSilent(processor));
+  const smartNote =
+    smartSilent && smartProcessors[0] ? contactText(intl, smartProcessors[0].processor) : undefined;
   const toggleSmart = () => {
     if (!assist || !smartTarget) return;
     if (smartTask !== undefined) assist.disarm();
@@ -1188,16 +1246,14 @@ export function TaskPanel({
     if (section.level === "series") {
       return [levelName.series, item.series?.meta.description].filter(Boolean).join(" · ");
     }
-    return assetIndex >= 0
+    return assetIndex >= 0 && assetList.length > 1
       ? intl.formatMessage(imageLabel, { n: assetIndex + 1, total: assetList.length })
       : levelName.asset;
   };
 
-  // Authors without an email get a number, in the order they appear.
-  const emails = useMemo(
-    () => new Map((members.data ?? []).map((member) => [member.userId, member.email])),
-    [members.data],
-  );
+  // Authors by their profile name, else their email; those not listed get a number, in the order
+  // they appear.
+  const names = useMemo(() => readerNames(members.data ?? []), [members.data]);
   const readers = useMemo(() => {
     const numbers = new Map<string, number>();
     for (const { row } of annotations.data ?? []) {
@@ -1243,8 +1299,14 @@ export function TaskPanel({
     const parent = parentFor(section);
     return parent && ((file: File) => attachFile(queryClient, project.id, parent, file));
   };
+  // Nothing to pick on a series of one image once it is the one shown.
+  const onlyImage = assetList.length === 1 && assetList[0]?.row.id === item.assetId;
   const imagePicker =
-    series && manifest && hasAssetTasks(manifest, series.modality) && assetList.length > 0 ? (
+    series &&
+    manifest &&
+    hasAssetTasks(manifest, series.modality) &&
+    assetList.length > 0 &&
+    !onlyImage ? (
       <Select
         label={intl.formatMessage(messages.image)}
         selectedKey={item.assetId ?? null}
@@ -1301,7 +1363,7 @@ export function TaskPanel({
         annotations={annotations.data ?? []}
         registry={registry}
         userId={userId}
-        emails={emails}
+        names={names}
         readers={readers}
         canDecide={canDecide}
         canPublish={canPublish}
@@ -1371,8 +1433,14 @@ export function TaskPanel({
   // On a desktop, what the panel shows outside its tasks is the side bar's: what is open, the
   // answers outside annotation mode, the opinions, the history and the guidelines. On a phone the
   // task sheet shows it all.
-  const part = (id: string, node: ReactNode) =>
-    compact ? node : <RailPanel id={id}>{node}</RailPanel>;
+  const part = (id: string, node: ReactNode, padded = true) =>
+    compact ? (
+      node
+    ) : (
+      <RailPanel id={id}>
+        {padded ? <div className="flex flex-col gap-3 p-3">{node}</div> : node}
+      </RailPanel>
+    );
   const onScreenTasks = sections.flatMap((section) => section.tasks);
   const history = onPreview &&
     !visitor &&
@@ -1404,9 +1472,29 @@ export function TaskPanel({
       />
     );
 
+  // Annotation mode on a desktop (or in the pop-out window): the task's sections fill the panel,
+  // edge to edge, between the switcher and the foot. Elsewhere the panel's parts are padded.
+  const panelLayout = drawing && !compact;
+  const answers = (
+    <ProcessorNamesProvider projectId={project.id}>
+      {/* In place while annotating, else the side bar's: the same node, never remounted, so a
+          section's submission on leaving annotation mode goes on. */}
+      {compact ? (
+        body
+      ) : (
+        <RailPanel id={mode === "opinions" ? "opinions" : "answers"} here={annotating}>
+          {/* One wrapper whatever the mode: a change of element would remount the sections. */}
+          <div className={panelLayout ? "flex flex-col" : "flex flex-col gap-3 p-3"}>{body}</div>
+        </RailPanel>
+      )}
+    </ProcessorNamesProvider>
+  );
   return (
     <AnnotationServicesContext.Provider value={services}>
-      <div className="flex flex-1 flex-col gap-3" data-guide="task-panel">
+      <div
+        className={cn("flex flex-col", panelLayout ? "min-h-0 flex-1" : "flex-1 gap-3 p-3")}
+        data-guide="task-panel"
+      >
         {DIGITS.slice(0, activeCount).map((digit, index) => (
           <DigitShortcut
             key={digit}
@@ -1421,21 +1509,39 @@ export function TaskPanel({
         {drawing && (
           <TaskTools
             brush={brushTarget && { mode: labelmaps.tool ? labelmaps.brush.mode : null }}
-            onBrush={(mode) => brushShortcut(mode)?.run()}
-            interpolate={interpolates ? interpolate : null}
+            // The toolbar's buttons choose a mode, radio-like: pressing the armed one keeps it
+            // (a label picked first arms the brush; Escape or the key puts it down).
+            onBrush={(mode) => {
+              if (labelmaps.tool && labelmaps.brush.mode === mode) return;
+              brushShortcut(mode)?.run();
+            }}
+            interpolate={
+              interpolates
+                ? interpolate
+                : intl.formatMessage(
+                    brushTarget && brushTarget.task.level !== "series"
+                      ? messages.interpolateNeedsSeries
+                      : messages.interpolateNeedsLabel,
+                  )
+            }
             shapeKinds={TOOL_KINDS.flatMap((kind) => {
               const target = toolTask(kind);
               return target ? [{ kind, armed: shapes.tool?.taskId === target.task.id }] : [];
             })}
             onShape={(kind) => toolShortcut(kind)?.run()}
-            smart={smartTarget ? { armed: smartTask !== undefined } : null}
+            smart={
+              smartTarget
+                ? { armed: smartTask !== undefined, ...(smartNote && { note: smartNote }) }
+                : null
+            }
             onSmart={toggleSmart}
+            paintOver={paintOver}
+            onPaintOver={togglePaintOver}
           />
         )}
-        {part("info", summary)}
+        {part("info", summary, false)}
         {/* Annotation mode: one task at a time, chosen here (the top bar names the item). */}
         {drawing && page && <TaskSwitcher pages={pages} current={page} onChange={turnTo} />}
-        {canWrite && <DeviceDraftsNotice device={session.device} />}
         {compact && (canDecide || opinions) && !annotating && (
           <ToggleButtonGroup
             label={intl.formatMessage(messages.mode)}
@@ -1456,18 +1562,20 @@ export function TaskPanel({
             </ToggleButton>
           </ToggleButtonGroup>
         )}
-        <ProcessorNamesProvider projectId={project.id}>
-          {/* In place while annotating, else the side bar's: the same node, never remounted, so a
-              section's submission on leaving annotation mode goes on. */}
-          {compact ? (
-            body
-          ) : (
-            <RailPanel id={mode === "opinions" ? "opinions" : "answers"} here={annotating}>
-              {body}
-            </RailPanel>
+        {/* The same elements in every mode (only their classes change): the answers below must
+            never remount when annotation mode ends, or their explicit submission would not run. */}
+        <div
+          className={panelLayout ? "flex min-h-0 flex-1 flex-col overflow-y-auto" : "contents"}
+          data-guide="task-scroll"
+        >
+          {canWrite && (
+            <div className={panelLayout ? "px-3 pt-2 empty:hidden" : "contents"}>
+              <DeviceDraftsNotice device={session.device} />
+            </div>
           )}
-        </ProcessorNamesProvider>
-        {history && part("history", history)}
+          {answers}
+        </div>
+        {history && part("history", history, false)}
         {manifest &&
           part(
             "guidelines",
@@ -1486,7 +1594,12 @@ export function TaskPanel({
             pages={pages}
             current={page}
             onNext={turnTo}
-            nextItem={nextItem ?? (() => null)}
+            nextItem={
+              nextItem
+                ? (hidden, missing) => nextItem(hidden, submission === "explicit", missing)
+                : () => null
+            }
+            status={footerStatus}
           />
         )}
       </div>
@@ -1494,30 +1607,7 @@ export function TaskPanel({
   );
 }
 
-const BRUSH_ICONS: Record<keyof typeof MODE_KEYS, LucideIcon> = {
-  brush: Paintbrush,
-  eraser: Eraser,
-  grow: Sprout,
-  lasso: Lasso,
-  rectangle: SquareDashed,
-  circle: CircleDashed,
-};
-
-const SHAPE_ICONS: Record<ShapeKind, LucideIcon> = {
-  point: MapPin,
-  box: Square,
-  polygon: Pentagon,
-  line: Slash,
-  polyline: Waypoints,
-  angle: TriangleRight,
-  cobb: Radius,
-  bidirectional: RulerDimensionLine,
-  ellipse: Ellipse,
-  freehand: PencilLine,
-  probe: Crosshair,
-  "oriented-box": RectangleHorizontal,
-  "mesh-region": Brush,
-};
+const SHAPE_ICONS = SHAPE_KIND_ICONS;
 
 /** A key as the tooltips show it: `shift+l` is `Shift+L`. */
 const keyText = (keys: string) =>
@@ -1542,17 +1632,25 @@ function TaskTools({
   onShape,
   smart,
   onSmart,
+  paintOver,
+  onPaintOver,
 }: {
   /** The brush of the current labelmap task (its armed mode, if armed), if any. */
   brush: { mode: keyof typeof MODE_KEYS | null } | undefined;
   onBrush: (mode: keyof typeof MODE_KEYS) => void;
-  /** Fills the slices between the armed label's painted ones; null when it cannot. */
-  interpolate: (() => void) | null;
+  /** Fills the slices between the armed label's painted ones; why it cannot, when it cannot. */
+  interpolate: (() => void) | string;
   shapeKinds: readonly { kind: ShapeKind; armed: boolean }[];
   onShape: (kind: ShapeKind) => void;
-  /** Smart segment, armed or not; null when the current task does not offer it. */
-  smart: { armed: boolean } | null;
+  /**
+   * Smart segment, armed or not, and, when its processor has gone silent, since when; null when
+   * the current task does not offer it.
+   */
+  smart: { armed: boolean; note?: string } | null;
   onSmart: () => void;
+  /** "Paint over other classes" of the brush's task, when there is a brush. */
+  paintOver: { on: boolean; locked: boolean } | undefined;
+  onPaintOver: () => void;
 }) {
   const intl = useIntl();
   return (
@@ -1577,12 +1675,35 @@ function TaskTools({
           <ToolAction
             icon={Layers}
             label={intl.formatMessage(messages.interpolate)}
-            note={intl.formatMessage(messages.interpolateNote)}
+            note={
+              typeof interpolate === "string"
+                ? interpolate
+                : intl.formatMessage(messages.interpolateNote)
+            }
             keys={INTERPOLATE_KEY.toUpperCase()}
-            isDisabled={interpolate === null}
-            onPress={() => interpolate?.()}
+            isDisabled={typeof interpolate === "string"}
+            onPress={() => {
+              if (typeof interpolate === "function") interpolate();
+            }}
             data-guide="palette-interpolate"
           />
+          {paintOver && (
+            // Icon only (the workspace has no text labels): the icon and the pressed style say
+            // whether it replaces other classes, the tooltip says it in words.
+            <ToolButton
+              icon={paintOver.on ? Replace : ShieldCheck}
+              label={intl.formatMessage(messages.paintOver)}
+              {...(!paintOver.locked && { keys: keyText(PAINT_OVER_KEY) })}
+              note={[
+                intl.formatMessage(paintOver.on ? messages.paintOverOn : messages.paintOverOff),
+                ...(paintOver.locked ? [intl.formatMessage(messages.paintOverLocked)] : []),
+              ].join(" ")}
+              isSelected={paintOver.on}
+              isDisabled={paintOver.locked}
+              onChange={onPaintOver}
+              data-guide="palette-paint-over"
+            />
+          )}
         </ToolbarGroup>
       )}
       {shapeKinds.length > 0 && (
@@ -1614,6 +1735,7 @@ function TaskTools({
             icon={WandSparkles}
             label={intl.formatMessage(smartSegmentMessages.tool)}
             keys={SMART_SEGMENT_KEY.toUpperCase()}
+            {...(smart.note && { note: smart.note })}
             isSelected={smart.armed}
             onChange={onSmart}
             data-guide="palette-smart-segment"

@@ -1571,3 +1571,15 @@ def test_track_frames_add_interpolated_and_held_rows(tmp_path: Path) -> None:
     (data,) = fake.parts[again].values()
     rows = [json.loads(line) for line in files_of(data)["tables/tasks/boxes.jsonl"].splitlines()]
     assert len(rows) == 4 and not any(r["interpolated"] for r in rows)
+
+
+def test_csv_cells_that_look_like_formulas_stay_text() -> None:
+    """Audit SEC2-16: members' text opens as text in a spreadsheet; numbers and JSON are left."""
+    from yggdrasil_processor.export.tables import _csv_cell
+
+    for formula in ("=1+1", "+1", "-x", "@SUM(A1)", "\tx", "\rx", '  =HYPERLINK("x")', "'quoted"):
+        assert _csv_cell(formula, "string") == "'" + formula
+    assert _csv_cell("plain = text", "string") == "plain = text"
+    assert _csv_cell(-1.5, "number") == "-1.5"
+    assert _csv_cell(-3, "integer") == "-3"
+    assert _csv_cell([-1, 2], "json") == "[-1,2]"

@@ -1,0 +1,13 @@
+{
+  "id": "shared-passkey",
+  "steps": [
+    {
+      "anchor": "shared-passkey-add",
+      "body": [
+        {
+          "message": "guide.sharedPasskey.add"
+        }
+      ]
+    }
+  ]
+}

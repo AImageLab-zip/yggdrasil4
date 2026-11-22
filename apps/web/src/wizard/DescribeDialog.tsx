@@ -7,7 +7,8 @@
  * manifest's text.
  */
 import { useQuery } from "@tanstack/react-query";
-import { Button, Checkbox, Dialog, Modal, TextArea } from "@yggdrasil/ui";
+import { Button, Checkbox, Dialog, IconButton, Modal, TextArea } from "@yggdrasil/ui";
+import { WandSparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { ApiError, api, unwrap } from "../api/client.ts";
@@ -57,7 +58,7 @@ Labels, each with a one-line definition:
 
 Questions that depend on earlier answers:
 
-Annotators per item, blinding, correction stage:
+Readers per item, blinding, correction stage:
 
 AI models available:
 
@@ -158,15 +159,34 @@ const LLM_ERRORS: Readonly<Record<string, keyof typeof messages>> = {
 };
 
 /** The button that opens the dialog, when the instance has an assistant. */
-export function DescribeButton({ wizard }: { wizard: WizardState }) {
+export function DescribeButton({
+  wizard,
+  compact = false,
+}: {
+  wizard: WizardState;
+  /** An icon button with a tooltip (Settings' header), not a labelled one. */
+  compact?: boolean;
+}) {
+  const intl = useIntl();
   const assistant = useQuery(assistantQuery);
   const [open, setOpen] = useState(false);
   if (!assistant.data?.enabled || wizard.readOnly) return null;
   return (
     <>
-      <Button data-guide="wizard-describe" onPress={() => setOpen(true)}>
-        <FormattedMessage {...messages.open} />
-      </Button>
+      {compact ? (
+        <IconButton
+          icon={WandSparkles}
+          label={intl.formatMessage(messages.open)}
+          variant="secondary"
+          data-guide="wizard-describe"
+          onPress={() => setOpen(true)}
+        />
+      ) : (
+        <Button data-guide="wizard-describe" onPress={() => setOpen(true)}>
+          <WandSparkles aria-hidden />
+          <FormattedMessage {...messages.open} />
+        </Button>
+      )}
       {open && (
         <DescribeDialog
           wizard={wizard}

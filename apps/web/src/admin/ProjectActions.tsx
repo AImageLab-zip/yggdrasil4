@@ -4,8 +4,29 @@
  */
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Button, Dialog, Modal, NumberField, TextField } from "@yggdrasil/ui";
-import { Archive, Ban, CalendarClock, Gauge, Lock, Play, Trash2, Unlock } from "lucide-react";
+import {
+  Button,
+  DateField,
+  Dialog,
+  Menu,
+  MenuItem,
+  MenuSection,
+  MenuTrigger,
+  Modal,
+  NumberField,
+  TextField,
+} from "@yggdrasil/ui";
+import {
+  Archive,
+  Ban,
+  CalendarClock,
+  ChevronDown,
+  Gauge,
+  Lock,
+  Play,
+  Trash2,
+  Unlock,
+} from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { Form } from "react-aria-components";
 import {
@@ -27,7 +48,17 @@ import {
   statusActions,
   updateQuotas,
 } from "./data.ts";
-import { GIB } from "./format.ts";
+import { formatBytes, GIB } from "./format.ts";
+
+const usedNow = defineMessage<{ used: string }>({
+  id: "admin.actions.usedNow",
+  defaultMessage: "In use: {used}.",
+});
+
+const belowUsage = defineMessage<{ used: string }>({
+  id: "admin.actions.belowUsage",
+  defaultMessage: "Below the {used} in use: new writes stop until usage drops.",
+});
 
 const messages = defineMessages({
   cancel: { id: "admin.actions.cancel", defaultMessage: "Cancel" },
@@ -35,24 +66,30 @@ const messages = defineMessages({
   quotasTitle: { id: "admin.actions.quotasTitle", defaultMessage: "Change quotas" },
   quotasText: {
     id: "admin.actions.quotasText",
-    defaultMessage:
-      "A quota below the current usage refuses new writes only; nothing stored is removed.",
+    defaultMessage: "A lower quota blocks new writes only.",
   },
   storage: { id: "admin.actions.storage", defaultMessage: "Storage" },
+  zeroStorage: {
+    id: "admin.actions.zeroStorage",
+    defaultMessage: "0 GiB stops every upload to the project.",
+  },
   members: { id: "admin.actions.members", defaultMessage: "Members" },
   processors: { id: "admin.actions.processors", defaultMessage: "Processors" },
-  save: { id: "admin.actions.save", defaultMessage: "Save quotas" },
-  saved: { id: "admin.actions.saved", defaultMessage: "Quotas saved." },
+  save: { id: "admin.actions.apply", defaultMessage: "Apply quotas" },
+  saved: { id: "admin.actions.changed", defaultMessage: "Quotas changed." },
   delete: { id: "admin.actions.delete", defaultMessage: "Delete" },
   deleteTitle: { id: "admin.actions.deleteTitle", defaultMessage: "Delete this project?" },
   deleteText: {
     id: "admin.actions.deleteText",
     defaultMessage:
-      "Deletion is crypto-shredding: every wrapped key, signed record, sealed key and encrypted text of the project is destroyed at once, so its stored data can never be decrypted again. The objects are then purged from storage. Only the audit chains remain. This cannot be undone.",
+      "All project keys are destroyed: its data can never be decrypted again. Cannot be undone.",
   },
   deleteConfirm: { id: "admin.actions.deleteConfirm", defaultMessage: "Delete project" },
   deleted: { id: "admin.actions.deleted", defaultMessage: "Project deleted." },
   statusChanged: { id: "admin.actions.statusChanged", defaultMessage: "Status changed." },
+  reason: { id: "admin.actions.reason", defaultMessage: "Reason (optional)" },
+  status: { id: "admin.actions.status", defaultMessage: "Status" },
+  notices: { id: "admin.actions.notices", defaultMessage: "Notices" },
 });
 
 const confirmLabel = defineMessage<{ slug: string }>({
@@ -73,11 +110,11 @@ const statusCopy = {
     icon: Lock,
     ...defineMessages({
       button: { id: "admin.actions.readOnly", defaultMessage: "Set read-only" },
-      title: { id: "admin.actions.readOnlyTitle", defaultMessage: "Set this project read-only?" },
+      title: { id: "admin.actions.readOnlyTitle", defaultMessage: "Make read-only?" },
       text: {
-        id: "admin.actions.readOnlyText",
+        id: "admin.actions.readOnlyDetail",
         defaultMessage:
-          "Members keep reading the project, but nobody can upload, annotate or run processors until it is made active again.",
+          "Members can view, see statistics and export, but not upload, annotate or run processors. Admins can still change settings and members. Members see a notice on the project; nobody is emailed.",
       },
       confirm: { id: "admin.actions.readOnlyConfirm", defaultMessage: "Set read-only" },
     }),
@@ -89,8 +126,7 @@ const statusCopy = {
       title: { id: "admin.actions.activateTitle", defaultMessage: "Allow writes again?" },
       text: {
         id: "admin.actions.activateText",
-        defaultMessage:
-          "Members with the permissions can upload, annotate and run processors again.",
+        defaultMessage: "Uploads, annotation and processors resume.",
       },
       confirm: { id: "admin.actions.activateConfirm", defaultMessage: "Make active" },
     }),
@@ -101,9 +137,9 @@ const statusCopy = {
       button: { id: "admin.actions.archive", defaultMessage: "Archive" },
       title: { id: "admin.actions.archiveTitle", defaultMessage: "Archive this project?" },
       text: {
-        id: "admin.actions.archiveText",
+        id: "admin.actions.archiveDetail",
         defaultMessage:
-          "Members can only read: no data, annotation, member or manifest changes. An archived project can later be made read-only.",
+          "Stricter than read-only: members can only view and export; settings and members can no longer change either. Its admins are emailed, with the reason.",
       },
       confirm: { id: "admin.actions.archiveConfirm", defaultMessage: "Archive" },
     }),
@@ -116,7 +152,7 @@ const statusCopy = {
       text: {
         id: "admin.actions.suspendText",
         defaultMessage:
-          "Nobody can open, read or write the project until it is resumed. Resuming restores the status it has now.",
+          "Nobody can open the project until it is resumed. Its admins are emailed, with the reason.",
       },
       confirm: { id: "admin.actions.suspendConfirm", defaultMessage: "Suspend" },
     }),
@@ -128,9 +164,21 @@ const statusCopy = {
       title: { id: "admin.actions.resumeTitle", defaultMessage: "Resume this project?" },
       text: {
         id: "admin.actions.resumeText",
-        defaultMessage: "The project returns to the status it had when it was suspended:",
+        defaultMessage: "The project returns to:",
       },
       confirm: { id: "admin.actions.resumeConfirm", defaultMessage: "Resume" },
+    }),
+  },
+  restore: {
+    icon: Play,
+    ...defineMessages({
+      button: { id: "admin.actions.restore", defaultMessage: "Restore" },
+      title: { id: "admin.actions.restoreTitle", defaultMessage: "Restore this project?" },
+      text: {
+        id: "admin.actions.restoreText",
+        defaultMessage: "It was never active. It returns to:",
+      },
+      confirm: { id: "admin.actions.restoreConfirm", defaultMessage: "Restore" },
     }),
   },
 } satisfies Record<StatusAction, ActionCopy>;
@@ -200,8 +248,9 @@ function StatusDialog({
   const intl = useIntl();
   const queryClient = useQueryClient();
   const copy = statusCopy[action];
+  const [reason, setReason] = useState("");
   const change = useMutation({
-    mutationFn: () => setStatus(queryClient, project, action),
+    mutationFn: () => setStatus(queryClient, project, action, reason),
     onSuccess: () => {
       toasts.add(
         { title: intl.formatMessage(messages.statusChanged), tone: "ok" },
@@ -218,12 +267,23 @@ function StatusDialog({
       guide="console-status-dialog"
       alert={action === "suspended"}
     >
+      <p className="text-sm font-medium break-words">{project.title}</p>
       <p className="text-sm">
         <FormattedMessage {...copy.text} />
         {action === "resume" && project.resumeStatus && (
           <> {intl.formatMessage(statusMessages[project.resumeStatus])}.</>
         )}
+        {action === "restore" && project.restoreStatus && (
+          <> {intl.formatMessage(statusMessages[project.restoreStatus])}.</>
+        )}
       </p>
+      <TextField
+        label={intl.formatMessage(messages.reason)}
+        value={reason}
+        onChange={setReason}
+        maxLength={500}
+        data-guide="console-status-reason"
+      />
       <Failure error={change.error} />
       <Footer close={close}>
         <Button
@@ -260,6 +320,11 @@ function QuotasDialog({ project, close }: { project: AdminProject; close: () => 
     event.preventDefault();
     save.mutate();
   };
+  // What the project uses beside each field, and a warning once the new value is below it.
+  const below = (value: number, used: number, usedText: string, extra?: string) =>
+    [intl.formatMessage(value < used ? belowUsage : usedNow, { used: usedText }), extra]
+      .filter(Boolean)
+      .join(" ");
   return (
     <ActionDialog
       title={intl.formatMessage(messages.quotasTitle)}
@@ -268,11 +333,18 @@ function QuotasDialog({ project, close }: { project: AdminProject; close: () => 
       guide="console-quotas-dialog"
     >
       <Form onSubmit={onSubmit} className="flex flex-col gap-3">
+        <p className="text-sm font-medium break-words">{project.title}</p>
         <p className="text-sm text-fg-muted">
           <FormattedMessage {...messages.quotasText} />
         </p>
         <NumberField
           label={intl.formatMessage(messages.storage)}
+          description={below(
+            storage * GIB,
+            project.usage.storageBytes,
+            formatBytes(intl, project.usage.storageBytes),
+            storage === 0 ? intl.formatMessage(messages.zeroStorage) : undefined,
+          )}
           unit="GiB"
           value={storage}
           onChange={setStorage}
@@ -283,6 +355,11 @@ function QuotasDialog({ project, close }: { project: AdminProject; close: () => 
         />
         <NumberField
           label={intl.formatMessage(messages.members)}
+          description={below(
+            members,
+            project.usage.members,
+            intl.formatNumber(project.usage.members),
+          )}
           value={members}
           onChange={setMembers}
           minValue={1}
@@ -291,6 +368,11 @@ function QuotasDialog({ project, close }: { project: AdminProject; close: () => 
         />
         <NumberField
           label={intl.formatMessage(messages.processors)}
+          description={below(
+            processors,
+            project.usage.processors,
+            intl.formatNumber(project.usage.processors),
+          )}
           value={processors}
           onChange={setProcessors}
           minValue={0}
@@ -370,11 +452,11 @@ type Open =
 
 const endMessages = defineMessages({
   button: { id: "admin.actions.endNotice", defaultMessage: "Announce the end" },
-  title: { id: "admin.actions.endTitle", defaultMessage: "Announce the project's end" },
+  title: { id: "admin.actions.endTitle", defaultMessage: "Announce end" },
   text: {
     id: "admin.actions.endText",
     defaultMessage:
-      "Emails the project's admins that the project ends on this day and its data is then deleted, so that they can export what they need first, as the terms of use promise. Deleting the project stays a separate step.",
+      "Emails the admins the end date so they can export first. Deletion stays separate.",
   },
   date: { id: "admin.actions.endDate", defaultMessage: "The project ends on" },
   send: { id: "admin.actions.endSend", defaultMessage: "Email the admins" },
@@ -407,11 +489,11 @@ function EndNoticeDialog({ project, close }: { project: AdminProject; close: () 
       guide="console-end-dialog"
     >
       <Form onSubmit={onSubmit} className="flex flex-col gap-3">
+        <p className="text-sm font-medium break-words">{project.title}</p>
         <p className="text-sm text-fg-muted">
           <FormattedMessage {...endMessages.text} />
         </p>
-        <TextField
-          type="date"
+        <DateField
           label={intl.formatMessage(endMessages.date)}
           value={day}
           onChange={setDay}
@@ -430,6 +512,7 @@ function EndNoticeDialog({ project, close }: { project: AdminProject; close: () 
 
 /** The action buttons of a project's console page, and the dialog of the one pressed. */
 export function ProjectActions({ project }: { project: AdminProject }) {
+  const intl = useIntl();
   const [open, setOpen] = useState<Open | null>(null);
   const close = () => setOpen(null);
   return (
@@ -438,28 +521,49 @@ export function ProjectActions({ project }: { project: AdminProject }) {
         <Gauge aria-hidden />
         <FormattedMessage {...messages.quotas} />
       </Button>
-      {statusActions(project).map((action) => {
-        const { icon: Icon, button } = statusCopy[action];
-        return (
-          <Button
-            key={action}
-            onPress={() => setOpen({ kind: "status", action })}
-            data-guide={`console-status-${action}`}
-          >
-            <Icon aria-hidden />
-            <FormattedMessage {...button} />
-          </Button>
-        );
-      })}
-      <Button onPress={() => setOpen({ kind: "end" })} data-guide="console-end-notice">
-        <CalendarClock aria-hidden />
-        <FormattedMessage {...endMessages.button} />
-      </Button>
-      <Button
-        variant="danger"
-        onPress={() => setOpen({ kind: "delete" })}
-        data-guide="console-delete"
-      >
+      {/* The status changes and the end notice, in one menu: rare, and each confirms. */}
+      <MenuTrigger>
+        <Button data-guide="console-status-menu">
+          <FormattedMessage {...messages.status} />
+          <ChevronDown aria-hidden />
+        </Button>
+        <Menu
+          placement="bottom start"
+          onAction={(key) =>
+            setOpen(
+              key === "end" ? { kind: "end" } : { kind: "status", action: key as StatusAction },
+            )
+          }
+        >
+          {statusActions(project).map((action) => {
+            const { icon: Icon, button } = statusCopy[action];
+            return (
+              <MenuItem
+                key={action}
+                id={action}
+                textValue={intl.formatMessage(button)}
+                data-guide={`console-status-${action}`}
+              >
+                <Icon aria-hidden />
+                <FormattedMessage {...button} />
+              </MenuItem>
+            );
+          })}
+          <MenuSection title={intl.formatMessage(messages.notices)}>
+            <MenuItem
+              id="end"
+              textValue={intl.formatMessage(endMessages.button)}
+              data-guide="console-end-notice"
+            >
+              <CalendarClock aria-hidden />
+              <FormattedMessage {...endMessages.button} />
+            </MenuItem>
+          </MenuSection>
+        </Menu>
+      </MenuTrigger>
+      {/* Delete, the rarest and only irreversible action, stands apart from the routine ones. */}
+      <span aria-hidden className="mx-1 w-px self-stretch bg-line" />
+      <Button onPress={() => setOpen({ kind: "delete" })} data-guide="console-delete">
         <Trash2 aria-hidden />
         <FormattedMessage {...messages.delete} />
       </Button>

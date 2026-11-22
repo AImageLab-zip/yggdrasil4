@@ -159,6 +159,9 @@ class Processor(TimestampMixin, Base):
     """The `processor` record in the signed log."""
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """When the processor last reached the server with its token or a signed claim (stamped at
+    most once a minute): members see whether anything picks up its jobs. Plaintext (spec §4)."""
 
 
 class Job(IdMixin, TimestampMixin, Base):
@@ -366,3 +369,47 @@ class ProcessorClaimTime(Base):
     ed25519_public: Mapped[bytes] = mapped_column(LargeBinary, primary_key=True)
     last_time: Mapped[int] = mapped_column(BigInteger)
     """The claim's ``time``, in milliseconds since the Unix epoch."""
+
+
+class ProcessorPairing(IdMixin, Base):
+    """A pairing code an admin made for a processor or export worker that another institution
+    runs (`processors.pairings`, architecture §12): the operator enters the code in the
+    processor's command line, which hands the server its descriptor and public keys; the admin's
+    browser registers it from those (the usual signed `processor` record) and adds the project's
+    root; the processor then collects its token and that root with a signed claim. Plaintext
+    metadata (spec §4): the code is stored only as a keyed hash, and the row is deleted once it
+    expires."""
+
+    __tablename__ = "processor_pairings"
+    __table_args__ = (
+        one_of("kind", ProcessorKind),
+        CheckConstraint("(x25519_public IS NULL) = (ed25519_public IS NULL)", name="keys_together"),
+    )
+
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), index=True
+    )
+    kind: Mapped[ProcessorKind] = mapped_column(enum_column(ProcessorKind))
+    code_hash: Mapped[bytes] = mapped_column(LargeBinary, unique=True)
+    """HMAC-SHA256 of the normalized code under the server's pepper; the code itself is shown
+    once, to the admin who made it."""
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    """Until the code is entered, when it stops working; after, when the pairing ends."""
+    redeemed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """When the processor entered the code (it works once)."""
+    descriptor_bytes: Mapped[bytes | None] = mapped_column(LargeBinary)
+    """The descriptor file's exact bytes the processor sent with the code."""
+    x25519_public: Mapped[bytes | None] = mapped_column(LargeBinary)
+    ed25519_public: Mapped[bytes | None] = mapped_column(LargeBinary)
+    processor_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("processors.id", ondelete="CASCADE")
+    )
+    """The registration the admin made from it."""
+    root: Mapped[bytes | None] = mapped_column(LargeBinary)
+    """The project's root as the admin's browser verified it, handed to the processor."""
+    collected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """When the processor last collected its token."""

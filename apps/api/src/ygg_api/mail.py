@@ -40,15 +40,20 @@ _STYLE = (
 )
 
 
-def signature(settings: Settings) -> tuple[str, str]:
+_AT = {"en": "Yggdrasil at {name}", "it": "Yggdrasil presso {name}"}
+"""The signature line in each email language (the email's body is in ``locale``)."""
+
+
+def signature(settings: Settings, locale: str | None = None) -> tuple[str, str]:
     """The line every email ends with, as text and as HTML: the installation's institution
-    (``YGG_INSTITUTION_NAME``), or nothing when it names none."""
+    (``YGG_INSTITUTION_NAME``) in the email's language, or nothing when it names none."""
     name = settings.institution_name
     if not name:
         return "", ""
+    line = _AT.get(locale or "en", _AT["en"])
     return (
-        f"\n-- \nYggdrasil at {name}\n",
-        f'<p style="margin:0 0 4px">Yggdrasil at {html_text.escape(name)}</p>',
+        f"\n-- \n{line.format(name=name)}\n",
+        f'<p style="margin:0 0 4px">{line.format(name=html_text.escape(name))}</p>',
     )
 
 
@@ -78,7 +83,7 @@ def layout(settings: Settings, body: str, locale: str | None = None) -> str:
     """The HTML every email is sent in: a centred card with the wordmark, ``body`` and a muted
     footer (the institution's signature, the installation's address). Tables and inline styles
     only, no images (no remote content, no attachments), plain colours that survive dark mode."""
-    _, sign = signature(settings)
+    _, sign = signature(settings, locale)
     origin = settings.web_origins[0].rstrip("/")
     host = urlsplit(origin).netloc or origin
     footer = (
@@ -118,7 +123,7 @@ def message(
 ) -> EmailMessage:
     """A plain-text message with an HTML alternative: the text ends with the signature, the HTML
     fragment ``html`` goes in the layout (``locale`` names its language)."""
-    text_end, _ = signature(settings)
+    text_end, _ = signature(settings, locale)
     msg = EmailMessage()
     msg["From"] = settings.smtp_from
     msg["To"] = to

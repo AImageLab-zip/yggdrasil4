@@ -20,7 +20,7 @@ from ygg_api.auth.models import User
 from ygg_api.instance import notices, usage
 from ygg_api.instance.models import ProjectRequest
 from ygg_api.projects.models import Project
-from ygg_api.settings import Settings
+from ygg_api.settings import Settings, get_settings
 
 NOTICE = "New project request: "
 
@@ -61,7 +61,14 @@ async def test_a_new_request_emails_each_superadmin_once_and_counts_as_unread(
         await mail_to(account)
 
     before = (await superadmin.get("/v1/admin/me")).json()
-    assert before == {"requestNotices": True, "requestDigest": False, "unreadRequests": 0}
+    assert before == {
+        "requestNotices": True,
+        "requestDigest": False,
+        "feedbackNotices": True,
+        "unreadRequests": 0,
+        "openRequests": 0,
+        "requestReplyTo": get_settings().project_requests_reply_to,
+    }
     async with make_client() as public:
         request = await submit(public, queued_code, projectTitle="Retina atlas")
     assert (await superadmin.get("/v1/admin/me")).json()["unreadRequests"] == 1
@@ -85,14 +92,17 @@ async def test_a_new_request_emails_each_superadmin_once_and_counts_as_unread(
 
     # Opting out stops the emails; the count stays.
     changed = await superadmin.patch("/v1/admin/me", json={"requestNotices": False})
-    assert changed.json() == {"requestNotices": False, "requestDigest": False, "unreadRequests": 1}
+    assert changed.json()["requestNotices"] is False
+    # Unread counts what arrived since the last visit; open counts what waits.
+    assert (changed.json()["unreadRequests"], changed.json()["openRequests"]) == (1, 2)
     await run_mail_jobs(sessionmaker, notices.NOTIFY_TASK, notices.SEND_TASK)
     assert await mail_to(me) == []
 
     # Handled requests are not unread.
     declined = await superadmin.post(f"/v1/admin/project-requests/{second['id']}/decline", json={})
     assert declined.status_code == 200
-    assert (await superadmin.get("/v1/admin/me")).json()["unreadRequests"] == 0
+    after = (await superadmin.get("/v1/admin/me")).json()
+    assert (after["unreadRequests"], after["openRequests"]) == (0, 1)
 
 
 async def test_a_daily_digest_replaces_one_email_per_request(
@@ -163,6 +173,10 @@ async def test_ending_sessions_keeps_the_account_active(
     assert not any(session["active"] for session in revoked.json()["sessions"])
     assert (await laptop.get("/v1/me")).status_code == 401
     assert (await phone.get("/v1/me")).status_code == 401
+    # The next refresh says who ended the session, once: it clears the cookies.
+    refused = await laptop.post("/v1/auth/refresh")
+    assert (refused.status_code, problem_type(refused)) == (401, "session-ended-by-operator")
+    assert (await laptop.post("/v1/auth/refresh")).status_code == 401
     again, _ = await sign_in(email)
     assert (await again.get("/v1/me")).status_code == 200
 

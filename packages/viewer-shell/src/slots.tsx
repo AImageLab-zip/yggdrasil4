@@ -3,15 +3,23 @@
  * the page chrome; a plugin renders these components from inside its viewer and they appear in
  * the shell's zones (through portals, so they keep the plugin's React context).
  */
-import type { ModalityPlugin, ViewerAsset, ViewerData } from "@yggdrasil/plugin-api";
+import type { ModalityPlugin, ViewerAsset, ViewerData, ViewerView } from "@yggdrasil/plugin-api";
 import type { Target } from "@yggdrasil/specs";
 import { ToggleButton } from "@yggdrasil/ui";
-import { Box, Grid2x2, Layers, LayoutPanelLeft, type LucideIcon, Square } from "lucide-react";
+import {
+  Box,
+  Columns2,
+  Grid2x2,
+  Layers,
+  LayoutPanelLeft,
+  type LucideIcon,
+  Square,
+} from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { Group, ToggleButtonGroup } from "react-aria-components";
 import { createPortal } from "react-dom";
-import { defineMessages, useIntl } from "react-intl";
-import { type ToolbarSection, useShell } from "./context.ts";
+import { defineMessages, type IntlShape, useIntl } from "react-intl";
+import { type ToolbarSection, useShell, useShortcut } from "./context.ts";
 import { useViewerCell } from "./hanging.tsx";
 import { ToolButton } from "./ToolButton.tsx";
 
@@ -26,6 +34,8 @@ const layoutNames = defineMessages({
   "3d": { id: "viewerShell.layout.rendering", defaultMessage: "3D" },
   plane: { id: "viewerShell.layout.plane", defaultMessage: "One plane" },
   stack: { id: "viewerShell.layout.stack", defaultMessage: "Image by image" },
+  single: { id: "viewerShell.layout.single", defaultMessage: "One image" },
+  "side-by-side": { id: "viewerShell.layout.sideBySide", defaultMessage: "Side by side" },
 });
 const LAYOUT_ICONS: Record<keyof typeof layoutNames, LucideIcon> = {
   mpr: LayoutPanelLeft,
@@ -33,11 +43,43 @@ const LAYOUT_ICONS: Record<keyof typeof layoutNames, LucideIcon> = {
   "3d": Box,
   plane: Square,
   stack: Layers,
+  single: Square,
+  "side-by-side": Columns2,
 };
 const isKnownLayout = (id: string): id is keyof typeof layoutNames => id in layoutNames;
 
+/**
+ * The known layouts' keys (listed in the cheat sheet). Shift and a letter: the digits are the
+ * window presets', and the plain letters the tools' and planes'.
+ */
+const LAYOUT_KEYS: Partial<Record<keyof typeof layoutNames, string>> = {
+  mpr: "shift+m",
+  "mpr-3d": "shift+t",
+  "3d": "shift+v",
+  plane: "shift+s",
+  single: "shift+s",
+  "side-by-side": "shift+w",
+};
+
+/** A layout's key, while its switch shows: picks the layout. */
+function LayoutKey({ id, group, onPick }: { id: string; group: string; onPick: () => void }) {
+  const intl = useIntl();
+  const keys = isKnownLayout(id) ? LAYOUT_KEYS[id] : undefined;
+  useShortcut(
+    keys && isKnownLayout(id)
+      ? { id: `layout.${id}`, keys, label: intl.formatMessage(layoutNames[id]), group, run: onPick }
+      : null,
+  );
+  return null;
+}
+
+/** A layout's name for people: the known ones' names, another plugin's layout its ID. */
+export function layoutLabel(intl: IntlShape, id: string): string {
+  return isKnownLayout(id) ? intl.formatMessage(layoutNames[id]) : id;
+}
+
 export interface ToolbarGroupProps {
-  /** Names the group, as its caption under the controls and for assistive technology. */
+  /** Names the group for assistive technology (the toolbar shows no captions). */
   label: string;
   /**
    * Where in the toolbar the group goes. Every project shows its sections in this one order:
@@ -51,7 +93,7 @@ export interface ToolbarGroupProps {
 
 /**
  * A group of controls in the viewer toolbar, or in the floating tool palette in focus mode: a
- * row of controls with its caption under it. Groups follow the undo and redo buttons by section,
+ * row of controls after a separator. Groups follow the undo and redo buttons by section,
  * in the order they mount within one; the toolbar wraps onto more rows rather than scrolling, and
  * arrow keys move between all its controls.
  */
@@ -61,28 +103,23 @@ export function ToolbarGroup({
   children,
   "data-guide": guide,
 }: ToolbarGroupProps) {
-  const { toolbar, focusMode } = useShell();
+  const { toolbar } = useShell();
   const slot = toolbar[section];
   if (!slot) return null;
   return createPortal(
-    <Group
-      aria-label={label}
-      data-guide={guide}
-      className="flex flex-col items-center border-s border-line px-2"
-    >
-      <div className="flex h-9 items-center gap-0.5">{children}</div>
-      {!focusMode && (
-        <span
-          aria-hidden
-          className="max-w-full truncate text-[0.625rem] leading-3 tracking-wide text-fg-muted uppercase"
-        >
-          {label}
-        </span>
-      )}
+    <Group aria-label={label} data-guide={guide} className={TOOLBAR_GROUP_CLASSES}>
+      {children}
     </Group>,
     slot,
   );
 }
+
+/**
+ * A toolbar group: one row of 32 px controls, set apart from the group before it by a short
+ * separator. Its name is for assistive technology and the tooltips; the toolbar shows no captions.
+ */
+export const TOOLBAR_GROUP_CLASSES =
+  "relative flex h-8 shrink-0 items-center gap-0.5 ps-2.5 pe-1 before:absolute before:start-0 before:top-1/2 before:h-5 before:w-px before:-translate-y-1/2 before:bg-line first:ps-1 first:before:hidden";
 
 export interface SidePanelProps {
   /** The panel's heading (localized by the plugin). */
@@ -90,6 +127,10 @@ export interface SidePanelProps {
   "data-guide"?: string;
   children: ReactNode;
 }
+
+/** A panel section's heading: small capitals, muted, one line (the side panels', the drawers'). */
+export const SECTION_HEADING_CLASSES =
+  "flex h-8.5 min-w-0 items-center gap-1.5 truncate text-[0.6875rem] font-semibold tracking-wider whitespace-nowrap text-fg-muted uppercase";
 
 /** A titled section below the task panel: layers, presets, measurements. */
 export function SidePanel({ title, children, "data-guide": guide }: SidePanelProps) {
@@ -100,9 +141,9 @@ export function SidePanel({ title, children, "data-guide": guide }: SidePanelPro
     <section
       aria-labelledby={id}
       data-guide={guide}
-      className="flex flex-col gap-2 border-t border-line p-3"
+      className="flex flex-col gap-2 border-t border-line px-3 pb-3"
     >
-      <h2 id={id} className="text-sm font-semibold">
+      <h2 id={id} className={SECTION_HEADING_CLASSES}>
         {title}
       </h2>
       {children}
@@ -134,6 +175,15 @@ export interface ViewerSlotProps {
   /** The volume shown of a series that holds several, and its change (`ViewerProps`). */
   volume?: number;
   onVolume?: (volume: number) => void;
+  /** The view to open on, and its changes (`ViewerProps`): the host keeps them (its address). */
+  view?: ViewerView;
+  onView?: (view: ViewerView) => void;
+  /**
+   * The layout the reader chose, when the host keeps it (its address), and its change; without
+   * them the slot keeps the choice itself.
+   */
+  chosenLayout?: string;
+  onLayout?: (layout: string) => void;
 }
 
 /**
@@ -149,11 +199,17 @@ export function ViewerSlot({
   fallback,
   volume,
   onVolume,
+  view,
+  onView,
+  chosenLayout,
+  onLayout,
 }: ViewerSlotProps) {
   const intl = useIntl();
   const { shared } = useViewerCell();
   const layouts = viewerLayouts(plugin, data.assets);
-  const [chosen, setChosen] = useState<string>();
+  const [ownChoice, setOwnChoice] = useState<string>();
+  const chosen = onLayout ? chosenLayout : ownChoice;
+  const setChosen = onLayout ?? setOwnChoice;
   const layout = [chosen, preferred, layouts[0]].find(
     (candidate) => candidate !== undefined && layouts.includes(candidate),
   );
@@ -161,6 +217,16 @@ export function ViewerSlot({
   if (layout === undefined || !Viewer) return fallback;
   return (
     <>
+      {layouts.length > 1 &&
+        !shared &&
+        layouts.map((id) => (
+          <LayoutKey
+            key={`key-${id}`}
+            id={id}
+            group={intl.formatMessage(messages.layouts)}
+            onPick={() => setChosen(id)}
+          />
+        ))}
       {layouts.length > 1 && !shared && (
         <ToolbarGroup
           label={intl.formatMessage(messages.layouts)}
@@ -185,6 +251,7 @@ export function ViewerSlot({
                   id={id}
                   icon={LAYOUT_ICONS[id]}
                   label={intl.formatMessage(layoutNames[id])}
+                  shortcut={`layout.${id}`}
                   data-guide={`viewer-layout-${id}`}
                 />
               ) : (
@@ -204,6 +271,8 @@ export function ViewerSlot({
         read={data.read}
         {...(volume === undefined ? {} : { volume })}
         {...(onVolume ? { onVolume } : {})}
+        {...(view ? { view } : {})}
+        {...(onView ? { onView } : {})}
       />
     </>
   );

@@ -10,7 +10,7 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.routing import APIRoute
 
 from ygg_api import __version__, db, health, jobs, telemetry
-from ygg_api.annotations import assignments, process_log, progress, split
+from ygg_api.annotations import assignments, dismissals, process_log, progress, split
 from ygg_api.annotations import routes as annotations
 from ygg_api.annotations import sessions as annotation_sessions
 from ygg_api.auth import approvals, guides, keys, locale, otp, passkeys, profile, sessions, signup
@@ -26,6 +26,7 @@ from ygg_api.exports import routes as export_routes
 from ygg_api.exports import workers as export_workers
 from ygg_api.hardening import HardeningMiddleware
 from ygg_api.instance import actions, activity, audit_export, legal, maintenance, metrics, usage
+from ygg_api.instance import feedback as instance_feedback
 from ygg_api.instance import health as instance_health
 from ygg_api.instance import notices as instance_notices
 from ygg_api.instance import requests as project_requests
@@ -35,10 +36,21 @@ from ygg_api.logs import REQUEST_ID_HEADER, RequestIdMiddleware, configure_loggi
 from ygg_api.origin import OriginCheckMiddleware
 from ygg_api.plugins import catalog as plugin_catalog
 from ygg_api.processors import api as processor_api
-from ygg_api.processors import catalog, claims, job_routes, offers, registration
+from ygg_api.processors import catalog, claims, job_routes, offers, pairings, registration
 from ygg_api.processors import outputs as processor_outputs
 from ygg_api.processors import sessions as session_relay
-from ygg_api.projects import demo, epochs, escrow, log, manifests, members, secrets
+from ygg_api.projects import (
+    admissions,
+    demo,
+    drafts,
+    epochs,
+    escrow,
+    log,
+    manifests,
+    members,
+    needs,
+    secrets,
+)
 from ygg_api.projects import routes as projects
 from ygg_api.settings import Settings, get_settings
 from ygg_api.snapshots import routes as snapshots
@@ -105,16 +117,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         manifests.router,
         members.router,
         members.me_router,
+        needs.router,
+        admissions.router,
         epochs.router,
         escrow.router,
         demo.router,
         llm.router,
         llm.admin_router,
         secrets.router,
+        drafts.router,
         data.router,
         assets.router,
         progress.router,  # Before `annotations/{id}`, which would take its paths.
         annotations.router,
+        dismissals.router,
         assignments.router,
         split.router,
         annotation_sessions.router,
@@ -123,6 +139,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         job_routes.router,
         offers.router,
         claims.router,
+        pairings.processor_router,
+        pairings.router,
         processor_api.router,
         processor_outputs.router,
         session_relay.router,
@@ -145,8 +163,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         project_requests.info_router,
         maintenance.public_router,
         maintenance.router,
+        maintenance.me_router,
         activity.router,
         project_requests.admin_router,
+        instance_feedback.router,
+        instance_feedback.admin_router,
         instance_users.router,
         instance_notices.router,
         catalog.router,

@@ -9,10 +9,14 @@ import type { Name, Target, Task } from "@yggdrasil/specs";
 import { Button, IconButton, Select, SelectItem } from "@yggdrasil/ui";
 import { ToolButton } from "@yggdrasil/viewer-shell";
 import { Check, Lasso, MousePointerClick, PenLine, Undo2, WandSparkles, X } from "lucide-react";
+import { useEffect, useState } from "react";
 import { ToggleButtonGroup } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { selectKey } from "../i18n/index.ts";
+import { contactText } from "../processors/Contact.tsx";
+import { isSilent } from "../processors/pipeline.ts";
 import { useAssist } from "./assist.ts";
+import { PanelSection } from "./PanelSection.tsx";
 
 export const smartSegmentMessages = defineMessages({
   tool: { id: "smartSegment.tool", defaultMessage: "Smart segment" },
@@ -22,13 +26,18 @@ const messages = defineMessages({
   label: { id: "smartSegment.label", defaultMessage: "Label" },
   starting: { id: "smartSegment.status.starting", defaultMessage: "Starting…" },
   waiting: { id: "smartSegment.status.waiting", defaultMessage: "Waiting for the processor…" },
+  noProcessor: {
+    id: "smartSegment.status.noProcessor",
+    defaultMessage:
+      "No processor is answering: it may be off. Use Region grow (L), or ask whoever runs it.",
+  },
   loading: { id: "smartSegment.status.loading", defaultMessage: "Opening the series…" },
   ready: { id: "smartSegment.status.ready", defaultMessage: "Ready" },
   prompts: { id: "smartSegment.prompts", defaultMessage: "Prompts" },
   clicks: { id: "smartSegment.prompts.clicks", defaultMessage: "Clicks and box" },
   scribble: { id: "smartSegment.prompts.scribble", defaultMessage: "Scribble" },
   lasso: { id: "smartSegment.prompts.lasso", defaultMessage: "Lasso" },
-  undo: { id: "smartSegment.undoPrompt", defaultMessage: "Take back the last prompt" },
+  undo: { id: "smartSegment.undoPrompt", defaultMessage: "Undo last prompt" },
   pending: { id: "smartSegment.pending", defaultMessage: "Working…" },
   empty: { id: "smartSegment.empty", defaultMessage: "Nothing found there." },
   accept: { id: "smartSegment.accept", defaultMessage: "Accept" },
@@ -36,14 +45,13 @@ const messages = defineMessages({
   opening: { id: "smartSegment.opening", defaultMessage: "Opening your mask…" },
   locked: {
     id: "smartSegment.locked",
-    defaultMessage:
-      "Not accepted: this mask cannot change now (accepted, or a version conflict to settle).",
+    defaultMessage: "Mask locked (accepted or in conflict).",
   },
 });
 const endedMessage = defineMessage<{ key: string; reason: string }>({
   id: "smartSegment.status.ended",
   defaultMessage:
-    "Ended ({key, select, idle {idle} cancelled {cancelled} signedOut {signed out} processorLeft {the processor left} leaseLost {the processor stopped} notAuthentic {a message did not verify} other {{reason}}}). Prompt again to restart.",
+    "Ended ({key, select, idle {idle} cancelled {cancelled} signedOut {signed out} processorLeft {processor left} leaseLost {processor stopped} notAuthentic {verification failed} other {{reason}}}). Prompt to restart.",
 });
 const latencyMessage = defineMessage<{ ms: number }>({
   id: "smartSegment.latency",
@@ -55,8 +63,7 @@ const previewMessage = defineMessage<{ slice: number }>({
 });
 const framesPreviewMessage = defineMessage<{ pixels: number; frames: number }>({
   id: "smartSegment.previewFrames",
-  defaultMessage:
-    "{pixels, number} pixels on {frames, plural, one {# frame} other {# frames}} of the video",
+  defaultMessage: "{pixels, number} px on {frames, plural, one {# frame} other {# frames}}",
 });
 const volumePreviewMessage = defineMessage<{ voxels: number }>({
   id: "smartSegment.previewVolume",
@@ -64,8 +71,23 @@ const volumePreviewMessage = defineMessage<{ voxels: number }>({
 });
 const errorMessage = defineMessage<{ message: string }>({
   id: "smartSegment.error",
-  defaultMessage: "The processor could not answer: {message}",
+  defaultMessage: "Processor error: {message}",
 });
+
+/** How long a session may wait for its processor before the panel says none is answering. */
+const NO_PROCESSOR_MS = 12_000;
+
+/** Whether `waiting` has held for `ms` without a break. */
+function useLongWait(waiting: boolean, ms: number): boolean {
+  const [long, setLong] = useState(false);
+  useEffect(() => {
+    setLong(false);
+    if (!waiting) return;
+    const timer = setTimeout(() => setLong(true), ms);
+    return () => clearTimeout(timer);
+  }, [waiting, ms]);
+  return long;
+}
 
 export interface SmartSegmentProps {
   task: Task;
@@ -76,12 +98,24 @@ export interface SmartSegmentProps {
   kind: "labelmap" | "polygon";
   canWrite: boolean;
   text: (name: Name) => string;
+  /** Annotation mode's panel: the tool's section, edge to edge with the task's others. */
+  compact?: boolean;
 }
 
-export function SmartSegment({ task, target, labels, kind, canWrite, text }: SmartSegmentProps) {
+export function SmartSegment({
+  task,
+  target,
+  labels,
+  kind,
+  canWrite,
+  text,
+  compact = false,
+}: SmartSegmentProps) {
   const intl = useIntl();
   const assist = useAssist();
   const processors = assist?.processorsFor(task.id) ?? [];
+  // A processor that does not pick the session up within a while is probably not running.
+  const waitedLong = useLongWait(assist?.status?.kind === "waiting", NO_PROCESSOR_MS);
   // Series-level tasks; on a video, its per-frame mask tasks (asset level) with frame results.
   const placed =
     target.kind === "series" ||
@@ -91,6 +125,8 @@ export function SmartSegment({ task, target, labels, kind, canWrite, text }: Sma
   if (!on) return null;
   const { status, proposal, result } = assist;
   const chosen = processors.find((p) => p.processor.id === on.processorId);
+  // A processor not heard of for minutes is not running: say so at once, not after the wait.
+  const silent = chosen !== undefined && isSilent(chosen.processor);
 
   let line: string | null = null;
   if (status) {
@@ -106,12 +142,15 @@ export function SmartSegment({ task, target, labels, kind, canWrite, text }: Sma
     else line = intl.formatMessage(messages.ready);
   }
 
-  return (
-    <div className="flex flex-col gap-2" data-guide="smart-segment">
+  const content = (
+    <div
+      className={compact ? "flex flex-col gap-2 px-3" : "flex flex-col gap-2"}
+      data-guide="smart-segment"
+    >
       <div className="flex flex-col gap-2" data-guide="smart-segment-panel">
         <div className="flex min-w-0 items-center gap-2 text-sm">
           <WandSparkles aria-hidden className="size-4 shrink-0 text-fg-muted" />
-          <span className="min-w-0 truncate font-medium">{chosen?.descriptor.name}</span>
+          <span className="min-w-0 wrap-anywhere font-medium">{chosen?.descriptor.name}</span>
           <span className="ms-auto flex shrink-0 items-center gap-2 text-xs">
             {line && (
               <span
@@ -132,6 +171,12 @@ export function SmartSegment({ task, target, labels, kind, canWrite, text }: Sma
             )}
           </span>
         </div>
+        {(waitedLong || silent) && status?.kind === "waiting" && (
+          <p role="status" className="text-xs text-warn-fg" data-guide="smart-segment-no-processor">
+            {chosen && silent && `${contactText(intl, chosen.processor)}. `}
+            <FormattedMessage {...messages.noProcessor} />
+          </p>
+        )}
         {(processors.length > 1 || (kind === "polygon" && labels.length > 1)) && (
           <div className="flex flex-wrap items-end gap-2">
             {processors.length > 1 && (
@@ -263,5 +308,15 @@ export function SmartSegment({ task, target, labels, kind, canWrite, text }: Sma
         )}
       </div>
     </div>
+  );
+  if (!compact) return content;
+  return (
+    <PanelSection
+      title={intl.formatMessage(smartSegmentMessages.tool)}
+      icon={WandSparkles}
+      className="pb-3"
+    >
+      {content}
+    </PanelSection>
   );
 }

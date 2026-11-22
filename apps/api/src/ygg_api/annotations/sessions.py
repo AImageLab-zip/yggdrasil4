@@ -464,8 +464,8 @@ async def list_sessions(
 ) -> list[SessionHistory]:
     """An item's history: the sessions whose revisions touched the annotations on it, or that
     deleted one (of the patient, and of the study and series named; without one, none of that
-    level), newest first, with what each changed. Members who annotate see their own sessions;
-    admins and viewers everyone's. Only the annotations the caller may see count (site,
+    level), newest first, with what each changed. Admins see everyone's sessions, every other
+    member their own only. Only the annotations the caller may see count (site,
     independence)."""
     visible = await independence.visible_to(db, access, auth.user.id)
 

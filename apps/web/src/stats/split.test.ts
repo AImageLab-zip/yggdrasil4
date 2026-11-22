@@ -35,5 +35,20 @@ describe("the dataset split", () => {
   it("quotes CSV fields only when needed", () => {
     expect(csvField("plain")).toBe("plain");
     expect(csvField('a,"b"')).toBe('"a,""b"""');
+    expect(csvField("=1+1")).toBe("'=1+1");
+    expect(csvField(" @x")).toBe("' @x");
+    expect(csvField("'quoted")).toBe("''quoted");
+    expect(csvField('=HYPERLINK("a",B2)')).toBe('"\'=HYPERLINK(""a"",B2)"');
+  });
+});
+
+describe("chart figures as CSV", () => {
+  it("writes the header and a line per row, cells as shown", async () => {
+    const { chartCsv } = await import("./charts.tsx");
+    const csv = chartCsv(
+      ["Label", "Items", "Share"],
+      [{ key: "a", label: "=High", values: [2, 0.5], cells: ["2", "50%"] }],
+    );
+    expect(csv).toBe("Label,Items,Share\r\n'=High,2,50%\r\n");
   });
 });

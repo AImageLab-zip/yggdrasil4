@@ -11,8 +11,16 @@
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Badge, type BadgeTone, Button } from "@yggdrasil/ui";
-import { Send } from "lucide-react";
+import {
+  Badge,
+  type BadgeTone,
+  Button,
+  buttonClasses,
+  Dialog,
+  Modal,
+  TextArea,
+} from "@yggdrasil/ui";
+import { PanelsTopLeft, Send, Upload, UserPlus } from "lucide-react";
 import { useState } from "react";
 import {
   defineMessage,
@@ -25,7 +33,7 @@ import { ApiError } from "../api/client.ts";
 import { registry } from "../plugins.ts";
 import { sitesQuery } from "../projects/data.ts";
 import { membersQuery } from "../projects/members.ts";
-import { type Change, hasChanges, type ItemChange, manifestDiff } from "./diff.ts";
+import { type Change, hasChanges, type ItemChange, manifestDiff, settingChanges } from "./diff.ts";
 import { useText } from "./items.tsx";
 import { MigrationDialog } from "./MigrationDialog.tsx";
 import { blocksPublishing, type DraftProblem, parseManifest, stepOf } from "./manifest.ts";
@@ -36,13 +44,15 @@ import { publish } from "./setup.ts";
 import { STEPS } from "./steps.ts";
 
 const messages = defineMessages({
+  note: { id: "wizard.review.note", defaultMessage: "Note to the project's people (emailed)" },
+  cancel: { id: "wizard.review.cancel", defaultMessage: "Cancel" },
   summaryTitle: { id: "wizard.review.summaryTitle", defaultMessage: "Summary" },
   title: { id: "wizard.review.title", defaultMessage: "Title" },
   sites: { id: "wizard.review.sites", defaultMessage: "Sites" },
   retention: { id: "wizard.review.retention", defaultMessage: "Retention" },
   ethics: { id: "wizard.review.ethics", defaultMessage: "Ethics approval" },
   declarations: { id: "wizard.review.declarations", defaultMessage: "Declarations" },
-  key: { id: "wizard.review.key", defaultMessage: "Project key" },
+  key: { id: "wizard.review.key", defaultMessage: "Encryption" },
   admins: { id: "wizard.review.admins", defaultMessage: "Admins" },
   content: { id: "wizard.review.content", defaultMessage: "Manifest" },
   text: { id: "wizard.review.text", defaultMessage: "Names and guidelines" },
@@ -54,62 +64,50 @@ const messages = defineMessages({
   problemsTitle: { id: "wizard.review.problemsTitle", defaultMessage: "Problems" },
   noProblems: {
     id: "wizard.review.noProblems",
-    defaultMessage: "The draft passes the checks this app runs. The server checks it again.",
+    defaultMessage: "No problems found. The server checks again.",
   },
-  jsonTitle: { id: "wizard.review.jsonTitle", defaultMessage: "Manifest JSON" },
-  jsonText: {
-    id: "wizard.review.jsonText",
-    defaultMessage:
-      "Published exactly as shown, as plaintext: the server and processors read it to route work. Export it as a reusable template.",
+  noBlocking: {
+    id: "wizard.review.noBlocking",
+    defaultMessage: "No blocking problems. The server checks again.",
   },
-  jsonEncrypted: {
-    id: "wizard.review.jsonEncrypted",
-    defaultMessage:
-      "Published as shown, except that names and guidelines are encrypted with the project key first (step Basics). The server and processors read the rest to route work. Export the draft as a reusable template.",
-  },
+  upload: { id: "wizard.review.upload", defaultMessage: "Upload data" },
+  invite: { id: "wizard.review.invite", defaultMessage: "Invite people" },
+  workspace: { id: "wizard.review.workspace", defaultMessage: "Open the workspace" },
   publishTitle: { id: "wizard.review.publishTitle", defaultMessage: "Publish" },
   keyFirst: {
     id: "wizard.review.keyFirst",
-    defaultMessage: "Record the declarations and create the project key first.",
+    defaultMessage: "Record the declarations and turn on encryption first.",
   },
   fixFirst: {
     id: "wizard.review.fixFirst",
-    defaultMessage: "Fix the problems above first.",
-  },
-  activeNow: {
-    id: "wizard.review.activeNow",
-    defaultMessage: "The project is active: members with the key can use it.",
+    defaultMessage: "Fix the problems below first.",
   },
   waiting: {
     id: "wizard.review.waiting",
-    defaultMessage:
-      "The project becomes active once two admins hold its key. Invite a second admin in the members step.",
+    defaultMessage: "Active once two admins have access: invite a second admin in Members.",
   },
   waitingOpen: {
     id: "wizard.review.waitingOpen",
-    defaultMessage:
-      "The project becomes active once its key exists: the server keeps a copy, so one admin is enough.",
+    defaultMessage: "Active once encryption is on; one admin is enough.",
   },
-  toMembers: { id: "wizard.review.toMembers", defaultMessage: "Go to members" },
+  toMembers: { id: "wizard.review.toMembers", defaultMessage: "Go to People" },
   toProcessors: { id: "wizard.review.toProcessors", defaultMessage: "Go to processors" },
   unchanged: {
     id: "wizard.review.unchanged",
-    defaultMessage:
-      "The draft does not change the published manifest yet. Sites are not part of it: changes to them already apply.",
+    defaultMessage: "No changes yet. Site changes apply at once.",
   },
   siteNeeded: {
     id: "wizard.review.siteNeeded",
-    defaultMessage: "Add at least one site: every upload names the site its data comes from.",
+    defaultMessage: "Add at least one site.",
   },
   siteFirst: { id: "wizard.review.siteFirst", defaultMessage: "Add a site first." },
   noEthics: {
     id: "wizard.review.noEthics",
-    defaultMessage: "No ethics approval reference. Add it if the project has one.",
+    defaultMessage: "No ethics approval reference.",
   },
   noTasks: {
     id: "wizard.review.noTasks",
-    defaultMessage:
-      "No annotation tasks: members can upload and view data, with nothing to annotate yet.",
+    defaultMessage: "No annotation tasks yet.",
   },
   checking: {
     id: "wizard.review.checking",
@@ -120,7 +118,10 @@ const messages = defineMessages({
   tasks: { id: "wizard.review.tasks", defaultMessage: "Tasks" },
   settings: { id: "wizard.review.settings", defaultMessage: "Settings" },
   alsoChanged: { id: "wizard.review.alsoChanged", defaultMessage: "Also changed" },
-  toProject: { id: "wizard.review.toProject", defaultMessage: "Open the project" },
+  retentionName: { id: "wizard.review.retentionName", defaultMessage: "Retention" },
+  ethicsName: { id: "wizard.review.ethicsName", defaultMessage: "Ethics approval reference" },
+  submissionName: { id: "wizard.review.submissionName", defaultMessage: "Submission" },
+  processLogName: { id: "wizard.review.processLogName", defaultMessage: "Process log" },
 });
 
 const publishMessage = defineMessage<{ version: number }>({
@@ -134,9 +135,25 @@ const unregisteredMessage = defineMessage<{ count: number }>({
     "{count, plural, one {A processor} other {# processors}} of the manifest {count, plural, one {is} other {are}} not registered yet: register {count, plural, one {it} other {them}} on the Processors page.",
 });
 
+const confirmTitle = defineMessage<{ version: number }>({
+  id: "wizard.review.confirmTitle",
+  defaultMessage: "Publish version {version}?",
+});
+
+const confirmBody = defineMessage<{ version: number; note: string }>({
+  id: "wizard.review.confirmBody",
+  defaultMessage:
+    "Everyone in the project moves to version {version} and gets an email{note, select, none {} other { with your note}}.",
+});
+
 const publishedMessage = defineMessage<{ version: number }>({
-  id: "wizard.review.published",
-  defaultMessage: "Version {version} of the manifest is published and signed.",
+  id: "wizard.review.live",
+  defaultMessage: "Version {version} is live and published.",
+});
+
+const settingChangeMessage = defineMessage<{ name: string; before: string; after: string }>({
+  id: "wizard.review.settingChange",
+  defaultMessage: "{name}: {before} → {after}",
 });
 
 const changesTitleMessage = defineMessage<{ version: number }>({
@@ -179,7 +196,7 @@ const contentMessage = defineMessage<{ modalities: number; tasks: number }>({
 
 const keyMessage = defineMessage<{ epoch: number }>({
   id: "wizard.review.epoch",
-  defaultMessage: "{epoch, plural, =0 {Not created} other {Epoch #}}",
+  defaultMessage: "{epoch, plural, =0 {Not created} other {Created}}",
 });
 
 const stepProblemsMessage = defineMessage<{ step: string; count: number }>({
@@ -314,6 +331,22 @@ export function ManifestChanges({ before, after }: { before: string; after: stri
     processors: intl.formatMessage(stepMessages.processors),
     guides: intl.formatMessage(stepMessages.guides),
   };
+  // Settings are listed one by one, in words; the other members as a whole.
+  const settings = settingChanges(before, after);
+  const other = diff.other.filter((key) => key !== "settings");
+  const settingNames: Readonly<Record<string, string>> = {
+    retentionMonths: intl.formatMessage(messages.retentionName),
+    ethicsReference: intl.formatMessage(messages.ethicsName),
+    submission: intl.formatMessage(messages.submissionName),
+    processLog: intl.formatMessage(messages.processLogName),
+  };
+  const settingValue = (key: string, value: unknown): string => {
+    if (value === undefined) return intl.formatMessage(messages.none);
+    if (key === "retentionMonths" && typeof value === "number")
+      return intl.formatMessage(retentionMessage, { months: value });
+    if (typeof value === "string" || typeof value === "number") return String(value);
+    return intl.formatMessage(messages.encrypted);
+  };
   const empty =
     diff.modalities.length + diff.tasks.length + diff.other.length + diff.reordered.length === 0;
   return empty ? (
@@ -336,12 +369,28 @@ export function ManifestChanges({ before, after }: { before: string; after: stri
             </div>
           ),
       )}
-      {diff.other.length > 0 && (
+      {settings.length > 0 && (
+        <div className="flex flex-col gap-1" data-guide="changes-settings">
+          <h4 className="font-medium">{intl.formatMessage(messages.settings)}</h4>
+          <ul className="flex flex-col gap-0.5">
+            {settings.map((change) => (
+              <li key={change.key}>
+                {intl.formatMessage(settingChangeMessage, {
+                  name: settingNames[change.key] ?? change.key,
+                  before: settingValue(change.key, change.before),
+                  after: settingValue(change.key, change.after),
+                })}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {other.length > 0 && (
         <p data-guide="changes-other">
           <span className="font-medium">
             <FormattedMessage {...messages.alsoChanged} />
           </span>{" "}
-          {diff.other.map((key) => otherNames[key] ?? key).join(", ")}
+          {other.map((key) => otherNames[key] ?? key).join(", ")}
         </p>
       )}
     </div>
@@ -357,15 +406,19 @@ function useSiteNeeded(wizard: WizardState): boolean {
   return !wizard.published && sites.data?.length === 0;
 }
 
-/** Things worth a second look that do not block publishing. */
-function Warnings({ wizard }: { wizard: WizardState }) {
-  const manifest = parseManifest(wizard.text);
+/** Things worth a second look that do not block publishing, each with the step that fixes it. */
+function warningsOf(text: string) {
+  const manifest = parseManifest(text);
   const settings = (manifest?.settings ?? {}) as Record<string, unknown>;
   const tasks = Array.isArray(manifest?.tasks) ? manifest.tasks.length : 0;
-  const warnings = [
+  return [
     ...(settings.ethicsReference === undefined ? [["noEthics", "basics"] as const] : []),
     ...(tasks === 0 ? [["noTasks", "tasks"] as const] : []),
   ];
+}
+
+function Warnings({ wizard }: { wizard: WizardState }) {
+  const warnings = warningsOf(wizard.text);
   if (warnings.length === 0) return null;
   return (
     <ul className="flex flex-col gap-1 text-sm" data-guide="wizard-warnings">
@@ -412,9 +465,17 @@ function Problems({ wizard }: { wizard: WizardState }) {
       )}
       <Warnings wizard={wizard} />
       {problems.length === 0 ? (
-        <Notice tone="ok">
-          <FormattedMessage {...messages.noProblems} />
-        </Notice>
+        // The green notice only when nothing at all is listed above.
+        !siteNeeded &&
+        (warningsOf(wizard.text).length === 0 ? (
+          <Notice tone="ok">
+            <FormattedMessage {...messages.noProblems} />
+          </Notice>
+        ) : (
+          <p className="text-sm text-fg-muted" data-guide="wizard-no-blocking">
+            <FormattedMessage {...messages.noBlocking} />
+          </p>
+        ))
       ) : (
         <>
           {byStep.length > 0 && (
@@ -460,8 +521,12 @@ function Publish({ wizard }: { wizard: WizardState }) {
   const { project } = wizard;
   const version = (project.manifestVersion ?? 0) + 1;
   const [survey, setSurvey] = useState<Survey | null>(null);
+  // Version 2 or later changes the members' work: a confirmation first.
+  const [confirming, setConfirming] = useState(false);
   // Entries whose processor this installation runs but publishing could not register.
   const [unregistered, setUnregistered] = useState<string[]>([]);
+  // Version 2 or later is emailed to the members, with this note (autosaved with the draft).
+  const { note, setNote } = wizard;
   const send = useMutation({
     mutationFn: async (): Promise<Survey | null> => {
       if (wizard.base !== undefined) {
@@ -477,12 +542,21 @@ function Publish({ wizard }: { wizard: WizardState }) {
           version,
           wizard.encryptText,
           found.surveyed ? { surveyed: found.surveyed } : undefined,
+          note,
         );
         setUnregistered(left);
         return null;
       }
       setUnregistered(
-        await publish(queryClient, project.id, wizard.text, version, wizard.encryptText),
+        await publish(
+          queryClient,
+          project.id,
+          wizard.text,
+          version,
+          wizard.encryptText,
+          undefined,
+          note,
+        ),
       );
       return null;
     },
@@ -499,12 +573,15 @@ function Publish({ wizard }: { wizard: WizardState }) {
   return (
     <Section title={intl.formatMessage(messages.publishTitle)} guide="wizard-publish">
       {wizard.readOnly ? (
-        <Notice tone="ok" guide="manifest-published">
-          <FormattedMessage
-            {...publishedMessage}
-            values={{ version: project.manifestVersion ?? 0 }}
-          />
-        </Notice>
+        <div className="flex flex-col items-start gap-3">
+          <p className="text-sm font-medium" data-guide="manifest-published">
+            <FormattedMessage
+              {...publishedMessage}
+              values={{ version: project.manifestVersion ?? 0 }}
+            />
+          </p>
+          {project.status === "active" && <NextActions project={project} />}
+        </div>
       ) : (
         <div className="flex flex-col items-start gap-2">
           {!ready && (
@@ -537,11 +614,21 @@ function Publish({ wizard }: { wizard: WizardState }) {
               <FormattedMessage {...messages.checking} />
             </p>
           )}
+          {wizard.base !== undefined && (
+            <TextArea
+              label={intl.formatMessage(messages.note)}
+              value={note}
+              onChange={setNote}
+              maxLength={1000}
+              className="w-full max-w-xl"
+              data-guide="manifest-note"
+            />
+          )}
           <Button
             variant="primary"
             isDisabled={!ready || blocking.length > 0 || unchanged || siteNeeded}
             isPending={send.isPending}
-            onPress={() => send.mutate()}
+            onPress={() => (wizard.base !== undefined ? setConfirming(true) : send.mutate())}
             data-guide="manifest-publish"
           >
             <Send aria-hidden />
@@ -549,10 +636,42 @@ function Publish({ wizard }: { wizard: WizardState }) {
           </Button>
         </div>
       )}
+      <Modal isOpen={confirming} onOpenChange={setConfirming} data-guide="manifest-confirm">
+        <Dialog title={intl.formatMessage(confirmTitle, { version })}>
+          {({ close }) => (
+            <div className="flex flex-col gap-4">
+              <p className="text-sm">
+                {intl.formatMessage(confirmBody, {
+                  version,
+                  note: note.trim() === "" ? "none" : "some",
+                })}
+              </p>
+              <div className="flex justify-end gap-2">
+                <Button variant="ghost" onPress={close}>
+                  <FormattedMessage {...messages.cancel} />
+                </Button>
+                <Button
+                  variant="primary"
+                  autoFocus
+                  onPress={() => {
+                    close();
+                    send.mutate();
+                  }}
+                  data-guide="manifest-publish-confirm"
+                >
+                  <Send aria-hidden />
+                  {intl.formatMessage(publishMessage, { version })}
+                </Button>
+              </div>
+            </div>
+          )}
+        </Dialog>
+      </Modal>
       {survey && (
         <MigrationDialog
           wizard={wizard}
           survey={survey}
+          note={note}
           close={() => setSurvey(null)}
           refused={(error) => {
             const problems = serverProblems(error);
@@ -575,65 +694,68 @@ function Publish({ wizard }: { wizard: WizardState }) {
           </Link>
         </div>
       )}
-      {wizard.readOnly &&
-        (project.status === "active" ? (
-          <div className="flex flex-col items-start gap-2">
-            <Notice tone="ok" guide="project-active">
-              <FormattedMessage {...messages.activeNow} />
-            </Notice>
-            <Link
-              to="/projects/$projectId"
-              params={{ projectId: project.id }}
-              className="rounded-control text-sm underline outline-none focus-visible:focus-ring"
-            >
-              <FormattedMessage {...messages.toProject} />
-            </Link>
-          </div>
-        ) : (
-          <div className="flex flex-col items-start gap-2">
-            <Notice tone="warn" guide="project-waiting">
-              <FormattedMessage {...(project.open ? messages.waitingOpen : messages.waiting)} />
-            </Notice>
-            <Link
-              to="/projects/$projectId/setup"
-              params={{ projectId: project.id }}
-              search={{ step: "members" }}
-              className="rounded-control text-sm underline outline-none focus-visible:focus-ring"
-            >
-              <FormattedMessage {...messages.toMembers} />
-            </Link>
-          </div>
-        ))}
+      {wizard.readOnly && (project.status === "shell" || project.status === "keyed") && (
+        <div className="flex flex-col items-start gap-2">
+          <Notice tone="warn" guide="project-waiting">
+            <FormattedMessage {...(project.open ? messages.waitingOpen : messages.waiting)} />
+          </Notice>
+          <Link
+            to="/projects/$projectId/setup"
+            params={{ projectId: project.id }}
+            search={{ step: "members" }}
+            className="rounded-control text-sm underline outline-none focus-visible:focus-ring"
+          >
+            <FormattedMessage {...messages.toMembers} />
+          </Link>
+        </div>
+      )}
     </Section>
   );
 }
 
-export function ReviewStep({ wizard }: { wizard: WizardState }) {
-  const intl = useIntl();
+/** What comes after publishing: upload (the project has no data yet), invite, the workspace. */
+function NextActions({ project }: { project: WizardState["project"] }) {
+  const permissions = project.membership?.permissions ?? [];
+  const params = { projectId: project.id };
+  const link = `${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`;
   return (
-    <div className="flex flex-col gap-4">
-      <Summary wizard={wizard} />
-      {wizard.editing && wizard.base !== undefined && <Changes wizard={wizard} />}
-      {!wizard.readOnly && <Problems wizard={wizard} />}
-      <Section title={intl.formatMessage(messages.jsonTitle)} guide="wizard-json">
-        <p className="text-sm text-fg-muted">
-          <FormattedMessage
-            {...(wizard.encryptText && !wizard.readOnly
-              ? messages.jsonEncrypted
-              : messages.jsonText)}
-          />
-        </p>
-        <pre
-          className="max-h-96 overflow-auto rounded-control border border-line bg-subtle p-3 font-mono text-xs"
-          data-guide="manifest-json"
-          // A scrollable region must be reachable by keyboard.
-          // biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable content
-          tabIndex={0}
+    <div className="flex flex-wrap gap-2" data-guide="manifest-next">
+      {permissions.includes("data.upload") && (
+        <Link
+          to="/projects/$projectId/upload"
+          params={params}
+          className={`${buttonClasses("primary")} hover:bg-ash-700 focus-visible:focus-ring`}
+          data-guide="manifest-next-upload"
         >
-          {wizard.exact}
-        </pre>
-      </Section>
-      <Publish wizard={wizard} />
+          <Upload aria-hidden />
+          <FormattedMessage {...messages.upload} />
+        </Link>
+      )}
+      {permissions.includes("members.manage") && (
+        <Link to="/projects/$projectId/members" params={params} className={link}>
+          <UserPlus aria-hidden />
+          <FormattedMessage {...messages.invite} />
+        </Link>
+      )}
+      <Link to="/projects/$projectId/workspace" params={params} className={link}>
+        <PanelsTopLeft aria-hidden />
+        <FormattedMessage {...messages.workspace} />
+      </Link>
+    </div>
+  );
+}
+
+export function ReviewStep({ wizard }: { wizard: WizardState }) {
+  return (
+    <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <div className="flex min-w-0 flex-col gap-4">
+        <Publish wizard={wizard} />
+        {!wizard.readOnly && <Problems wizard={wizard} />}
+        {wizard.editing && wizard.base !== undefined && <Changes wizard={wizard} />}
+      </div>
+      <div className="flex min-w-0 flex-col gap-4">
+        <Summary wizard={wizard} />
+      </div>
     </div>
   );
 }

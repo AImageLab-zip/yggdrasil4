@@ -12,50 +12,34 @@ const messages = defineMessages({
   badge: { id: "authorship.badge", defaultMessage: "Author not verified" },
   unsigned: {
     id: "authorship.unsigned",
-    defaultMessage: "This revision carries no signature of its author.",
+    defaultMessage: "Author unknown.",
   },
   invalid: {
     id: "authorship.invalid",
-    defaultMessage: "This revision's signature does not verify against the project's key log.",
+    defaultMessage: "Author not verified.",
   },
   notTheWriter: {
     id: "authorship.notTheWriter",
-    defaultMessage: "This revision is signed by another member than the one shown as its author.",
+    defaultMessage: "Written by a different member.",
   },
   excluded: {
     id: "authorship.excluded",
-    defaultMessage: "Consensus, corrections and exports leave it out.",
+    defaultMessage: "Excluded from consensus and releases.",
   },
   published: { id: "authorship.published", defaultMessage: "Published by the project" },
   publishedText: {
     id: "authorship.publishedText",
-    defaultMessage:
-      "The project published this to its visitors. It is shown as the server sends it, not verified against the project's key log, and its author is not named.",
-  },
-  earlierKey: { id: "authorship.earlierKey", defaultMessage: "Signed with an earlier key" },
-  earlierKeyText: {
-    id: "authorship.earlierKeyText",
-    defaultMessage:
-      "Its author signed it with keys they have since replaced or no longer hold (they started over, or left the project). It verifies for the key epoch it was written in.",
+    defaultMessage: "Published by the project. Not verified; author not named.",
   },
 });
 
 /**
- * "Author not verified" for a member's annotation whose signature fails; "Signed with an earlier
- * key" for one that verifies under a key the log retired (YGG1 §6.5); nothing otherwise.
+ * "Author not verified" for a member's annotation whose signature fails; nothing otherwise, a
+ * revision that verifies under a key the log retired (YGG1 §6.5) included: a valid signature is
+ * not news.
  */
 export function AuthorBadge({ item }: { item: OpenedAnnotation }) {
   const intl = useIntl();
-  const authorship = item.authorship;
-  if (authorship?.verified && !authorship.current) {
-    return (
-      <Badge tone="neutral" data-guide="annotation-author-earlier-key">
-        <span title={intl.formatMessage(messages.earlierKeyText)}>
-          {intl.formatMessage(messages.earlierKey)}
-        </span>
-      </Badge>
-    );
-  }
   if (!authorUnverified(item)) return null;
   return (
     <Badge tone="error" data-guide="annotation-author-unverified">

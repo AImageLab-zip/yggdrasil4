@@ -116,6 +116,9 @@ test("hashed assets are cached for good; a missing one is a 404, not the app", a
 
   const missing = await request.get("/assets/missing-0000.js");
   expect(missing.status()).toBe(404);
+  // Caddy's own error answers carry the same headers and are never cached for good.
+  expectSecurityHeaders(missing);
+  expect(missing.headers()["cache-control"]).toBe("no-store");
 });
 
 test("the API answers under /v1 only; its docs and metrics are not exposed", async ({
@@ -217,6 +220,13 @@ test("the S3 host: storage behind HTTPS, CORS for the app's origin only", async 
   // Without a signature, nothing.
   const anonymous = await request.get(object);
   expect(anonymous.status()).toBe(403);
+
+  // Storage's own health and admin paths, which name its version, stay unreachable.
+  for (const path of ["/minio/health/live", "/health", "/rustfs/admin/v3/info"]) {
+    const meta = await request.get(`${smoke.s3Url}${path}`);
+    expect(meta.status(), path).toBe(404);
+    expectSecurityHeaders(meta);
+  }
 });
 
 test("the landing site: its own host, CSP with hashed inline scripts", async ({ request }) => {
@@ -233,4 +243,5 @@ test("the landing site: its own host, CSP with hashed inline scripts", async ({ 
   const missing = await request.get(`${smoke.siteUrl}/no-such-page/`);
   expect(missing.status()).toBe(404);
   expect(await missing.text()).toContain("<html");
+  expectSecurityHeaders(missing);
 });

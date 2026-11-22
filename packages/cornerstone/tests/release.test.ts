@@ -17,7 +17,9 @@ import {
   registerSource,
   registerYggLoader,
   releaseAll,
+  releaseAsset,
   uncacheImage,
+  voiFunction,
 } from "../src/loader.ts";
 
 const ASSET = "0192f0c4-0001-7a51-9b3e-5c2a1f0e0002";
@@ -113,5 +115,37 @@ describe("Part 10 release", () => {
     quietFrameLoadErrors(other);
     expect(other.defaultPrevented).toBe(false);
     warn.mockRestore();
+  });
+
+  it("keeps an asset two viewers registered until both release it", async () => {
+    const [file] = ctSeries("Doe^Jane", { size: SIZE, slices: 1 }).files;
+    if (!file) throw new Error("no file");
+    const read = vi.fn(async () => Uint8Array.from(file));
+    const asset = "0192f0c4-0001-7a51-9b3e-5c2a1f0e0042";
+    const imageId = imageIdOf({ assetId: asset });
+    // A kept volume and the stack viewer of the same series.
+    registerSource(asset, { mediaType: "application/dicom", read });
+    registerSource(asset, { mediaType: "application/dicom", read });
+    releaseAsset(asset, [imageId]);
+    const image = await imageLoader.loadAndCacheImage(imageId);
+    expect(image.getPixelData()).toHaveLength(SIZE * SIZE);
+    expect(read).toHaveBeenCalledTimes(1);
+
+    releaseAsset(asset, [imageId]);
+    const failed = await imageLoader.loadImage(imageId).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect(failed).toBeInstanceOf(FrameLoadError);
+    expect(String((failed as FrameLoadError).cause)).toContain("no source");
+  });
+
+  it("gives Cornerstone a VOI LUT function it knows", () => {
+    // The DICOM loader's first letter of the stated value, and the stated value itself.
+    expect(voiFunction("L", "LINEAR_EXACT")).toBe("LINEAR_EXACT");
+    expect(voiFunction("S", ["SIGMOID"])).toBe("SIGMOID");
+    expect(voiFunction("LINEAR", "SIGMOID")).toBe("LINEAR");
+    expect(voiFunction(undefined, undefined)).toBe("LINEAR");
+    expect(voiFunction("X", "SOMETHING")).toBe("LINEAR");
   });
 });

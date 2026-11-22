@@ -13,6 +13,7 @@ boto3 is blocking, so every network call runs in a worker thread.
 import asyncio
 import base64
 import hashlib
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Annotated, Any
@@ -50,6 +51,9 @@ the same bucket, with lifecycle rules of their own; backups must exclude it."""
 EXPORT_MAX_DAYS = 30
 """The longest an export is kept once ready (spec §14)."""
 OBJECT_CONTENT_TYPE = "application/octet-stream"
+SAFE_FILENAME = re.compile(r"[A-Za-z0-9._-]{1,120}\.zip")
+"""A download's file name: an export archive's, the only objects served under a name; the S3
+host's proxy (deploy/caddy/s3.caddy) keeps exactly this shape and drops any other."""
 """The only Content-Type objects are uploaded and served with (presigned URLs sign it)."""
 
 DELETE_BATCH = 1000
@@ -142,13 +146,22 @@ class Storage:
     # - a part signs its `Content-Length`; its bytes are checked when the upload completes
     #   (`sha256`), since neither contract gives the server the parts' digests.
 
-    def presign_get(self, key: str, *, expires_in: int | None = None) -> str:
+    def presign_get(
+        self, key: str, *, expires_in: int | None = None, filename: str | None = None
+    ) -> str:
+        """A presigned GET answered as an octet-stream attachment; ``filename`` (letters, digits,
+        ``.``, ``_`` and ``-`` only) names the saved file, as the S3 host's proxy keeps it."""
+        disposition = "attachment"
+        if filename is not None:
+            if not SAFE_FILENAME.fullmatch(filename):
+                raise ValueError("An unsafe download file name")
+            disposition = f'attachment; filename="{filename}"'
         return self._presign(
             "get_object",
             key,
             expires_in,
             ResponseContentType=OBJECT_CONTENT_TYPE,
-            ResponseContentDisposition="attachment",
+            ResponseContentDisposition=disposition,
         )
 
     def presign_put(

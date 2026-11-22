@@ -215,6 +215,24 @@ export interface Created {
   readonly scope: ExportScope;
 }
 
+/**
+ * The release's title sealed for the project's admins (a `project-text` small object under a
+ * fresh ID), so the Releases list can name it; none without a title.
+ */
+async function sealTitle(
+  projectId: string,
+  title: string | undefined,
+): Promise<Schemas["EncryptedText"] | undefined> {
+  if (!title) return undefined;
+  const id = uuidv7();
+  const { epoch, sealed } = await keyWorker().sealSmall(
+    projectId,
+    { context: { type: "project-text" }, objectId: id },
+    new TextEncoder().encode(title),
+  );
+  return { id, epoch, enc: toBase64(sealed) };
+}
+
 /** Creates, fills and starts an export. */
 export async function createExport(
   queryClient: QueryClient,
@@ -245,6 +263,7 @@ export async function createExport(
       options.days,
       plaintext,
     );
+    const title = await sealTitle(projectId, options.parameters.card?.title);
     return unwrap(
       await api.POST("/v1/projects/{project_id}/exports", {
         params: { path: { project_id: projectId } },
@@ -264,6 +283,7 @@ export async function createExport(
             signature: toBase64(sealed.statement.signature),
           },
           ...(snapshot && { snapshot: snapshot.id }),
+          ...(title && { title }),
         },
       }),
     );

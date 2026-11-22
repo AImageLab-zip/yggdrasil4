@@ -58,8 +58,11 @@ function renderList(list: Project[]) {
   );
 }
 
+/** The table's body rows: one per project shown. */
 const cards = async () =>
-  within(await screen.findByRole("list", { name: "Your projects" })).getAllByRole("listitem");
+  within(await screen.findByRole("table", { name: "Your projects" }))
+    .getAllByRole("row")
+    .slice(1);
 
 describe("the projects list", () => {
   test("a few projects: no search box, no Show more", async () => {
@@ -83,9 +86,38 @@ describe("the projects list", () => {
     expect((await cards()).map((card) => within(card).getByRole("link").textContent)).toEqual([
       "Study 3",
     ]);
-    expect(screen.getByRole("status").textContent).toBe(`1 project of ${LIST_PAGE + 5} match`);
+    expect(screen.getByRole("status").textContent).toBe(`1 project of ${LIST_PAGE + 5} matches`);
     await user.clear(search);
     await user.type(search, "nothing like it");
-    expect(screen.getByText("No project matches the search.")).toBeTruthy();
+    expect(screen.getByText("No project matches “nothing like it”")).toBeTruthy();
+  });
+
+  test("sorting by a column, then the other way", async () => {
+    const user = userEvent.setup();
+    renderList(projects(3));
+    const titles = async () =>
+      (await cards()).map((card) => within(card).getByRole("link").textContent);
+    expect(await titles()).toEqual(["Study 0", "Study 1", "Study 2"]);
+    await user.click(screen.getByRole("button", { name: "Project" }));
+    expect(await titles()).toEqual(["Study 0", "Study 1", "Study 2"]);
+    expect(screen.getByRole("columnheader", { name: "Project" }).getAttribute("aria-sort")).toBe(
+      "ascending",
+    );
+    await user.click(screen.getByRole("button", { name: "Project" }));
+    expect(await titles()).toEqual(["Study 2", "Study 1", "Study 0"]);
+    // A third click goes back to the server's order.
+    await user.click(screen.getByRole("button", { name: "Project" }));
+    expect(screen.getByRole("columnheader", { name: "Project" }).getAttribute("aria-sort")).toBe(
+      "none",
+    );
+  });
+
+  test("columns: project, status, role and required tasks; no site, no protection", async () => {
+    renderList(projects(1));
+    await cards();
+    const headers = screen.getAllByRole("columnheader").map((header) => header.textContent);
+    expect(headers).toEqual(["Project", "Status", "Role", "Required tasks", "Next step"]);
+    expect(screen.queryByText("All sites")).toBeNull();
+    expect(screen.queryByText("Protection")).toBeNull();
   });
 });

@@ -90,6 +90,17 @@ export function dicomCine(
   return { times, duration: frames * step, timed };
 }
 
+/**
+ * Whether a DICOM instance's frames are a clip to play (an ultrasound or angiography loop) rather
+ * than slices: several frames that the instance does not place in space. A clip without a stated
+ * timing plays at {@link ASSUMED_FRAME_RATE}.
+ */
+export function isClip(
+  dicom: { frames?: number; framePositions?: readonly unknown[] } | undefined,
+): boolean {
+  return (dicom?.frames ?? 1) > 1 && !dicom?.framePositions?.length;
+}
+
 /** Ascending, with missing values last. */
 function compare(a: number | undefined, b: number | undefined): number {
   if (a === undefined || b === undefined) return a === b ? 0 : a === undefined ? 1 : -1;
@@ -283,6 +294,40 @@ export function scaleBar(mmPerPixel: number, maxPixels: number) {
     }
   }
   return best === undefined ? undefined : { mm: best, pixels: best / mmPerPixel };
+}
+
+/**
+ * The zoom as the corner text shows it, in percent: 100 is one image pixel (the smaller side of
+ * a voxel) per CSS pixel, as "Actual size" shows it. Rounded to whole percent; undefined without
+ * a size to compare.
+ */
+export function zoomPercent(pixelMm: number, mmPerPixel: number): number | undefined {
+  if (!(pixelMm > 0) || !(mmPerPixel > 0)) return undefined;
+  return Math.max(1, Math.round((pixelMm / mmPerPixel) * 100));
+}
+
+/**
+ * The distance between neighbouring slices along a view's normal, in millimetres (Cornerstone's
+ * spacing in the normal direction): a volume's `direction` (3x3, row by row) and `spacing`.
+ * Rounded to two decimals; undefined for a degenerate normal.
+ */
+export function sliceThickness(
+  direction: ArrayLike<number>,
+  spacing: ArrayLike<number>,
+  normal: readonly number[],
+): number | undefined {
+  const [x = 0, y = 0, z = 0] = normal;
+  if (!(Math.hypot(x, y, z) > 0)) return undefined;
+  let sum = 0;
+  for (let axis = 0; axis < 3; axis++) {
+    const along =
+      (direction[axis * 3] ?? 0) * x +
+      (direction[axis * 3 + 1] ?? 0) * y +
+      (direction[axis * 3 + 2] ?? 0) * z;
+    sum += (along * (spacing[axis] ?? 0)) ** 2;
+  }
+  const mm = Math.sqrt(sum) / Math.hypot(x, y, z);
+  return mm > 0 ? Math.round(mm * 100) / 100 : undefined;
 }
 
 export interface WindowPreset {

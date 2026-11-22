@@ -7,10 +7,17 @@
  * the tasks whose annotations its visitors see.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Checkbox } from "@yggdrasil/ui";
+import { Button, Checkbox, Dialog, Modal } from "@yggdrasil/ui";
 import { KeyRound, ShieldCheck } from "lucide-react";
 import { useState } from "react";
-import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { Radio, RadioGroup } from "react-aria-components";
+import {
+  defineMessage,
+  defineMessages,
+  FormattedMessage,
+  type MessageDescriptor,
+  useIntl,
+} from "react-intl";
 import { meQuery } from "../auth/session.ts";
 import { DemoChoice, PublicTasksChoice } from "../projects/demo.tsx";
 import { Failure, Notice, Section, type WizardState } from "./parts.tsx";
@@ -21,35 +28,56 @@ const messages = defineMessages({
   declarationsText: {
     id: "wizard.keys.declarationsText",
     defaultMessage:
-      "Required before the project gets its key. They are recorded in the project's audit chain with your account and the time.",
+      "Required before encryption. Recorded with your account and the time. The server cannot verify anonymization: it sees only encrypted data.",
   },
   anonymization: {
     id: "wizard.keys.anonymization",
     defaultMessage:
-      "I declare that only properly anonymized data will be distributed through this project. Apps remove identifying metadata, but identifying content in the pixels (burned-in text, faces, name tags) is the project admins' responsibility. The server cannot verify anonymization: it sees only ciphertext.",
+      "I declare that only properly anonymized data will be distributed through this project. Identifying content in the pixels (burned-in text, faces, name tags) is the admins' responsibility.",
   },
   unrecoverable: {
     id: "wizard.keys.unrecoverable",
     defaultMessage:
-      "I understand that if every admin of this project loses access to their keys and the project is end-to-end encrypted, nobody can recover the data, including the operator and AImageLab, so it needs at least two admins. If the project is open, the server keeps a copy of its key: the data stays recoverable and one admin is enough.",
+      "If every admin of an end-to-end encrypted project loses all their devices, nobody can recover the data, not even the operator.",
   },
   record: { id: "wizard.keys.record", defaultMessage: "Record declarations" },
-  keysTitle: { id: "wizard.keys.keysTitle", defaultMessage: "Project key" },
+  keysTitle: { id: "wizard.keys.keysTitle", defaultMessage: "Encryption" },
   keysText: {
     id: "wizard.keys.keysText",
     defaultMessage:
-      "Your app creates the project's key pair and signs its public key. Only members' apps ever hold the private key; the server stores it wrapped to each member.",
+      "Your browser turns it on; the server never sees what it needs to read the data.",
   },
-  create: { id: "wizard.keys.create", defaultMessage: "Create the project key" },
-  open: {
-    id: "wizard.keys.open",
+  create: { id: "wizard.keys.create", defaultMessage: "Turn on encryption" },
+  createE2e: { id: "wizard.keys.createE2e", defaultMessage: "Turn on end-to-end encryption" },
+  createOpen: { id: "wizard.keys.createOpen", defaultMessage: "Turn on server encryption" },
+  confirmOpenTitle: {
+    id: "wizard.keys.confirmOpenTitle",
+    defaultMessage: "Server encrypted, for good?",
+  },
+  confirmOpenText: {
+    id: "wizard.keys.confirmOpenText",
     defaultMessage:
-      "Not end-to-end encrypted: public data only. The server keeps the project key and gives it to members itself, so the operator can read everything in this project. Data is still de-identified in the browser. This cannot be changed once the key exists.",
+      "The server can read everything in this project, and so can the operator. Public data only. This cannot be changed later.",
+  },
+  cancel: { id: "wizard.keys.cancel", defaultMessage: "Cancel" },
+  readers: { id: "wizard.keys.readers", defaultMessage: "Who can read the data?" },
+  e2e: { id: "wizard.keys.e2e", defaultMessage: "End-to-end encrypted" },
+  e2eText: {
+    id: "wizard.keys.e2eText",
+    defaultMessage: "Only members' devices read the data. Needs two admins.",
+  },
+  open: { id: "wizard.keys.open", defaultMessage: "Server encrypted" },
+  openText: {
+    id: "wizard.keys.openText",
+    defaultMessage: "Public data only: the server can read everything, and so can the operator.",
+  },
+  forGood: {
+    id: "wizard.keys.forGood",
+    defaultMessage: "This cannot be changed later.",
   },
   isOpen: {
     id: "wizard.keys.isOpen",
-    defaultMessage:
-      "This project is not end-to-end encrypted: the server holds its key. Use it for public data only.",
+    defaultMessage: "Not end-to-end encrypted: the server can read the data. Public data only.",
   },
   declareFirst: {
     id: "wizard.keys.declareFirst",
@@ -62,9 +90,9 @@ const declaredMessage = defineMessage<{ who: string; when: Date }>({
   defaultMessage: "Declarations recorded by {who} on {when, date, medium} at {when, time, short}.",
 });
 
-const keyedMessage = defineMessage<{ epoch: number }>({
+const keyedMessage = defineMessage({
   id: "wizard.keys.keyed",
-  defaultMessage: "The project key exists (epoch {epoch}).",
+  defaultMessage: "Encryption is on.",
 });
 
 const youMessage = defineMessage({ id: "wizard.keys.you", defaultMessage: "you" });
@@ -84,10 +112,11 @@ function Declarations({ wizard }: { wizard: WizardState }) {
   const record = useMutation({ mutationFn: () => declare(queryClient, projectId) });
   const event = declared.data;
   return (
-    <Section title={intl.formatMessage(messages.declarationsTitle)} guide="wizard-declarations">
-      <p className="text-sm text-fg-muted">
-        <FormattedMessage {...messages.declarationsText} />
-      </p>
+    <Section
+      title={intl.formatMessage(messages.declarationsTitle)}
+      guide="wizard-declarations"
+      help={<FormattedMessage {...messages.declarationsText} />}
+    >
       <Checkbox
         isSelected={!!event || anonymization}
         onChange={setAnonymization}
@@ -131,25 +160,55 @@ function Declarations({ wizard }: { wizard: WizardState }) {
   );
 }
 
+/** One of the two ways to protect the data, as a card to choose. */
+function ProtectionCard({
+  value,
+  title,
+  text,
+}: {
+  value: string;
+  title: MessageDescriptor;
+  text: MessageDescriptor;
+}) {
+  return (
+    <Radio
+      value={value}
+      className="flex cursor-default flex-col gap-1 rounded-panel border-2 border-line bg-surface p-3 text-start outline-none data-focus-visible:focus-ring data-hovered:border-line-strong data-selected:border-ash-600 data-selected:bg-ash-50"
+    >
+      <span className="text-sm font-semibold">
+        <FormattedMessage {...title} />
+      </span>
+      <span className="text-sm text-fg-muted">
+        <FormattedMessage {...text} />
+      </span>
+    </Radio>
+  );
+}
+
 function ProjectKey({ wizard }: { wizard: WizardState }) {
   const intl = useIntl();
   const queryClient = useQueryClient();
   const { project } = wizard;
   const [open, setOpen] = useState(false);
+  // The server-held choice is confirmed in a dialog before the key exists.
+  const [confirming, setConfirming] = useState(false);
   const escrow = useQuery({ ...escrowKeyQuery(project.id), enabled: project.epoch === 0 });
   const create = useMutation({
     mutationFn: () => keyProject(queryClient, project.id, { open }),
   });
   return (
-    <Section title={intl.formatMessage(messages.keysTitle)} guide="wizard-project-key">
-      <p className="text-sm text-fg-muted">
-        <FormattedMessage {...messages.keysText} />
-      </p>
+    <Section
+      title={intl.formatMessage(
+        project.epoch > 0 || !escrow.data ? messages.keysTitle : messages.readers,
+      )}
+      guide="wizard-project-key"
+      help={<FormattedMessage {...messages.keysText} />}
+    >
       <Failure error={create.error} />
       {project.epoch > 0 ? (
         <>
           <Notice tone="ok" guide="project-keyed">
-            <FormattedMessage {...keyedMessage} values={{ epoch: project.epoch }} />
+            <FormattedMessage {...keyedMessage} />
           </Notice>
           {project.open && (
             <Notice tone="warn" guide="project-open">
@@ -162,9 +221,19 @@ function ProjectKey({ wizard }: { wizard: WizardState }) {
       ) : (
         <div className="flex flex-col items-start gap-2">
           {escrow.data && (
-            <Checkbox isSelected={open} onChange={setOpen} data-guide="project-open-choice">
-              <FormattedMessage {...messages.open} />
-            </Checkbox>
+            <RadioGroup
+              aria-label={intl.formatMessage(messages.readers)}
+              value={open ? "open" : "e2e"}
+              onChange={(value) => setOpen(value === "open")}
+              className="grid w-full gap-3 lg:grid-cols-2"
+              data-guide="project-open-choice"
+            >
+              <ProtectionCard value="e2e" title={messages.e2e} text={messages.e2eText} />
+              <ProtectionCard value="open" title={messages.open} text={messages.openText} />
+              <p className="text-xs text-fg-muted lg:col-span-2">
+                <FormattedMessage {...messages.forGood} />
+              </p>
+            </RadioGroup>
           )}
           {!wizard.declared && (
             <p className="text-sm text-fg-muted">
@@ -175,11 +244,39 @@ function ProjectKey({ wizard }: { wizard: WizardState }) {
             variant="primary"
             isDisabled={!wizard.declared}
             isPending={create.isPending}
-            onPress={() => create.mutate()}
+            onPress={() => (open ? setConfirming(true) : create.mutate())}
+            data-guide="project-key-create"
           >
             <KeyRound aria-hidden />
-            <FormattedMessage {...messages.create} />
+            <FormattedMessage
+              {...(!escrow.data
+                ? messages.create
+                : open
+                  ? messages.createOpen
+                  : messages.createE2e)}
+            />
           </Button>
+          <Modal isOpen={confirming} onOpenChange={setConfirming}>
+            <Dialog title={intl.formatMessage(messages.confirmOpenTitle)} role="alertdialog">
+              <p className="text-sm">
+                <FormattedMessage {...messages.confirmOpenText} />
+              </p>
+              <div className="flex justify-end gap-2">
+                <Button variant="ghost" onPress={() => setConfirming(false)}>
+                  <FormattedMessage {...messages.cancel} />
+                </Button>
+                <Button
+                  variant="primary"
+                  onPress={() => {
+                    setConfirming(false);
+                    create.mutate();
+                  }}
+                >
+                  <FormattedMessage {...messages.createOpen} />
+                </Button>
+              </div>
+            </Dialog>
+          </Modal>
         </div>
       )}
     </Section>

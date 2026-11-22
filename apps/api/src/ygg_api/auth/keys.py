@@ -55,6 +55,10 @@ class Slot(ApiModel):
     wrapped: Annotated[Base64Bytes, byte_length(1, 1024)]
     credential_id: Annotated[Base64Bytes, byte_length(1, 1023)] | None = None
     """Raw WebAuthn credential ID; required for, and only for, `passkey-prf` slots."""
+    label: Annotated[str, Field(min_length=1, max_length=64)] | None = None
+    """Plaintext name of the browser and system a `device` slot was made on, for the person to
+    tell their devices apart. Display only: not part of the signed change (§11.5), so the server
+    could alter it; the client never relies on it for anything else."""
 
     @model_validator(mode="after")
     def _credential_matches_kind(self) -> Self:
@@ -124,6 +128,7 @@ def _slot_json(slot: KeySlot) -> dict[str, str | None]:
         "credentialId": (
             base64.b64encode(slot.credential_id).decode("ascii") if slot.credential_id else None
         ),
+        "label": slot.label,
     }
 
 
@@ -137,6 +142,7 @@ def _slot_rows(user_id: uuid.UUID, slots: list[dict[str, str | None]]) -> list[K
             credential_id=(
                 base64.b64decode(slot["credentialId"]) if slot["credentialId"] else None
             ),
+            label=slot.get("label"),
         )
         for slot in slots
     ]
@@ -272,7 +278,8 @@ async def reset_identity(
     await db.execute(delete(KeyBundleVersion).where(KeyBundleVersion.user_id == user.id))
     await db.execute(delete(DeviceApproval).where(DeviceApproval.user_id == user.id))
     if started_over_in is None:
-        await revoke_user_sessions(db, user.id)
+        # Not the person starting over on a device of theirs: an operator reset the account.
+        await revoke_user_sessions(db, user.id, by_operator=True)
     if had_identity:
         user.keys_replaced_at = now()
         user.keys_replaced_session = started_over_in
@@ -445,6 +452,7 @@ async def _store(db: AsyncSession, user: User, body: Keys) -> StoredKeys:
             kind=slot.kind,
             wrapped=slot.wrapped,
             credential_id=slot.credential_id,
+            label=slot.label,
         )
         for slot in body.slots
     )
@@ -496,7 +504,13 @@ async def get_keys(auth: CurrentAuth, db: Session) -> StoredKeys:
         ed25519=user.ed25519_public,
         bundle=user.key_bundle,
         slots=[
-            Slot(id=s.id, kind=s.kind, wrapped=s.wrapped, credential_id=s.credential_id)
+            Slot(
+                id=s.id,
+                kind=s.kind,
+                wrapped=s.wrapped,
+                credential_id=s.credential_id,
+                label=s.label,
+            )
             for s in slots
         ],
         key_generation=user.key_generation,

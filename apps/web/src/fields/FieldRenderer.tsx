@@ -21,7 +21,7 @@ const messages = defineMessages({
 
 const unavailable = defineMessage<{ name: string }>({
   id: "fields.unavailable",
-  defaultMessage: "{name}: this field type or its settings are not usable here.",
+  defaultMessage: "{name}: not available here.",
 });
 
 /** Messages for the problem codes of the built-in types; other codes read as invalid. */
@@ -49,6 +49,11 @@ export interface FieldRendererProps {
    * `InputProps.onItemFocus`), for the number keys.
    */
   onItemFocus?: (id: string, item: string | undefined) => void;
+  /**
+   * Answers processors propose, by field ID (plugin API 1.13.0: `InputProps.proposed`): a
+   * control marks them on the question.
+   */
+  proposed?: Readonly<Record<string, readonly unknown[]>>;
   registry: PluginRegistry;
   /** Show-if over a wider set of items (a task panel); by default the fields themselves. */
   context?: FieldContext;
@@ -67,6 +72,11 @@ export interface FieldRendererProps {
    * disabled, for a type without one.
    */
   asText?: boolean;
+  /**
+   * With `asText`, the field's name for assistive technology only: where the host already heads
+   * the answer with it (an opinion's card).
+   */
+  hiddenLabels?: boolean;
   className?: string;
 }
 
@@ -80,6 +90,7 @@ export function FieldRenderer({
   values,
   onChange,
   onItemFocus,
+  proposed,
   registry,
   context,
   decrypt,
@@ -87,6 +98,7 @@ export function FieldRenderer({
   showMissing = false,
   disabled,
   asText = false,
+  hiddenLabels = false,
   className,
 }: FieldRendererProps) {
   const intl = useIntl();
@@ -119,7 +131,7 @@ export function FieldRenderer({
           const invalid = problem && problem.code !== "required";
           return (
             <dl key={field.id} data-guide={`field-${field.id}`} className="flex flex-col gap-0.5">
-              <dt className="text-xs font-medium text-fg">{label}</dt>
+              <dt className={hiddenLabels ? "sr-only" : "text-xs font-medium text-fg"}>{label}</dt>
               <dd className="min-w-0 text-sm break-words" data-guide="field-answer">
                 {value === undefined ? (
                   <span className="text-fg-muted">{intl.formatMessage(messages.noAnswer)}</span>
@@ -141,6 +153,7 @@ export function FieldRenderer({
               value={values[field.id]}
               onChange={(value) => onChange(field.id, value)}
               {...(onItemFocus && { onItemFocus: (item) => onItemFocus(field.id, item) })}
+              {...(proposed?.[field.id]?.length && { proposed: proposed[field.id] })}
               label={label}
               required={required}
               disabled={disabled || asText}

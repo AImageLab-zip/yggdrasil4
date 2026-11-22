@@ -1,10 +1,15 @@
 /**
- * The account's profile and the research-use terms it accepted (spec §9). Changes go to the
- * server a moment after typing stops, and when a field is left: there is nothing to press.
+ * The account's profile, where its language and theme are, and the research-use terms it accepted (spec
+ * §9). Profile changes go to the server a moment after typing stops, and when a field is left:
+ * there is nothing to press.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { Button } from "@yggdrasil/ui";
+import { Settings2 } from "lucide-react";
+import { useEffect, useRef } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { Card } from "../account/Card.tsx";
+import { forgetProfileDraft, useProfileDraft } from "../account/draft.ts";
 import {
   completeProfile,
   draftOf,
@@ -25,22 +30,23 @@ const PAUSE_MS = 800;
 
 const messages = defineMessages({
   title: { id: "profilePage.title", defaultMessage: "Profile" },
-  intro: {
-    id: "profilePage.intro",
-    defaultMessage:
-      "Who you are, for the operators of this instance. Changes are kept as you type.",
-  },
   incomplete: {
     id: "profilePage.incomplete",
-    defaultMessage: "Every field is needed: changes are kept once all are filled in.",
+    defaultMessage: "All fields required.",
   },
   sending: { id: "profilePage.sending", defaultMessage: "Sending…" },
+  preferences: { id: "profilePage.preferences", defaultMessage: "Preferences" },
+  preferencesText: {
+    id: "profilePage.preferencesText",
+    defaultMessage: "Language and theme are in the account menu.",
+  },
+  openMenu: { id: "profilePage.openMenu", defaultMessage: "Open the account menu" },
   upToDate: { id: "profilePage.upToDate", defaultMessage: "Up to date" },
 });
 
 const acceptedOn = defineMessage<{ when: string }>({
   id: "profilePage.acceptedOn",
-  defaultMessage: "You accepted these terms on {when}.",
+  defaultMessage: "Accepted {when}.",
 });
 
 export function ProfilePage() {
@@ -48,8 +54,16 @@ export function ProfilePage() {
   const intl = useIntl();
   const queryClient = useQueryClient();
   const { data: me } = useQuery(meQuery);
-  const [draft, setDraft] = useState<ProfileDraft>(() => draftOf(me?.profile));
-  const send = useMutation({ mutationFn: (profile: Profile) => sendProfile(queryClient, profile) });
+  // An incomplete edit is kept in this tab (not sent), so leaving and coming back keeps it.
+  const [draft, setDraft] = useProfileDraft(me?.id ?? "", () => draftOf(me?.profile));
+  const send = useMutation({
+    mutationFn: (profile: Profile) => sendProfile(queryClient, profile),
+    onSuccess: (sent) => {
+      if (sameProfile(sent, completeProfile(latestDraft.current))) forgetProfileDraft();
+    },
+  });
+  const latestDraft = useRef<ProfileDraft>(draft);
+  latestDraft.current = draft;
   const profile = completeProfile(draft);
   const changed = !!profile && !sameProfile(profile, me?.profile);
   const latest = useRef<Profile | null>(null);
@@ -64,6 +78,12 @@ export function ProfilePage() {
     }, PAUSE_MS);
     return () => window.clearTimeout(timer);
   }, [waiting, mutate]);
+
+  // A complete draft the server already has needs keeping no more.
+  const settled = !!profile && !changed;
+  useEffect(() => {
+    if (settled) forgetProfileDraft();
+  }, [settled]);
 
   // Leaving the page sends what is still waiting.
   useEffect(
@@ -84,35 +104,62 @@ export function ProfilePage() {
   }
 
   return (
-    <div className="mx-auto flex max-w-2xl flex-col gap-4">
-      <div className="flex flex-col gap-1">
-        <h1 className="text-2xl font-semibold">
-          <FormattedMessage {...messages.title} />
-        </h1>
-        <p className="text-sm text-fg-muted">
-          <FormattedMessage {...messages.intro} />
+    <div className="grid min-h-0 gap-4 lg:grid-cols-2 lg:items-start">
+      <Card title={<FormattedMessage {...messages.title} />} guide="profile-card">
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: blur bubbles from the fields. */}
+        <div onBlur={flush}>
+          <ProfileFields draft={draft} onChange={setDraft} showErrors={!profile} />
+        </div>
+        <p role="status" className="text-xs text-fg-muted" data-guide="profile-state">
+          {state}
         </p>
+        {send.error && !send.isPending && (
+          <p role="alert" className="text-sm text-error-fg">
+            {errorMessage(intl, send.error)}
+          </p>
+        )}
+      </Card>
+      <div className="flex min-w-0 flex-col gap-4">
+        <Preferences />
+        <TermsText>
+          {me?.termsAcceptedAt && (
+            <span data-guide="terms-accepted">
+              {intl.formatMessage(acceptedOn, {
+                when: intl.formatDate(me.termsAcceptedAt, {
+                  dateStyle: "long",
+                  timeStyle: "short",
+                }),
+              })}
+            </span>
+          )}
+        </TermsText>
       </div>
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: blur bubbles from the fields. */}
-      <div onBlur={flush}>
-        <ProfileFields draft={draft} onChange={setDraft} />
-      </div>
-      <p role="status" className="text-sm text-fg-muted" data-guide="profile-state">
-        {state}
-      </p>
-      {send.error && !send.isPending && (
-        <p role="alert" className="text-sm text-error-fg">
-          {errorMessage(intl, send.error)}
-        </p>
-      )}
-      <TermsText />
-      {me?.termsAcceptedAt && (
-        <p className="text-sm text-fg-muted" data-guide="terms-accepted">
-          {intl.formatMessage(acceptedOn, {
-            when: intl.formatDate(me.termsAcceptedAt, { dateStyle: "long", timeStyle: "short" }),
-          })}
-        </p>
-      )}
     </div>
+  );
+}
+
+/**
+ * The interface language and the theme live in one place, the account menu (audit X-33): the
+ * profile says so and opens it.
+ */
+function Preferences() {
+  const open = () => {
+    const triggers = document.querySelectorAll<HTMLElement>('[data-guide="account-menu"]');
+    const shown = [...triggers].find((trigger) => trigger.getClientRects().length > 0);
+    shown?.click();
+    shown?.focus();
+  };
+  return (
+    <Card title={<FormattedMessage {...messages.preferences} />} guide="profile-preferences">
+      <p className="text-sm text-fg-muted">
+        <FormattedMessage {...messages.preferencesText} />
+      </p>
+      <div>
+        <Button onPress={open} data-guide="profile-open-menu">
+          <Settings2 aria-hidden />
+          <FormattedMessage {...messages.openMenu} />
+        </Button>
+      </div>
+    </Card>
   );
 }

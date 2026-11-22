@@ -23,11 +23,28 @@ export interface ParsedDescriptor {
   readonly sha256: Uint8Array<ArrayBuffer>;
 }
 
+/** One thing wrong with a descriptor, in terms a person can act on. */
+export interface DescriptorProblem {
+  /** The member, as a dotted path (`outputs.0.kind`); empty for the whole file. */
+  readonly field: string;
+  /** Missing, not allowed there, of the wrong type, a value not allowed, or anything else. */
+  readonly kind: "missing" | "extra" | "type" | "value" | "other";
+  readonly detail: string;
+}
+
 /** Why a descriptor or a key file was refused. */
 export type InputProblem =
   | { readonly code: "not-json" }
-  | { readonly code: "invalid"; readonly pointer: string; readonly detail: string }
-  | { readonly code: "keys" };
+  | {
+      readonly code: "invalid";
+      readonly pointer: string;
+      readonly detail: string;
+      /** Every problem, one per member, in the file's order. */
+      readonly problems: readonly DescriptorProblem[];
+    }
+  | { readonly code: "keys" }
+  /** The processor's own keys file (`ygg-processor keygen`): private, never to be shared. */
+  | { readonly code: "private-keys" };
 
 export async function sha256(bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
   return new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
@@ -50,9 +67,57 @@ export async function parseDescriptor(
       code: "invalid",
       pointer: first?.instancePath || "/",
       detail: first?.message ?? "",
+      problems: descriptorProblems(result.errors),
     };
   }
   return { descriptor: result.value, bytes, sha256: await sha256(bytes) };
+}
+
+const KINDS: Readonly<Record<string, DescriptorProblem["kind"]>> = {
+  required: "missing",
+  additionalProperties: "extra",
+  type: "type",
+  enum: "value",
+  const: "value",
+  pattern: "value",
+  format: "value",
+  minLength: "value",
+  maxLength: "value",
+  minimum: "value",
+  maximum: "value",
+  minItems: "value",
+  maxItems: "value",
+  uniqueItems: "value",
+};
+
+interface SchemaError {
+  readonly instancePath: string;
+  readonly keyword: string;
+  readonly message?: string | undefined;
+  readonly params?: unknown;
+}
+
+/**
+ * A schema's errors as one problem per member: the error a member names itself (missing, not
+ * allowed) is kept over the `anyOf`/`oneOf` around it.
+ */
+export function descriptorProblems(errors: readonly SchemaError[]): DescriptorProblem[] {
+  const found = new Map<string, DescriptorProblem>();
+  for (const error of errors) {
+    const params = (error.params ?? {}) as {
+      missingProperty?: string;
+      additionalProperty?: string;
+    };
+    const member = params.missingProperty ?? params.additionalProperty;
+    const pointer = member === undefined ? error.instancePath : `${error.instancePath}/${member}`;
+    const field = pointer.split("/").filter(Boolean).join(".");
+    const kind = KINDS[error.keyword] ?? "other";
+    const kept = found.get(field);
+    if (!kept || (kept.kind === "other" && kind !== "other")) {
+      found.set(field, { field, kind, detail: error.message ?? error.keyword });
+    }
+  }
+  return [...found.values()];
 }
 
 export interface PublicKeys {
@@ -71,6 +136,9 @@ export function parsePublicKeys(text: string): PublicKeys | InputProblem {
   }
   if (typeof document !== "object" || document === null) return { code: "keys" };
   const { x25519, ed25519 } = document as Record<string, unknown>;
+  const secret = (key: unknown) =>
+    typeof key === "object" && key !== null && ("private" in key || "seed" in key);
+  if (secret(x25519) || secret(ed25519)) return { code: "private-keys" };
   if (typeof x25519 !== "string" || typeof ed25519 !== "string") return { code: "keys" };
   if (!KEY.test(x25519) || !KEY.test(ed25519) || x25519 === ed25519) return { code: "keys" };
   return { x25519, ed25519 };

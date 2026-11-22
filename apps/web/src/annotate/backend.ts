@@ -18,6 +18,7 @@ import {
 } from "./api.ts";
 import { type Backend, SaveError, type ServerAnnotation, type SlotInfo } from "./session.ts";
 import type { SyncIo } from "./sync.ts";
+import { transientKind } from "./syncState.ts";
 
 /** Problems meaning the server's annotation is not the one the save was made on. */
 const CONFLICTS = new Set([
@@ -71,7 +72,7 @@ export function refused(error: ApiError): boolean {
 
 function saveError(error: unknown): SaveError {
   if (error instanceof SaveError) return error;
-  if (isTransient(error)) return new SaveError("offline", String(error));
+  if (isTransient(error)) return new SaveError(transientKind(error), String(error));
   if (error instanceof ApiError) {
     if (error.status === 404 || CONFLICTS.has(error.slug)) {
       return new SaveError("conflict", error.message);

@@ -36,6 +36,8 @@ import { expectNoViolations } from "./axe.ts";
 import { API_PORT, INSTITUTION, WEB_URL } from "./env.ts";
 import { FreshProject } from "./fresh.ts";
 import {
+  downloadSettings,
+  registerMode,
   showAnswers,
   signInAsSuperadmin,
   signInWithOtp,
@@ -156,9 +158,16 @@ async function uploadPhantom(page: Page, project: FreshProject, paths: string[])
   await expect(status).toHaveText("Upload complete.", { timeout: 90_000 });
 }
 
+/** The Processors page's Connections view: registrations, tokens and the catalog. */
 async function openProcessors(page: Page, project: FreshProject) {
-  await visit(page, project, `/projects/${project.id}/processors`);
+  await visit(page, project, `/projects/${project.id}/processors?view=connections`);
   await expect(page.locator('[data-guide="processors-panel"]')).toBeVisible();
+}
+
+/** The Processors page's Jobs view. */
+async function openJobs(page: Page, project: FreshProject) {
+  await visit(page, project, `/projects/${project.id}/processors?view=jobs`);
+  await expect(page.locator('[data-guide="jobs-panel"]')).toBeVisible();
 }
 
 /**
@@ -172,6 +181,7 @@ async function registerThreshold(page: Page, project: FreshProject, publicKeys: 
   await expect(entry).toContainText("Not registered");
   await entry.locator('[data-guide="processor-entry-register"]').click();
   const dialog = page.locator('[data-guide="register-dialog"]');
+  await registerMode(dialog, "hand");
   const chooser = page.waitForEvent("filechooser");
   await dialog.locator('[data-guide="register-descriptor-file"]').click();
   await (await chooser).setFiles(DESCRIPTOR);
@@ -247,7 +257,7 @@ test("processors: register, run on upload and by hand, see the proposal", async 
   await test.step("the upload starts a job on the new series; cancel it", async () => {
     await uploadPhantom(page, project, paths);
     await expect(page.locator('[data-guide="upload-jobs"]')).toHaveText(
-      "Threshold segmentation: 1 job started on the new data.",
+      "Threshold segmentation: 1 job started.",
     );
     const [job] = await jobs();
     expect(job?.status).toBe("queued");
@@ -262,7 +272,7 @@ test("processors: register, run on upload and by hand, see the proposal", async 
     expect(detail?.inputs).toHaveLength(files.length + 1);
     expect(detail?.inputs.every((input) => input.granted)).toBe(true);
 
-    await openProcessors(page, project);
+    await openJobs(page, project);
     const jobRow = page.locator('[data-guide="job-row"]');
     await expect(jobRow.locator('[data-guide="job-status"]')).toHaveText("Queued");
     await jobRow.locator('[data-guide="job-toggle"]').click();
@@ -285,13 +295,13 @@ test("processors: register, run on upload and by hand, see the proposal", async 
     seriesId = new URL(page.url()).searchParams.get("item") ?? "";
     await page.locator('[data-guide="run-processor-open"]').click();
     const dialog = page.locator('[data-guide="run-dialog"]');
-    await expect(dialog.locator('[data-guide="run-target"]')).toContainText("On the series");
+    await expect(dialog.locator('[data-guide="run-target"]')).toContainText(/^On .+ › .+/);
     // What the job will receive, each input verified inside the series.
     await expect(dialog.locator('[data-guide="run-scope"]')).toContainText(
-      /The job receives 1 series and \d+ assets?\./,
+      /The job receives 1 series and \d+ images?\./,
     );
     await expect(dialog.locator('[data-guide="run-scope-left-out"]')).toHaveCount(0);
-    const threshold = dialog.getByRole("textbox", { name: "threshold" });
+    const threshold = dialog.getByRole("textbox", { name: "Threshold" });
     await expect(threshold).toHaveValue("300");
     await threshold.fill("340");
     await threshold.press("Tab");
@@ -306,7 +316,7 @@ test("processors: register, run on upload and by hand, see the proposal", async 
   await test.step("the processor runs the job; its log decrypts in the jobs list", async () => {
     const { stderr } = runThreshold(testInfo, keysFile, { processorId, token, root });
     await testInfo.attach("processor.log", { body: stderr, contentType: "text/plain" });
-    await openProcessors(page, project);
+    await openJobs(page, project);
     const done = page
       .locator('[data-guide="job-row"]')
       .filter({ has: page.locator('[data-status="succeeded"]') });
@@ -341,6 +351,79 @@ test("processors: register, run on upload and by hand, see the proposal", async 
   expect(errors).toEqual([]);
 });
 
+test("pairing: a processor run elsewhere joins with a code, nothing copied by hand", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(240_000);
+  const { project } = await FreshProject.createActive("pairing", MANIFEST, ["Modena"]);
+  await signInWithOtp(page, project.admin.email);
+  await unlockWithDeviceKey(page, project.admin.device);
+  await openProcessors(page, project);
+  await page.locator('[data-guide="processor-entry-register"]').click();
+  const dialog = page.locator('[data-guide="register-dialog"]');
+  await registerMode(dialog, "code");
+  await dialog.locator('[data-guide="pairing-start"]').getByRole("button").click();
+  const code = (await dialog.locator('[data-guide="pairing-code-value"]').innerText()).trim();
+  expect(code).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+  const command = dialog.getByRole("textbox", { name: "Command" });
+  await expect(command).toHaveValue(`ygg-processor pair ${code} --url ${WEB_URL}`);
+  await expectNoViolations(page);
+
+  // The operator runs what the admin read out: its keys are made, its descriptor sent.
+  const keysFile = testInfo.outputPath("paired-keys.json");
+  const child = spawn(
+    "uv",
+    [
+      "run",
+      "ygg-processor",
+      "pair",
+      code,
+      "--url",
+      WEB_URL,
+      "--keys",
+      keysFile,
+      "--descriptor",
+      DESCRIPTOR,
+    ],
+    { cwd: EXAMPLE, env: process.env },
+  );
+  let out = "";
+  let err = "";
+  child.stdout.on("data", (chunk: Buffer) => {
+    out += chunk.toString();
+  });
+  child.stderr.on("data", (chunk: Buffer) => {
+    err += chunk.toString();
+  });
+  const exited = new Promise<number | null>((resolve) => child.on("exit", resolve));
+  try {
+    await expect(dialog.locator('[data-guide="register-paired"]')).toHaveText(
+      "Threshold segmentation 1.0.0 is ready to connect.",
+      { timeout: 90_000 },
+    );
+    // Nothing to paste: no descriptor, keys, token or root fields.
+    await expect(dialog.getByRole("textbox", { name: "Public keys" })).toHaveCount(0);
+    await expectNoViolations(page);
+    await dialog.locator('[data-guide="register-submit"]').click();
+    await expect(dialog.locator('[data-guide="pairing-connected"]')).toHaveText("Connected.");
+    await expect(dialog.getByRole("textbox", { name: "Token" })).toHaveCount(0);
+    expect(await exited, err).toBe(0);
+  } finally {
+    child.kill();
+  }
+  // It printed the settings `run` needs, and `check` passes with them.
+  const settings = out.trim().split(/\s+/).slice(3);
+  const flags = Object.fromEntries(
+    settings.flatMap((value, i) => (i % 2 === 0 ? [[value, settings[i + 1] ?? ""]] : [])),
+  );
+  expect(flags["--root"]).toBe(await project.root());
+  yggProcessor(["check", ...settings]);
+  await dialog.locator('[data-guide="processor-token-done"]').click();
+  const row = page.locator('[data-guide="processor-row"]');
+  await expect(row).toContainText("Threshold segmentation 1.0.0");
+  await expect(row.locator('[data-guide="processor-status"]')).toHaveText("Active");
+});
+
 test("full-project access: every member sees the badge; removing it rotates the key", async ({
   page,
 }, testInfo) => {
@@ -369,13 +452,15 @@ test("full-project access: every member sees the badge; removing it rotates the 
   await unlockWithDeviceKey(page, project.admin.device);
   await page.getByRole("link", { name: project.title }).click();
   await page.locator('[data-guide="project-processors"]').click();
+  await page.locator('[data-guide="processors-view-connections"]').click();
   await page.locator('[data-guide="processor-entry-register"]').click();
   const dialog = page.locator('[data-guide="register-dialog"]');
+  await registerMode(dialog, "hand");
   const chooser = page.waitForEvent("filechooser");
   await dialog.locator('[data-guide="register-descriptor-file"]').click();
   await (await chooser).setFiles(descriptorFile);
   await expect(dialog.locator('[data-guide="register-described"]')).toContainText(
-    "full-project access",
+    "full project access",
   );
   await dialog.getByRole("textbox", { name: "Public keys" }).fill(publicKeys);
   // Full-project access is signed only after the admin confirms what it gives away.
@@ -389,7 +474,7 @@ test("full-project access: every member sees the badge; removing it rotates the 
   // The page shared the epoch key right after registering.
   await expect(row.locator('[data-guide="processor-share-key"]')).toHaveCount(0);
   const badge = page.locator('[data-guide="project-full-access"]');
-  await expect(badge).toHaveText("Processor with full project access: Threshold segmentation");
+  await expect(badge).toHaveText("Full project access: Threshold segmentation");
   const { api } = project.admin.session;
   const [listed] =
     (
@@ -402,7 +487,8 @@ test("full-project access: every member sees the badge; removing it rotates the 
   await row.locator('[data-guide="processor-remove"]').click();
   await expectNoViolations(page);
   await page.locator('[data-guide="processor-remove-confirm"]').click();
-  await expect(row.locator('[data-guide="processor-status"]')).toHaveText("Revoked");
+  // A removed registration leaves the list (the API keeps it, revoked).
+  await expect(row).toHaveCount(0);
   await expect(badge).toHaveCount(0);
   const after = (
     await api.GET("/v1/projects/{project_id}", { params: { path: { project_id: project.id } } })
@@ -440,9 +526,7 @@ test("wizard: an entry and a task from the descriptor, registered without choosi
 
   // The draft, as the review step exports it.
   await page.locator('[data-guide="wizard-step-review"]').click();
-  const json = page.locator('[data-guide="manifest-json"]');
-  await expect(json).toBeVisible();
-  const draft = JSON.parse((await json.textContent()) ?? "{}");
+  const draft = JSON.parse(await downloadSettings(page));
   expect(draft.processors).toEqual([
     {
       id: "threshold",
@@ -466,8 +550,9 @@ test("wizard: an entry and a task from the descriptor, registered without choosi
   // Published, the entry is registered with the file chosen above, kept encrypted on this
   // device: the dialog offers it, hash-checked, and asks only for the keys.
   await page.locator('[data-guide="manifest-publish"]').click();
+  await page.locator('[data-guide="manifest-publish-confirm"]').click();
   await expect(page.locator('[data-guide="manifest-published"]')).toContainText(
-    "Version 2 of the manifest is published and signed.",
+    "Version 2 is live and published.",
   );
   const keysFile = testInfo.outputPath("processor-keys.json");
   yggProcessor(["keygen", "--keys", keysFile]);
@@ -477,6 +562,7 @@ test("wizard: an entry and a task from the descriptor, registered without choosi
   await expect(entry).toContainText("Not registered");
   await entry.locator('[data-guide="processor-entry-register"]').click();
   const dialog = page.locator('[data-guide="register-dialog"]');
+  await registerMode(dialog, "hand");
   const bytes = readFileSync(DESCRIPTOR);
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   await expect(dialog.locator('[data-guide="register-kept"]')).toContainText(sha256.slice(0, 16));
@@ -510,7 +596,7 @@ test("wizard: an entry and a task from the descriptor, registered without choosi
   });
   await uploadPhantom(page, project, paths);
   await expect(page.locator('[data-guide="upload-jobs"]')).toHaveText(
-    "Threshold segmentation: 1 job started on the new data.",
+    "Threshold segmentation: 1 job started.",
   );
   const { stderr } = runThreshold(testInfo, keysFile, { processorId, token, root });
   await testInfo.attach("processor.log", { body: stderr, contentType: "text/plain" });
@@ -566,11 +652,11 @@ test("a NIfTI series: its geometry is written at upload, the processor reads on 
   await test.step("upload it: the on-upload job runs on the series' geometry", async () => {
     await uploadPhantom(page, project, [path]);
     await expect(page.locator('[data-guide="upload-jobs"]')).toHaveText(
-      "Threshold segmentation: 1 job started on the new data.",
+      "Threshold segmentation: 1 job started.",
     );
     const { stderr } = runThreshold(testInfo, keysFile, registration);
     await testInfo.attach("processor.log", { body: stderr, contentType: "text/plain" });
-    await openProcessors(page, project);
+    await openJobs(page, project);
     const done = page
       .locator('[data-guide="job-row"]')
       .filter({ has: page.locator('[data-status="succeeded"]') });
@@ -630,7 +716,7 @@ async function offerInCatalog(
   await expect(dialog.locator('[data-guide="catalog-details"]')).toContainText(
     "ygg.threshold 1.0.0",
   );
-  await expect(dialog).toContainText("it is not verified");
+  await expect(dialog).toContainText("Unverified catalog entry");
   const image = dialog.getByRole("textbox", { name: "Container image (optional)" });
   await image.fill("ghcr.io/example/ygg-threshold:1.0.0");
   await expect(dialog.locator('[data-guide="catalog-add-submit"]')).toBeDisabled();
@@ -639,9 +725,7 @@ async function offerInCatalog(
     .getByRole("textbox", { name: "Note (optional)" })
     .fill(`Run it yourself, or ask the lab (${unique}).`);
   if (publicKeys) {
-    await dialog
-      .getByRole("textbox", { name: "Run by this installation: public keys (optional)" })
-      .fill(publicKeys);
+    await dialog.getByRole("textbox", { name: "Public keys (optional)" }).fill(publicKeys);
   }
   await expectNoViolations(page);
   await dialog.locator('[data-guide="catalog-add-submit"]').click();
@@ -752,8 +836,9 @@ test("catalog: a superadmin offers a processor; a project adds, registers and ru
   await expect(card.getByRole("radio", { name: /On upload/ })).toBeChecked();
   await page.locator('[data-guide="wizard-step-review"]').click();
   await page.locator('[data-guide="manifest-publish"]').click();
+  await page.locator('[data-guide="manifest-publish-confirm"]').click();
   await expect(page.locator('[data-guide="manifest-published"]')).toContainText(
-    "Version 2 of the manifest is published and signed.",
+    "Version 2 is live and published.",
   );
 
   // Registered as any processor: the catalog's exact bytes (kept on this device when picked)
@@ -765,6 +850,7 @@ test("catalog: a superadmin offers a processor; a project adds, registers and ru
   const entry = page.locator('[data-guide="processor-entry"]');
   await entry.locator('[data-guide="processor-entry-register"]').click();
   const dialog = page.locator('[data-guide="register-dialog"]');
+  await registerMode(dialog, "hand");
   const sha256 = createHash("sha256").update(readFileSync(descriptor)).digest("hex");
   await expect(dialog.locator('[data-guide="register-kept"]')).toContainText(sha256.slice(0, 16));
   await dialog.getByRole("textbox", { name: "Public keys" }).fill(publicKeys);
@@ -790,7 +876,7 @@ test("catalog: a superadmin offers a processor; a project adds, registers and ru
   });
   await uploadPhantom(page, project, paths);
   await expect(page.locator('[data-guide="upload-jobs"]')).toHaveText(
-    "Threshold segmentation: 1 job started on the new data.",
+    "Threshold segmentation: 1 job started.",
   );
   const { stderr } = runThreshold(testInfo, keysFile, { processorId, token, root }, descriptor);
   await testInfo.attach("processor.log", { body: stderr, contentType: "text/plain" });
@@ -808,7 +894,7 @@ test("catalog: a superadmin offers a processor; a project adds, registers and ru
   });
   await offeredEntry.locator('[data-guide="console-catalog-withdraw"]').click();
   await consolePage.locator('[data-guide="catalog-withdraw-confirm"]').click();
-  // The console lists what is on offer unless asked for withdrawn entries.
+  // It leaves the list: the console lists what is on offer unless asked for withdrawn entries.
   await expect(offeredEntry).toHaveCount(0);
   await consolePage.getByRole("button", { name: /\bShow\b/ }).click();
   await consolePage.getByRole("option", { name: "Withdrawn" }).click();
@@ -860,8 +946,9 @@ test("catalog: a processor the installation runs is registered by publishing and
   await offered.locator('[data-guide="wizard-catalog-add"]').click();
   await page.locator('[data-guide="wizard-step-review"]').click();
   await page.locator('[data-guide="manifest-publish"]').click();
+  await page.locator('[data-guide="manifest-publish-confirm"]').click();
   await expect(page.locator('[data-guide="manifest-published"]')).toContainText(
-    "Version 2 of the manifest is published and signed.",
+    "Version 2 is live and published.",
   );
   // Publishing registered it: nothing waits for the register dialog.
   await expect(page.locator('[data-guide="processors-unregistered"]')).toHaveCount(0);

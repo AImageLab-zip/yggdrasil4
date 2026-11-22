@@ -226,9 +226,7 @@ describe("validation", () => {
         { id: "custom", name: "Custom", type: "org.example.custom@1" },
       ],
     });
-    expect(
-      screen.getAllByText(/: this field type or its settings are not usable here\.$/),
-    ).toHaveLength(3);
+    expect(screen.getAllByText(/: not available here\.$/)).toHaveLength(3);
   });
 });
 

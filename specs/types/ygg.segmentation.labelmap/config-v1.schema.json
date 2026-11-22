@@ -12,6 +12,14 @@
       "type": "array",
       "uniqueItems": true,
       "items": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" }
+    },
+    "paintOver": {
+      "description": "Since 1.59.0, optional, default false: whether the workspace's \"Paint over other classes\" starts on for this task (spec §12). On, every write to a reader's mask (brush, fills, region grow, slice interpolation, AI and processor results applied in the workspace) replaces whatever the voxels hold; off, it changes only empty voxels and those of the class written, and the eraser erases only that class. Absent: off, other classes are kept.",
+      "type": "boolean"
+    },
+    "paintOverLocked": {
+      "description": "Since 1.59.0, optional, default false: readers cannot change \"Paint over other classes\": it stays as `paintOver` sets it.",
+      "type": "boolean"
     }
   },
   "additionalProperties": false

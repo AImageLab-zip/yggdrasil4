@@ -50,7 +50,7 @@ const MANIFEST = `${JSON.stringify(
 async function openManifest(page: Page, project: FreshProject): Promise<void> {
   await page.goto(`/projects/${project.id}`);
   await page.locator('[data-guide="project-manifest"]').click();
-  await expect(page.getByRole("heading", { name: `Set up ${project.title}` })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
 }
 
 async function goToStep(page: Page, step: string, heading: string): Promise<void> {
@@ -63,10 +63,20 @@ async function startEditing(page: Page): Promise<void> {
   await expect(page.locator('[data-guide="manifest-discard"]')).toBeVisible();
 }
 
-const card = (page: Page, name: string) =>
-  page.locator('[data-guide="wizard-task-list"] li[data-guide^="task-"]').filter({
-    has: page.getByRole("heading", { name, exact: true }),
-  });
+const taskRow = (page: Page, name: string) =>
+  page.locator('[data-guide^="task-row-"]').filter({ has: page.getByText(name, { exact: true }) });
+
+/** Selects the task named `name` in the list and returns its editor. */
+async function card(page: Page, name: string) {
+  await taskRow(page, name).click();
+  const editor = page
+    .locator('[data-guide="wizard-task-list"] section[data-guide^="task-"]')
+    .filter({
+      has: page.getByRole("heading", { name, exact: true }),
+    });
+  await expect(editor).toBeVisible();
+  return editor;
+}
 
 test("published manifests are edited as the next version and checked for orphans", async ({
   browser,
@@ -99,12 +109,26 @@ test("published manifests are edited as the next version and checked for orphans
   // Version 1 is shown read-only until an edit starts.
   await goToStep(page, "tasks", "Annotation tasks");
   await expect(page.locator('[data-guide="manifest-edit"]')).toContainText("Version 1");
-  await expect(card(page, "Lesions").getByRole("button", { name: "Remove Nodule" })).toBeDisabled();
+  await expect(
+    (await card(page, "Lesions")).getByRole("button", { name: "Remove Nodule" }),
+  ).toBeDisabled();
+  // Its help stays open to read.
+  await page.getByRole("button", { name: "About Tasks" }).click();
+  await expect(page.getByRole("dialog", { name: "Tasks" })).toBeVisible();
+  await page.keyboard.press("Escape");
   await startEditing(page);
+  // The draft autosaves: nothing says there is one until a change waits to be published.
+  const edit = page.locator('[data-guide="manifest-edit"]');
+  await expect(edit).not.toContainText("draft");
+  await expect(edit.locator('[data-guide="manifest-to-publish-count"]')).toHaveCount(0);
+  await expect(page.locator('[data-guide="wizard-draft-here"]')).toHaveCount(0);
 
   // Removing a label in use opens the migration dialog with the count; cancelling it publishes
   // nothing.
-  await card(page, "Lesions").getByRole("button", { name: "Remove Nodule" }).click();
+  await (await card(page, "Lesions")).getByRole("button", { name: "Remove Nodule" }).click();
+  await expect(edit.locator('[data-guide="manifest-to-publish-count"]')).toHaveText(
+    "1 change to publish",
+  );
   await goToStep(page, "review", "Review and publish");
   const changes = page.locator('[data-guide="wizard-changes"]');
   await expect(changes).toContainText("Changes from version 1");
@@ -112,6 +136,7 @@ test("published manifests are edited as the next version and checked for orphans
   await expect(changes.locator('[data-guide="changes-tasks"]')).toContainText("Nodule (nodule)");
   await expectNoViolations(page);
   await page.locator('[data-guide="manifest-publish"]').click();
+  await page.locator('[data-guide="manifest-publish-confirm"]').click();
   const dialog = page.getByRole("dialog", { name: "Migrate annotations" });
   await expect(dialog.locator('[data-guide="migration-groups"]')).toContainText(
     "Nodule (nodule): 1 annotation",
@@ -131,14 +156,15 @@ test("published manifests are edited as the next version and checked for orphans
   await page.locator('[data-guide="manifest-discard"]').click();
   await startEditing(page);
   await goToStep(page, "tasks", "Annotation tasks");
-  await card(page, "Lesions").getByRole("button", { name: "Remove Cyst" }).click();
-  await card(page, "Finding").getByRole("button", { name: "Remove Unsure" }).click();
+  await (await card(page, "Lesions")).getByRole("button", { name: "Remove Cyst" }).click();
+  await (await card(page, "Finding")).getByRole("button", { name: "Remove Unsure" }).click();
   await goToStep(page, "review", "Review and publish");
   await expect(page.locator('[data-guide="changes-tasks"]')).toContainText("Cyst (cyst)");
   await expect(page.locator('[data-guide="changes-tasks"]')).toContainText("Unsure (unsure)");
   await page.locator('[data-guide="manifest-publish"]').click();
+  await page.locator('[data-guide="manifest-publish-confirm"]').click();
   await expect(page.locator('[data-guide="manifest-published"]')).toContainText(
-    "Version 2 of the manifest is published and signed.",
+    "Version 2 is live and published.",
   );
   const published = await project.admin.session.api.GET(
     "/v1/projects/{project_id}/manifests/{version}",
@@ -154,11 +180,12 @@ test("published manifests are edited as the next version and checked for orphans
   // server refuse the version as checked on stale data; checking again archives both.
   await startEditing(page);
   await goToStep(page, "tasks", "Annotation tasks");
-  await page.getByRole("button", { name: "Remove Finding" }).click();
-  await expect(card(page, "Finding")).toHaveCount(0);
+  await (await card(page, "Finding")).getByRole("button", { name: "Remove Finding" }).click();
+  await expect(taskRow(page, "Finding")).toHaveCount(0);
   await goToStep(page, "review", "Review and publish");
   await expect(page.locator('[data-guide="changes-tasks"]')).toContainText("Finding (finding)");
   await page.locator('[data-guide="manifest-publish"]').click();
+  await page.locator('[data-guide="manifest-publish-confirm"]').click();
   await expect(dialog.locator('[data-guide="migration-groups"]')).toContainText(
     "Removed: 1 annotation is archived",
   );
@@ -175,12 +202,13 @@ test("published manifests are edited as the next version and checked for orphans
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toHaveCount(0);
   await page.locator('[data-guide="manifest-publish"]').click();
+  await page.locator('[data-guide="manifest-publish-confirm"]').click();
   await expect(dialog.locator('[data-guide="migration-groups"]')).toContainText(
     "Removed: 2 annotations are archived",
   );
   await dialog.locator('[data-guide="migration-publish"]').click();
   await expect(page.locator('[data-guide="manifest-published"]')).toContainText(
-    "Version 3 of the manifest is published and signed.",
+    "Version 3 is live and published.",
   );
   const archived = await project.admin.session.api.GET("/v1/projects/{project_id}/annotations", {
     params: { path: { project_id: project.id }, query: { archived: true } },
@@ -240,7 +268,7 @@ const FORMS = `${JSON.stringify(
 )}\n`;
 
 async function pickType(page: Page, task: string, type: string): Promise<void> {
-  await card(page, task).locator('[data-guide="task-type"] button').click();
+  await (await card(page, task)).locator('[data-guide="task-type"] button').click();
   await page.getByRole("option", { name: type, exact: true }).click();
 }
 
@@ -284,6 +312,7 @@ test("form answers are mapped; code displays and unused task types are editable"
   await idh.getByRole("button", { name: "Remove Unknown" }).click();
   await goToStep(page, "review", "Review and publish");
   await page.locator('[data-guide="manifest-publish"]').click();
+  await page.locator('[data-guide="manifest-publish-confirm"]').click();
   const dialog = page.getByRole("dialog", { name: "Migrate annotations" });
   await expect(dialog.locator('[data-guide="migration-groups"]')).toContainText("IDH status");
   await expect(dialog.locator('[data-guide="migration-groups"]')).toContainText(
@@ -294,25 +323,28 @@ test("form answers are mapped; code displays and unused task types are editable"
   await expectNoViolations(page);
   await dialog.locator('[data-guide="migration-publish"]').click();
   await expect(page.locator('[data-guide="manifest-published"]')).toContainText(
-    "Version 2 of the manifest is published and signed.",
+    "Version 2 is live and published.",
   );
 
   // A code's display, and the type of a task no annotation uses, publish as version 3; the
   // type of a task in use cannot be picked.
   await startEditing(page);
   await goToStep(page, "tasks", "Annotation tasks");
-  const display = card(page, "Finding").getByRole("textbox", { name: "Code display" });
+  const display = (await card(page, "Finding")).getByRole("textbox", { name: "Code display" });
   await display.fill("Finding present");
-  await expect(card(page, "Finding").locator('[data-guide="task-type"] button')).toBeDisabled();
-  await expect(card(page, "Finding")).toContainText(
+  await expect(
+    (await card(page, "Finding")).locator('[data-guide="task-type"] button'),
+  ).toBeDisabled();
+  await expect(await card(page, "Finding")).toContainText(
     "Annotations use this task, so its type cannot change.",
   );
   await pickType(page, "Notes", "Number");
   await expectNoViolations(page);
   await goToStep(page, "review", "Review and publish");
   await page.locator('[data-guide="manifest-publish"]').click();
+  await page.locator('[data-guide="manifest-publish-confirm"]').click();
   await expect(page.locator('[data-guide="manifest-published"]')).toContainText(
-    "Version 3 of the manifest is published and signed.",
+    "Version 3 is live and published.",
   );
   const v2 = await publishedVersion(project, 3);
   expect(v2.tasks[0]?.config.options?.[0]?.code?.display).toBe("Finding present");
@@ -334,11 +366,12 @@ test("form answers are mapped; code displays and unused task types are editable"
   );
   await goToStep(page, "review", "Review and publish");
   await page.locator('[data-guide="manifest-publish"]').click();
+  await page.locator('[data-guide="manifest-publish-confirm"]').click();
   await expect(dialog.locator('[data-guide="migration-groups"]')).toContainText(
     "Type, level, modality or region changed: 1 annotation is archived",
   );
   await dialog.locator('[data-guide="migration-publish"]').click();
   await expect(page.locator('[data-guide="manifest-published"]')).toContainText(
-    "Version 4 of the manifest is published and signed.",
+    "Version 4 is live and published.",
   );
 });

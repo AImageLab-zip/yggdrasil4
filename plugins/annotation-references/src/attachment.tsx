@@ -19,26 +19,25 @@ export const MAX_FILES = 20;
 const messages = defineMessages({
   attach: { id: "attachment.attach", defaultMessage: "Attach files" },
   none: { id: "attachment.none", defaultMessage: "No files attached." },
-  uploading: { id: "attachment.uploading", defaultMessage: "Encrypting and uploading…" },
+  uploading: { id: "attachment.uploading", defaultMessage: "Uploading…" },
   unavailable: {
     id: "attachment.unavailable",
-    defaultMessage: "Files are attached in the task panel.",
+    defaultMessage: "Attach files in the task panel.",
   },
   notAccepted: {
     id: "attachment.notAccepted",
-    defaultMessage: "This task does not take files of this type.",
+    defaultMessage: "File type not accepted.",
   },
   tooMany: { id: "attachment.tooMany", defaultMessage: "This task takes no more files." },
   mediaTypes: { id: "attachment.mediaTypes", defaultMessage: "Accepted media types" },
   mediaTypesHelp: {
     id: "attachment.mediaTypesHelp",
-    defaultMessage:
-      "Separated by commas, for example application/pdf, image/*. Empty takes any file.",
+    defaultMessage: "e.g. application/pdf, image/*. Empty = any.",
   },
   maxFiles: { id: "attachment.maxFiles", defaultMessage: "Files per reader and target" },
   stored: {
     id: "attachment.stored",
-    defaultMessage: "Files are encrypted on this device and never opened by the platform.",
+    defaultMessage: "Encrypted on this device.",
   },
 });
 
@@ -49,7 +48,7 @@ const fileMessages = {
   }),
   downloadFailed: defineMessage<{ name: string; code: string }>({
     id: "attachment.downloadFailed",
-    defaultMessage: "{name} could not be downloaded ({code}).",
+    defaultMessage: "{name}: download failed ({code}).",
   }),
   download: defineMessage<{ name: string }>({
     id: "attachment.download",
@@ -99,8 +98,8 @@ function FileRow({
     >
       <FileText aria-hidden className="size-4 shrink-0 text-fg-muted" />
       <span className="flex min-w-0 flex-col">
-        <span className="truncate font-medium">{file.name}</span>
-        <span className="truncate text-xs text-fg-muted">
+        <span className="wrap-anywhere font-medium">{file.name}</span>
+        <span className="wrap-anywhere text-xs text-fg-muted">
           {intl.formatMessage(fileMessages.details, {
             size: sizeText(intl, file.size),
             type: file.mediaType,

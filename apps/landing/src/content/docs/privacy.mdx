@@ -3,7 +3,6 @@ title: Privacy notice
 description: Privacy notice of this Yggdrasil service and of this website.
 ---
 
-import { Aside } from "@astrojs/starlight/components";
 import OperatorEmail from "../../components/OperatorEmail.astro";
 import {
   demoAccountRetention,
@@ -12,15 +11,6 @@ import {
   privacy,
   privacyInForce,
 } from "../../config.ts";
-
-{!privacyInForce && (
-  <Aside type="caution" title="DRAFT, pending review">
-    <strong data-legal-draft>DRAFT, pending review.</strong> This notice is not in force on this
-    installation. Text in [square brackets] is a placeholder: the operator sets it from its data
-    protection officer's review when it builds this site (the `YGG_OPERATOR_*` and `YGG_PRIVACY_*`
-    settings), then `YGG_PRIVACY_DATE`.
-  </Aside>
-)}
 
 This notice explains how personal data is processed by the Yggdrasil service that this website links to ("the service") and by this website, under the EU General Data Protection Regulation (GDPR). The service's [terms of use](/terms/) say who is responsible for the data uploaded to it.
 
@@ -66,7 +56,7 @@ No decision about you is made by automated means. The operator does not sell dat
 | Deleted items (patients, studies, series, files, annotations) | Their encrypted rows stay as markers for **90 days** after the deletion, so members' apps learn of it, then are removed. |
 | Your account | While you are a member of a project or have a pending invitation, then {privacy.accountRetention}. |
 | A demo account (created through the demo sign-up) | {demoAccountRetention} |
-| Sessions | A session ends after 14 days without use, or when you sign out or revoke it; ended sessions are removed 30 days later. |
+| Sessions | A session ends after 14 days without use, 30 days after it began, or when you sign out or revoke it; ended sessions are removed 30 days later. |
 | Hours of use | **56 days**, then removed. |
 | Sign-in codes | 10 minutes, or until used. |
 | Project requests | While pending; approved and declined requests are removed **365 days** after the decision. |
@@ -111,4 +101,4 @@ How the platform itself protects data, and what its operator can see, is describ
 
 ## Changes
 
-The operator announces changes to this notice on this page. {privacyInForce ? <em>Version 1.0, in force from {privacyInForce}.</em> : <em>Version 1.0, draft.</em>}
+The operator announces changes to this notice on this page. {privacyInForce ? <em>Version 1.0, in force from {privacyInForce}.</em> : <em>Version 1.0.</em>}

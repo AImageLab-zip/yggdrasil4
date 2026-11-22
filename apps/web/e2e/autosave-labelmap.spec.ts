@@ -278,7 +278,7 @@ test("(g) a Lock in a second tab keeps the stroke", async ({ context, page }) =>
   await unlockWithDeviceKey(second, project.admin.device);
   await paint(page, point);
   await accountMenu(second, project.admin.email, "Lock");
-  await expect(page.getByRole("button", { name: "Unlock with this device" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Continue on this browser" })).toBeVisible();
   await second.close();
   await unlockInPlace(page);
   await strokeIsBack(page, point);

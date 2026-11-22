@@ -1,0 +1,93 @@
+{
+  "id": "console.status",
+  "steps": [
+    {
+      "anchor": "console-health-status",
+      "body": [
+        {
+          "message": "guide.console.health.status"
+        }
+      ]
+    },
+    {
+      "anchor": "console-activity-now",
+      "body": [
+        {
+          "message": "guide.console.activity.now"
+        }
+      ]
+    },
+    {
+      "anchor": "console-health-queue",
+      "body": [
+        {
+          "message": "guide.console.health.queue"
+        }
+      ]
+    },
+    {
+      "anchor": "console-maintenance-open",
+      "body": [
+        {
+          "message": "guide.console.maintenance.open"
+        }
+      ]
+    },
+    {
+      "anchor": "console-maintenance-schedule",
+      "body": [
+        {
+          "message": "guide.console.maintenance.schedule"
+        }
+      ]
+    },
+    {
+      "anchor": "console-maintenance-history",
+      "body": [
+        {
+          "message": "guide.console.maintenance.history"
+        }
+      ]
+    },
+    {
+      "anchor": "console-activity-online",
+      "body": [
+        {
+          "message": "guide.console.activity.online"
+        }
+      ]
+    },
+    {
+      "anchor": "console-activity-pattern",
+      "body": [
+        {
+          "message": "guide.console.activity.pattern"
+        }
+      ]
+    },
+    {
+      "anchor": "console-activity-quiet",
+      "body": [
+        {
+          "message": "guide.console.activity.quiet"
+        }
+      ]
+    },
+    {
+      "anchor": "console-audit",
+      "body": [
+        {
+          "message": "guide.console.audit.chain"
+        }
+      ]
+    },
+    {
+      "anchor": "console-audit-export",
+      "body": [
+        {
+          "message": "guide.console.audit.export"
+        }
+      ]
+    }
+  ]
+}

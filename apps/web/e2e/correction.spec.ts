@@ -1,7 +1,7 @@
 /**
  * Correction, a task's second stage (spec §6): a patient-level single choice with one reader and
  * a correction stage. The reader answers; another annotator, no reader of the patient, gets it
- * from "Next item", finds the reader's answer under "Readers' annotations to correct", starts
+ * from "Next item", finds the reader's answer under "To correct", starts
  * from it, changes it and submits by leaving: the server stores a correction derived from the
  * reading. The reader is offered nothing to correct, and the admin sees the correction, marked as
  * such, in opinions mode, with no Accept or Reject anywhere. With assigned correctors (the split's
@@ -136,9 +136,10 @@ test("another annotator corrects the reader's answer", async ({ browser }) => {
   const item = corrections(page).locator('[data-guide="proposal"]');
   await expect(item).toHaveCount(1, { timeout: 30_000 });
   await expect(item).toContainText("Reader 1");
-  await expect(item.getByRole("radio", { name: "High" })).toBeChecked();
+  // The reading as one line of text, not a second copy of the question.
+  await expect(item.locator('[data-guide="field-answer"]')).toHaveText("High");
   await expectNoViolations(page);
-  await item.getByRole("button", { name: "Use this answer" }).click();
+  await item.getByRole("button", { name: "Use" }).click();
   // The corrector's own answer starts as the reading, and is then corrected.
   const own = grade(page).locator('[role="radiogroup"]').first();
   await expect(own.getByRole("radio", { name: "High" })).toBeChecked();
@@ -249,7 +250,7 @@ async function onlyTheCorrector(browser: Browser, manifest: string, slug: string
   const mine = await open(itemCorrector);
   const item = corrections(mine).locator('[data-guide="proposal"]');
   await expect(item).toHaveCount(1, { timeout: 30_000 });
-  await expect(item.getByRole("radio", { name: "High" })).toBeChecked();
+  await expect(item.locator('[data-guide="field-answer"]')).toHaveText("High");
   await mine.context().close();
 }
 

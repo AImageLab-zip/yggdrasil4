@@ -11,20 +11,34 @@ import { assetPixelGeometry } from "@yggdrasil/cornerstone/labelmap";
 import type { AgreementCategory } from "@yggdrasil/plugin-api";
 import type { Manifest, Name, Task } from "@yggdrasil/specs";
 import {
+  Badge,
   Button,
   Cell,
   Column,
+  cn,
+  DateField,
   EmptyState,
   ProgressBar,
   Row,
   Select,
   SelectItem,
+  Tab,
+  TabList,
   Table,
   TableBody,
   TableHeader,
-  TextField,
+  TabPanel,
+  Tabs,
 } from "@yggdrasil/ui";
-import { BarChart3 } from "lucide-react";
+import {
+  BarChart3,
+  Database,
+  type LucideIcon,
+  NotebookText,
+  Scale,
+  Tags,
+  Timer,
+} from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   defineMessage,
@@ -37,6 +51,7 @@ import {
 import { StatTile } from "../admin/charts.tsx";
 import { authorUnverified, type OpenedAnnotation, taskIdOf } from "../annotate/api.ts";
 import { consensusOf, opinionsOf } from "../annotate/consensus.ts";
+import { dismissalCountsQuery } from "../annotate/dismissed.ts";
 import { apiIo, labelmapTasks } from "../annotate/labelmaps.ts";
 import { assistOffered, randomisedTasks } from "../annotate/research.ts";
 import { seriesAssetsQuery } from "../data/assets.ts";
@@ -64,6 +79,7 @@ import type {
 import { effortStats, ownLogQuery, projectLogQuery } from "./effort.ts";
 import {
   correctionPlace,
+  dismissals,
   finalCorrections,
   knownAnswerOf,
   repeatsOf,
@@ -72,7 +88,7 @@ import {
 } from "./input.ts";
 import { onLoadProgress, projectAnnotationsQuery, snapshotStatsQuery } from "./load.ts";
 import { compareMasks, type MaskGroup } from "./masks.ts";
-import { type MethodsFacts, MethodsSection, type MethodsTask } from "./methods.tsx";
+import { type MethodsFacts, MethodsSection, type MethodsTask, MIN_ITEMS } from "./methods.tsx";
 import { CorrectionsSection, EffortSection, HumanAiSection } from "./research.tsx";
 import {
   CoverageTable,
@@ -82,17 +98,18 @@ import {
   SplitHelper,
   unitText,
 } from "./sections.tsx";
+import { STATS_TABS, type StatsTab } from "./tabs.ts";
 
 const unverifiedMessage = defineMessage<{ count: number }>({
   id: "stats.unverified",
   defaultMessage:
-    "{count, plural, one {# annotation is} other {# annotations are}} left out: {count, plural, one {its author's signature does} other {their authors' signatures do}} not verify.",
+    "{count, plural, one {# annotation} other {# annotations}} left out: author not verified.",
 });
 
 const leftOutMessage = defineMessage<{ count: number }>({
   id: "stats.snapshotLeftOut",
   defaultMessage:
-    "{count, plural, one {# annotation of the snapshot is} other {# annotations of the snapshot are}} left out: they do not open or verify.",
+    "{count, plural, one {# annotation} other {# annotations}} left out (unverified).",
 });
 
 /** A placeholder for the snapshot query while none is chosen (never fetched). */
@@ -101,13 +118,52 @@ const NO_SNAPSHOT = {
   notes: { id: "00000000-0000-7000-8000-000000000000", epoch: 0, enc: "" },
 } as SnapshotRow;
 
+const tabMessages = defineMessages({
+  dataset: { id: "stats.tab.dataset", defaultMessage: "Dataset" },
+  labels: { id: "stats.tab.labels", defaultMessage: "Labels" },
+  agreement: { id: "stats.tab.agreement", defaultMessage: "Agreement" },
+  effort: { id: "stats.tab.effort", defaultMessage: "Effort" },
+  methods: { id: "stats.tab.methods", defaultMessage: "Methods" },
+});
+
+const tabIcons: Record<StatsTab, LucideIcon> = {
+  dataset: Database,
+  labels: Tags,
+  agreement: Scale,
+  effort: Timer,
+  methods: NotebookText,
+};
+
+/** A tab's panel: what is left of the window, scrolling on its own. */
+const TAB_PANEL = "flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto pe-1 data-inert:hidden";
+
 const messages = defineMessages({
+  tabs: { id: "stats.tabs", defaultMessage: "Statistics views" },
+  noEffort: {
+    id: "stats.noEffort",
+    defaultMessage: "No reading times yet.",
+  },
+  noEffortNext: {
+    id: "stats.noEffortNext",
+    defaultMessage:
+      "Effort is measured from the process log: annotation sessions appear here once readers work on tasks that record it.",
+  },
+  noEffortOwn: {
+    id: "stats.noEffortOwn",
+    defaultMessage: "Your own reading times appear here once you annotate.",
+  },
+  effortRestricted: {
+    id: "stats.effortRestricted",
+    defaultMessage:
+      "Reading times are shown to the project's admins and to each reader for their own work.",
+  },
   filters: { id: "stats.filters", defaultMessage: "Filters" },
+  tooFew: { id: "stats.tooFew", defaultMessage: "Too few items" },
   source: { id: "stats.source", defaultMessage: "Data" },
   sourceCurrent: { id: "stats.sourceCurrent", defaultMessage: "Annotations as they stand" },
   loadingSnapshot: {
     id: "stats.loadingSnapshot",
-    defaultMessage: "Verifying the snapshot and decrypting its annotations…",
+    defaultMessage: "Verifying snapshot…",
   },
   interval: { id: "stats.interval", defaultMessage: "95% CI" },
   encrypted: { id: "stats.encrypted", defaultMessage: "Encrypted name" },
@@ -117,13 +173,13 @@ const messages = defineMessages({
   anyModality: { id: "stats.filter.anyModality", defaultMessage: "All modalities" },
   task: { id: "stats.filter.task", defaultMessage: "Task" },
   anyTask: { id: "stats.filter.anyTask", defaultMessage: "All tasks" },
-  reader: { id: "stats.filter.reader", defaultMessage: "Annotator" },
-  anyReader: { id: "stats.filter.anyReader", defaultMessage: "All annotators" },
+  reader: { id: "stats.filter.reader", defaultMessage: "Reader" },
+  anyReader: { id: "stats.filter.anyReader", defaultMessage: "All readers" },
   from: { id: "stats.filter.from", defaultMessage: "Annotated from" },
   to: { id: "stats.filter.to", defaultMessage: "Annotated to" },
   clear: { id: "stats.filter.clear", defaultMessage: "Clear filters" },
   loadingIndex: { id: "stats.loadingIndex", defaultMessage: "Decrypting the dataset…" },
-  loadingLog: { id: "stats.loadingLog", defaultMessage: "Decrypting the process log…" },
+  loadingLog: { id: "stats.loadingLog", defaultMessage: "Decrypting log…" },
   computing: { id: "stats.computing", defaultMessage: "Computing" },
   dataset: { id: "stats.datasetForLearning", defaultMessage: "Dataset for deep learning" },
   patients: { id: "stats.patients", defaultMessage: "Patients" },
@@ -144,18 +200,18 @@ const messages = defineMessages({
   spacingColumn: { id: "stats.spacingColumn", defaultMessage: "Pixel spacing (mm)" },
   thicknessColumn: { id: "stats.thicknessColumn", defaultMessage: "Slice thickness (mm)" },
   notRecorded: { id: "stats.notRecorded", defaultMessage: "Not recorded" },
-  between: { id: "stats.between", defaultMessage: "Agreement between annotators" },
-  noTasks: { id: "stats.noTasks", defaultMessage: "No task matches the filters." },
+  between: { id: "stats.between", defaultMessage: "Agreement between readers" },
+  noTasks: { id: "stats.noTasks", defaultMessage: "No matches" },
   agreement: { id: "stats.agreement", defaultMessage: "Agreement" },
   details: { id: "stats.details", defaultMessage: "Details" },
   region: { id: "stats.region", defaultMessage: "Region" },
   measure: { id: "stats.measure", defaultMessage: "Measure" },
   value: { id: "stats.value", defaultMessage: "Value" },
   items: { id: "stats.items", defaultMessage: "Items" },
-  pairs: { id: "stats.pairs", defaultMessage: "Pairs of annotators" },
-  readerA: { id: "stats.readerA", defaultMessage: "Annotator" },
+  pairs: { id: "stats.pairs", defaultMessage: "Pairs of readers" },
+  readerA: { id: "stats.readerA", defaultMessage: "Reader" },
   readerB: { id: "stats.readerB", defaultMessage: "Compared with" },
-  readers: { id: "stats.readers", defaultMessage: "Annotators" },
+  readers: { id: "stats.readers", defaultMessage: "Readers" },
   itemsDone: { id: "stats.itemsDone", defaultMessage: "Items done" },
   withConsensus: { id: "stats.withConsensus", defaultMessage: "With consensus" },
   median: { id: "stats.median", defaultMessage: "Median" },
@@ -164,15 +220,15 @@ const messages = defineMessages({
   count: { id: "stats.count", defaultMessage: "Count" },
   noMeasure: {
     id: "stats.noMeasure",
-    defaultMessage: "This type has no agreement measure.",
+    defaultMessage: "No agreement measure for this type.",
   },
   noShared: {
     id: "stats.noShared",
-    defaultMessage: "Needs two annotators' answers on the same item.",
+    defaultMessage: "Needs two readers on one item.",
   },
   needsMasks: {
     id: "stats.needsMasks",
-    defaultMessage: "Needs the masks read: Compare masks in the task below.",
+    defaultMessage: "Needs masks: Compare masks below.",
   },
   undefinedValue: { id: "stats.undefined", defaultMessage: "n/a" },
   you: { id: "stats.you", defaultMessage: "You" },
@@ -181,18 +237,15 @@ const messages = defineMessages({
   comparingMasks: { id: "stats.comparingMasks", defaultMessage: "Reading masks" },
   masksNote: {
     id: "stats.masksNote",
-    defaultMessage:
-      "Mask agreement, and the volumes of masks saved without their voxel counts, need the masks themselves: comparing downloads and decrypts every mask of the task.",
+    defaultMessage: "Mask agreement needs every mask downloaded and decrypted.",
   },
   partial: {
     id: "stats.partial",
-    defaultMessage:
-      "You see the others' answers to an independent task only where you submitted your own, so these figures cover those items.",
+    defaultMessage: "Covers only items you submitted.",
   },
   notDefinedNote: {
     id: "stats.notDefinedNote",
-    defaultMessage:
-      "n/a: not defined for these items (too few, or everyone gave the same answer, so chance agreement is total).",
+    defaultMessage: "n/a: not defined (too few items or identical answers).",
   },
 });
 
@@ -224,7 +277,7 @@ const kindNames: Record<TaskKind, MessageDescriptor> = defineMessages({
   nominal: { id: "stats.kind.nominal", defaultMessage: "Categories" },
   ordinal: { id: "stats.kind.ordinal", defaultMessage: "Ordered scale" },
   interval: { id: "stats.kind.interval", defaultMessage: "Numbers" },
-  set: { id: "stats.kind.set", defaultMessage: "Several choices, compared option by option" },
+  set: { id: "stats.kind.set", defaultMessage: "Multiple choice, per option" },
   shape: { id: "stats.kind.shape", defaultMessage: "Shapes, compared by area" },
   mask: { id: "stats.kind.mask", defaultMessage: "Masks, compared by voxel" },
   overlap: { id: "stats.kind.overlap", defaultMessage: "Compared by overlap" },
@@ -234,7 +287,7 @@ const kindNames: Record<TaskKind, MessageDescriptor> = defineMessages({
 
 const loadingMessage = defineMessage<{ count: number }>({
   id: "stats.loadingAnnotations",
-  defaultMessage: "Decrypting annotations: {count, number} so far…",
+  defaultMessage: "Decrypting… {count, number}",
 });
 const progressValue = defineMessage<{ done: number; total: number }>({
   id: "stats.progressValue",
@@ -246,7 +299,7 @@ const progressUnknown = defineMessage<{ done: number }>({
 });
 const annotatorName = defineMessage<{ n: number }>({
   id: "stats.annotator",
-  defaultMessage: "Annotator {n}",
+  defaultMessage: "Reader {n}",
 });
 const processorReader = defineMessage<{ name: string }>({
   id: "stats.processor",
@@ -255,7 +308,7 @@ const processorReader = defineMessage<{ name: string }>({
 const summaryMessage = defineMessage<{ opinions: number; shared: number }>({
   id: "stats.taskSummary",
   defaultMessage:
-    "{opinions, plural, one {# answer} other {# answers}}; {shared, plural, one {# item} other {# items}} with two or more annotators.",
+    "{opinions, plural, one {# answer} other {# answers}}; {shared, plural, one {# item} other {# items}} with 2+ readers",
 });
 const doneMessage = defineMessage<{ progress: string }>({
   id: "stats.done",
@@ -331,9 +384,12 @@ interface ViewProps {
   readonly project: Project;
   readonly manifest: Manifest;
   readonly userId: string;
+  /** The tab on screen, and the change of it (the page keeps it in the URL). */
+  readonly tab: StatsTab;
+  readonly onTab: (tab: StatsTab) => void;
 }
 
-export function StatisticsView({ project, manifest, userId }: ViewProps) {
+export function StatisticsView({ project, manifest, userId, tab, onTab }: ViewProps) {
   const intl = useIntl();
   const queryClient = useQueryClient();
   const permissions = project.membership?.permissions ?? [];
@@ -433,6 +489,15 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
       live = false;
     };
   }, [manifest, opened, project.id]);
+  // How many members dismissed each processor proposal (members who read usage).
+  const dismissalCounts = useQuery({
+    ...dismissalCountsQuery(project.id),
+    enabled: permissions.includes("usage.read"),
+  });
+  const dismissed = useMemo(
+    () => (dismissalCounts.data && opened ? dismissals(opened, dismissalCounts.data) : undefined),
+    [dismissalCounts.data, opened],
+  );
   const input = useMemo(
     () =>
       base
@@ -440,10 +505,16 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
             ...base,
             masks,
             maskExtents,
-            ...(base.research && { research: { ...base.research, arms } }),
+            ...(base.research && {
+              research: {
+                ...base.research,
+                arms,
+                ...(dismissed && { dismissals: dismissed }),
+              },
+            }),
           }
         : undefined,
-    [base, masks, maskExtents, arms],
+    [base, masks, maskExtents, arms, dismissed],
   );
   // The process log: the annotation effort, everyone's for admins who export, else a member's
   // own (the server gives them their sessions' batches only; the page keeps their visits only).
@@ -696,7 +767,7 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
       label={intl.formatMessage(messages.source)}
       value={source}
       onChange={(key) => key !== null && setSource(String(key))}
-      className="min-w-56"
+      className="w-52"
       data-guide="stats-source"
     >
       {[
@@ -819,11 +890,13 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
     !permissions.includes("annotations.consensus") &&
     manifest.tasks.some((task) => (task.readers ?? 1) > 1 && task.independent !== false);
 
-  return (
-    <div className="flex flex-col gap-6">
+  // The filters and their state lines sit under the tab row (as on every tabbed page); before
+  // the first result there is no tab row, and they head the page.
+  const filterBar = (
+    <>
       <section
         aria-label={intl.formatMessage(messages.filters)}
-        className="flex flex-wrap items-end gap-3"
+        className="flex flex-wrap items-end gap-2 rounded-panel border border-line bg-surface p-3"
         data-guide="stats-filters"
       >
         {canSnapshot && sealedSnapshots.length > 0 && sourceSelect()}
@@ -831,7 +904,7 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
           label={intl.formatMessage(messages.site)}
           value={site}
           onChange={(key) => key !== null && setSite(String(key))}
-          className="min-w-40"
+          className="min-w-36 max-w-64"
         >
           {[
             <SelectItem key="all" id="all">
@@ -848,7 +921,7 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
           label={intl.formatMessage(messages.modality)}
           value={modality}
           onChange={(key) => key !== null && setModality(String(key))}
-          className="min-w-40"
+          className="min-w-36 max-w-64"
         >
           {[
             <SelectItem key="all" id="all">
@@ -865,7 +938,7 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
           label={intl.formatMessage(messages.task)}
           value={taskFilter}
           onChange={(key) => key !== null && setTaskFilter(String(key))}
-          className="min-w-40"
+          className="min-w-36 max-w-64"
         >
           {[
             <SelectItem key="all" id="all">
@@ -882,7 +955,7 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
           label={intl.formatMessage(messages.reader)}
           value={reader}
           onChange={(key) => key !== null && setReader(String(key))}
-          className="min-w-44"
+          className="min-w-36 max-w-64"
         >
           {[
             <SelectItem key="all" id="all">
@@ -895,14 +968,14 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
             )),
           ]}
         </Select>
-        <TextField
-          type="date"
+        <DateField
+          className="w-36"
           label={intl.formatMessage(messages.from)}
           value={from}
           onChange={setFrom}
         />
-        <TextField
-          type="date"
+        <DateField
+          className="w-36"
           label={intl.formatMessage(messages.to)}
           value={to}
           onChange={setTo}
@@ -951,191 +1024,256 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
           <FormattedMessage {...messages.partial} />
         </p>
       )}
+    </>
+  );
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
+      {!result && filterBar}
       {result && (
-        <>
-          <section className="flex flex-col gap-4" data-guide="stats-dataset">
-            <h2 className="text-lg font-semibold">
-              <FormattedMessage {...messages.dataset} />
-            </h2>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <StatTile
-                label={intl.formatMessage(messages.patients)}
-                value={intl.formatNumber(result.dataset.patients)}
-              />
-              <StatTile
-                label={intl.formatMessage(messages.studies)}
-                value={intl.formatNumber(result.dataset.studies)}
-              />
-              <StatTile
-                label={intl.formatMessage(messages.series)}
-                value={intl.formatNumber(result.dataset.series)}
-              />
-              <StatTile
-                label={intl.formatMessage(messages.images)}
-                value={intl.formatNumber(result.dataset.images)}
-              />
-            </div>
-            <div className="grid gap-6 md:grid-cols-3">
-              {(
-                [
-                  ["bySite", result.dataset.bySite, siteName, messages.siteColumn, 0],
+        <Tabs
+          selectedKey={tab}
+          onSelectionChange={(key) => {
+            const next = STATS_TABS.find((t) => t === key);
+            if (next) onTab(next);
+          }}
+          className="min-h-0 flex-1"
+        >
+          <TabList aria-label={intl.formatMessage(messages.tabs)} data-guide="stats-tabs">
+            {STATS_TABS.map((id) => {
+              const Icon = tabIcons[id];
+              return (
+                <Tab key={id} id={id} data-guide={`stats-tab-${id}`}>
+                  <Icon aria-hidden />
+                  {intl.formatMessage(tabMessages[id])}
+                </Tab>
+              );
+            })}
+          </TabList>
+          <div className="flex flex-col gap-3 pt-3">{filterBar}</div>
+          <TabPanel id="dataset" className={TAB_PANEL} shouldForceMount>
+            <section className="flex flex-col gap-4" data-guide="stats-dataset">
+              <h2 className="sr-only">
+                <FormattedMessage {...messages.dataset} />
+              </h2>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <StatTile
+                  label={intl.formatMessage(messages.patients)}
+                  value={intl.formatNumber(result.dataset.patients)}
+                />
+                <StatTile
+                  label={intl.formatMessage(messages.studies)}
+                  value={intl.formatNumber(result.dataset.studies)}
+                />
+                <StatTile
+                  label={intl.formatMessage(messages.series)}
+                  value={intl.formatNumber(result.dataset.series)}
+                />
+                <StatTile
+                  label={intl.formatMessage(messages.images)}
+                  value={intl.formatNumber(result.dataset.images)}
+                />
+              </div>
+              <div className="grid gap-6 md:grid-cols-3">
+                {(
                   [
-                    "byModality",
-                    result.dataset.byModality,
-                    modalityName,
-                    messages.modalityColumn,
-                    2,
-                  ],
-                  [
-                    "byTimepoint",
-                    result.dataset.byTimepoint,
-                    timepointName,
-                    messages.timepointColumn,
-                    1,
-                  ],
-                  ["byScanner", result.dataset.byScanner, recorded, messages.scannerColumn, 2],
-                  ["bySpacing", result.dataset.bySpacing, recorded, messages.spacingColumn, 2],
-                  [
-                    "byThickness",
-                    result.dataset.byThickness,
-                    recorded,
-                    messages.thicknessColumn,
-                    2,
-                  ],
-                ] as const
-              )
-                // Acquisition charts only where some series records it.
-                .filter(([, counts]) => counts.some((c) => c.key !== "") || counts.length === 0)
-                .map(([key, counts, label, column, first]) => {
-                  const values = (c: (typeof counts)[number]) => [
-                    c.patients,
-                    c.studies,
-                    c.series,
-                    c.images,
-                  ];
-                  const order = [first, ...[0, 1, 2, 3].filter((i) => i !== first)];
-                  const names = [
-                    messages.patients,
-                    messages.studies,
-                    messages.series,
-                    messages.images,
-                  ];
-                  const rows: ChartRow[] = counts
-                    .map((c) => ({
-                      key: c.key || "none",
-                      label: label(c.key),
-                      values: order.map((i) => values(c)[i] as number),
-                    }))
-                    .sort((a, b) => (b.values[0] ?? 0) - (a.values[0] ?? 0));
+                    ["bySite", result.dataset.bySite, siteName, messages.siteColumn, 0],
+                    [
+                      "byModality",
+                      result.dataset.byModality,
+                      modalityName,
+                      messages.modalityColumn,
+                      2,
+                    ],
+                    [
+                      "byTimepoint",
+                      result.dataset.byTimepoint,
+                      timepointName,
+                      messages.timepointColumn,
+                      1,
+                    ],
+                    ["byScanner", result.dataset.byScanner, recorded, messages.scannerColumn, 2],
+                    ["bySpacing", result.dataset.bySpacing, recorded, messages.spacingColumn, 2],
+                    [
+                      "byThickness",
+                      result.dataset.byThickness,
+                      recorded,
+                      messages.thicknessColumn,
+                      2,
+                    ],
+                  ] as const
+                )
+                  // Acquisition charts only where some series records it.
+                  .filter(([, counts]) => counts.some((c) => c.key !== "") || counts.length === 0)
+                  .map(([key, counts, label, column, first]) => {
+                    const values = (c: (typeof counts)[number]) => [
+                      c.patients,
+                      c.studies,
+                      c.series,
+                      c.images,
+                    ];
+                    const order = [first, ...[0, 1, 2, 3].filter((i) => i !== first)];
+                    const names = [
+                      messages.patients,
+                      messages.studies,
+                      messages.series,
+                      messages.images,
+                    ];
+                    const rows: ChartRow[] = counts
+                      .map((c) => ({
+                        key: c.key || "none",
+                        label: label(c.key),
+                        values: order.map((i) => values(c)[i] as number),
+                      }))
+                      .sort(
+                        key === "bySpacing" || key === "byThickness"
+                          ? byValue
+                          : (a, b) => (b.values[0] ?? 0) - (a.values[0] ?? 0),
+                      );
+                    return (
+                      <BarChart
+                        key={key}
+                        title={intl.formatMessage(messages[key])}
+                        rows={rows}
+                        columns={[
+                          intl.formatMessage(column),
+                          ...order.map((i) => intl.formatMessage(names[i] as MessageDescriptor)),
+                        ]}
+                        guide={`stats-${key}`}
+                      />
+                    );
+                  })}
+              </div>
+            </section>
+          </TabPanel>
+          <TabPanel id="labels" className={TAB_PANEL} shouldForceMount>
+            <section className="flex flex-col gap-4" data-guide="stats-labels-tab">
+              <LabelTables tasks={result.tasks} taskName={taskName} categoryName={categoryName} />
+              <CoverageTable tasks={result.tasks} taskName={taskName} siteName={siteName} />
+              {splitRows && (
+                <SplitHelper
+                  rows={splitRows}
+                  pseudonymOf={(id) => index.data?.patients.get(id)?.meta.pseudonym ?? ""}
+                  siteName={siteName}
+                  fileName={`${project.slug}-split.csv`}
+                />
+              )}
+            </section>
+            <HardExamples
+              projectId={project.id}
+              tasks={result.tasks}
+              taskName={taskName}
+              categoryName={categoryName}
+              itemOf={itemOf}
+            />
+          </TabPanel>
+          <TabPanel id="agreement" className={TAB_PANEL} shouldForceMount>
+            <section className="flex flex-col gap-4" data-guide="stats-tasks">
+              <h2 className="sr-only">
+                <FormattedMessage {...messages.between} />
+              </h2>
+              {result.tasks.length === 0 ? (
+                <EmptyState
+                  size="compact"
+                  icon={BarChart3}
+                  title={intl.formatMessage(messages.noTasks)}
+                />
+              ) : (
+                <AgreementSummary tasks={result.tasks} taskName={taskName} />
+              )}
+              <div className="grid items-start gap-4 xl:grid-cols-2">
+                {result.tasks.map((stats) => {
+                  const task = tasksById.get(stats.task);
+                  if (!task) return null;
                   return (
-                    <BarChart
-                      key={key}
-                      title={intl.formatMessage(messages[key])}
-                      rows={rows}
-                      columns={[
-                        intl.formatMessage(column),
-                        ...order.map((i) => intl.formatMessage(names[i] as MessageDescriptor)),
-                      ]}
-                      guide={`stats-${key}`}
+                    <TaskCard
+                      key={stats.task}
+                      task={task}
+                      stats={stats}
+                      categoryName={(id) => categoryName(stats.task, id)}
+                      readerName={readerName}
+                      maskProgress={maskProgress?.task === stats.task ? maskProgress : null}
+                      maskBusy={maskProgress !== null}
+                      maskError={maskError}
+                      onCompareMasks={() => void compare(stats.task)}
                     />
                   );
                 })}
-            </div>
-            <LabelTables tasks={result.tasks} taskName={taskName} categoryName={categoryName} />
-            <CoverageTable tasks={result.tasks} taskName={taskName} siteName={siteName} />
-            {splitRows && (
-              <SplitHelper
-                rows={splitRows}
-                pseudonymOf={(id) => index.data?.patients.get(id)?.meta.pseudonym ?? ""}
-                siteName={siteName}
-                fileName={`${project.slug}-split.csv`}
-              />
+              </div>
+              <p className="text-xs text-fg-muted">
+                <FormattedMessage {...messages.notDefinedNote} />
+              </p>
+            </section>
+            <HumanAiSection
+              tasks={result.humanAi ?? []}
+              taskName={taskName}
+              readerName={readerName}
+              measureName={(figure) => intl.formatMessage(measureNames[figure.measure])}
+              figureText={(figure) => formatFigure(intl, figure)}
+              levelName={(task, level) => {
+                const rating = manifest.tasks.find((t) => t.confidenceOf === task);
+                return rating ? categoryName(rating.id, level) : level;
+              }}
+            />
+            <CorrectionsSection
+              tasks={result.corrections ?? []}
+              taskName={taskName}
+              readerName={readerName}
+              measureName={(figure) => intl.formatMessage(measureNames[figure.measure])}
+              figureText={(figure) => formatFigure(intl, figure)}
+            />
+          </TabPanel>
+          <TabPanel id="effort" className={TAB_PANEL} shouldForceMount>
+            {log.isPending && canSnapshot && (
+              <p role="status" className="text-sm text-fg-muted">
+                <FormattedMessage {...messages.loadingLog} />
+              </p>
             )}
-          </section>
-          <section className="flex flex-col gap-4" data-guide="stats-tasks">
-            <h2 className="text-lg font-semibold">
-              <FormattedMessage {...messages.between} />
-            </h2>
-            {result.tasks.length === 0 ? (
+            {log.isError && (
+              <p role="alert" className="text-sm text-error-fg">
+                {errorMessage(intl, log.error)}
+              </p>
+            )}
+            {!canSnapshot && !ownEffort ? (
               <EmptyState
                 size="compact"
                 icon={BarChart3}
-                title={intl.formatMessage(messages.noTasks)}
+                title={intl.formatMessage(messages.noEffort)}
+                description={intl.formatMessage(messages.effortRestricted)}
+                data-guide="stats-effort-restricted"
               />
             ) : (
-              <AgreementSummary tasks={result.tasks} taskName={taskName} />
-            )}
-            {result.tasks.map((stats) => {
-              const task = tasksById.get(stats.task);
-              if (!task) return null;
-              return (
-                <TaskCard
-                  key={stats.task}
-                  task={task}
-                  stats={stats}
-                  categoryName={(id) => categoryName(stats.task, id)}
-                  readerName={readerName}
-                  maskProgress={maskProgress?.task === stats.task ? maskProgress : null}
-                  maskBusy={maskProgress !== null}
-                  maskError={maskError}
-                  onCompareMasks={() => void compare(stats.task)}
+              log.isSuccess &&
+              !effort && (
+                <EmptyState
+                  size="compact"
+                  icon={BarChart3}
+                  title={intl.formatMessage(messages.noEffort)}
+                  description={intl.formatMessage(
+                    ownEffort ? messages.noEffortOwn : messages.noEffortNext,
+                  )}
+                  data-guide="stats-effort-empty"
                 />
-              );
-            })}
-            <p className="text-xs text-fg-muted">
-              <FormattedMessage {...messages.notDefinedNote} />
-            </p>
-          </section>
-          <HardExamples
-            projectId={project.id}
-            tasks={result.tasks}
-            taskName={taskName}
-            categoryName={categoryName}
-            itemOf={itemOf}
-          />
-          {log.isPending && canSnapshot && (
-            <p role="status" className="text-sm text-fg-muted">
-              <FormattedMessage {...messages.loadingLog} />
-            </p>
-          )}
-          {log.isError && (
-            <p role="alert" className="text-sm text-error-fg">
-              {errorMessage(intl, log.error)}
-            </p>
-          )}
-          {effort && log.data && (
-            <EffortSection
-              stats={effort}
-              log={log.data}
-              taskName={taskName}
-              readerName={readerName}
-              own={ownEffort}
+              )
+            )}
+            {effort && log.data && (
+              <EffortSection
+                stats={effort}
+                log={log.data}
+                taskName={taskName}
+                readerName={readerName}
+                own={ownEffort}
+              />
+            )}
+          </TabPanel>
+          <TabPanel id="methods" className={TAB_PANEL} shouldForceMount>
+            <MethodsSection
+              facts={methodsFacts(result)}
+              fileName={`${project.slug}-dataset-card.md`}
+              project={project}
             />
-          )}
-          <HumanAiSection
-            tasks={result.humanAi ?? []}
-            taskName={taskName}
-            readerName={readerName}
-            measureName={(figure) => intl.formatMessage(measureNames[figure.measure])}
-            figureText={(figure) => formatFigure(intl, figure)}
-            levelName={(task, level) => {
-              const rating = manifest.tasks.find((t) => t.confidenceOf === task);
-              return rating ? categoryName(rating.id, level) : level;
-            }}
-          />
-          <CorrectionsSection
-            tasks={result.corrections ?? []}
-            taskName={taskName}
-            readerName={readerName}
-            measureName={(figure) => intl.formatMessage(measureNames[figure.measure])}
-            figureText={(figure) => formatFigure(intl, figure)}
-          />
-          <MethodsSection
-            facts={methodsFacts(result)}
-            fileName={`${project.slug}-dataset-card.md`}
-            project={project}
-          />
-        </>
+          </TabPanel>
+        </Tabs>
       )}
     </div>
   );
@@ -1150,6 +1288,21 @@ function missingFigure(stats: TaskStats): MessageDescriptor | undefined {
 }
 
 /** Every task's main agreement figure, or what it needs, in one table. */
+/**
+ * Numeric categories (millimetres) in the order of their values, "Not recorded" (`none`) last: a
+ * scale read by count jumps about.
+ */
+export function byValue(a: { key: string }, b: { key: string }): number {
+  if (a.key === "none" || b.key === "none") return a.key === "none" ? 1 : b.key === "none" ? -1 : 0;
+  return Number.parseFloat(a.key) - Number.parseFloat(b.key) || a.key.localeCompare(b.key);
+}
+
+const foldedMessage = defineMessage<{ count: number; tasks: string }>({
+  id: "stats.agreementFolded",
+  defaultMessage:
+    "No agreement figure yet for {count, plural, one {# task} other {# tasks}}: {tasks}. A figure needs two readers on one item.",
+});
+
 function AgreementSummary({
   tasks,
   taskName,
@@ -1159,53 +1312,85 @@ function AgreementSummary({
 }) {
   const intl = useIntl();
   const title = intl.formatMessage(messages.between);
+  // Tasks with no figure to show (no measure for their type, or no item two readers share) are
+  // one line under the table, not a row each.
+  const silent = (stats: TaskStats) => {
+    const missing = missingFigure(stats);
+    return missing === messages.noMeasure || missing === messages.noShared;
+  };
+  const rows = tasks.filter((stats) => !silent(stats));
+  const folded = tasks.filter(silent);
   return (
-    <Table aria-label={title} data-guide="stats-agreement">
-      <TableHeader>
-        <Column id="task" isRowHeader>
-          {intl.formatMessage(messages.task)}
-        </Column>
-        <Column id="measure">{intl.formatMessage(messages.measure)}</Column>
-        <Column id="value" className="text-end">
-          {intl.formatMessage(messages.value)}
-        </Column>
-        <Column id="interval" className="text-end">
-          {intl.formatMessage(messages.interval)}
-        </Column>
-        <Column id="items" className="text-end">
-          {intl.formatMessage(messages.items)}
-        </Column>
-      </TableHeader>
-      <TableBody items={tasks.map((stats) => ({ id: stats.task, stats }))}>
-        {({ stats }) => {
-          const missing = missingFigure(stats);
-          const figure = stats.group[0];
-          return (
-            <Row id={stats.task}>
-              <Cell>{taskName(stats.task)}</Cell>
-              <Cell>
-                {missing ? (
-                  <span className="text-fg-muted">{intl.formatMessage(missing)}</span>
-                ) : figure ? (
-                  intl.formatMessage(measureNames[figure.measure])
-                ) : (
-                  ""
-                )}
-              </Cell>
-              <Cell className="text-end font-mono tabular-nums">
-                {!missing && figure ? formatFigure(intl, figure) : ""}
-              </Cell>
-              <Cell className="text-end font-mono tabular-nums">
-                {!missing && figure ? intervalOf(intl, figure) : ""}
-              </Cell>
-              <Cell className="text-end font-mono tabular-nums">
-                {!missing && figure ? intl.formatNumber(figure.items) : ""}
-              </Cell>
-            </Row>
-          );
-        }}
-      </TableBody>
-    </Table>
+    <div className="flex flex-col gap-2">
+      {rows.length > 0 && (
+        <Table aria-label={title} data-guide="stats-agreement">
+          <TableHeader>
+            <Column id="task" isRowHeader>
+              {intl.formatMessage(messages.task)}
+            </Column>
+            <Column id="measure">{intl.formatMessage(messages.measure)}</Column>
+            <Column id="value" className="text-end">
+              {intl.formatMessage(messages.value)}
+            </Column>
+            <Column id="interval" className="text-end">
+              {intl.formatMessage(messages.interval)}
+            </Column>
+            <Column id="items" className="text-end">
+              {intl.formatMessage(messages.items)}
+            </Column>
+          </TableHeader>
+          <TableBody items={rows.map((stats) => ({ id: stats.task, stats }))}>
+            {({ stats }) => {
+              const missing = missingFigure(stats);
+              const figure = stats.group[0];
+              // On a handful of items a value is noise: shown muted, and said to be.
+              const few = !missing && figure !== undefined && figure.items < MIN_ITEMS;
+              return (
+                <Row id={stats.task}>
+                  <Cell>{taskName(stats.task)}</Cell>
+                  <Cell>
+                    {missing ? (
+                      <span className="text-fg-muted">{intl.formatMessage(missing)}</span>
+                    ) : figure ? (
+                      <span className="flex flex-wrap items-center gap-x-2">
+                        {intl.formatMessage(measureNames[figure.measure])}
+                        {few && (
+                          <Badge tone="warn" data-guide="stats-too-few">
+                            {intl.formatMessage(messages.tooFew)}
+                          </Badge>
+                        )}
+                      </span>
+                    ) : (
+                      ""
+                    )}
+                  </Cell>
+                  <Cell className={cn("text-end font-mono tabular-nums", few && "text-fg-muted")}>
+                    {!missing && figure ? formatFigure(intl, figure) : ""}
+                  </Cell>
+                  <Cell className="text-end font-mono tabular-nums">
+                    {!missing && figure ? intervalOf(intl, figure) : ""}
+                  </Cell>
+                  <Cell className="text-end font-mono tabular-nums">
+                    {!missing && figure ? intl.formatNumber(figure.items) : ""}
+                  </Cell>
+                </Row>
+              );
+            }}
+          </TableBody>
+        </Table>
+      )}
+      {folded.length > 0 && (
+        <p className="text-sm text-fg-muted" data-guide="stats-agreement-folded">
+          {intl.formatMessage(foldedMessage, {
+            count: folded.length,
+            tasks: intl.formatList(
+              folded.map((stats) => taskName(stats.task)),
+              { type: "conjunction" },
+            ),
+          })}
+        </p>
+      )}
+    </div>
   );
 }
 

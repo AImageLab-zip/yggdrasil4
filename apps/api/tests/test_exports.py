@@ -644,9 +644,17 @@ async def test_client_chosen_export_id(bench: Bench) -> None:
         },
         root,
     )
-    created = await bench.admin.post(f"{bench.url}/exports", json=body)
+    # The release title, sealed for the admins: kept as given, at the current epoch only.
+    title = {"id": str(uuid.uuid7()), "epoch": bench.ring.epoch, "enc": b64(os.urandom(48))}
+    stale = await bench.admin.post(
+        f"{bench.url}/exports", json=body | {"title": title | {"epoch": bench.ring.epoch + 1}}
+    )
+    assert (stale.status_code, problem_type(stale)) == (409, "stale-epoch")
+    created = await bench.admin.post(f"{bench.url}/exports", json=body | {"title": title})
     assert created.status_code == 201, created.text
-    assert created.json()["id"] == export_id
+    assert (created.json()["id"], created.json()["title"]) == (export_id, title)
+    listed = (await bench.admin.get(f"{bench.url}/exports")).json()["items"]
+    assert [row["title"] for row in listed if row["id"] == export_id] == [title]
     again = await bench.admin.post(f"{bench.url}/exports", json=body)
     assert (again.status_code, problem_type(again)) == (409, "id-taken")
     v4 = await bench.admin.post(f"{bench.url}/exports", json=body | {"id": str(uuid.uuid4())})

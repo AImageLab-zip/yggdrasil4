@@ -27,6 +27,8 @@ export interface SelectProps<T extends object>
   errorMessage?: string | ((validation: ValidationResult) => string);
   items?: Iterable<T>;
   children: ReactNode | ((item: T) => ReactNode);
+  /** The label is for screen readers only (a table row under a column header). */
+  hideLabel?: boolean;
 }
 
 export function Select<T extends object>({
@@ -36,18 +38,19 @@ export function Select<T extends object>({
   items,
   children,
   className,
+  hideLabel = false,
   ...props
 }: SelectProps<T>) {
   return (
     <RACSelect {...props} className={withClassName(className, fieldClasses)}>
-      <FieldLabel label={label} required={props.isRequired} />
+      <FieldLabel label={label} required={props.isRequired} hidden={hideLabel} />
       <Button
         className={cn(
           buttonClasses("secondary"),
-          "justify-between font-normal data-pressed:bg-surface",
+          "h-auto min-h-control justify-between py-1 text-start font-normal whitespace-normal data-pressed:bg-surface",
         )}
       >
-        <SelectValue className="truncate data-placeholder:text-fg-muted" />
+        <SelectValue className="min-w-0 wrap-break-word data-placeholder:text-fg-muted" />
         <ChevronDown aria-hidden className="text-fg-muted" />
       </Button>
       {description && (
@@ -87,14 +90,14 @@ export function SelectItem<T extends object>({
       className={withClassName(
         className,
         cn(
-          "flex h-control items-center gap-2 rounded-control px-control-x text-sm text-fg outline-none cursor-default data-focused:bg-subtle data-disabled:opacity-50",
+          "flex min-h-control items-center gap-2 rounded-control px-control-x py-1 text-sm text-fg outline-none cursor-default data-focused:bg-subtle data-disabled:opacity-50",
           hideCheck && "data-selected:font-medium",
         ),
       )}
     >
       {composeRenderProps(children, (children, { isSelected }) => (
         <>
-          <span className="flex-1 truncate">{children}</span>
+          <span className="flex-1 wrap-break-word">{children}</span>
           {isSelected && !hideCheck && <Check aria-hidden className="size-4 text-ash-600" />}
         </>
       ))}

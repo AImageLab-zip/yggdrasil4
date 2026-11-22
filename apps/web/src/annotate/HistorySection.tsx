@@ -9,7 +9,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { PluginRegistry } from "@yggdrasil/plugin-api";
 import type { Task } from "@yggdrasil/specs";
 import { Badge, Button, cn, Dialog, Modal } from "@yggdrasil/ui";
-import { useShell } from "@yggdrasil/viewer-shell";
+import { ToolAction, useShell } from "@yggdrasil/viewer-shell";
+import { Eye, EyeOff, RotateCcw, Trash2 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { errorMessage } from "../errors.ts";
@@ -31,38 +32,61 @@ import {
 } from "./history.ts";
 import type { AnnotationSession } from "./session.ts";
 
+/**
+ * A session not ended whose last heartbeat is older than this has no one working in it now (a
+ * closed tab, a crash): the server ends it after 30 minutes.
+ */
+const IDLE_MS = 3 * 60_000;
+
+/** Whether an open session has not been seen for a while. */
+export function idle(entry: { lastSeenAt: string; endedAt: string | null }, now = Date.now()) {
+  return entry.endedAt === null && now - Date.parse(entry.lastSeenAt) > IDLE_MS;
+}
+
 const messages = defineMessages({
   title: { id: "history.title", defaultMessage: "History" },
   loading: { id: "history.loading", defaultMessage: "Loading the history…" },
-  empty: { id: "history.empty", defaultMessage: "No annotation sessions changed this item yet." },
+  empty: { id: "history.empty", defaultMessage: "No sessions yet" },
   you: { id: "history.you", defaultMessage: "You" },
-  someone: { id: "history.someone", defaultMessage: "Another member" },
+  someone: { id: "history.someone", defaultMessage: "Someone else" },
   open: { id: "history.open", defaultMessage: "In progress" },
+  idle: { id: "history.idle", defaultMessage: "Idle" },
+  idleHint: {
+    id: "history.idleHint",
+    defaultMessage:
+      "No activity for a while: its tab was closed, or left. It ends after 30 minutes.",
+  },
   discarded: { id: "history.discarded", defaultMessage: "Deleted" },
   preview: { id: "history.preview", defaultMessage: "Preview" },
   hidePreview: { id: "history.hidePreview", defaultMessage: "Hide preview" },
   previewNote: {
     id: "history.previewNote",
-    defaultMessage: "The viewer shows this session's masks and shapes as they were at its end.",
+    defaultMessage: "Shows this session's final state.",
   },
-  answers: { id: "history.answers", defaultMessage: "Answers at the end of this session" },
+  answers: { id: "history.answers", defaultMessage: "Final answers" },
   restore: { id: "history.restore", defaultMessage: "Restore" },
   delete: { id: "history.delete", defaultMessage: "Delete this session" },
   deleteTitle: { id: "history.deleteTitle", defaultMessage: "Delete this session?" },
   deleteText: {
     id: "history.deleteText",
-    defaultMessage:
-      "Every annotation it changed, on every item, goes back to its state before the session: the ones it created are deleted, the ones it deleted come back, and its masks are deleted. The session stays in the history, marked deleted.",
+    defaultMessage: "Reverts every change this session made, on all items.",
   },
   keep: { id: "history.keep", defaultMessage: "Keep it" },
   superseded: {
     id: "history.superseded",
-    defaultMessage: "Changed again since: delete the later sessions first.",
+    defaultMessage: "Changed since: delete later sessions first.",
   },
 });
+/** A row's own small icon button. */
+const ROW_ACTION = "size-6.5 [&_svg]:size-3.5";
+
 const activeTime = defineMessage<{ minutes: number }>({
   id: "history.active",
   defaultMessage: "{minutes, plural, one {# minute} other {# minutes}} active",
+});
+const activeShort = defineMessage<{ minutes: number }>({
+  id: "history.activeShort",
+  defaultMessage: "{minutes} min",
 });
 const changed = defineMessage<{ count: number; tasks: string }>({
   id: "history.changed",
@@ -161,7 +185,7 @@ export function HistorySection({
     );
   } else {
     list = (
-      <ul className="flex flex-col gap-2" data-guide="history-sessions">
+      <ul className="flex flex-col" data-guide="history-sessions">
         {history.data.map((entry) => {
           const own = entry.userId === userId;
           const tasks = [...new Set(entry.changes.map((change) => taskName(change.task)))];
@@ -175,82 +199,112 @@ export function HistorySection({
           return (
             <li
               key={entry.id}
-              className="flex flex-col gap-1 rounded-control border border-line p-2 text-sm"
+              className={cn(
+                "flex flex-col border-b border-line py-1.5 ps-3 pe-1.5",
+                shown && "bg-ash-600/10",
+              )}
               data-guide="history-session"
             >
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <span className="font-medium">{who(entry)}</span>
-                <span className="text-fg-muted">
-                  {intl.formatDate(entry.startedAt, { dateStyle: "medium", timeStyle: "short" })}
+              <div className="flex min-h-6 min-w-0 items-center gap-2 text-[0.8125rem]">
+                <span className="min-w-0 wrap-break-word font-medium" title={who(entry)}>
+                  {who(entry)}
                 </span>
-                {entry.endedAt === null && (
-                  <Badge tone="info">
-                    <FormattedMessage {...messages.open} />
-                  </Badge>
-                )}
+                <span className="shrink-0 font-mono text-[0.6875rem] text-fg-muted tabular-nums">
+                  {intl.formatDate(entry.startedAt, { dateStyle: "short", timeStyle: "short" })}
+                </span>
+                <span
+                  className="ms-auto shrink-0 font-mono text-[0.6875rem] text-fg-muted tabular-nums"
+                  title={intl.formatMessage(activeTime, {
+                    minutes: Math.max(1, Math.round(entry.activeSeconds / 60)),
+                  })}
+                >
+                  {intl.formatMessage(activeShort, {
+                    minutes: Math.max(1, Math.round(entry.activeSeconds / 60)),
+                  })}
+                </span>
+                {entry.endedAt === null &&
+                  (idle(entry) ? (
+                    <Badge tone="ash" data-guide="history-idle">
+                      <span title={intl.formatMessage(messages.idleHint)}>
+                        <FormattedMessage {...messages.idle} />
+                      </span>
+                    </Badge>
+                  ) : (
+                    <Badge tone="info">
+                      <FormattedMessage {...messages.open} />
+                    </Badge>
+                  ))}
                 {entry.discardedAt !== null && (
                   <Badge tone="ash" data-guide="history-discarded">
                     <FormattedMessage {...messages.discarded} />
                   </Badge>
                 )}
               </div>
-              <p className="text-fg-muted">
-                {intl.formatMessage(activeTime, {
-                  minutes: Math.max(1, Math.round(entry.activeSeconds / 60)),
-                })}
-                {" · "}
-                {intl.formatMessage(changed, {
-                  count: entry.changes.length,
-                  tasks: intl.formatList(tasks),
-                })}
-              </p>
+              <div className="flex min-h-7 min-w-0 items-center gap-0.5 text-xs text-fg-muted">
+                <span
+                  className="min-w-0 flex-1 wrap-break-word"
+                  title={intl.formatMessage(changed, {
+                    count: entry.changes.length,
+                    tasks: intl.formatList(tasks),
+                  })}
+                >
+                  {intl.formatMessage(changed, {
+                    count: entry.changes.length,
+                    tasks: intl.formatList(tasks),
+                  })}
+                </span>
+                {entry.discardedAt === null && (
+                  <>
+                    <ToolAction
+                      icon={shown ? EyeOff : Eye}
+                      label={intl.formatMessage(shown ? messages.hidePreview : messages.preview)}
+                      placement="start"
+                      className={cn(ROW_ACTION, shown && "text-ash-600")}
+                      isDisabled={busy}
+                      onPress={() => (shown ? onPreview(null, []) : preview.mutate(entry))}
+                      data-guide="history-preview"
+                    />
+                    {own && canWrite && restorable(entry) && (
+                      <ToolAction
+                        icon={RotateCcw}
+                        label={intl.formatMessage(messages.restore)}
+                        placement="start"
+                        className={ROW_ACTION}
+                        isDisabled={busy}
+                        onPress={() => restore.mutate(entry)}
+                        data-guide="history-restore"
+                      />
+                    )}
+                    {own && canWrite && deletable(entry) && (
+                      <ToolAction
+                        icon={Trash2}
+                        label={intl.formatMessage(messages.delete)}
+                        placement="start"
+                        className={cn(ROW_ACTION, "data-hovered:text-error-fg")}
+                        isDisabled={busy}
+                        onPress={() => {
+                          remove.reset();
+                          setDeleting(entry);
+                        }}
+                        data-guide="history-delete"
+                      />
+                    )}
+                  </>
+                )}
+              </div>
               {superseded && (
-                <p className="text-xs text-fg-muted">
+                <p
+                  className="wrap-break-word text-xs text-fg-muted"
+                  title={intl.formatMessage(messages.superseded)}
+                >
                   <FormattedMessage {...messages.superseded} />
                 </p>
               )}
-              {entry.discardedAt === null && (
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    variant="ghost"
-                    className="px-2 text-xs"
-                    isDisabled={busy}
-                    isPending={preview.isPending && preview.variables?.id === entry.id}
-                    onPress={() => (shown ? onPreview(null, []) : preview.mutate(entry))}
-                    data-guide="history-preview"
-                  >
-                    <FormattedMessage {...(shown ? messages.hidePreview : messages.preview)} />
-                  </Button>
-                  {own && canWrite && restorable(entry) && (
-                    <Button
-                      variant="secondary"
-                      className="px-2 text-xs"
-                      isDisabled={busy}
-                      isPending={restore.isPending && restore.variables?.id === entry.id}
-                      onPress={() => restore.mutate(entry)}
-                      data-guide="history-restore"
-                    >
-                      <FormattedMessage {...messages.restore} />
-                    </Button>
-                  )}
-                  {own && canWrite && deletable(entry) && (
-                    <Button
-                      variant="danger"
-                      className="px-2 text-xs"
-                      isDisabled={busy}
-                      onPress={() => {
-                        remove.reset();
-                        setDeleting(entry);
-                      }}
-                      data-guide="history-delete"
-                    >
-                      <FormattedMessage {...messages.delete} />
-                    </Button>
-                  )}
-                </div>
-              )}
               {shown && (
-                <p className="text-xs text-fg-muted">
+                <p
+                  className="wrap-break-word text-xs text-fg-muted"
+                  title={intl.formatMessage(messages.previewNote)}
+                >
                   <FormattedMessage {...messages.previewNote} />
                 </p>
               )}
@@ -266,7 +320,7 @@ export function HistorySection({
 
   return (
     <section
-      className={cn("flex flex-col gap-2", compact && "border-t border-line pt-3")}
+      className={cn("flex flex-col [&>p]:px-3 [&>p]:py-2", compact && "border-t border-line pt-3")}
       data-guide="history"
     >
       {/* On a desktop the side bar's panel names it. */}

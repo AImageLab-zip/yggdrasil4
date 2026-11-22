@@ -16,6 +16,14 @@
           "message": "guide.devices.revoke"
         }
       ]
+    },
+    {
+      "anchor": "security-sign-out-others",
+      "body": [
+        {
+          "message": "guide.devices.signOutOthers"
+        }
+      ]
     }
   ]
 }

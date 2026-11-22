@@ -18,6 +18,7 @@ export {
 } from "./context.ts";
 export {
   assignSeries,
+  type HangingPlace,
   type HangingSeries,
   HangingView,
   type HangingViewProps,
@@ -27,6 +28,7 @@ export {
   type SequenceName,
   useViewerCell,
   type ViewerCell,
+  ViewerCellProvider,
   type WorldPoint,
 } from "./hanging.tsx";
 export {
@@ -35,12 +37,15 @@ export {
   bounded,
   type CanvasPoint,
   DEFAULT_TOLERANCE,
+  DEFAULT_TOLERANCE_SHARE,
   FILL_MODES,
   type FillMode,
   type FillShape,
   fillShape,
   GROW_LIMIT,
   growRange,
+  growTolerance,
+  type ImageValues,
   type IndexBox,
   interpolateMasks,
   interpolateSlices,
@@ -56,15 +61,22 @@ export {
   PointerValue,
   type RangeBound,
   regionGrow,
+  ruleOf,
   type SegmentationTool,
   type ShownLabelmap,
+  ShownValues,
   type SliceInterpolation,
+  scaledTolerance,
+  toleranceStep,
   useLabelmapLayer,
   type ValueRange,
+  type WriteRule,
+  writable,
 } from "./labelmaps.ts";
+export { LOADING_ONLY, quipMessages, ViewerSpinner, type ViewerSpinnerProps } from "./loading.tsx";
 export { measurementText, quantityText } from "./measurements.ts";
 export { COMPACT_QUERY, CROWDED_QUERY, useMediaQuery } from "./media.ts";
-export { canPopOut, closePopOut, usePopOutWindow } from "./popout.tsx";
+export { canPopOut, closePopOut, type PopOutKind, usePopOutWindow } from "./popout.tsx";
 export { ModeSwitch, type RailItem, RailPanel, type RailProps } from "./rail.tsx";
 export {
   type DrawingTool,
@@ -109,6 +121,7 @@ export {
   ViewSlices,
 } from "./slices.ts";
 export {
+  layoutLabel,
   SidePanel,
   type SidePanelProps,
   ToolbarGroup,
@@ -151,3 +164,4 @@ export {
   type VideoPosition,
 } from "./video.ts";
 export { WorkspaceShell, type WorkspaceShellProps } from "./WorkspaceShell.tsx";
+export { relayAnimationFrames, releaseFocus, SizeObserver, windowShown } from "./windows.ts";

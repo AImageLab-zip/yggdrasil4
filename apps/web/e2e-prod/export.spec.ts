@@ -10,7 +10,7 @@ import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import { ok } from "../../../scripts/seed/client.ts";
 import { FreshProject } from "../e2e/fresh.ts";
-import { signInWithOtp, unlockWithDeviceKey } from "../e2e/helpers.ts";
+import { chooseExportSelection, signInWithOtp, unlockWithDeviceKey } from "../e2e/helpers.ts";
 import { recordCspViolations, smoke } from "./stack.ts";
 
 const MANIFEST = JSON.stringify({
@@ -88,7 +88,8 @@ test("an admin exports through the UI; the link downloads signed out; revoking s
   await signInWithOtp(page, project.admin.email);
   await unlockWithDeviceKey(page, project.admin.device);
   await page.getByRole("link", { name: project.title }).click();
-  await page.locator('[data-guide="project-export"]').click();
+  await page.locator('[data-guide="project-releases"]').click();
+  await expect(page.locator('[data-guide="export-page"]')).toBeVisible();
 
   // Register this server's worker, after its disclosure.
   await page.locator('[data-guide="export-register-bundled-open"]').click();
@@ -98,13 +99,14 @@ test("an admin exports through the UI; the link downloads signed out; revoking s
   await dialog.locator('[data-guide="export-register-done"]').click();
 
   // Choose the patient and start.
+  await chooseExportSelection(page);
   await page
     .locator('[data-guide="export-tree-patient"]')
     .filter({ hasText: "SMOKE-EXP-001" })
     .getByText("SMOKE-EXP-001")
     .click();
   await expect(page.locator('[data-guide="export-disclosure-decrypts"]')).toContainText(
-    "The hosting server's export worker decrypts this export.",
+    "The server's worker decrypts it",
   );
   await page.locator('[data-guide="export-confirm"]').click();
   await expect(page.locator('[data-guide="export-started"]')).toBeVisible({ timeout: 60_000 });
@@ -135,7 +137,9 @@ test("an admin exports through the UI; the link downloads signed out; revoking s
   expect(download.status()).toBe(200);
   const headers = download.headers();
   expect(headers["content-type"]).toBe("application/octet-stream");
-  expect(headers["content-disposition"]).toBe("attachment");
+  expect(headers["content-disposition"]).toMatch(
+    /^attachment; filename="export-[0-9a-f-]+-part-0001\.zip"$/,
+  );
   expect(headers["content-security-policy"]).toBe("default-src 'none'; sandbox");
   expect(headers["x-content-type-options"]).toBe("nosniff");
 
@@ -154,13 +158,15 @@ test("an admin exports through the UI; the link downloads signed out; revoking s
 
   // Revoke: the link stops.
   const row = page.locator(`[data-guide="export-row"][data-export="${exportId}"]`);
-  await row.locator('[data-guide="export-revoke"]').click();
+  await row.locator('[data-guide="export-more"]').click();
+  await page.locator('[data-guide="export-revoke"]').click();
   await page.locator('[data-guide="export-revoke-confirm"]').click();
-  await expect(row).toHaveAttribute("data-status", "revoked");
+  // A revoked release leaves the list (the API keeps it).
+  await expect(row).toHaveCount(0);
   expect((await anyone.request.get(`${link}/1`, { maxRedirects: 0 })).status()).toBe(410);
   await anyone.reload();
   await expect(anyone.locator('[data-guide="download-state"]')).toHaveText(
-    "This link was revoked: the archive's files are deleted.",
+    "Link revoked; files deleted.",
   );
   expect(violations).toEqual([]);
   await context.close();

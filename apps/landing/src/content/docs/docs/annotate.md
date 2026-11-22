@@ -58,7 +58,7 @@ Segmentation tasks are painted with a brush:
 
 - **Modes**, in the toolbar's Paint section: Brush (**B**), Eraser (**E**), Region grow (**L**), and the lasso, rectangle and circle fills. `[` and `]` change the brush diameter, in millimetres. Each stroke moves the other planes to it, so you see it in all of them.
 - **Only within a value range** (in the task panel, off by default) keeps the brush to image values from **From value** to **To value**, in HU on a CT. Type a bound, or press its pipette and click the image to take the value there (that click paints nothing; **Esc** cancels). The panel shows the value under the pointer meanwhile.
-- **Region grow** fills, from the point you click, the connected area within the value range. With no range set it takes the value you click ± the **tolerance** (a magic wand), so a click never floods the whole image. It stays on the slice you click, or with **Grow in 3D** spreads through the slices up to the **3D reach** in millimetres. Its cursor is a point: the brush diameter does not apply.
+- **Region grow** fills, from the point you click, the connected area within the value range. With no range set it takes the value you click ± the **tolerance** (a magic wand), so a click never floods the whole image. On a CT the tolerance is in HU (100 to start); on other images it follows the image's value range (about 8 % of it to start). It stays on the slice you click, or with **Grow in 3D** spreads through the slices up to the **3D reach** in millimetres. Its cursor is a point: the brush diameter does not apply.
 - **Volumes** (CT, MR, NIfTI, NRRD): paint on any plane. **Interpolate slices** (the toolbar's last Paint tool, **I**) fills the slices between two slices where you painted the current label, in the plane you painted in (sagittal strokes are interpolated between sagittal slices), as one undo step, and says how many slices it filled; with nothing to fill it says so: paint the label on two slices with empty slices between them first.
 - **Single images** (photographs, radiographs, one DICOM image): a task at the image level gives **each image its own mask**, painted on the stack viewer. On an image with no pixel spacing the brush diameter is in pixels. Interpolation does not apply.
 - **Done:** a mask is done, ticked in the task list and submitted, once each label the task needs has some paint: by default every label, or those the project marks as needed. Erasing all of a needed label makes it a draft again. A shape task is done once each of its labels has a shape.
@@ -97,4 +97,4 @@ A task can carry research options, chosen when the project is set up:
 ## Further reading
 
 - [Privacy and security model](/docs/privacy-security/): what the server can and cannot see of this work.
-- [Exporting data](/docs/export/): how admins take annotations out of the platform.
+- [Releases and exports](/docs/export/): how admins take annotations out of the platform.

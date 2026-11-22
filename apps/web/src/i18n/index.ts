@@ -4,7 +4,8 @@
  * by `node scripts/messages.ts check`).
  *
  * Catalog plugins bring their own catalogs (`docs/architecture.md` §36): the loader adds them
- * (`addPluginMessages`) before the app renders, and `messagesOf` merges them under the app's
+ * (`addPluginMessages`) before the first signed-in page renders, and `messagesOf` merges them
+ * under the app's
  * messages, so what the app shows for a plugin and the plugin's own components translate through
  * the same React Intl. Their IDs lie under the plugin's package ID, so they meet no app ID, and
  * they never enter `en.json`, `it.json` or the catalog checks.
@@ -13,19 +14,49 @@
  * account to every browser; before the account chooses, the browser's language decides. This
  * browser keeps the last choice in localStorage, to start in it before the server answers and on
  * the sign-in page; a choice made while signed out is sent to the account at the next sign-in.
+ *
+ * English is in the entry chunk (it is also every other language's fallback); another language's
+ * catalog loads when it is first chosen (`loadCatalog`), and the interface switches once it has.
  */
 import { useSyncExternalStore } from "react";
 import en from "./en.json";
-import it from "./it.json";
 
 export const LOCALES = ["en", "it"] as const;
 export type Locale = (typeof LOCALES)[number];
 
-const CATALOGS: Record<Locale, Record<string, string>> = { en, it };
+const CATALOGS: Partial<Record<Locale, Record<string, string>>> = { en };
+
+const LOADERS: Record<Exclude<Locale, "en">, () => Promise<Record<string, string>>> = {
+  it: async () => (await import("./it.json")).default,
+};
+
+const loading = new Map<Locale, Promise<void>>();
+
+/** Fetches `locale`'s catalog once (English is always there). */
+export function loadCatalog(locale: Locale): Promise<void> {
+  if (CATALOGS[locale]) return Promise.resolve();
+  let pending = loading.get(locale);
+  if (!pending) {
+    pending = LOADERS[locale as Exclude<Locale, "en">]().then((catalog) => {
+      CATALOGS[locale] = catalog;
+      merged.delete(locale);
+    });
+    pending.catch(() => loading.delete(locale));
+    loading.set(locale, pending);
+  }
+  return pending;
+}
 
 /** The English catalog and its locale, for tests that render outside the app. */
 export const locale: Locale = "en";
 export const messages: Record<string, string> = en;
+
+/**
+ * The locale each interface language formats dates, times and numbers in (owner, 21 Nov 2026):
+ * British English ("19 Nov 2026, 12:41"), as the catalog's spelling is, and Italian of Italy.
+ * React Intl and React Aria take it, so every date follows the interface language.
+ */
+export const FORMAT_LOCALES: Record<Locale, string> = { en: "en-GB", it: "it-IT" };
 
 /** Each language's name in itself, for the switch. */
 export const LOCALE_NAMES: Record<Locale, string> = { en: "English", it: "Italiano" };
@@ -49,7 +80,10 @@ export function addPluginMessages(
     pluginCatalogs.set(tag, into);
   }
   merged.clear();
+  for (const listener of messageListeners) listener();
 }
+
+const messageListeners = new Set<() => void>();
 
 /** For tests: forget the catalog plugins' messages. */
 export function resetPluginMessagesForTests(): void {
@@ -73,13 +107,26 @@ function pluginMessagesOf(locale: Locale): Record<string, string> {
 
 /** The app's messages in `locale`, with the catalog plugins' under them. */
 export function messagesOf(locale: Locale): Record<string, string> {
-  if (pluginCatalogs.size === 0) return CATALOGS[locale];
+  // English until the language's catalog has loaded (`apply` waits for it, so rarely seen).
+  const catalog = CATALOGS[locale] ?? en;
+  if (pluginCatalogs.size === 0) return catalog;
   let messages = merged.get(locale);
   if (!messages) {
-    messages = { ...pluginMessagesOf(locale), ...CATALOGS[locale] };
+    messages = { ...pluginMessagesOf(locale), ...catalog };
     merged.set(locale, messages);
   }
   return messages;
+}
+
+/** `messagesOf(locale)`, re-rendering when a catalog plugin adds its messages. */
+export function useMessages(locale: Locale): Record<string, string> {
+  return useSyncExternalStore(
+    (listener) => {
+      messageListeners.add(listener);
+      return () => messageListeners.delete(listener);
+    },
+    () => messagesOf(locale),
+  );
 }
 
 export function isLocale(value: unknown): value is Locale {
@@ -138,19 +185,44 @@ function initial(): Locale {
   return isLocale(stored) ? stored : browserLocale();
 }
 
-let current: Locale = initial();
+/** The language chosen; `current`, the one shown, follows once its catalog has loaded. */
+let wanted: Locale = initial();
+let current: Locale = "en";
 const listeners = new Set<() => void>();
 
-function apply(locale: Locale): void {
+function show(locale: Locale): void {
   if (globalThis.document) globalThis.document.documentElement.lang = locale;
   if (locale === current) return;
   current = locale;
   for (const listener of listeners) listener();
 }
-apply(current);
 
+function apply(locale: Locale): void {
+  wanted = locale;
+  if (CATALOGS[locale]) {
+    show(locale);
+    return;
+  }
+  loadCatalog(locale)
+    .then(() => {
+      if (wanted === locale) show(locale);
+    })
+    // Offline or a stale build: stay in the language shown.
+    .catch(() => {});
+}
+apply(wanted);
+
+/** Resolves once the starting language's catalog is in: the app renders in it from the start. */
+export function localeReady(): Promise<void> {
+  return loadCatalog(wanted).then(
+    () => show(wanted),
+    () => {},
+  );
+}
+
+/** The language chosen (the one shown, or about to be once its catalog has loaded). */
 export function currentLocale(): Locale {
-  return current;
+  return wanted;
 }
 
 /** The interface language, re-rendering when it changes. */
@@ -179,7 +251,7 @@ export function chooseLocale(locale: Locale, signedIn: boolean): void {
 export function followAccountLocale(accountLocale: string | null | undefined): Locale | null {
   if (read(PENDING) === "1" && isLocale(read(CHOSEN))) {
     write(PENDING, null);
-    return current;
+    return wanted;
   }
   if (isLocale(accountLocale)) {
     write(CHOSEN, accountLocale);

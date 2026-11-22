@@ -8,7 +8,14 @@
  *   instances are fetched before the views appear; the others stream in.
  * - a NIfTI or NRRD file is decrypted, read in `volume.worker.ts` and becomes a local volume.
  */
-import { cache, Enums, metaData, type Types, volumeLoader } from "@cornerstonejs/core";
+import {
+  cache,
+  Enums,
+  imageLoadPoolManager,
+  metaData,
+  type Types,
+  volumeLoader,
+} from "@cornerstonejs/core";
 import type { ViewerAsset, ViewerData } from "@yggdrasil/plugin-api";
 import type { VolumeGeometry } from "@yggdrasil/specs";
 import { dicomVolume, type NotAVolume } from "./geometry.ts";
@@ -34,14 +41,33 @@ export interface Volume {
    * as such (`voxelRange`). CT window presets and the 3D view's bone window apply.
    */
   readonly hounsfield: boolean;
-  /** The value range of a NIfTI or NRRD file, its initial window (DICOM has its own). */
+  /**
+   * The initial window of a NIfTI or NRRD file (DICOM has its own): its value range on CT, else
+   * the 1st to 99th percentile of its values.
+   */
   readonly range?: Types.VOIRange;
+  /**
+   * The volume's value range, its highest value less its lowest (undefined: not known yet, as
+   * while DICOM slices stream in): region grow's tolerance follows it on images that are not a CT.
+   */
+  readonly span: () => number | undefined;
   /** How many volumes the file holds (a 4D NIfTI file's, volume-v1.md §7); 1 for DICOM. */
   readonly volumes: number;
   /** Settles once every slice is in (DICOM slices stream in after the views appear). */
   readonly loaded: Promise<void>;
+  /**
+   * Requests again only the slices that failed to load (a lost connection), once the others are
+   * in. Settles when they have been tried; undefined when none is missing or slices still stream
+   * in. Local (NIfTI, NRRD) volumes load whole and have none to retry.
+   */
+  refetch?(): Promise<void> | undefined;
   /** Drops the volume, its images and the decrypted instances. */
   release(): void;
+  /**
+   * Releases the volume and keeps it from the next viewer: its views failed after it loaded, so
+   * the next attempt loads it afresh. It goes once no viewer holds it.
+   */
+  discard(): void;
 }
 
 export type VolumeErrorCode = NotAVolume | "format" | "unsupported" | "geometry";
@@ -66,7 +92,13 @@ export const KEEP_VOLUME_MS = 30_000;
  */
 const shared = new Map<
   string,
-  { readonly promise: Promise<Volume>; users: number; timer?: ReturnType<typeof setTimeout> }
+  {
+    readonly promise: Promise<Volume>;
+    users: number;
+    timer?: ReturnType<typeof setTimeout>;
+    /** Taken out of the map by a failed viewer: released when its last viewer is. */
+    discarded?: boolean;
+  }
 >();
 
 function drop(key: string): void {
@@ -109,16 +141,30 @@ export async function loadVolume(
     throw error;
   }
   let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    held.users--;
+    if (held.users > 0) return;
+    if (held.discarded) {
+      loaded.release();
+      return;
+    }
+    if (shared.get(key) !== held) return;
+    held.timer = setTimeout(() => {
+      if (held.users === 0 && shared.get(key) === held) drop(key);
+    }, KEEP_VOLUME_MS);
+  };
   return {
     ...loaded,
-    release() {
+    release,
+    discard() {
       if (released) return;
-      released = true;
-      held.users--;
-      if (held.users > 0 || shared.get(key) !== held) return;
-      held.timer = setTimeout(() => {
-        if (held.users === 0 && shared.get(key) === held) drop(key);
-      }, KEEP_VOLUME_MS);
+      if (shared.get(key) === held) {
+        shared.delete(key);
+        held.discarded = true;
+      }
+      release();
     },
   };
 }
@@ -132,6 +178,48 @@ async function loadFresh(
   if (first?.meta.format === "dicom") return dicom(assets, read);
   if (!first || assets.length !== 1) throw new VolumeLoadError("format");
   return local(first, read, volume);
+}
+
+/** The parts of Cornerstone's streaming volume that a retry of its failed slices uses. */
+interface StreamingVolume {
+  readonly imageIds: readonly string[];
+  readonly cachedFrames: readonly unknown[];
+  framesProcessed: number;
+  readonly loadStatus: { loaded: boolean; loading: boolean; callbacks: (() => void)[] };
+  callLoadImage(imageId: string, index: number, options: unknown): Promise<unknown> | undefined;
+  getLoaderImageOptions(imageId: string): unknown;
+}
+
+/**
+ * Requests the slices of a loaded streaming volume that are not in (failed), as Cornerstone's
+ * own load does, and settles once they have been tried (`Volume.refetch`). The slices in stay.
+ */
+export function refetchMissing(volumeId: string): Promise<void> | undefined {
+  const volume = cache.getVolume(volumeId) as unknown as StreamingVolume | undefined;
+  if (!volume?.loadStatus?.loaded || volume.loadStatus.loading) return undefined;
+  const missing = volume.imageIds.flatMap((imageId, index) =>
+    volume.cachedFrames[index] === Enums.ImageQualityStatus.FULL_RESOLUTION
+      ? []
+      : [{ imageId, index }],
+  );
+  if (missing.length === 0) return undefined;
+  // Cornerstone counts a failed slice as processed: counted again, the load completes again
+  // (and calls its callbacks) once each has loaded or failed once more.
+  volume.framesProcessed -= missing.length;
+  volume.loadStatus.loaded = false;
+  volume.loadStatus.loading = true;
+  const done = new Promise<void>((resolve) => volume.loadStatus.callbacks.push(resolve));
+  for (const { imageId, index } of missing) {
+    imageLoadPoolManager.addRequest(
+      async () => {
+        await volume.callLoadImage(imageId, index, volume.getLoaderImageOptions(imageId));
+      },
+      Enums.RequestType.Prefetch,
+      { volumeId },
+      0,
+    );
+  }
+  return done;
 }
 
 async function dicom(assets: readonly ViewerAsset[], read: ViewerData["read"]): Promise<Volume> {
@@ -160,17 +248,25 @@ async function dicom(assets: readonly ViewerAsset[], read: ViewerData["read"]): 
     });
     const series = metaData.get(Enums.MetadataModules.GENERAL_SERIES, imageIds[0] ?? "");
     const modality = series?.modality as string | undefined;
+    const releaseVolume = () => {
+      if (cache.getVolume(volumeId)) cache.removeVolumeLoadObject(volumeId);
+      release();
+    };
     return {
       volumeId,
       geometry: layout.geometry,
       modality,
+      refetch: () => refetchMissing(volumeId),
       hounsfield: modality === "CT",
+      span: () => {
+        // The lowest and highest values of the slices in so far.
+        const [lower, upper] = cache.getVolume(volumeId)?.voxelManager?.getRange?.() ?? [];
+        return lower !== undefined && upper !== undefined ? upper - lower : undefined;
+      },
       volumes: 1,
       loaded,
-      release() {
-        if (cache.getVolume(volumeId)) cache.removeVolumeLoadObject(volumeId);
-        release();
-      },
+      release: releaseVolume,
+      discard: releaseVolume,
     };
   } catch (error) {
     release();
@@ -199,18 +295,22 @@ async function local(asset: ViewerAsset, read: ViewerData["read"], index: number
   const bytes = cached ?? (await read(asset.id));
   const whole = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength;
   // The worker takes the buffer it parses: a file kept for switching goes as a copy.
-  const several = async () => {
-    try {
-      return (await readVolumeLayout(bytes, asset.meta.format)).volumes > 1;
-    } catch {
-      return false;
-    }
+  let held: Promise<number> | undefined;
+  const fileVolumes = () => {
+    held ??= readVolumeLayout(bytes, asset.meta.format).then(
+      (layout) => layout.volumes,
+      () => 1,
+    );
+    return held;
   };
-  const keep = cached !== undefined || (bytes.byteLength <= KEPT_FILE_BYTES && (await several()));
+  const keep =
+    cached !== undefined || (bytes.byteLength <= KEPT_FILE_BYTES && (await fileVolumes()) > 1);
+  // A volume the file does not hold (an address kept from another file, or typed): its first.
+  const shown = index > 0 && index >= (await fileVolumes()) ? 0 : index;
   const reply = await parse({
     bytes: whole && !keep ? bytes.buffer : bytes.slice().buffer,
     format: asset.meta.format,
-    volume: index,
+    volume: shown,
   });
   if (reply.ok && reply.volume.volumes > 1 && keep) kept = { id: asset.id, bytes };
   if (!reply.ok) {
@@ -248,18 +348,23 @@ async function local(asset: ViewerAsset, read: ViewerData["read"], index: number
   });
   // A local volume's texture is uploaded only for frames marked as changed.
   (volume as unknown as { invalidate(): void }).invalidate();
-  const [lower, upper] = reply.range;
+  // The opening window: a CT's whole range (its presets follow), else the 1st to 99th percentile,
+  // which a few outlying voxels do not wash out.
+  const [lower, upper] = reply.hounsfield ? reply.range : reply.window;
+  const releaseVolume = () => {
+    if (cache.getVolume(volumeId)) cache.removeVolumeLoadObject(volumeId);
+    for (const imageId of volume.imageIds) uncacheImage(imageId);
+  };
   return {
     volumeId,
     geometry,
     range: { lower, upper: Math.max(upper, lower + 1) },
     hounsfield: reply.hounsfield,
+    span: () => reply.range[1] - reply.range[0],
     volumes: reply.volume.volumes,
     loaded: Promise.resolve(),
-    release() {
-      if (cache.getVolume(volumeId)) cache.removeVolumeLoadObject(volumeId);
-      for (const imageId of volume.imageIds) uncacheImage(imageId);
-    },
+    release: releaseVolume,
+    discard: releaseVolume,
   };
 }
 

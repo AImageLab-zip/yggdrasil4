@@ -8,11 +8,14 @@ import {
   applyMapping,
   effectiveForm,
   fixPseudonyms,
+  looseKey,
+  matchResume,
   mergeMapping,
   type PlanSeries,
   planFromScan,
   planProblems,
   planSeries,
+  splitLoose,
   takenPseudonyms,
   takesDicom,
   unconfirmedSeries,
@@ -211,6 +214,40 @@ describe("upload plan", () => {
   });
 });
 
+describe("loose files", () => {
+  const loose = [series("a", null, "a"), series("b", null, "b")];
+
+  it("pools loose files on one patient unless the uploader says otherwise", () => {
+    const pooled = planFromScan(loose);
+    expect(pooled.map((patient) => patient.studies.length)).toEqual([2]);
+    expect(at(pooled, 0).sourceId).toBe("");
+  });
+
+  it("gives each loose file its own patient, kept across rescans", () => {
+    const separate = planFromScan(loose, [], [], (item) => looseKey({ series: item.key }));
+    const [a, b] = loose.map((item) => looseKey({ series: item.key }));
+    expect(separate.map((patient) => patient.key)).toEqual([a, b]);
+    expect(separate.map((patient) => patient.sourceId)).toEqual(["", ""]);
+    // More files later: the earlier ones stay where they are, the new batch pools apart.
+    const more = [...loose, series("c", null, "c"), series("d", "MRN-1", "S1")];
+    const rescanned = planFromScan(more, separate, [], () => looseKey({ batch: 2 }));
+    expect(rescanned.map((patient) => patient.key)).toEqual([a, b, "loose:batch:2", "file:MRN-1"]);
+    expect(at(rescanned, 3).sourceId).toBe("MRN-1");
+  });
+
+  it("splits a batch the uploader says is not one patient", () => {
+    const pooled = planFromScan(loose, [], [], () => looseKey({ batch: 1 }));
+    expect(pooled.map((patient) => patient.key)).toEqual(["loose:batch:1"]);
+    const split = splitLoose(pooled, "loose:batch:1");
+    expect(split.map((patient) => patient.key)).toEqual(
+      loose.map((item) => looseKey({ series: item.key })),
+    );
+    expect(planFromScan(loose, split).map((patient) => patient.key)).toEqual(
+      split.map((patient) => patient.key),
+    );
+  });
+});
+
 describe("pseudonyms of DICOM data", () => {
   const index = new ProjectIndex();
   const patient = (pseudonym: string, withSeries = true) => ({
@@ -381,6 +418,27 @@ describe("generated pseudonyms", () => {
     ).toEqual(["MODENA-0002", "MODENA-0001", "MODENA-0003"]);
   });
 
+  it("never show a generated pseudonym without its counter after a mapping import (SETUP-37)", () => {
+    const index = new ProjectIndex();
+    const generated = withGeneratedPseudonyms(scan(), index, new Map(), undefined, "Bologna");
+    // A two-row file, one of whose real IDs is not in this upload.
+    const mapping = new Map([
+      ["MRN-1", "DERM-A"],
+      ["MRN-9", "DERM-B"],
+    ]);
+    const imported = withGeneratedPseudonyms(
+      applyMapping(generated, mapping),
+      index,
+      mapping,
+      undefined,
+      "Bologna",
+    );
+    expect(pseudonyms(imported)).toEqual(["DERM-A", "BOLOGNA-0001", "BOLOGNA-0002"]);
+    for (const patient of imported.filter((each) => each.pseudonymSource === "generated")) {
+      expect(patient.pseudonym).toMatch(/^BOLOGNA-\d{4}$/);
+    }
+  });
+
   it("are fixed when the upload starts, and a code another upload took is noticed", () => {
     const filled = withGeneratedPseudonyms(
       scan(),
@@ -399,5 +457,47 @@ describe("generated pseudonyms", () => {
     expect(
       pseudonyms(withGeneratedPseudonyms(fixed, fresh, new Map(), undefined, "Bologna")),
     ).toEqual(pseudonyms(renumbered));
+  });
+});
+
+describe("resuming a stopped upload", () => {
+  const kept = planFromScan([series("a", "P1", "s1"), series("b", "P2", "s1")]);
+
+  it("takes the same files, and waits for every series", () => {
+    expect(
+      matchResume(kept, planFromScan([series("a", "P1", "s1"), series("b", "P2", "s1")], kept)),
+    ).toEqual({
+      foreign: 0,
+      missing: 0,
+      total: 2,
+    });
+    expect(matchResume(kept, planFromScan([series("a", "P1", "s1")], kept))).toEqual({
+      foreign: 0,
+      missing: 1,
+      total: 2,
+    });
+  });
+
+  it("refuses other files, and files that changed", () => {
+    expect(matchResume(kept, planFromScan([series("c", "P3", "s1")], kept)).foreign).toBe(1);
+    const changed = { ...series("a", "P1", "s1") };
+    const bigger = { ...changed, scanned: { ...changed.scanned, bytes: 2 } };
+    expect(matchResume(kept, planFromScan([bigger, series("b", "P2", "s1")], kept)).foreign).toBe(
+      1,
+    );
+  });
+
+  it("keeps a confirmed series confirmed when its files come back", () => {
+    const flagged = planFromScan([series("a", "P1", "s1", ["photo"])]);
+    const confirmed = flagged.map((patient) => ({
+      ...patient,
+      studies: patient.studies.map((study) => ({
+        ...study,
+        series: study.series.map((item) => ({ ...item, confirmed: true })),
+      })),
+    }));
+    expect(
+      unconfirmedSeries(planFromScan([series("a", "P1", "s1", ["photo"])], confirmed)),
+    ).toEqual([]);
   });
 });

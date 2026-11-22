@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { Button } from "@yggdrasil/ui";
 import { TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -10,14 +11,15 @@ const messages = defineMessages({
   text: {
     id: "keysReplaced.text",
     defaultMessage:
-      "If this was not you, tell your project admins at once, do not confirm a safety code you did not see yourself, and sign out your other sessions on the Security page.",
+      "Was it you? Approve this browser from the one where you did. Not you? Tell your project admins.",
   },
+  devices: { id: "keysReplaced.devices", defaultMessage: "See signed-in browsers" },
   dismiss: { id: "keysReplaced.dismiss", defaultMessage: "Dismiss" },
 });
 
 const titleMessage = defineMessage<{ date: string }>({
   id: "keysReplaced.title",
-  defaultMessage: "Your keys were replaced on {date}.",
+  defaultMessage: "This account started over on {date}.",
 });
 
 const KEY = "ygg-keys-replaced";
@@ -90,7 +92,14 @@ export function KeysReplacedNotice({ at }: { at: string }) {
           />
         </p>
         <p>
-          <FormattedMessage {...messages.text} />
+          <FormattedMessage {...messages.text} />{" "}
+          <Link
+            to="/account/devices"
+            className="rounded-control font-medium underline outline-none focus-visible:focus-ring"
+            data-guide="keys-replaced-devices"
+          >
+            <FormattedMessage {...messages.devices} />
+          </Link>
         </p>
       </div>
       <Button

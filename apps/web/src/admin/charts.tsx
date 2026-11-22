@@ -3,7 +3,7 @@
  * against the light and dark surfaces), thin marks with 4 px rounded data ends and 2 px gaps,
  * hairline grid, a hover and keyboard readout, and a table view for every value.
  */
-import { Button, Cell, Column, Row, Table, TableBody, TableHeader } from "@yggdrasil/ui";
+import { Button, Cell, Column, Row, Stat, Table, TableBody, TableHeader } from "@yggdrasil/ui";
 import { Table2 } from "lucide-react";
 import {
   type KeyboardEvent,
@@ -72,6 +72,7 @@ export function niceMax(max: number): number {
 }
 
 function formatDay(intl: ReturnType<typeof useIntl>, date: string): string {
+  // date: own format (a chart axis: the day only, of a UTC day key)
   return intl.formatDate(`${date}T00:00:00Z`, { day: "numeric", month: "short", timeZone: "UTC" });
 }
 
@@ -259,6 +260,7 @@ function DaysTable({ title, series }: { title: string; series: readonly DayValue
           {(day) => (
             <Row id={day.date}>
               <Cell className="whitespace-nowrap">
+                {/* date: own format (a UTC day key, never shifted to the local zone) */}
                 {intl.formatDate(`${day.date}T00:00:00Z`, { dateStyle: "medium", timeZone: "UTC" })}
               </Cell>
               <Cell className="text-end font-mono tabular-nums">
@@ -303,7 +305,13 @@ export function BarList({
           key={item.key}
           className="grid grid-cols-[minmax(6rem,12rem)_1fr] items-center gap-2 text-xs"
         >
-          <span className="truncate">{item.label}</span>
+          {/* The whole name on hover when the column cuts it. */}
+          <span
+            className="wrap-break-word"
+            title={typeof item.label === "string" ? item.label : undefined}
+          >
+            {item.label}
+          </span>
           <span className="flex min-w-0 items-center gap-2">
             <span
               aria-hidden
@@ -318,7 +326,7 @@ export function BarList({
   );
 }
 
-/** A labelled headline number. */
+/** A labelled headline number: the design system's `Stat`. */
 export function StatTile({
   label,
   value,
@@ -328,13 +336,5 @@ export function StatTile({
   value: string;
   guide?: string;
 }) {
-  return (
-    <div
-      className="flex flex-col gap-0.5 rounded-panel border border-line bg-surface p-3"
-      data-guide={guide}
-    >
-      <span className="text-xs text-fg-muted">{label}</span>
-      <span className="text-xl font-semibold">{value}</span>
-    </div>
-  );
+  return <Stat label={label} value={value} data-guide={guide} />;
 }

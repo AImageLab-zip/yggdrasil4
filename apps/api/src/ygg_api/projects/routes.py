@@ -93,6 +93,47 @@ class MyMembership(ApiModel):
         )
 
 
+class StatusChange(ApiModel):
+    since: datetime
+    note: str | None
+
+
+OPERATOR_STATUSES = frozenset(
+    {ProjectStatus.SUSPENDED, ProjectStatus.READ_ONLY, ProjectStatus.ARCHIVED}
+)
+
+
+async def _status_changes(
+    db: AsyncSession, projects: list[Project]
+) -> dict[uuid.UUID, StatusChange]:
+    """The latest move of each of ``projects`` that is suspended, read-only or archived to its
+    status, read from its chain: the operator's date and note, which its members are shown."""
+    wanted = {
+        p.id: audit.status_action(p.status.value) for p in projects if p.status in OPERATOR_STATUSES
+    }
+    if not wanted:
+        return {}
+    rows = await db.execute(
+        select(
+            audit.AuditEvent.project_id,
+            audit.AuditEvent.action,
+            audit.AuditEvent.occurred_at,
+            audit.AuditEvent.note,
+        )
+        .where(
+            audit.AuditEvent.project_id.in_(list(wanted)),
+            audit.AuditEvent.action.in_(set(wanted.values())),
+        )
+        .order_by(audit.AuditEvent.project_id, audit.AuditEvent.action, audit.AuditEvent.seq.desc())
+        .distinct(audit.AuditEvent.project_id, audit.AuditEvent.action)
+    )
+    found: dict[uuid.UUID, StatusChange] = {}
+    for project_id, action, occurred_at, note in rows:
+        if project_id is not None and wanted.get(project_id) == action and project_id not in found:
+            found[project_id] = StatusChange(since=occurred_at, note=note)
+    return found
+
+
 class ProjectOut(ApiModel):
     id: uuid.UUID
     slug: str
@@ -122,6 +163,9 @@ class ProjectOut(ApiModel):
     the role `visitor`, which reads only."""
     join_requested_at: datetime | None = None
     """For a visitor: when it asked to join, if it did and no admin has answered yet."""
+    status_change: StatusChange | None = None
+    """For a member of a suspended, read-only or archived project: when the operator set that
+    status, and their note, if any (from the latest status event of the project's chain)."""
 
     @classmethod
     def of(
@@ -183,10 +227,17 @@ admin_router = APIRouter(prefix="/admin/projects", tags=["admin"])
 
 
 async def create_shell(
-    db: AsyncSession, body: CreateProject, *, actor_id: uuid.UUID | None
+    db: AsyncSession,
+    body: CreateProject,
+    *,
+    actor_id: uuid.UUID | None,
+    request_locale: str | None = None,
+    from_request: bool = False,
 ) -> Project:
-    """Create a project shell with `adminEmail` as its first admin and queue their email; the
-    caller commits. ``actor_id`` is the superadmin, or None for an operator's command."""
+    """Create a project shell with `adminEmail` as its first admin and queue their email (the
+    first admin's text: set the project up; ``from_request``: their request was approved, in the
+    request form's language ``request_locale``); the caller commits. ``actor_id`` is the
+    superadmin, or None for an operator's command."""
     admin = await get_or_create_user(db, body.admin_email)
     project = Project(
         id=uuid.uuid7(),
@@ -219,6 +270,8 @@ async def create_shell(
         role=Role.ADMIN.value,
         project_id=str(project.id),
         user_id=str(admin.id),
+        locale=request_locale,
+        first_admin="request" if from_request else "created",
     )
     await audit.append(
         db,
@@ -268,7 +321,13 @@ async def list_projects(
         found += await _visits(db, auth.user, after, limit)
         found = sorted(found, key=lambda pair: pair[0].id)[:limit]
     requested = await _join_requests(db, auth.user, [p.id for p, m in found if m.role == VISITOR])
-    return [ProjectOut.of(p, m, requested.get(p.id)) for p, m in found]
+    changes = await _status_changes(db, [p for p, m in found if m.role != VISITOR])
+    return [
+        ProjectOut.of(p, m, requested.get(p.id)).model_copy(
+            update={"status_change": changes.get(p.id)}
+        )
+        for p, m in found
+    ]
 
 
 async def _visits(
@@ -314,7 +373,11 @@ async def get_project(
     db: Session,
 ) -> ProjectOut:
     requested = await _join_requests(db, auth.user, [access.project.id]) if access.visitor else {}
-    return ProjectOut.of(access.project, access.membership, requested.get(access.project.id))
+    out = ProjectOut.of(access.project, access.membership, requested.get(access.project.id))
+    if access.visitor:
+        return out
+    changes = await _status_changes(db, [access.project])
+    return out.model_copy(update={"status_change": changes.get(access.project.id)})
 
 
 class UpdateProject(ApiModel):
@@ -393,7 +456,7 @@ async def declare(
 
 @router.get("/{project_id}/audit")
 async def list_project_events(
-    access: Annotated[ProjectAccess, allowed(Permission.PROJECT_READ)],
+    access: Annotated[ProjectAccess, allowed(Permission.AUDIT_READ)],
     db: Session,
     order: audit.Order = "asc",
     after: audit.AfterSeq = 0,
@@ -403,9 +466,8 @@ async def list_project_events(
     ] = None,
     limit: audit.Limit = 100,
 ) -> list[audit.AuditEventOut]:
-    """The project's audit chain, oldest first (or newest first with `order=desc`). A member
-    limited to one site sees that site's events and the project-wide ones only (other sites'
-    objects and review reasons stay out)."""
+    """The project's audit chain, oldest first (or newest first with `order=desc`): who did what
+    and when, for the project's admins only."""
     return await audit.list_chain(
         db,
         access.project.id,

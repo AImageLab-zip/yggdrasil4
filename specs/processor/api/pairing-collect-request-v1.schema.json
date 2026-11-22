@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:processor:api:pairing-collect-request:1",
+  "title": "PairingCollectRequest",
+  "description": "`POST /v1/processors/pairings/{pairingId}/collect` (since 1.57.0): the processor of a pairing collects its registration, against a claim signed with the key it sent with the code (specs/ygg1 §6.6). Answered with a `pairing-collect-response`, 401 `invalid-claim`, 404 or 409 `processor-revoked`.",
+  "type": "object",
+  "required": ["claim", "signature"],
+  "properties": {
+    "claim": {
+      "description": "The encoded claim (specs/ygg1 §6.6), naming the pairing's keys.",
+      "$ref": "urn:ygg:schema:common:1#/$defs/base64"
+    },
+    "signature": {
+      "description": "Its Ed25519 signature under the key it names (64 bytes).",
+      "$ref": "urn:ygg:schema:common:1#/$defs/base64"
+    }
+  },
+  "additionalProperties": false
+}

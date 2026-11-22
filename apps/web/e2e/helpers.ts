@@ -1,5 +1,6 @@
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { type CDPSession, expect, type Locator, type Page } from "@playwright/test";
 import { ok, Session } from "../../../scripts/seed/client.ts";
 import { ADMIN_COMMAND, API_PORT, apiEnv, MAILPIT_API, SITE_URL, WEB_URL } from "./env.ts";
@@ -117,6 +118,9 @@ export function createUser(email: string, { superadmin = false } = {}): string {
 /** The subject of a superadmin's notice of a new project request, before the title. */
 export const NOTICE_SUBJECT = "New project request: ";
 
+/** The subjects of the emails that carry a code (sign-in, sign-up, verification). */
+const OTP_SUBJECT = /^Yggdrasil (sign-in|sign-up|verification) code$|^Codic/;
+
 interface MailpitSearch {
   messages: { ID: string; Created: string; Subject: string }[];
 }
@@ -167,9 +171,10 @@ export async function readOtp(email: string, after = new Date(0)): Promise<strin
         const found = (await (
           await fetch(`${MAILPIT_API}/search?${query}`)
         ).json()) as MailpitSearch;
-        // Superadmins also get notices of new project requests, which hold no code.
+        // Only the code emails: superadmins also get notices of new project requests, and
+        // members notices of access and settings, which hold no code.
         const newest = found.messages.find(
-          (m) => new Date(m.Created) >= after && !m.Subject.startsWith(NOTICE_SUBJECT),
+          (m) => new Date(m.Created) >= after && OTP_SUBJECT.test(m.Subject),
         );
         if (!newest) return undefined;
         const message = (await (await fetch(`${MAILPIT_API}/message/${newest.ID}`)).json()) as {
@@ -209,7 +214,12 @@ export async function addVirtualAuthenticator(
 }
 
 /** Signs in through the email-code form and waits until the app has left the sign-in page. */
-export async function signInWithOtp(page: Page, email: string): Promise<void> {
+export async function signInWithOtp(
+  page: Page,
+  email: string,
+  { sharedComputer = false } = {},
+): Promise<void> {
+  await keepLooseFilesTogether(page);
   await page.goto("/sign-in");
   const requested = new Date(Date.now() - 1000);
   await page.getByLabel("Email").fill(email);
@@ -217,7 +227,23 @@ export async function signInWithOtp(page: Page, email: string): Promise<void> {
   await expect(page.getByLabel("Code")).toBeVisible();
   await page.getByLabel("Code").fill(await readOtp(email, requested));
   await expect(page).not.toHaveURL(/\/sign-in/);
-  await completeWelcome(page);
+  await completeWelcome(page, { sharedComputer });
+}
+
+/**
+ * Answers the upload's "Same patient?" question (several picked items with no patient) with
+ * "Same patient", what the upload did before it asked, whenever it blocks a step. A spec that
+ * tests the question itself calls `page.removeLocatorHandler` on the same locator first.
+ */
+const answering = new WeakSet<Page>();
+
+export async function keepLooseFilesTogether(page: Page): Promise<void> {
+  if (answering.has(page)) return;
+  answering.add(page);
+  const question = page.getByRole("dialog", { name: "Same patient?" });
+  await page.addLocatorHandler(question, async () => {
+    await question.getByRole("button", { name: "Same patient", exact: true }).click();
+  });
 }
 
 /** What `completeWelcome` fills in. */
@@ -231,7 +257,7 @@ export const PROFILE = {
  * Answers the welcome form (spec §9) when the signed-in account still needs it: a profile and the
  * research-use terms in force. Works in any interface language. Does nothing otherwise.
  */
-export async function completeWelcome(page: Page): Promise<void> {
+export async function completeWelcome(page: Page, { sharedComputer = false } = {}): Promise<void> {
   const needed = await page.evaluate(async () => {
     const response = await fetch("/v1/me", { credentials: "same-origin" });
     if (!response.ok) return false;
@@ -250,6 +276,7 @@ export async function completeWelcome(page: Page): Promise<void> {
   await form.locator('[data-guide="profile-affiliation"] label').first().click();
   await form.locator('input[autocomplete="organization"]').fill(PROFILE.institution);
   await form.locator('[data-guide="terms-accept"]').click();
+  if (sharedComputer) await form.locator('[data-guide="welcome-shared-computer"]').click();
   await form.locator('button[type="submit"]').click();
   await expect(form).toHaveCount(0);
 }
@@ -329,17 +356,17 @@ export async function clickClosing(window: Page, button: Locator): Promise<void>
 
 /** After a manual lock, unlocks again with this browser's device key. */
 export async function unlockAgain(page: Page): Promise<void> {
-  await page.getByRole("button", { name: "Unlock with this device" }).click();
+  await page.getByRole("button", { name: "Continue on this browser" }).click();
 }
 
 /**
  * Unlocks this page if it asks: a page load unlocks by itself with the held device key, while a
- * tab locked by hand (Lock, here or in another tab) waits for "Unlock with this device".
+ * tab locked by hand (Lock, here or in another tab) waits for "Continue on this browser".
  */
 export async function unlockHere(page: Page): Promise<void> {
-  const ask = page.getByRole("button", { name: "Unlock with this device" });
-  const screen = page.getByRole("heading", { name: "Unlock your keys" });
-  const unlocking = page.getByText("Unlocking…");
+  const ask = page.getByRole("button", { name: "Continue on this browser" });
+  const screen = page.getByRole("heading", { name: "Confirm it's you" });
+  const unlocking = page.getByText("Opening…");
   await expect
     .poll(
       async () =>
@@ -362,7 +389,7 @@ export async function approveDevice(trusted: Page, fresh: Page): Promise<void> {
   expect(link).toMatch(/\/security\?approve=[0-9A-Z]{8}$/);
   await trusted.goto(link);
   const panel = trusted.locator('[data-guide="approve-device"]');
-  await expect(panel.getByRole("textbox", { name: "Code shown on the new device" })).toHaveValue(
+  await expect(panel.getByRole("textbox", { name: "Code on new device" })).toHaveValue(
     link.slice(-8),
   );
   await panel.getByRole("button", { name: "Continue" }).click();
@@ -372,41 +399,63 @@ export async function approveDevice(trusted: Page, fresh: Page): Promise<void> {
     (await theirs.textContent()) ?? "",
   );
   await panel.getByRole("button", { name: "The codes match" }).click();
-  await expect(trusted.getByText("The new device can now unlock your keys")).toBeVisible();
+  await expect(trusted.getByText("Device approved")).toBeVisible();
+  // `fresh` takes the key at its next poll: leaving its page before then would drop the request.
+  await expect(theirs).toHaveCount(0);
 }
 
 /**
  * First sign-in: the keys are set up without a prompt, trusted to this browser. Waits for the
- * start page.
+ * start page, and closes the toast that says this browser is the only way to unlock (it stays
+ * until closed and would cover the page's lower corner).
  */
 export async function setUpKeys(page: Page): Promise<void> {
   await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
+  await closeOneWayToast(page);
+}
+
+/** Closes the "Add a second way to sign in" toast of a first key setup, if shown. */
+export async function closeOneWayToast(page: Page): Promise<void> {
+  const toast = page
+    .getByRole("alertdialog")
+    .filter({ hasText: /Add a second way to sign in|Aggiungi un secondo modo per accedere/ });
+  // It is added as the setup ends, a moment after the start page may show.
+  const shown = await toast
+    .waitFor({ timeout: 2000 })
+    .then(() => true)
+    .catch(() => false);
+  if (shown) await toast.getByRole("button").last().click();
 }
 
 /** Opens the account menu and picks `item`. */
 export async function accountMenu(page: Page, email: string, item: string): Promise<void> {
-  await page.getByRole("button", { name: email }).click();
+  // The rail's button carries the email; the workspace's compact one is "Account".
+  await page
+    .getByRole("button", { name: email })
+    .or(page.getByRole("button", { name: "Account", exact: true }))
+    .first()
+    .click();
   await page.getByRole("menuitem", { name: item }).click();
 }
 
-/** A new superadmin with a passkey session, on the console's projects table. Returns the email. */
+/** A new superadmin with a passkey session, on the console's overview. Returns the email. */
 export async function signInAsSuperadmin(page: Page): Promise<string> {
   await addVirtualAuthenticator(page);
   const email = createUser(uniqueEmail("root"), { superadmin: true });
   await signInWithOtp(page, email);
-  await expect(page).toHaveURL("/passkeys");
+  await expect(page).toHaveURL("/account/passkeys");
   await page.getByRole("button", { name: "Add passkey" }).click();
   await expect(page.locator('[data-guide="passkey"]')).toHaveCount(1);
   await page.getByRole("button", { name: "Sign in with the new passkey" }).click();
-  await expect(page).toHaveURL("/admin/projects");
+  await expect(page).toHaveURL("/admin");
   await completeWelcome(page);
-  await expect(page.getByRole("heading", { name: "Console" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
   return email;
 }
 
 /**
  * The terms of use and the privacy notice inside `scope`: links to the landing site's
- * pages, which resolve and still carry their draft banner.
+ * pages, which resolve.
  */
 export async function expectLegalLinks(scope: Locator): Promise<void> {
   const page = scope.page();
@@ -422,7 +471,7 @@ export async function expectLegalLinks(scope: Locator): Promise<void> {
     expect(response.status(), `${SITE_URL}${path}`).toBe(200);
     const html = await response.text();
     expect(html).toContain(`<title>${title}`);
-    expect(html).toContain("DRAFT, pending review");
+    expect(html).not.toContain("DRAFT");
   }
 }
 
@@ -438,9 +487,9 @@ export async function annotate(page: Page): Promise<void> {
  */
 export async function showTask(page: Page, name: string): Promise<void> {
   const switcher = page.locator('[data-guide="task-switcher"]');
-  // A single task: nothing to pick.
-  if (await switcher.getByRole("button").isDisabled()) {
-    await expect(switcher.getByRole("button")).toContainText(name);
+  // A single task: its name as a heading, nothing to pick.
+  if ((await switcher.getByRole("button").count()) === 0) {
+    await expect(switcher).toContainText(name);
     return;
   }
   await switcher.getByRole("button").click();
@@ -501,4 +550,142 @@ export async function submitByLeaving(page: Page, { stay = false } = {}): Promis
   await expect(page.locator('[data-guide="workspace"][data-annotating]')).toHaveCount(0);
   await expectSynced(page);
   if (!stay) await annotate(page);
+}
+
+/**
+ * New release defaults to "Everything": picks "A selection" in its What, so the rows to export
+ * show (a choice the form keeps on this device).
+ */
+export async function chooseExportSelection(page: Page): Promise<void> {
+  const scope = page.locator('[data-guide="export-scope"]');
+  await scope.getByRole("button").click();
+  await page.getByRole("option", { name: "A selection", exact: true }).click();
+  await expect(scope.getByRole("button")).toContainText("A selection");
+}
+
+/**
+ * Types `value` (`2026-11-21`, or `2026-11-21T18:30`) into a design-system DateField (`field`: its
+ * root or its group), segment by segment, whatever order the interface language shows them in.
+ */
+export async function fillDate(field: Locator, value: string): Promise<void> {
+  const match = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?$/.exec(value);
+  if (!match) throw new Error(`not a date: ${value}`);
+  const [, year, month, day, hour, minute] = match;
+  // Year and month first, so the day is never clamped to a shorter month.
+  for (const [type, digits] of [
+    ["year", year],
+    ["month", month],
+    ["day", day],
+    ["hour", hour],
+    ["minute", minute],
+  ] as const) {
+    if (digits === undefined) continue;
+    const segment = field.locator(`[data-type="${type}"]`);
+    await segment.focus();
+    await segment.pressSequentially(digits);
+  }
+  await expect(field.locator('[data-type="year"]')).toHaveAttribute(
+    "aria-valuenow",
+    String(Number(year)),
+  );
+}
+
+/**
+ * Nothing on the page scrolls sideways: neither the document nor any scroller inside it (the
+ * page's main area, a table's frame). Polled, for layouts that settle after data arrives.
+ */
+export async function expectNoSidewaysScroll(page: Page): Promise<void> {
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const wide = [];
+        if (document.documentElement.scrollWidth > innerWidth) wide.push("document");
+        for (const node of document.querySelectorAll<HTMLElement>("body *")) {
+          const { overflowX } = getComputedStyle(node);
+          if (overflowX !== "auto" && overflowX !== "scroll") continue;
+          if (node.scrollWidth > node.clientWidth + 1)
+            wide.push(node.dataset.guide ?? (node.id || node.tagName));
+        }
+        return wide;
+      }),
+    )
+    .toEqual([]);
+}
+
+/**
+ * The elements that scroll vertically now (the document as "document"): a page that fits shows
+ * none, and one that does not shows exactly one, never a scroller inside another.
+ */
+export async function verticalScrollers(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const tall = [];
+    if (document.documentElement.scrollHeight > innerHeight) tall.push("document");
+    for (const node of document.querySelectorAll<HTMLElement>("body *")) {
+      const { overflowY } = getComputedStyle(node);
+      if (overflowY !== "auto" && overflowY !== "scroll") continue;
+      if (node.scrollHeight > node.clientHeight + 1)
+        tall.push(node.dataset.guide ?? (node.id || node.tagName));
+    }
+    return tall;
+  });
+}
+
+/**
+ * The setup draft's exact JSON, downloaded with the header's "Download settings file" (the app
+ * shows no settings text); a project that encrypts its texts asks first, and is answered yes.
+ */
+export async function downloadSettings(
+  page: Page,
+  format: "YAML" | "JSON (exact)" = "JSON (exact)",
+): Promise<string> {
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download settings file" }).click();
+  await page.getByRole("menuitem", { name: format }).click();
+  const plaintext = page.getByRole("alertdialog", {
+    name: "Export the encrypted text in plaintext?",
+  });
+  const asked = await Promise.race([
+    download.then(() => false),
+    plaintext.waitFor().then(() => true),
+  ]);
+  if (asked) await plaintext.getByRole("button", { name: "Export in plaintext" }).click();
+  return readFileSync(await (await download).path(), "utf8");
+}
+
+/** No element that scrolls vertically now sits inside another that does (the document included). */
+export async function expectNoNestedScroll(page: Page): Promise<void> {
+  const nested = await page.evaluate(() => {
+    const scrolls = (node: HTMLElement) => {
+      const { overflowY } = getComputedStyle(node);
+      return (
+        (overflowY === "auto" || overflowY === "scroll") &&
+        node.scrollHeight > node.clientHeight + 1
+      );
+    };
+    const tall = [...document.querySelectorAll<HTMLElement>("body *")].filter(scrolls);
+    const documentScrolls = document.documentElement.scrollHeight > innerHeight;
+    return tall
+      .filter(
+        (node) => documentScrolls || tall.some((other) => other !== node && other.contains(node)),
+      )
+      .map((node) => node.dataset.guide ?? (node.id || node.tagName));
+  });
+  expect(nested).toEqual([]);
+}
+
+/**
+ * Puts a processor's register dialog in a mode: `hand` (descriptor file and keys) or `code` (a
+ * pairing code). It opens on a code (a processor another institution runs) unless this server
+ * runs a processor for the entry, which a catalog entry with keys says (one a test running in
+ * parallel may offer); it decides once the catalog is in.
+ */
+export async function registerMode(dialog: Locator, mode: "hand" | "code"): Promise<void> {
+  const switcher = dialog.locator('[data-guide="pairing-mode"]');
+  await expect(switcher).toBeVisible();
+  await expect(dialog.locator('[data-guide="register-loading"]')).toHaveCount(0);
+  const shown = dialog.locator(
+    mode === "hand" ? '[data-guide="register-descriptor-file"]' : '[data-guide="pairing-start"]',
+  );
+  if ((await shown.count()) === 0) await switcher.click();
+  await expect(shown).toBeVisible();
 }

@@ -22,13 +22,12 @@ const messages = defineMessages({
   label: { id: "phases.label", defaultMessage: "Phase" },
   noAxis: {
     id: "phases.noAxis",
-    defaultMessage: "Open the video or recording to mark its phases.",
+    defaultMessage: "Open the recording to mark phases.",
   },
   noPhases: { id: "phases.noPhases", defaultMessage: "No phases yet." },
   hint: {
     id: "phases.hint",
-    defaultMessage:
-      "A phase lasts until the next one starts. On the timeline, drag a start to move it, or right-click it to change or remove it.",
+    defaultMessage: "Drag a start to move; right-click to edit.",
   },
 });
 const startHere = defineMessage<{ label: string }>({
@@ -239,7 +238,7 @@ export function PhasesInput(props: InputProps<TemporalPhasesBody, Labelled>) {
                 data-guide="phases-phase"
               >
                 <Dot color={labels.get(phase.label)?.color} />
-                <span className="truncate font-medium">{name}</span>
+                <span className="wrap-break-word font-medium">{name}</span>
                 <span className="ms-auto font-mono text-xs text-fg-muted" data-guide="phases-span">
                   {intl.formatMessage(spanText, {
                     start: timecode(phase.start),

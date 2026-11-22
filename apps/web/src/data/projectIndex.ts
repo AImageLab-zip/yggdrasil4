@@ -43,9 +43,18 @@ export interface SeriesEntry extends Entry {
   readonly modality: string;
   readonly plugin: string;
   readonly assetCount: number;
+  /** The source assets its upload stated, when it stated them. */
+  readonly expectedAssets?: number;
   readonly totalBytes: number;
   readonly deidReceipt: Schemas["SeriesOut"]["deidReceipt"];
   readonly meta: SeriesMeta;
+}
+
+/** Whether a series' upload stopped short: fewer complete images than it stated. */
+export function incompleteUpload(
+  series: Pick<SeriesEntry, "assetCount" | "expectedAssets">,
+): boolean {
+  return series.expectedAssets !== undefined && series.assetCount < series.expectedAssets;
 }
 
 /**
@@ -223,6 +232,7 @@ export class ProjectIndex {
           modality: row.modality,
           plugin: row.plugin,
           assetCount: row.assetCount,
+          ...(row.expectedAssets != null && { expectedAssets: row.expectedAssets }),
           totalBytes: row.totalBytes,
           deidReceipt: row.deidReceipt,
           meta: result.meta,

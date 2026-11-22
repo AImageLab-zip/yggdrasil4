@@ -1,4 +1,5 @@
 import base64
+import uuid
 from datetime import timedelta
 
 import httpx2
@@ -87,6 +88,75 @@ async def test_reuse_after_grace_revokes_the_session(
     assert (await http.get("/v1/me")).status_code == 401
 
 
+async def test_a_token_two_rotations_old_revokes_the_session(
+    sign_in: SignIn, make_client: ClientFactory
+) -> None:
+    """Audit SEC2-02: a copy refreshed twice leaves the owner's token two rotations behind; it
+    must still close the session, not just sign the owner out."""
+    owner, _ = await sign_in()
+    stolen = owner.cookies[REFRESH]
+    copy = stolen
+    for _ in range(2):
+        rotated = await with_cookies(make_client, "/v1/auth/refresh", {REFRESH: copy})
+        assert rotated.status_code == 204
+        copy = rotated.cookies[REFRESH]
+    access = rotated.cookies[ACCESS]
+    me = await with_cookies(make_client, "/v1/me", {ACCESS: access}, method="GET")
+    assert me.status_code == 200
+
+    reused = await with_cookies(make_client, "/v1/auth/refresh", {REFRESH: stolen})
+
+    assert reused.status_code == 401
+    assert problem_type(reused) == "refresh-token-reused"
+    me = await with_cookies(make_client, "/v1/me", {ACCESS: access}, method="GET")
+    assert me.status_code == 401
+    again = await with_cookies(make_client, "/v1/auth/refresh", {REFRESH: copy})
+    assert problem_type(again) == "session-expired"
+
+
+async def test_a_forged_session_token_revokes_nothing(
+    sign_in: SignIn, make_client: ClientFactory
+) -> None:
+    http, _ = await sign_in()
+    session_id = http.cookies[REFRESH].split(".", 1)[0]
+    forged = f"{session_id}.{'A' * 43}.{'B' * 43}"
+    refused = await with_cookies(make_client, "/v1/auth/refresh", {REFRESH: forged})
+    assert problem_type(refused) == "session-expired"
+    assert (await http.post("/v1/auth/refresh")).status_code == 204
+
+
+async def test_a_session_ends_at_its_maximum_age_however_often_refreshed(
+    sign_in: SignIn, sessionmaker: async_sessionmaker[AsyncSession], settings: Settings
+) -> None:
+    """Audit SEC2-03: refreshes push the idle deadline, never past the absolute one."""
+    http, me = await sign_in()
+    user_id = me["user"]["id"]
+    almost = timedelta(seconds=settings.session_max_ttl_seconds - 60)
+    async with sessionmaker() as db:
+        await db.execute(
+            update(Session).where(Session.user_id == user_id).values(created_at=func.now() - almost)
+        )
+        await db.commit()
+
+    assert (await http.post("/v1/auth/refresh")).status_code == 204
+    async with sessionmaker() as db:
+        row = await db.scalar(select(Session).where(Session.user_id == user_id))
+        assert row is not None
+        assert row.expires_at <= row.created_at + timedelta(
+            seconds=settings.session_max_ttl_seconds
+        )
+        # Opened longer ago than the maximum, its idle deadline still ahead.
+        await db.execute(
+            update(Session)
+            .where(Session.user_id == user_id)
+            .values(created_at=func.now() - almost - timedelta(seconds=120))
+        )
+        await db.commit()
+    expired = await http.post("/v1/auth/refresh")
+    assert expired.status_code == 401
+    assert problem_type(expired) == "session-expired"
+
+
 async def test_unknown_refresh_token_is_refused(make_client: ClientFactory) -> None:
     async with make_client() as http:
         missing = await http.post("/v1/auth/refresh")
@@ -120,9 +190,9 @@ async def test_logout_ends_the_session(sign_in: SignIn, make_client: ClientFacto
     assert ACCESS not in http.cookies
     assert REFRESH not in http.cookies
     assert (await http.get("/v1/me")).status_code == 401
-    assert (
-        await with_cookies(make_client, "/v1/auth/refresh", {REFRESH: refresh})
-    ).status_code == 401
+    refused = await with_cookies(make_client, "/v1/auth/refresh", {REFRESH: refresh})
+    # Signed out by its person, not by an operator.
+    assert (refused.status_code, refused.json()["type"]) == (401, "urn:ygg:problem:session-expired")
     assert (await http.post("/v1/auth/logout")).status_code == 204  # idempotent
 
 
@@ -150,6 +220,27 @@ async def test_devices_are_listed_and_revocable(sign_in: SignIn) -> None:
     assert own.status_code == 204
     assert ACCESS not in laptop.cookies
     assert (await laptop.get("/v1/me")).status_code == 401
+
+
+async def test_a_session_records_the_device_slot_its_browser_holds(sign_in: SignIn) -> None:
+    laptop, body = await sign_in()
+    phone, _ = await sign_in(body["user"]["email"])
+    stored = keys()
+    assert (await laptop.put("/v1/me/keys", json=stored)).status_code == 200
+    device, _, passkey = (slot["id"] for slot in stored["slots"])
+    link = "/v1/me/sessions/current/device-slot"
+
+    assert (await phone.put(link, json={"slotId": device})).status_code == 204
+    listed = (await laptop.get("/v1/me/sessions")).json()
+    assert {s["current"]: s["deviceSlotId"] for s in listed} == {False: device, True: None}
+
+    # Only the account's own device slots: not a passkey's, not an unknown one.
+    for slot in (passkey, str(uuid.uuid7())):
+        refused = await phone.put(link, json={"slotId": slot})
+        assert refused.status_code == 422 and problem_type(refused).endswith("slot-unknown")
+    assert (await phone.put(link, json={"slotId": None})).status_code == 204
+    listed = (await laptop.get("/v1/me/sessions")).json()
+    assert all(s["deviceSlotId"] is None for s in listed)
 
 
 @pytest.mark.parametrize("origin", [None, "https://evil.example", "http://localhost:5174"])

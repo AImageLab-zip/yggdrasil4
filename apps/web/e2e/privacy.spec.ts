@@ -160,7 +160,7 @@ test("burned-in text is found, masked before upload, and HEIC photos are taken a
 
     // The HEIC photo is previewed, but its pixels would be encoded again to mask them.
     const photo = card(page, "IMG_0001.HEIC");
-    await expect(photo).toContainText("Photos can show faces");
+    await expect(photo).toContainText("Photos may show faces");
     const photoTools = photo.locator('[data-guide="upload-review-pixels"]');
     await photoTools.locator("summary").click();
     await expect(photoTools.locator('[data-guide="pixels-picture"]')).toBeVisible({

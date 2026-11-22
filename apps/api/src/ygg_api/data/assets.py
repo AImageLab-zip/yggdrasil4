@@ -55,12 +55,14 @@ from typing import TYPE_CHECKING, Annotated, Literal, Self
 from botocore.exceptions import ClientError
 from fastapi import APIRouter, Query, Response
 from pydantic import Field, model_validator
-from sqlalchemy import Select, func, or_, select, update
+from sqlalchemy import Select, exists, func, or_, select, update
+from sqlalchemy.dialects.postgresql import array
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit
+from ygg_api.annotations import independence
 from ygg_api.annotations import service as annotations
-from ygg_api.annotations.models import Annotation
+from ygg_api.annotations.models import Annotation, AnnotationRevision, RevisionStatus
 from ygg_api.auth import ratelimit
 from ygg_api.auth.sessions import AppSettings, CurrentAuth
 from ygg_api.data.models import (
@@ -435,20 +437,46 @@ async def count_in_series(db: AsyncSession, row: Asset, sign: int) -> None:
         .where(Series.id == row.series_id)
         .values(
             asset_count=Series.asset_count + sign,
+            # A deleted asset is no longer expected either (null stays null).
+            **({"expected_assets": Series.expected_assets - 1} if sign < 0 else {}),
             total_bytes=Series.total_bytes + sign * row.size,
             updated_at=func.now(),
         )
     )
 
 
-def readable(access: ProjectAccess) -> Select[Asset]:
+async def readable(db: AsyncSession, access: ProjectAccess) -> Select[Asset]:
     """Assets of the project the caller may read: its site scope's, and the project's example
-    images and banners, which belong to no site."""
+    images and banners, which belong to no site.
+
+    Derived assets (masks) follow the annotations that name them: a member who does not see
+    every annotation (independent reading, withheld AI help, `independence.visible_to`) reads
+    their own and those a revision of an annotation they may see names, as the annotation routes
+    would show them (audit SEC-07), never through another reader's earlier draft revision
+    (SEC-15). Visitors already get the stricter `visitor_assets`."""
     query = select(Asset).where(Asset.project_id == access.project.id, not_in_pending_series())
     if access.site_scope is not None:
         query = query.where(or_(Asset.site_id == access.site_scope, Asset.role.in_(PROJECT_ROLES)))
     if access.visitor:
-        query = query.where(visitor_assets(access.project))
+        return query.where(visitor_assets(access.project))
+    user_id = access.membership.user_id
+    shown = await independence.visible_to(db, access, user_id)
+    if shown is not None:
+        named = exists().where(
+            Annotation.project_id == access.project.id,
+            Annotation.deleted_at.is_(None),
+            AnnotationRevision.annotation_id == Annotation.id,
+            AnnotationRevision.assets.contains(array([Asset.id])),
+            or_(
+                AnnotationRevision.status != RevisionStatus.DRAFT,
+                AnnotationRevision.revision == Annotation.revision,
+                Annotation.author_user_id == user_id,
+            ),
+            shown,
+        )
+        query = query.where(
+            or_(Asset.role != AssetRole.DERIVED, Asset.creator_user_id == user_id, named)
+        )
     return query
 
 
@@ -465,7 +493,8 @@ async def _writing(
 
 
 async def _readable_row(db: AsyncSession, access: ProjectAccess, asset_id: uuid.UUID) -> Asset:
-    row = await db.scalar(readable(access).where(Asset.id == asset_id, Asset.deleted_at.is_(None)))
+    query = await readable(db, access)
+    row = await db.scalar(query.where(Asset.id == asset_id, Asset.deleted_at.is_(None)))
     if row is None:
         raise ProblemError(404, "not-found", "No such asset.")
     return row
@@ -696,7 +725,7 @@ async def list_assets(
     """The source assets the caller may see (of one series with `seriesId`), pending ones
     included; with `role`, the series' thumbnails or the project's example images
     instead. Derived assets are reached through the annotations that reference them."""
-    query = readable(access).where(Asset.role == AssetRole(role))
+    query = (await readable(db, access)).where(Asset.role == AssetRole(role))
     if series_id is not None:
         query = query.where(Asset.series_id == series_id)
     rows, next_ = await page(db, query, Asset, updated_since, cursor, limit)
@@ -722,7 +751,7 @@ async def download_assets(
     rows = {
         row.id: row
         for row in await db.scalars(
-            readable(access).where(
+            (await readable(db, access)).where(
                 Asset.id.in_(body.ids),
                 Asset.deleted_at.is_(None),
                 Asset.state == AssetState.COMPLETE,

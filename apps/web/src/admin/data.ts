@@ -3,6 +3,11 @@
  * `/v1/admin/…`, and the actions on a project. Nothing here touches keys; the console works
  * without them.
  */
+
+import {
+  type PublicKeyCredentialRequestOptionsJSON,
+  startAuthentication,
+} from "@simplewebauthn/browser";
 import {
   infiniteQueryOptions,
   keepPreviousData,
@@ -11,6 +16,7 @@ import {
 } from "@tanstack/react-query";
 import { ApiError, api, type Schemas, unwrap } from "../api/client.ts";
 import type { operations } from "../api/schema.d.ts";
+import { consoleSettingsQuery } from "./settings.ts";
 
 export type AdminProject = Schemas["AdminProject"];
 export type AdminProjectDetail = Schemas["AdminProjectDetail"];
@@ -19,6 +25,7 @@ export type InstanceHealth = Schemas["InstanceHealth"];
 export type ProjectStatus = Schemas["ProjectStatus"];
 export type Quotas = Schemas["Quotas"];
 export type ProjectRequest = Schemas["ProjectRequestOut"];
+export type ProjectRequestDetail = Schemas["ProjectRequestDetail"];
 export type RequestStatus = Schemas["RequestStatus"];
 export type AdminUser = Schemas["AdminUser"];
 export type AdminUserDetail = Schemas["AdminUserDetail"];
@@ -68,6 +75,24 @@ export function adminProjectsQuery(view: ProjectTableView) {
   });
 }
 
+/** How many projects have one of `statuses` (all of them when empty), for the Overview. */
+export function projectCountQuery(statuses: readonly ProjectStatus[]) {
+  return queryOptions({
+    queryKey: ["admin", "projects", "table", "count", [...statuses].sort()],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/v1/admin/projects", {
+          params: {
+            query: {
+              limit: 1,
+              ...(statuses.length > 0 && { status: [...statuses] }),
+            },
+          },
+        }),
+      ).total,
+  });
+}
+
 /** The slugs of `ids` (at most 200) that are still projects: audit objects named for people. */
 export function projectSlugsQuery(ids: readonly string[]) {
   const sorted = [...new Set(ids)].sort().slice(0, 200);
@@ -113,13 +138,46 @@ function olderThan(page: ChainEvent[]): number | undefined {
  * One page of the instance chain, newest first: `size` events before `before` (the newest
  * without it). The page after it starts before its last event.
  */
-export function instanceAuditQuery(size: number, before: number | undefined) {
+/** What the instance chain's page is narrowed to on the server; empty fields narrow nothing. */
+export interface AuditFilter {
+  readonly actions: readonly string[];
+  readonly actor: string | null;
+  readonly object: string | null;
+  /** ISO instants: events at or after `since`, before `until`. */
+  readonly since: string | null;
+  readonly until: string | null;
+}
+
+export const NO_AUDIT_FILTER: AuditFilter = {
+  actions: [],
+  actor: null,
+  object: null,
+  since: null,
+  until: null,
+};
+
+export function instanceAuditQuery(
+  size: number,
+  before: number | undefined,
+  filter: AuditFilter = NO_AUDIT_FILTER,
+) {
   return queryOptions({
-    queryKey: ["admin", "audit", "instance", { size, before }],
+    queryKey: ["admin", "audit", "instance", { size, before, filter }],
     queryFn: async () =>
       unwrap(
         await api.GET("/v1/admin/audit", {
-          params: { query: { order: "desc", limit: size, ...(before && { before }) } },
+          params: {
+            query: {
+              order: "desc",
+              limit: size,
+              ...(before && { before }),
+              ...(filter.actions.length > 0 && { action: [...filter.actions] }),
+              ...(filter.actor && { actor: filter.actor }),
+              ...(filter.object && { object: filter.object }),
+              ...(filter.since && { since: filter.since }),
+              ...(filter.until && { until: filter.until }),
+            },
+          },
         }),
       ),
     placeholderData: keepPreviousData,
@@ -169,10 +227,10 @@ export function actorQuery(actorId: string) {
 }
 
 /** The status changes a superadmin may make from `project`'s status (`ygg_api.instance.actions`). */
-export type StatusAction = "read-only" | "active" | "archived" | "suspended" | "resume";
+export type StatusAction = "read-only" | "active" | "archived" | "suspended" | "resume" | "restore";
 
 export function statusActions(
-  project: Pick<AdminProject, "status" | "resumeStatus">,
+  project: Pick<AdminProject, "status" | "resumeStatus" | "wasActive" | "restoreStatus">,
 ): StatusAction[] {
   switch (project.status) {
     case "shell":
@@ -183,7 +241,9 @@ export function statusActions(
     case "read-only":
       return ["active", "archived", "suspended"];
     case "archived":
-      return ["read-only", "suspended"];
+      // A project that was never active goes back to the status it had before.
+      if (project.wasActive) return ["active", "read-only", "suspended"];
+      return project.restoreStatus ? ["restore", "suspended"] : ["suspended"];
     case "suspended":
       return project.resumeStatus ? ["resume"] : [];
   }
@@ -196,18 +256,33 @@ function refresh(queryClient: QueryClient): Promise<void> {
 
 export async function setStatus(
   queryClient: QueryClient,
-  project: Pick<AdminProject, "id" | "resumeStatus">,
+  project: Pick<AdminProject, "id" | "resumeStatus" | "restoreStatus" | "status">,
   action: StatusAction,
+  reason = "",
 ): Promise<void> {
-  const status = action === "resume" ? project.resumeStatus : action;
-  if (!status) throw new Error("This project has no status to resume.");
-  unwrap(
-    await api.POST("/v1/admin/projects/{project_id}/status", {
-      params: { path: { project_id: project.id } },
-      body: { status },
-    }),
-  );
-  await refresh(queryClient);
+  const status =
+    action === "resume"
+      ? project.resumeStatus
+      : action === "restore"
+        ? project.restoreStatus
+        : action;
+  if (!status) throw new Error("This project has no status to go back to.");
+  const why = reason.trim();
+  const post = async (to: Schemas["ProjectStatus"]) =>
+    unwrap(
+      await api.POST("/v1/admin/projects/{project_id}/status", {
+        params: { path: { project_id: project.id } },
+        body: { status: to, ...(why && { reason: why }) },
+      }),
+    );
+  try {
+    // The server makes a project active only from read-only (`ygg_api.instance.actions`): an archive is
+    // restored through it, both steps in the chains.
+    if (status === "active" && project.status === "archived") await post("read-only");
+    await post(status);
+  } finally {
+    await refresh(queryClient);
+  }
 }
 
 export async function updateQuotas(
@@ -244,7 +319,30 @@ export async function deleteProject(
  * plaintext audit metadata and no patient data, so it goes through a Blob URL like a manifest
  * export (architecture §4.7).
  */
-export async function downloadAuditExport(projectId?: string): Promise<void> {
+/** The export's last line: whether the chain verified, over how many events. */
+export interface ChainVerification {
+  readonly events: number;
+  readonly verified: boolean;
+  readonly brokenAt: number | null;
+}
+
+/** The `end` record of an NDJSON chain export, or null when the text has none. */
+export function exportVerification(text: string): ChainVerification | null {
+  const last = text.trimEnd().split("\n").at(-1);
+  try {
+    const end = JSON.parse(last ?? "") as Record<string, unknown>;
+    if (end.type !== "end" || typeof end.events !== "number") return null;
+    return {
+      events: end.events,
+      verified: end.verified === true,
+      brokenAt: typeof end.brokenAt === "number" ? end.brokenAt : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function downloadAuditExport(projectId?: string): Promise<ChainVerification | null> {
   const result = await api.GET("/v1/admin/audit/export", {
     params: { query: projectId ? { project: projectId } : {} },
     parseAs: "blob",
@@ -253,7 +351,8 @@ export async function downloadAuditExport(projectId?: string): Promise<void> {
   const disposition = result.response.headers.get("Content-Disposition") ?? "";
   const name =
     /filename="?([^";]+)"?/.exec(disposition)?.[1] ?? `audit-${projectId ?? "instance"}.ndjson`;
-  const url = URL.createObjectURL(result.data as Blob);
+  const blob = result.data as Blob;
+  const url = URL.createObjectURL(blob);
   try {
     const link = document.createElement("a");
     link.href = url;
@@ -262,6 +361,8 @@ export async function downloadAuditExport(projectId?: string): Promise<void> {
   } finally {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
+  // The server verified the chain while writing it; say so on the page, not only in the file.
+  return exportVerification(await blob.text());
 }
 
 // Project requests (spec §13 requests inbox).
@@ -361,6 +462,15 @@ export async function approveRequest(
 }
 
 /** Emails `message` to the requester; the request stays open (`details-requested`). */
+/** Creates a project shell with `adminEmail` as its first admin, who is emailed (on-prem path). */
+export async function createProject(
+  queryClient: QueryClient,
+  project: Approval & { adminEmail: string },
+): Promise<void> {
+  unwrap(await api.POST("/v1/admin/projects", { body: project }));
+  await refresh(queryClient);
+}
+
 export async function askForDetails(
   queryClient: QueryClient,
   requestId: string,
@@ -445,16 +555,33 @@ export async function setUserStatus(
   await refresh(queryClient);
 }
 
-/** Makes the account a superadmin (`superadmin`), or stops it being one. */
+/**
+ * A fresh assertion by one of the signed-in account's own passkeys (a step-up), for an action
+ * the server asks to confirm.
+ */
+export async function confirmWithPasskey(): Promise<Schemas["PasskeyAssertion"]> {
+  const { challengeId, options } = unwrap(await api.POST("/v1/me/passkeys/confirm/options"));
+  const credential = await startAuthentication({
+    optionsJSON: options as unknown as PublicKeyCredentialRequestOptionsJSON,
+  });
+  return { challengeId, credential: credential as unknown as Record<string, unknown> };
+}
+
+/**
+ * Makes the account a superadmin (`superadmin`), or stops it being one. Granting sends the
+ * email the superadmin typed and a fresh passkey confirmation.
+ */
 export async function setSuperadmin(
   queryClient: QueryClient,
   userId: string,
   superadmin: boolean,
+  confirmEmail?: string,
 ): Promise<void> {
+  const assertion = superadmin ? await confirmWithPasskey() : undefined;
   unwrap(
     await api.POST("/v1/admin/users/{user_id}/superadmin", {
       params: { path: { user_id: userId } },
-      body: { superadmin },
+      body: { superadmin, confirmEmail: confirmEmail ?? null, assertion: assertion ?? null },
     }),
   );
   await refresh(queryClient);
@@ -534,16 +661,17 @@ export async function deleteUser(queryClient: QueryClient, userId: string): Prom
 
 // The signed-in superadmin's own console settings.
 
-/** Whether this superadmin gets request notices, and their unread requests; polled for the nav. */
-export const consoleSettingsQuery = queryOptions({
-  queryKey: ["admin", "me"],
-  queryFn: async () => unwrap(await api.GET("/v1/admin/me")),
-  refetchInterval: 60_000,
-});
+export { consoleSettingsQuery } from "./settings.ts";
 
 /** Turns this superadmin's emails about new project requests on or off. */
 export async function setRequestNotices(queryClient: QueryClient, on: boolean): Promise<void> {
   const settings = unwrap(await api.PATCH("/v1/admin/me", { body: { requestNotices: on } }));
+  queryClient.setQueryData(consoleSettingsQuery.queryKey, settings);
+}
+
+/** Turns this superadmin's emails about new feedback on or off. */
+export async function setFeedbackNotices(queryClient: QueryClient, on: boolean): Promise<void> {
+  const settings = unwrap(await api.PATCH("/v1/admin/me", { body: { feedbackNotices: on } }));
   queryClient.setQueryData(consoleSettingsQuery.queryKey, settings);
 }
 
@@ -804,6 +932,20 @@ export async function cancelMaintenance(
 ): Promise<AdminMaintenanceWindow> {
   const window = unwrap(
     await api.POST("/v1/admin/maintenance/{window_id}/cancel", {
+      params: { path: { window_id: windowId } },
+    }),
+  );
+  await maintenanceChanged(queryClient);
+  return window;
+}
+
+/** End now: a window in progress, or one whose start has passed, is done. */
+export async function endMaintenance(
+  queryClient: QueryClient,
+  windowId: string,
+): Promise<AdminMaintenanceWindow> {
+  const window = unwrap(
+    await api.POST("/v1/admin/maintenance/{window_id}/end", {
       params: { path: { window_id: windowId } },
     }),
   );

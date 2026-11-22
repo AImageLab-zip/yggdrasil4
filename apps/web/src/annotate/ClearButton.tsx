@@ -2,7 +2,8 @@
  * Clearing the reader's work on the item (spec §12): a task's mask or shapes, or one label of a
  * mask. It asks first; the change is one undo step, like a stroke.
  */
-import { Button, Dialog, IconButton, Modal } from "@yggdrasil/ui";
+import { Button, Dialog, Modal } from "@yggdrasil/ui";
+import { ToolAction } from "@yggdrasil/viewer-shell";
 import { Eraser } from "lucide-react";
 import { useState } from "react";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
@@ -51,12 +52,14 @@ export function ClearButton({
           {label}
         </Button>
       ) : (
-        <IconButton
+        <ToolAction
           icon={Eraser}
           label={label}
+          placement="start"
+          className="size-6.5 data-hovered:text-error-fg [&_svg]:size-3.5"
           isDisabled={isDisabled}
           onPress={() => setAsking(true)}
-          data-guide={guide}
+          {...(guide && { "data-guide": guide })}
         />
       )}
       {asking && (

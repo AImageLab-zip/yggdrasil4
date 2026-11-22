@@ -1,61 +1,60 @@
 ---
-title: Esportare i dati
-description: Come gli amministratori del progetto esportano una parte scelta di un progetto, cosa contiene l'archivio e come chiunque abbia il link lo scarica e lo verifica.
+title: Rilasci ed esportazioni
+description: Come gli amministratori del progetto rilasciano dalla pagina Rilasci una parte scelta di un progetto o uno snapshot congelato, cosa contiene l'archivio e come chiunque abbia il link lo scarica e lo verifica.
 ---
 
 import { sourceFile } from "../../../../config.ts";
 
-Gli amministratori del progetto esportano una parte scelta dei dati del proprio progetto come **esportazione**: un job che procede da solo, confeziona i dati come zip in chiaro e li tiene dietro un link fino alla scadenza. Solo gli amministratori vedono la pagina Esportazione; annotatori e osservatori non possono esportare.
+Gli amministratori del progetto rilasciano una parte scelta dei dati del proprio progetto dalla pagina **Rilasci** del progetto. Un **rilascio** è un'esportazione: un job che procede da solo, confeziona i dati come zip in chiaro e li tiene dietro un link fino alla scadenza. La pagina ha tre schede: **Rilasci** (un nuovo rilascio, i rilasci fatti finora e i worker di esportazione), **Snapshot** (versioni del dataset congelate e citabili) e **Archivio**. Solo gli amministratori vedono le prime due; nella navigazione degli altri membri compare invece **Archivio**, le annotazioni archiviate dalle modifiche del manifest, in sola lettura. Annotatori e osservatori non possono esportare.
 
-I dati sono cifrati nei browser dei membri, e il server non può leggerli. Un'esportazione è l'unico punto in cui escono da questa cifratura: un **worker di esportazione**, un programma di cui il progetto si fida, decifra esattamente ciò che l'amministratore ha scelto e scrive l'archivio.
+I dati sono cifrati nei browser dei membri, e il server non può leggerli. Un rilascio è l'unico punto in cui escono da questa cifratura: un **worker di esportazione**, un programma di cui il progetto si fida, decifra esattamente ciò che l'amministratore ha scelto e scrive l'archivio.
 
 ## 1. Scegli un worker di esportazione
 
-Un progetto registra una sola volta, nella sua pagina Esportazione, il worker di esportazione di cui si fida. Ce ne sono di due tipi, e la scelta decide chi può vedere i dati:
+Un progetto registra una sola volta il worker di esportazione di cui si fida, nel pannello **Worker di esportazione** della scheda Rilasci. Ce ne sono di due tipi, e la scelta decide chi può vedere i dati:
 
-- **Il worker di esportazione di questo server** è gestito dal gestore di questo server ed è attivo per impostazione predefinita. **Il gestore del server può vedere i dati mentre vengono confezionati**, e l'archivio è conservato su questo server, non cifrato, fino alla scadenza. Per registrarlo basta un clic.
-- **Un worker gestito dalla tua istituzione**, su una sua macchina: solo la tua istituzione può vedere i dati mentre vengono confezionati, e l'archivio è conservato nello storage del worker stesso (oppure, se la tua istituzione registra un descrittore che lo consente, su questo server). Configurazione: installa l'SDK dei processori, genera le chiavi e registrale (il <a href={sourceFile("sdk/python-processor/README.md")}>README dell'SDK</a>, "Export worker").
+- **Il worker di esportazione di questo server** è gestito dal gestore di questo server ed è attivo per impostazione predefinita. **Il gestore del server può vedere i dati mentre vengono confezionati**, e l'archivio è conservato su questo server, non cifrato, fino alla scadenza. **Usa il worker di questo server** lo registra.
+- **Un worker gestito dalla tua istituzione**, su una sua macchina: solo la tua istituzione può vedere i dati mentre vengono confezionati, e l'archivio è conservato nello storage del worker stesso (oppure, se la tua istituzione registra un descrittore che lo consente, su questo server). Configurazione: installa l'SDK dei processori, genera le chiavi e registrale con **Aggiungi worker dell’istituzione** (il <a href={sourceFile("sdk/python-processor/README.md")}>README dell'SDK</a>, "Export worker").
 
 La registrazione del worker di questo server mostra prima cosa comporta: il gestore di questo server può vedere i dati esportati mentre vengono confezionati, e l'archivio è leggibile sul server (da chiunque abbia il link, dal gestore e da chiunque abbia accesso al suo storage) finché non viene eliminato. Il registro di audit del progetto annota `export.operator-visible` per ogni esportazione che confeziona.
 Un worker gestito dall'istituzione tiene fuori chi ospita il server: l'host non detiene mai le sue chiavi. Se scrive anche l'archivio nel proprio storage (la destinazione `worker`, l'unica offerta dal worker fornito con l'SDK), l'esportazione non esiste mai in chiaro su questo server. Il tuo browser firma la destinazione e le scelte di ogni esportazione, e il worker rifiuta un'esportazione che nessun amministratore ha firmato, così il server non può inviarla altrove.
 
-La registrazione firma un record nel tuo browser, come per i processori: ciò che viene firmato (le chiavi del worker e lo SHA-256 del suo descrittore) viene mostrato prima. Quando un worker viene aggiornato a una versione con altri formati, il suo descrittore cambia e la sua registrazione smette di funzionare: la pagina Esportazione lo segnala, e un amministratore lo registra di nuovo.
+La registrazione firma un record nel tuo browser, come per i processori: ciò che viene firmato (le chiavi del worker e lo SHA-256 del suo descrittore) è mostrato sotto **Cosa firmi** prima di **Firma e registra**. Quando un worker viene aggiornato a una versione con altri formati, il suo descrittore cambia e la sua registrazione smette di funzionare: la riga del worker dice "Worker cambiato: registralo di nuovo", e un amministratore sceglie **Registra di nuovo**.
 
-## 2. Seleziona cosa esportare
+## 2. Scegli cosa rilasciare
 
-Un'esportazione prende un sottoinsieme scelto, non necessariamente tutto:
+Il pannello **Nuovo rilascio** prende un sottoinsieme scelto, non necessariamente tutto. Sotto **Cosa**, **Cosa esportare** è la selezione qui sotto oppure uno snapshot (sezione seguente).
 
-- **Dati:** pazienti, studi e serie, tramite i filtri (centro, modalità, completamento, un campo del modulo clinico) e scegliendo le righe nell'albero. Una serie scelta comprende tutte le sue immagini.
-- **Annotazioni:** le attività da includere e, per le attività con etichette, quali etichette. Le annotazioni delle etichette escluse non vengono esportate; in una segmentazione, i voxel delle etichette escluse sono impostati a 0.
-- **Stati** (facoltativo): tutti gli stati per impostazione predefinita, oppure per esempio **Solo inviate**.
-- **Registro di processo** (facoltativo, disattivato per impostazione predefinita): come hanno annotato i lettori (elementi, tempo attivo, navigazione, strumenti, tratti, modifiche, strumenti di IA), dal registro di processo del progetto.
+- **Pazienti, studi e serie:** filtra per centro, modalità, completamento o un campo del modulo clinico, poi seleziona le righe nell'albero. Una serie scelta comprende tutte le sue immagini.
+- **Includi:** le attività da includere e, per le attività con etichette, quali etichette. Le annotazioni delle etichette escluse non vengono esportate; in una segmentazione, i voxel delle etichette escluse sono impostati a 0. **Stati** è tutti gli stati per impostazione predefinita, oppure per esempio **Solo inviate**.
+- **Includi log di processo (annotation_log.jsonl)** (facoltativo, disattivato per impostazione predefinita): come hanno annotato i lettori (elementi, tempo attivo, navigazione, strumenti, tratti, modifiche, strumenti di IA), dal registro di processo del progetto.
 
-La pagina conta ciò che l'esportazione comprende mentre scegli, e ne stima la dimensione. L'archivio conta nella quota di storage del progetto finché non viene eliminato.
+**Cosa include l’esportazione** conta la selezione mentre scegli, e ne stima la dimensione. L'archivio conta nella quota di storage del progetto finché non viene eliminato.
 
-### Oppure esporta uno snapshot
+### Oppure rilascia uno snapshot
 
-Uno **snapshot** congela una release del dataset ("v1.0") in modo che possa essere esportata di nuovo, identica, in seguito. Crealo nella pagina **Snapshot** del progetto: dagli un nome e delle note (entrambi cifrati), scegli se **applicare il consenso e le correzioni** (dove gli amministratori hanno registrato un consenso, questo sostituisce le risposte dei lettori che combina; altrimenti l'ultima correzione sostituisce quelle che corregge). Uno snapshot prende le annotazioni inviate. Lo snapshot elenca ogni paziente, studio, serie e file del progetto e ogni annotazione alla sua revisione corrente, e il tuo browser firma quell'elenco. Le modifiche successive non lo cambiano: una risposta revisionata resta alla revisione che lo snapshot ha congelato.
+Uno **snapshot** congela una versione del dataset ("v1.0") in modo che possa essere esportata di nuovo, identica, in seguito. Crealo nel pannello **Nuovo snapshot** della scheda **Snapshot**: dagli un nome e delle note (entrambi cifrati), scegli se **Applica consenso e correzioni** (dove gli amministratori hanno registrato un consenso, questo sostituisce le risposte dei lettori che combina; altrimenti l'ultima correzione sostituisce quelle che corregge), poi **Crea lo snapshot**. Uno snapshot prende le annotazioni inviate. Lo snapshot elenca ogni paziente, studio, serie e file del progetto e ogni annotazione alla sua revisione corrente, e il tuo browser firma quell'elenco. Le modifiche successive non lo cambiano: una risposta revisionata resta alla revisione che lo snapshot ha congelato.
 
-Per esportarlo, scegli **Esporta** sulla sua riga (oppure lo snapshot sotto **Cosa esportare** nella pagina Esportazione): l'archivio contiene gli oggetti dello snapshot e le sue annotazioni com'erano, e cita lo snapshot in `manifest.json` e nella scheda del dataset. La pagina verifica la firma dello snapshot rispetto al registro firmato del progetto prima di mostrarlo, confrontarlo o esportarlo; uno snapshot firmato da un amministratore che nel frattempo ha lasciato il progetto o cambiato chiavi non supera più la verifica, e un amministratore ne crea uno nuovo. L'eliminazione dei dati li rimuove comunque, anche dagli snapshot.
+Per rilasciarlo, scegli **Esporta** sulla sua riga nell'elenco **Snapshot** (oppure scegli lo snapshot sotto **Cosa esportare** in **Nuovo rilascio**): l'archivio contiene gli oggetti dello snapshot e le sue annotazioni com'erano, e cita lo snapshot in `manifest.json` e nella scheda del dataset. La pagina verifica la firma dello snapshot rispetto al registro firmato del progetto prima di mostrarlo, confrontarlo o esportarlo; uno snapshot firmato da un amministratore che nel frattempo ha lasciato il progetto o cambiato chiavi non supera più la verifica, e un amministratore ne crea uno nuovo. L'eliminazione dei dati li rimuove comunque, anche dagli snapshot.
 
-La pagina Snapshot permette anche di **confrontare due snapshot**: cosa il più recente ha aggiunto, rimosso o contiene a un'altra revisione o con un altro stato, per tipo di oggetto e per attività.
+**Confronta due snapshot**, nella stessa scheda, mostra cosa il più recente ha aggiunto, rimosso o contiene a un'altra revisione o con un altro stato, per tipo di oggetto e per attività.
 
-## 3. Opzioni
+## 3. Formato e consegna
 
-- **Formati.** Ogni esportazione contiene il layout nativo (sotto). Aggiungi tabelle (CSV, JSON Lines, Parquet), mappe di etichette NIfTI e formati standard (DICOM SEG e SR, nnU-Net, MONAI, BIDS, COCO, Hugging Face) secondo necessità.
+- **Formati.** Ogni rilascio contiene il layout nativo (sotto). Aggiungi tabelle (CSV, JSON Lines, Parquet), mappe di etichette NIfTI e formati standard (DICOM SEG e SR, nnU-Net, MONAI, BIDS, COCO, Hugging Face) secondo necessità.
 - **Destinazione:** lo storage di questo server dietro un link, oppure lo storage del worker di esportazione stesso (solo worker gestiti dall'istituzione).
-- **Conserva l'archivio per** da 1 a 30 giorni (7 per impostazione predefinita), contati da quando è pronto. La data è fissa; non viene mai prorogata.
-- **Proteggi il link con un codice** (facoltativo): i download richiedono allora il link e un codice generato nel tuo browser. Invia il codice tramite un canale diverso da quello del link.
+- **Conserva (giorni):** da 1 a 30 giorni (7 per impostazione predefinita), contati da quando è pronto. La data è fissa; non viene mai prorogata.
+- **Richiedi un codice** (facoltativo): i download richiedono allora il link e un codice generato nel tuo browser. Invia il codice tramite un canale diverso da quello del link.
 - **Nomi delle cartelle:** ID, oppure i codici pseudonimi dei pazienti e le etichette degli studi e delle serie.
-- **Scheda del dataset:** un titolo, un riassunto, delle note e una licenza; spunta **Includi il protocollo del progetto e le linee guida delle etichette** per aggiungerli alla scheda.
+- **Nome e scheda:** titolo, riassunto, note e licenza della scheda del dataset; spunta **Includi protocollo e linee guida** per aggiungere alla scheda il protocollo del progetto e le linee guida delle etichette.
 
 Tutto ciò che digiti viene conservato su questo dispositivo mentre lo digiti; non c'è nulla da salvare.
 
-## 4. Leggi l'informativa, poi conferma
+## 4. Leggi chi può leggerlo, poi avvia
 
-Prima di Conferma, la pagina dice in parole semplici chi decifra questa esportazione e dove l'archivio è conservato e fino a quando. Conferma indica cosa viene esportato. Il tuo browser concede quindi al worker le chiavi esattamente di quegli oggetti e sigilla le opzioni; il server verifica l'elenco ma non decifra mai.
+**Chi può leggere questa esportazione** dice in parole semplici chi decifra questo rilascio e dove l'archivio è conservato e fino a quando. Il pulsante sotto indica cosa viene rilasciato ("Esporta 12 pazienti, 14 studi, …"). Il tuo browser concede quindi al worker le chiavi esattamente di quegli oggetti e sigilla le opzioni; il server verifica l'elenco ma non decifra mai.
 
-Una volta avviata l'esportazione puoi chiudere la pagina o uscire: prosegue senza il browser. L'elenco delle esportazioni ne mostra l'avanzamento, e ricevi un'email quando è pronta.
+Una volta avviato il rilascio puoi chiudere la pagina o uscire: prosegue senza il browser. L'elenco **Rilasci** accanto al modulo ne mostra l'avanzamento, e ricevi un'email quando è pronto.
 
 ## 5. Cosa contiene l'archivio
 
@@ -78,13 +77,13 @@ Una volta avviata l'esportazione puoi chiudere la pagina o uscire: prosegue senz
 
 Le tabelle sono scritte in ciascun formato tabellare che hai scelto (`.csv`, `.jsonl`, `.parquet`), con le stesse colonne. La <a href={sourceFile("specs/export/native-v1.md")}>specifica dell'esportazione nativa</a> definisce ogni file.
 
-La **scheda del dataset** riporta i conteggi per livello, modalità e centro; i profili di de-identificazione con le versioni dei loro strumenti; il protocollo di annotazione (attività, etichette e opzioni con le loro descrizioni, quali attività hanno una fase di correzione, gli stati esportati); la licenza; ciò che la selezione ha escluso; come citare il dataset; e l'attribuzione "Yggdrasil by AImageLab".
+La **scheda del dataset** riporta i conteggi per livello, modalità e centro; i profili di de-identificazione con le versioni dei loro strumenti, e quante serie con indicatori di rischio hanno avuto i pixel controllati da una persona prima del caricamento; il protocollo di annotazione (attività, etichette e opzioni con le loro descrizioni, quali attività hanno una fase di correzione, gli stati esportati); la licenza; ciò che la selezione ha escluso; come citare il dataset; e l'attribuzione "Yggdrasil by AImageLab".
 
 ## 6. Condividi il link
 
-Copia il link dall'elenco delle esportazioni (qualsiasi amministratore può farlo, in qualsiasi momento). Chiunque abbia il link scarica senza accedere; con un link protetto, serve anche il codice. Tratta il link come tratteresti i dati: chi lo possiede può leggere l'archivio fino alla scadenza.
+**Copia il link** sulla riga di un rilascio nell'elenco **Rilasci** apre la finestra **Link dell’esportazione**, con il link, il codice di un link protetto e il comando curl (qualsiasi amministratore può farlo, in qualsiasi momento). Chiunque abbia il link scarica senza accedere; con un link protetto, serve anche il codice. Tratta il link come tratteresti i dati: chi lo possiede può leggere l'archivio fino alla scadenza.
 
-- **Sostituisci il link** crea un nuovo link (e un nuovo codice); il vecchio smette subito di funzionare.
+- **Sostituisci il link** crea un nuovo link (e, con **Richiedi un codice**, un nuovo codice); il vecchio smette subito di funzionare.
 - **Revoca** disattiva il link ed elimina l'archivio. Non si può annullare.
 - Alla data di scadenza il link smette di funzionare e l'archivio viene eliminato.
 

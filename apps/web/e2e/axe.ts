@@ -8,9 +8,19 @@ export async function expectNoViolations(page: Page) {
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
     // Switching schemes starts colour transitions; axe must see the settled colours.
-    // A cancelled animation rejects `finished`; it has settled all the same.
+    // A cancelled animation rejects `finished`; it has settled all the same. Chrome does not
+    // advance animations inside a subtree it skips (a closed <details>, content-visibility:
+    // hidden), so those never finish: axe does not check what is not rendered either.
     await page.evaluate(() =>
-      Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))),
+      Promise.all(
+        document
+          .getAnimations()
+          .filter((a) => {
+            const target = (a.effect as KeyframeEffect | null)?.target;
+            return !target || target.checkVisibility();
+          })
+          .map((a) => a.finished.catch(() => undefined)),
+      ),
     );
     // React Aria's visually hidden live announcer keeps "pending" announcements for a few seconds;
     // they point at the button that started them, which may have unmounted since.

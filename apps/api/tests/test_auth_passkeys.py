@@ -331,3 +331,16 @@ async def test_superadmin_must_register_and_then_use_a_passkey(
     async with sessionmaker() as db:
         count = len(list(await db.scalars(select(Passkey.id))))
     assert count == 1
+
+
+async def test_a_passkey_is_renamed_by_its_owner_only(sign_in: SignIn) -> None:
+    owner, _ = await sign_in()
+    stranger, _ = await sign_in()
+    passkey = (await register(owner, SoftAuthenticator(WEB_ORIGIN))).json()
+    url = f"/v1/me/passkeys/{passkey['id']}"
+    renamed = await owner.patch(url, json={"name": "  Work phone "})
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["name"] == "Work phone"
+    assert (await owner.get("/v1/me/passkeys")).json()[0]["name"] == "Work phone"
+    assert (await owner.patch(url, json={"name": " "})).status_code == 422
+    assert (await stranger.patch(url, json={"name": "Mine"})).status_code == 404

@@ -93,8 +93,8 @@ describe("the catalog's badge and details", () => {
     expect(text).toContain(
       Array.from(parsed.sha256, (b) => b.toString(16).padStart(2, "0")).join(""),
     );
-    expect(text).toContain("it is not verified");
-    expect(text.replace("it is not verified", "")).not.toMatch(/verified/i);
+    expect(text).toContain("Unverified catalog entry");
+    expect(text.replace("Unverified catalog entry", "")).not.toMatch(/verified/i);
   });
 });
 

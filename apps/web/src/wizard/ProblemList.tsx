@@ -1,11 +1,5 @@
 /** The problems the client finds in the manifest draft, each with its JSON pointer. */
-import {
-  defineMessage,
-  defineMessages,
-  FormattedMessage,
-  type MessageDescriptor,
-  useIntl,
-} from "react-intl";
+import { defineMessage, defineMessages, type MessageDescriptor, useIntl } from "react-intl";
 import type { DraftProblem, DraftUses } from "./manifest.ts";
 
 const ruleMessages: Readonly<Record<string, MessageDescriptor>> = defineMessages({
@@ -37,7 +31,7 @@ const ruleMessages: Readonly<Record<string, MessageDescriptor>> = defineMessages
   },
   "encrypted-epoch": {
     id: "wizard.problem.encryptedEpoch",
-    defaultMessage: "Encrypted under a key epoch the project does not have.",
+    defaultMessage: "Encrypted in a way this project can't open.",
   },
 });
 

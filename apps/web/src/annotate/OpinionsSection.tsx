@@ -9,7 +9,7 @@
  */
 import type { PluginRegistry } from "@yggdrasil/plugin-api";
 import type { Task } from "@yggdrasil/specs";
-import { Badge, EmptyState, ToggleButton } from "@yggdrasil/ui";
+import { Badge, cn, EmptyState, ToggleButton } from "@yggdrasil/ui";
 import type { ReactNode } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { FieldRenderer } from "../fields/FieldRenderer.tsx";
@@ -18,6 +18,7 @@ import { AuthorBadge, AuthorProblem, PublishedBadge } from "./Authorship.tsx";
 import { type OpenedAnnotation, taskIdOf } from "./api.ts";
 import { ConsensusCard, OpinionPick } from "./ConsensusCard.tsx";
 import {
+  agreementOf,
   consensusOf,
   isConsensus,
   opinionsOf,
@@ -31,22 +32,27 @@ import { statusMessages, statusTones } from "./status.ts";
 import type { Section } from "./tasks.ts";
 
 const messages = defineMessages({
-  nothing: { id: "review.nothing", defaultMessage: "Nothing to show here yet." },
+  nothing: { id: "review.nothing", defaultMessage: "Nothing yet" },
   nothingNext: {
     id: "review.nothingNext",
-    defaultMessage:
-      "Answers show here once readers submit them, and processors' proposals once their jobs end.",
+    defaultMessage: "Readers' answers and processor proposals appear here.",
   },
   you: { id: "review.you", defaultMessage: "You" },
   correction: { id: "review.correction", defaultMessage: "Correction" },
   reference: { id: "review.reference", defaultMessage: "Known answer" },
   unreadable: {
     id: "review.unreadable",
-    defaultMessage: "This annotation cannot be decrypted or verified.",
+    defaultMessage: "Cannot be decrypted or verified.",
   },
-  showMask: { id: "review.showMask", defaultMessage: "Show in the viewer" },
+  showMask: { id: "review.showMask", defaultMessage: "Show" },
   regions: { id: "review.regions", defaultMessage: "Region tasks" },
   gone: { id: "review.gone", defaultMessage: "a deleted annotation" },
+  differs: { id: "review.differs", defaultMessage: "Differs" },
+});
+
+const agreementMessage = defineMessage<{ agree: number; total: number }>({
+  id: "review.agreement",
+  defaultMessage: "{agree} of {total} agree",
 });
 
 const readerLabel = defineMessage<{ n: number }>({
@@ -64,8 +70,8 @@ export interface OpinionsSectionProps {
   annotations: readonly OpenedAnnotation[];
   registry: PluginRegistry;
   userId: string;
-  /** Account emails by user ID, when the member may list members. */
-  emails: ReadonlyMap<string, string>;
+  /** Members' names (their profile name, else their email) by user ID, when the member may list members. */
+  names: ReadonlyMap<string, string>;
   /** Names of authors without an email, stable across the panel. */
   readers: ReadonlyMap<string, number>;
   /** The member records a consensus (`annotations.consensus`: admins). */
@@ -115,7 +121,7 @@ export function OpinionsSection({
   annotations,
   registry,
   userId,
-  emails,
+  names,
   readers,
   canDecide,
   canPublish = false,
@@ -153,13 +159,21 @@ export function OpinionsSection({
     return frames.size === 0 ? [undefined] : [...frames].sort((a, b) => a - b);
   };
 
+  /** The frames whose card shows: members who do not record one see a recorded one only. */
+  const cardFrames = (task: Task): (number | undefined)[] =>
+    consensusFrames(task).filter(
+      (frame) =>
+        canDecide || consensusOf(annotations, task.id, section.target.id, frame) !== undefined,
+    );
+  const cardsShown = consensusTasks.some((task) => cardFrames(task).length > 0);
+
   const proposer = useProposerName();
   const author = (item: OpenedAnnotation): string => {
     const actor = item.row.provenance.actor;
     if (actor.kind === "processor") return proposer(item);
     if (actor.id === userId) return intl.formatMessage(messages.you);
     return (
-      emails.get(actor.id) ?? intl.formatMessage(readerLabel, { n: readers.get(actor.id) ?? 0 })
+      names.get(actor.id) ?? intl.formatMessage(readerLabel, { n: readers.get(actor.id) ?? 0 })
     );
   };
 
@@ -168,19 +182,32 @@ export function OpinionsSection({
     return found ? author(found) : intl.formatMessage(messages.gone);
   };
 
-  const article = (item: OpenedAnnotation, task: Task, region?: boolean): ReactNode => {
+  const article = (
+    item: OpenedAnnotation,
+    task: Task,
+    region?: boolean,
+    odd = false,
+  ): ReactNode => {
     // The answers of the region-level tasks on this shape or mask.
     const regions = region ? [] : shownOf(annotations, regionTasks(task.id), item.row.id);
     return (
       <article
         key={item.row.id}
-        className="flex flex-col gap-2 rounded-control border border-line p-2"
+        className={cn(
+          "flex flex-col gap-1.5 rounded-control border p-2",
+          odd ? "border-warn/60 bg-warn/5" : "border-line",
+        )}
         data-guide={region ? "review-region-item" : "review-item"}
         data-annotation={item.row.id}
+        data-differs={odd || undefined}
       >
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          <span className="font-medium">{taskName(task)}</span>
-          <span className="text-fg-muted">·</span>
+          {region && (
+            <>
+              <span className="font-medium">{taskName(task)}</span>
+              <span className="text-fg-muted">·</span>
+            </>
+          )}
           {!region && multiReader(task) && (
             <span
               aria-hidden
@@ -189,12 +216,17 @@ export function OpinionsSection({
               data-guide="review-reader-colour"
             />
           )}
-          <span className="min-w-0 truncate" data-guide="review-author">
+          <span className="min-w-0 wrap-break-word" data-guide="review-author">
             {author(item)}
           </span>
           <Badge tone={statusTones[item.row.status]} data-guide="annotation-status">
             {intl.formatMessage(statusMessages[item.row.status])}
           </Badge>
+          {odd && (
+            <Badge tone="warn" data-guide="review-differs">
+              {intl.formatMessage(messages.differs)}
+            </Badge>
+          )}
           {item.row.correction && (
             <Badge tone="ok" data-guide="annotation-correction">
               {intl.formatMessage(messages.correction)}
@@ -220,7 +252,9 @@ export function OpinionsSection({
             values={{ [task.id]: item.body }}
             onChange={() => {}}
             registry={registry}
-            disabled
+            // One line: the answer as text, under the card's task name.
+            asText
+            hiddenLabels
             density="compact"
           />
         )}
@@ -267,13 +301,35 @@ export function OpinionsSection({
     );
   };
 
+  // A task's consensus cards: members who do not record one see a consensus once it is recorded.
+  const consensusCards = (task: Task): ReactNode[] =>
+    (consensusTasks.includes(task) ? cardFrames(task) : []).map((frame) => (
+      <ConsensusCard
+        taskName={taskName(task)}
+        key={`consensus-${task.id}-${frame ?? ""}`}
+        projectId={projectId}
+        task={task}
+        taskRef={`${task.id}@${manifestVersion}`}
+        target={section.target}
+        rule={ruleOf(task, registry.annotationType(task.type))}
+        opinions={opinionsOf(annotations, task.id, section.target.id, frame)}
+        consensus={consensusOf(annotations, task.id, section.target.id, frame)}
+        {...(frame !== undefined && { frame })}
+        registry={registry}
+        canDecide={canDecide}
+        authorOf={authorOf}
+        labelmaps={labelmaps}
+        onRecorded={onRecorded}
+      />
+    ));
+
   return (
     <section
       className="flex flex-col gap-3 border-t border-line pt-3 first:border-t-0 first:pt-0"
       data-guide={`review-section-${section.level}`}
     >
       <h3 className="text-sm font-semibold">{heading}</h3>
-      {items.length === 0 && consensusTasks.length === 0 && (
+      {items.length === 0 && !cardsShown && (
         <EmptyState
           size="compact"
           title={<FormattedMessage {...messages.nothing} />}
@@ -281,27 +337,41 @@ export function OpinionsSection({
           data-guide="review-empty"
         />
       )}
-      {section.tasks.map((task) => [
-        ...items.filter((entry) => entry.task === task).map(({ item }) => article(item, task)),
-        ...(consensusTasks.includes(task) ? consensusFrames(task) : []).map((frame) => (
-          <ConsensusCard
-            key={`consensus-${task.id}-${frame ?? ""}`}
-            projectId={projectId}
-            task={task}
-            taskRef={`${task.id}@${manifestVersion}`}
-            target={section.target}
-            rule={ruleOf(task, registry.annotationType(task.type))}
-            opinions={opinionsOf(annotations, task.id, section.target.id, frame)}
-            consensus={consensusOf(annotations, task.id, section.target.id, frame)}
-            {...(frame !== undefined && { frame })}
-            registry={registry}
-            canDecide={canDecide}
-            authorOf={authorOf}
-            labelmaps={labelmaps}
-            onRecorded={onRecorded}
-          />
-        )),
-      ])}
+      {section.tasks.map((task) => {
+        const rows = items.filter((entry) => entry.task === task).map(({ item }) => item);
+        // Readers' answers compared, for answers only: masks and shapes are no equal-or-not values.
+        const type = registry.annotationType(task.type);
+        const agreement =
+          multiReader(task) && !type?.shape && !labelmaps?.tasks.has(task.id)
+            ? agreementOf(opinionsOf(annotations, task.id, section.target.id))
+            : undefined;
+        return rows.length === 0 ? (
+          consensusCards(task)
+        ) : (
+          <div
+            key={task.id}
+            className="flex flex-col gap-1.5"
+            data-guide="review-task"
+            data-task={task.id}
+          >
+            <h4 className="flex items-center gap-2 text-sm font-medium">
+              {taskName(task)}
+              {agreement && (
+                <Badge
+                  tone={agreement.odd.size === 0 ? "ok" : "warn"}
+                  data-guide="review-agreement"
+                >
+                  {intl.formatMessage(agreementMessage, agreement)}
+                </Badge>
+              )}
+            </h4>
+            {rows.map((item) =>
+              article(item, task, false, agreement?.odd.has(item.row.id) ?? false),
+            )}
+            {consensusCards(task)}
+          </div>
+        );
+      })}
     </section>
   );
 }

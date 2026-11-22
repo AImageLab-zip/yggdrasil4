@@ -3,13 +3,14 @@
 Anyone may ask for a hosted project (or for on-prem support) from the SPA's public request
 route (architecture §15, deviation 6). The address is proved first: ``POST /v1/auth/otp`` with
 purpose `verify-email`, then ``…/verify`` yields a single-use token that
-``POST /v1/project-requests`` redeems. Submissions are rate-limited per client IP and per
-address.
+``POST /v1/project-requests`` redeems; the requester gets a copy of what they sent by email.
+Submissions are rate-limited per client IP and per address.
 
 Superadmins handle them in the inbox (``/v1/admin/project-requests``): approving creates the
 project shell with the requester as its first admin (``projects.routes.create_shell``, which
 creates the account if needed and emails the invitation); declining and asking for details
-email the requester the superadmin's message. Each decision is audited on the instance chain.
+email the requester the superadmin's message (a question with `YGG_PROJECT_REQUESTS_REPLY_TO`
+as its Reply-To, so the answer reaches someone). Each decision is audited on the instance chain.
 
 Requests are plaintext (spec §4): superadmins must read them. They are about a project, never
 patient data.
@@ -23,13 +24,13 @@ from typing import Annotated, Literal
 
 import procrastinate
 from fastapi import APIRouter, Query, Request
-from pydantic import Field, StringConstraints
+from pydantic import AfterValidator, Field, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit, jobs, mail
 from ygg_api.auth import ratelimit
-from ygg_api.auth.models import UserStatus
+from ygg_api.auth.models import User, UserStatus
 from ygg_api.auth.otp import redeem_email_verification, require_requests_open
 from ygg_api.auth.sessions import AppSettings, Superadmin, client_network
 from ygg_api.auth.users import find_user, mailbox_key
@@ -37,7 +38,14 @@ from ygg_api.db import Session
 from ygg_api.errors import ProblemError
 from ygg_api.i18n import Locale, catalog, pick
 from ygg_api.instance import notices
-from ygg_api.instance.models import EthicsStatus, ProjectRequest, RequestStatus, Support
+from ygg_api.instance.models import (
+    EthicsStatus,
+    ProjectRequest,
+    ProjectRequestMessage,
+    RequestMessageKind,
+    RequestStatus,
+    Support,
+)
 from ygg_api.projects.routes import CreateProject, Quotas, Slug, Summary, Title, create_shell
 from ygg_api.schema import ApiModel
 from ygg_api.settings import get_settings
@@ -50,8 +58,25 @@ admin_router = APIRouter(prefix="/admin/project-requests", tags=["admin"])
 OPEN = frozenset({RequestStatus.PENDING, RequestStatus.DETAILS_REQUESTED})
 """Requests a superadmin can still approve, decline or ask about."""
 
-Line = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
-Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=5000)]
+_BIDI = dict.fromkeys(map(ord, "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"))
+"""Bidirectional embedding, override and isolate controls: they can make a title read backwards
+in the console and in mail clients."""
+
+
+def _without_bidi(value: str) -> str:
+    stripped = value.translate(_BIDI).strip()
+    if not stripped:
+        raise ValueError("The text is empty without its direction controls.")
+    return stripped
+
+
+NoBidi = AfterValidator(_without_bidi)
+Line = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200), NoBidi
+]
+Text = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=5000), NoBidi
+]
 Modality = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 
 
@@ -74,6 +99,8 @@ class InstanceInfo(ApiModel):
     institution_name: str | None
     """The institution that runs this installation (`YGG_INSTITUTION_NAME`), or null when it
     names none."""
+    operator_email: str | None = None
+    """Where to write to the operator (`YGG_OPERATOR_EMAIL`), or null when unset."""
     site_url: str | None
     """The landing site and its documentation (`YGG_SITE_URL`, without a trailing slash), or null
     when the instance has none: the app links help pages there."""
@@ -93,6 +120,7 @@ async def instance_info(settings: AppSettings) -> InstanceInfo:
         terms_url=settings.terms_url or (f"{site}/terms/" if site else None),
         privacy_url=settings.privacy_url or (f"{site}/privacy/" if site else None),
         institution_name=settings.institution_name,
+        operator_email=settings.operator_email,
         site_url=site,
     )
 
@@ -104,7 +132,7 @@ class ProjectRequestIn(ApiModel):
     """From `POST /v1/auth/otp/verify` with purpose `verify-email`; proves the address."""
     requester_name: Line
     institution: Line
-    project_title: Title
+    project_title: Annotated[Title, NoBidi]
     summary: Text
     """What the project studies and what it needs from the platform."""
     modalities: Annotated[list[Modality], Field(max_length=30)]
@@ -163,6 +191,7 @@ async def submit_request(
     db.add(row)
     await db.flush()
     await jobs.defer(db, notices.notify_request, request_id=str(row.id))
+    await jobs.defer(db, send_request_receipt, request_id=str(row.id))
     await db.commit()
     await db.refresh(row)
     return ProjectRequestReceipt(id=row.id, email=row.email, created_at=row.created_at)
@@ -181,6 +210,18 @@ TEXTS = catalog(
             "decline.opening": "Thank you for requesting the Yggdrasil project “{title}”. We "
             "cannot offer it.",
             "reply": "Reply to this email to answer.",
+            "receipt.subject": "Request received: {title}",
+            "receipt.opening": "We received your request for the Yggdrasil project “{title}”. "
+            "The operators reply to this address about quotas and duration; once it is approved, "
+            "an invitation follows.",
+            "receipt.copy": "What you sent:",
+            "field.institution": "Institution",
+            "field.summary": "Summary",
+            "field.modalities": "Imaging modalities",
+            "field.volume": "Estimated data volume",
+            "field.annotators": "Number of annotators",
+            "field.duration": "Expected duration",
+            "none": "none",
         },
         "it": {
             "ask.subject": "Servono altri dettagli: {title}",
@@ -190,6 +231,18 @@ TEXTS = catalog(
             "decline.opening": "Grazie per aver richiesto il progetto Yggdrasil “{title}”. Non "
             "possiamo offrirlo.",
             "reply": "Rispondi a questa email per dare seguito.",
+            "receipt.subject": "Richiesta ricevuta: {title}",
+            "receipt.opening": "Abbiamo ricevuto la tua richiesta per il progetto Yggdrasil "
+            "“{title}”. I gestori rispondono a questo indirizzo per quote e durata; una volta "
+            "approvata, segue un invito.",
+            "receipt.copy": "Cosa hai inviato:",
+            "field.institution": "Istituzione",
+            "field.summary": "Sintesi",
+            "field.modalities": "Modalità di imaging",
+            "field.volume": "Volume di dati stimato",
+            "field.annotators": "Numero di annotatori",
+            "field.duration": "Durata prevista",
+            "none": "nessuna",
         },
     },
 )
@@ -223,15 +276,62 @@ async def send_request_email(
     subject = texts[f"{kind}.subject"].format(title=title)
     opening = texts[f"{kind}.opening"].format(title=title)
     quoted = f"\n\n{message}" if message else ""
-    text = f"{opening}{quoted}\n\n{texts['reply']}\n"
+    # Only a question asks for an answer, and only where answers are read: the setting is read
+    # when the job runs, so a question queued before it was removed promises nothing.
+    reply_to = settings.project_requests_reply_to if kind == "ask" else None
+    text = f"{opening}{quoted}\n\n{texts['reply']}\n" if reply_to else f"{opening}{quoted}\n"
     page = f"<p>{html.escape(opening)}</p>"
     if message:
         paragraphs = (html.escape(p).replace("\n", "<br>") for p in message.split("\n\n"))
         page += "".join(f"<blockquote><p>{p}</p></blockquote>" for p in paragraphs)
-    page += f"<p>{html.escape(texts['reply'])}</p>"
+    if reply_to:
+        page += f"<p>{html.escape(texts['reply'])}</p>"
     msg = mail.message(settings, to=to, subject=subject, text=text, html=page, locale=chosen)
+    if reply_to:
+        msg["Reply-To"] = reply_to
     await mail.send(settings, msg)
     logger.info("Project request email sent", extra={"kind": kind})
+
+
+@jobs.app.task(
+    name="instance.send_request_receipt",
+    retry=procrastinate.RetryStrategy(max_attempts=4, wait=15),
+)
+async def send_request_receipt(request_id: str) -> None:
+    """Email the requester a copy of the request they sent, in the language of their form, so
+    they know it arrived (the address was verified by the code), unless the request is gone."""
+    async with jobs.session() as db:
+        row = await db.get(ProjectRequest, uuid.UUID(request_id))
+    if row is None:
+        logger.info("Project request receipt dropped: the request no longer exists")
+        return
+    settings = get_settings()
+    chosen = pick(row.locale, settings.default_locale)
+    texts = TEXTS[chosen]
+    title = " ".join(row.project_title.split())  # No line breaks in headers.
+    opening = texts["receipt.opening"].format(title=title)
+    fields = [
+        (texts["field.institution"], row.institution),
+        (texts["field.summary"], row.summary),
+        (texts["field.modalities"], ", ".join(row.modalities) or texts["none"]),
+        (texts["field.volume"], row.data_volume),
+        (texts["field.annotators"], str(row.annotators)),
+        (texts["field.duration"], row.duration),
+    ]
+    listed = "\n".join(f"{label}: {value}" for label, value in fields)
+    text = f"{opening}\n\n{texts['receipt.copy']}\n{title}\n{listed}\n"
+    items = "".join(
+        f"<li>{html.escape(label)}: {html.escape(value).replace(chr(10), '<br>')}</li>"
+        for label, value in fields
+    )
+    page = (
+        f"<p>{html.escape(opening)}</p><p>{html.escape(texts['receipt.copy'])}</p>"
+        f"<p><strong>{html.escape(title)}</strong></p><ul>{items}</ul>"
+    )
+    subject = texts["receipt.subject"].format(title=title)
+    msg = mail.message(settings, to=row.email, subject=subject, text=text, html=page, locale=chosen)
+    await mail.send(settings, msg)
+    logger.info("Project request receipt sent")
 
 
 # --- Inbox ------------------------------------------------------------------------------------
@@ -264,6 +364,46 @@ class ProjectRequestOut(ApiModel):
     @classmethod
     def of(cls, row: ProjectRequest) -> ProjectRequestOut:
         return cls.model_validate(row, from_attributes=True)
+
+
+class RequestStep(ApiModel):
+    """One step of a request's history after it arrived."""
+
+    id: uuid.UUID
+    kind: RequestMessageKind
+    message: str | None
+    """What the requester was emailed; null for an approval or a decline without a message."""
+    author_id: uuid.UUID | None
+    author_email: str | None
+    """The superadmin who acted; null once that account is deleted."""
+    created_at: datetime
+
+
+class ProjectRequestDetail(ProjectRequestOut):
+    history: list[RequestStep]
+    """Each question, approval and decline, oldest first (the request's `created_at` is when
+    it arrived)."""
+
+
+async def _detail(db: AsyncSession, row: ProjectRequest) -> ProjectRequestDetail:
+    steps = await db.execute(
+        select(ProjectRequestMessage, User.email)
+        .outerjoin(User, User.id == ProjectRequestMessage.author_id)
+        .where(ProjectRequestMessage.request_id == row.id)
+        .order_by(ProjectRequestMessage.created_at, ProjectRequestMessage.id)
+    )
+    history = [
+        RequestStep(
+            id=step.id,
+            kind=step.kind,
+            message=step.message,
+            author_id=step.author_id,
+            author_email=email,
+            created_at=step.created_at,
+        )
+        for step, email in steps
+    ]
+    return ProjectRequestDetail(**ProjectRequestOut.of(row).model_dump(), history=history)
 
 
 @admin_router.get("")
@@ -301,9 +441,9 @@ async def _open(db: AsyncSession, request_id: uuid.UUID) -> ProjectRequest:
 
 
 @admin_router.get("/{request_id}")
-async def get_request(request_id: uuid.UUID, _: Superadmin, db: Session) -> ProjectRequestOut:
-    """One project request."""
-    return ProjectRequestOut.of(await _get(db, request_id))
+async def get_request(request_id: uuid.UUID, _: Superadmin, db: Session) -> ProjectRequestDetail:
+    """One project request, with its history."""
+    return await _detail(db, await _get(db, request_id))
 
 
 async def _handled(
@@ -312,14 +452,25 @@ async def _handled(
     status: RequestStatus,
     action: audit.AuditAction,
     actor_id: uuid.UUID,
-) -> ProjectRequestOut:
+    message: str | None = None,
+) -> ProjectRequestDetail:
     row.status = status
     row.handled_by = actor_id
     row.handled_at = datetime.now(UTC)
+    kind = {
+        RequestStatus.DETAILS_REQUESTED: RequestMessageKind.ASK,
+        RequestStatus.APPROVED: RequestMessageKind.APPROVE,
+        RequestStatus.DECLINED: RequestMessageKind.DECLINE,
+    }[status]
+    db.add(
+        ProjectRequestMessage(
+            id=uuid.uuid7(), request_id=row.id, kind=kind, message=message, author_id=actor_id
+        )
+    )
     await audit.append(db, action, actor_id=actor_id, object_id=row.id, instance=True)
     await db.commit()
     await db.refresh(row)
-    return ProjectRequestOut.of(row)
+    return await _detail(db, row)
 
 
 class Approval(ApiModel):
@@ -338,7 +489,7 @@ class Approval(ApiModel):
 @admin_router.post("/{request_id}/approve")
 async def approve_request(
     request_id: uuid.UUID, body: Approval, auth: Superadmin, db: Session
-) -> ProjectRequestOut:
+) -> ProjectRequestDetail:
     """Approve: create the project shell with the requester as its first admin (creating the
     account if needed) and email them the invitation."""
     row = await _open(db, request_id)
@@ -357,6 +508,8 @@ async def approve_request(
             quotas=body.quotas,
         ),
         actor_id=auth.user.id,
+        request_locale=row.locale,
+        from_request=True,
     )
     row.project_id = project.id
     return await _handled(
@@ -392,10 +545,17 @@ async def _reply(
 
 @admin_router.post("/{request_id}/ask")
 async def ask_for_details(
-    request_id: uuid.UUID, body: Reply, auth: Superadmin, db: Session
-) -> ProjectRequestOut:
+    request_id: uuid.UUID, body: Reply, auth: Superadmin, db: Session, settings: AppSettings
+) -> ProjectRequestDetail:
     """Ask the requester for more details by email. The request stays open; the requester
-    answers by replying to the email."""
+    answers by replying to the email, which goes to `YGG_PROJECT_REQUESTS_REPLY_TO` (409
+    `no-reply-address` while it is unset)."""
+    if settings.project_requests_reply_to is None:
+        raise ProblemError(
+            409,
+            "no-reply-address",
+            "Set YGG_PROJECT_REQUESTS_REPLY_TO to the mailbox that reads requesters' answers.",
+        )
     row = await _open(db, request_id)
     await _reply(db, row, "ask", body.message)
     return await _handled(
@@ -404,16 +564,22 @@ async def ask_for_details(
         RequestStatus.DETAILS_REQUESTED,
         audit.AuditAction.PROJECT_REQUEST_ASK,
         auth.user.id,
+        body.message,
     )
 
 
 @admin_router.post("/{request_id}/decline")
 async def decline_request(
     request_id: uuid.UUID, body: Decline, auth: Superadmin, db: Session
-) -> ProjectRequestOut:
+) -> ProjectRequestDetail:
     """Decline the request and tell the requester by email."""
     row = await _open(db, request_id)
     await _reply(db, row, "decline", body.message)
     return await _handled(
-        db, row, RequestStatus.DECLINED, audit.AuditAction.PROJECT_REQUEST_DECLINE, auth.user.id
+        db,
+        row,
+        RequestStatus.DECLINED,
+        audit.AuditAction.PROJECT_REQUEST_DECLINE,
+        auth.user.id,
+        body.message,
     )

@@ -20,6 +20,7 @@ import { WEB_URL } from "./env.ts";
 import { FreshProject } from "./fresh.ts";
 import {
   annotating,
+  chooseExportSelection,
   expectSynced,
   showTask,
   signInWithOtp,
@@ -367,17 +368,18 @@ test("the export's tables hold the measured values", async ({ page }, testInfo) 
   await signInWithOtp(page, project.admin.email);
   await unlockWithDeviceKey(page, project.admin.device);
   await page.getByRole("link", { name: project.title }).click();
-  await page.locator('[data-guide="project-export"]').click();
+  await page.locator('[data-guide="project-releases"]').click();
   await expect(page.locator('[data-guide="export-page"]')).toBeVisible();
   await page.locator('[data-guide="export-register-bundled-open"]').click();
   const dialog = page.locator('[data-guide="export-register-bundled"]');
   await dialog.locator('[data-guide="export-register-submit"]').click();
   await expect(dialog.getByRole("status")).toContainText("Registered.");
   await dialog.locator('[data-guide="export-register-done"]').click();
+  await chooseExportSelection(page);
   await expect(page.locator('[data-guide="export-tree-patient"]')).toHaveCount(1, {
     timeout: 30_000,
   });
-  await page.getByRole("button", { name: "Choose every patient shown" }).click();
+  await page.getByRole("button", { name: "Select all shown" }).click();
   const tasks = page.locator('[data-guide="export-task"]');
   for (const [, name] of KINDS) {
     await tasks.getByText(name, { exact: true }).click();

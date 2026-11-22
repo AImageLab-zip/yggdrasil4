@@ -34,7 +34,7 @@
       ]
     },
     {
-      "anchor": "console-end-notice",
+      "anchor": "console-status-menu",
       "body": [
         {
           "message": "guide.console.project.end"

@@ -110,6 +110,10 @@ GATES: dict[str, GateSpec] = {
     "admin_approve_request": Gate.SUPERADMIN,
     "admin_ask_for_details": Gate.SUPERADMIN,
     "admin_decline_request": Gate.SUPERADMIN,
+    # Feedback from the Help menu: any account sends it, superadmins read and close it.
+    "feedback_submit_feedback": Gate.USER,
+    "admin_list_feedback": Gate.SUPERADMIN,
+    "admin_update_feedback": Gate.SUPERADMIN,
     "admin_list_admin_projects": Gate.SUPERADMIN,
     "admin_create_project": Gate.SUPERADMIN,
     "admin_delete_project": Gate.SUPERADMIN,
@@ -144,6 +148,7 @@ GATES: dict[str, GateSpec] = {
     "admin_enable_plugin": Gate.SUPERADMIN,
     "admin_disable_plugin": Gate.SUPERADMIN,
     "admin_remove_plugin": Gate.SUPERADMIN,
+    "admin_list_removed_plugins": Gate.SUPERADMIN,
     "plugins_list_installed": Gate.PUBLIC,
     "plugins_get_module": Gate.PUBLIC,
     "plugins_get_file": Gate.PUBLIC,
@@ -161,6 +166,7 @@ GATES: dict[str, GateSpec] = {
     "admin_schedule_maintenance": Gate.SUPERADMIN,
     "admin_reschedule_maintenance": Gate.SUPERADMIN,
     "admin_cancel_maintenance": Gate.SUPERADMIN,
+    "admin_end_maintenance": Gate.SUPERADMIN,
     "admin_get_activity": Gate.SUPERADMIN,
     # Authentication.
     "auth_logout": Gate.PUBLIC,
@@ -177,10 +183,16 @@ GATES: dict[str, GateSpec] = {
     "requests_submit_request": Gate.PUBLIC,
     # The account itself.
     "me_get_me": Gate.SIGNED_IN,
+    # Home's "Needs you" across the caller's own memberships, each figure by role.
+    "me_list_needs": Gate.USER,
+    # Who waits for the project key where the caller manages members (filtered inside).
+    "me_list_admissions": Gate.USER,
     "me_list_passkeys": Gate.SIGNED_IN,
     "me_start_passkey_registration": Gate.SIGNED_IN,
     "me_register_passkey": Gate.SIGNED_IN,
+    "me_start_passkey_confirmation": Gate.USER,
     "me_delete_passkey": Gate.PASSKEY_SESSION,
+    "me_rename_passkey": Gate.USER,
     "me_list_my_invitations": Gate.USER,
     "me_invitation_log": Gate.INVITEE,
     "me_get_keys": Gate.USER,
@@ -195,17 +207,24 @@ GATES: dict[str, GateSpec] = {
     "me_approve": Gate.USER,
     "me_cancel_approval": Gate.USER,
     "me_list_sessions": Gate.USER,
+    # The caller's own session; the slot must be one of the account's device slots.
+    "me_link_device_slot": Gate.USER,
     "me_revoke_session": Gate.USER,
     "me_sign_out_others": Gate.USER,
     "me_get_guides": Gate.USER,
     "me_change_guides": Gate.USER,
     "me_set_locale": Gate.SIGNED_IN,
+    "me_dismiss_maintenance": Gate.USER,
     "me_set_profile": Gate.USER,
     "me_accept_terms": Gate.USER,
     "projects_list_projects": Gate.USER,
     "users_get_public_keys": Gate.CO_MEMBER,
     # The processor API (specs/processor/api-v1.md).
     "processor_claim_registrations": Gate.PROCESSOR_CLAIM,
+    # Pairing codes (architecture §12): the code is the credential to enter once (rate-limited
+    # wrong guesses), then a claim signed with the keys sent with it.
+    "processor_redeem_pairing": Gate.PUBLIC,
+    "processor_collect_pairing": Gate.PROCESSOR_CLAIM,
     "processor_get_context": Gate.PROCESSOR,
     "processor_get_log": Gate.PROCESSOR,
     "processor_claim": Gate.PROCESSOR,
@@ -242,7 +261,8 @@ GATES: dict[str, GateSpec] = {
     "projects_update_project": P.MANIFEST_EDIT,
     "projects_list_log": P.PROJECT_READ,
     "projects_post_genesis": P.MEMBERS_MANAGE,
-    "projects_list_project_events": P.PROJECT_READ,
+    # Who did what and when, for admins only (owner decision on audit SEC-15).
+    "projects_list_project_events": P.AUDIT_READ,
     "projects_declare": P.MANIFEST_EDIT,
     "projects_list_manifests": P.PROJECT_READ,
     "projects_get_manifest": P.PROJECT_READ,
@@ -251,7 +271,13 @@ GATES: dict[str, GateSpec] = {
     "projects_create_site": P.MANIFEST_EDIT,
     "projects_update_site": P.MANIFEST_EDIT,
     "projects_delete_site": P.MANIFEST_EDIT,
-    "projects_list_secrets": P.DATA_READ,
+    # Admins and uploaders (the de-identification key), by role: an admin of a read-only or
+    # archived project still reads them (owner, 21 November 2026).
+    "projects_list_secrets": frozenset({P.MANIFEST_EDIT, P.DATA_UPLOAD}),
+    # The setup draft: admins only (sealed for them, never sent to members).
+    "projects_get_setup_draft": P.MANIFEST_EDIT,
+    "projects_put_setup_draft": P.MANIFEST_EDIT,
+    "projects_delete_setup_draft": P.MANIFEST_EDIT,
     "projects_create_secret": P.MANIFEST_EDIT,
     "projects_put_secret": P.MANIFEST_EDIT,
     "members_list_admins": P.PROJECT_READ,
@@ -302,10 +328,16 @@ GATES: dict[str, GateSpec] = {
     "annotations_list_annotations": P.DATA_READ,
     "annotations_get_annotation": P.DATA_READ,
     "annotations_publish": P.MEMBERS_MANAGE,
+    "annotations_list_dismissed": P.ANNOTATIONS_WRITE,
+    "annotations_dismissal_counts": P.USAGE_READ,
+    "annotations_dismiss": P.ANNOTATIONS_WRITE,
+    "annotations_bring_back": P.ANNOTATIONS_WRITE,
     "annotations_list_revisions": P.DATA_READ,
     "annotations_get_progress": P.DATA_READ,
     "annotations_get_next": P.ANNOTATIONS_WRITE,
     "annotations_get_stages": P.ANNOTATIONS_WRITE,
+    # The caller's own work status (their annotations, open queue work, assignments).
+    "annotations_get_work": P.ANNOTATIONS_WRITE,
     "annotations_create_annotation": P.ANNOTATIONS_WRITE,
     "annotations_revise_annotation": P.ANNOTATIONS_WRITE,
     "annotations_delete_annotation": P.ANNOTATIONS_WRITE,
@@ -338,6 +370,13 @@ GATES: dict[str, GateSpec] = {
     "processors_rotate_token": P.PROCESSORS_MANAGE,
     "processors_revoke_token": P.PROCESSORS_MANAGE,
     "processors_wrap_key": P.PROCESSORS_MANAGE,
+    # Pairing codes for processors and export workers another institution runs; an export
+    # worker's also needs data.export, checked on the pairing's kind.
+    "processors_create_pairing": P.PROCESSORS_MANAGE,
+    "processors_list_pairings": P.PROCESSORS_MANAGE,
+    "processors_get_pairing": P.PROCESSORS_MANAGE,
+    "processors_complete_pairing": P.PROCESSORS_MANAGE,
+    "processors_cancel_pairing": P.PROCESSORS_MANAGE,
     # Members see the project's jobs (site-scoped); cancelling is the creator's or an admin's,
     # decided on the job row.
     "jobs_list_jobs": P.PROJECT_READ,
@@ -488,8 +527,15 @@ FIRST_CHECKED: dict[str, Permission] = {
     # the writer permissions, and at the asset role's own permission once they found the asset.
     "data_complete_asset": P.DATA_READ,
     "data_delete_asset": P.DATA_READ,
+    # The secrets need data.read (role, then status), then an admin's or uploader's role.
+    "projects_list_secrets": P.DATA_READ,
 }
 """Operations that check another permission, role and status, before their gate."""
+
+UNSIGNED_PROCESSOR_ROUTES = frozenset(
+    {"processor_claim_registrations", "processor_redeem_pairing", "processor_collect_pairing"}
+)
+"""Processor routes whose credential is in the body (a claim, a pairing code), not a token."""
 
 PROJECT_STATUS = "urn:ygg:problem:project-status"
 
@@ -1001,8 +1047,8 @@ async def test_unsafe_operations_need_the_web_origin(
             for client in (foreign, bare):
                 response = await call(client, op, url_of(op, bench))
                 expected: tuple[int, str | None]
-                if op.id == "processor_claim_registrations":
-                    expected = (422, None)  # No claim in the body: cookies count for nothing.
+                if op.id in UNSIGNED_PROCESSOR_ROUTES:
+                    expected = (422, None)  # No claim or code: cookies count for nothing.
                 elif op.path.startswith(("/v1/processors/", "/v1/export-worker/")):
                     expected = (401, None)
                 else:

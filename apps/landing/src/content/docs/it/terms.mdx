@@ -3,22 +3,12 @@ title: Condizioni d'uso
 description: Condizioni d'uso di questo servizio Yggdrasil, che un'istituzione gestisce per i propri progetti di ricerca.
 ---
 
-import { Aside } from "@astrojs/starlight/components";
 import OperatorEmail from "../../../components/OperatorEmail.astro";
 import { operatorIt as operator, termsInForceIt as termsInForce } from "../../../config.ts";
 
 :::note[Traduzione]
 Questa è una traduzione. In caso di divergenza prevale la [versione inglese](/terms/).
 :::
-
-{!termsInForce && (
-  <Aside type="caution" title="BOZZA, in attesa di revisione">
-    <strong data-legal-draft>BOZZA, in attesa di revisione.</strong> Queste condizioni non sono in
-    vigore su questa installazione. Il testo tra [parentesi quadre] è un segnaposto: il gestore lo
-    imposta quando compila questo sito (`YGG_OPERATOR`, `YGG_OPERATOR_ADDRESS`, `YGG_OPERATOR_EMAIL`,
-    `YGG_OPERATOR_COURTS`), e `YGG_TERMS_DATE` dopo aver revisionato le condizioni.
-  </Aside>
-)}
 
 Queste condizioni si applicano al servizio Yggdrasil a cui questo sito web rimanda ("il servizio"), gestito da {operator.name}, {operator.address} ("il gestore"). **Il gestore offre il servizio per i propri progetti di ricerca**: ogni installazione di Yggdrasil appartiene a un'unica istituzione e contiene solo i progetti di quell'istituzione. Altre istituzioni gestiscono la propria installazione dello stesso software, che non contiene nessuno dei dati di questo servizio. Yggdrasil in sé è software libero distribuito con licenza GNU AGPL v3.0; queste condizioni riguardano il servizio, non il software.
 
@@ -96,4 +86,4 @@ Queste condizioni sono regolate dalla legge del paese in cui è stabilito il ges
 - Problemi di sicurezza: la [politica di sicurezza](/it/security/).
 - Dati personali: l'[informativa sulla privacy](/it/privacy/).
 
-{termsInForce ? <em>Versione 1.0, in vigore dal {termsInForce}.</em> : <em>Versione 1.0, bozza.</em>}
+{termsInForce ? <em>Versione 1.0, in vigore dal {termsInForce}.</em> : <em>Versione 1.0.</em>}

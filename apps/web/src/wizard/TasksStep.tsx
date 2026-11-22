@@ -42,6 +42,7 @@ import { SPLIT_DESIGNS, type SplitDesign } from "../annotate/split.ts";
 import { api, unwrap } from "../api/client.ts";
 import { registry } from "../plugins.ts";
 import { typeName as pluginTypeName } from "../pluginText.ts";
+import { ItemList, useSelectedItem } from "./ItemList.tsx";
 import {
   ConfigField,
   conditionRefs,
@@ -61,12 +62,13 @@ import {
   type DraftTask,
   dropRefs,
   freshId,
+  idFollowingName,
   renameRefs,
   repeatable,
   useDraft,
 } from "./model.ts";
 import { describeProblem, ProblemList } from "./ProblemList.tsx";
-import { Notice, ReadOnly, Section, type WizardState } from "./parts.tsx";
+import { GoToStep, Notice, ReadOnly, Section, type WizardState } from "./parts.tsx";
 import { WorkspacePreview } from "./preview/WorkspacePreview.tsx";
 import { templateNames } from "./TemplateActions.tsx";
 import { TypeHelp } from "./TypeHelp.tsx";
@@ -82,7 +84,7 @@ const messages = defineMessages({
   none: { id: "wizard.tasks.none", defaultMessage: "No task yet." },
   noneNext: {
     id: "wizard.tasks.noneNext",
-    defaultMessage: "Pick a task type below and add it, or start from an example task.",
+    defaultMessage: "Pick a type below, or start from an example task.",
   },
   example: { id: "wizard.tasks.example", defaultMessage: "Start from an example" },
   examples: { id: "wizard.tasks.examples", defaultMessage: "Example tasks" },
@@ -97,35 +99,33 @@ const messages = defineMessages({
   frameRate: { id: "wizard.tasks.frameRate", defaultMessage: "Annotation frame rate" },
   frameRateText: {
     id: "wizard.tasks.frameRateText",
-    defaultMessage:
-      "Frames per second readers annotate on each video, for example 1; the player steps between them. Empty: every frame.",
+    defaultMessage: "Empty: every frame.",
   },
   readersText: {
     id: "wizard.tasks.readersText",
-    defaultMessage: "Each reader keeps their own annotation; 1 to 20.",
+    defaultMessage: "1 to 20",
   },
   assignment: { id: "wizard.tasks.assignment", defaultMessage: "Who annotates" },
   assignmentText: {
     id: "wizard.tasks.assignmentText",
-    defaultMessage: "Assigned members are chosen on the Members page once the task is published.",
+    defaultMessage: "Chosen on the People page after publishing.",
   },
   split: { id: "wizard.tasks.split", defaultMessage: "Split items" },
   splitText: {
     id: "wizard.tasks.splitText",
-    defaultMessage:
-      "Which annotator reads which item, fixed by the seed; the Members step previews it.",
+    defaultMessage: "Fixed by the seed; previewed in People.",
   },
   overlap: { id: "wizard.tasks.overlap", defaultMessage: "Items read twice (%)" },
   seed: { id: "wizard.tasks.seed", defaultMessage: "Seed" },
   correctors: { id: "wizard.tasks.correctors", defaultMessage: "Correctors per item" },
   correctorsText: {
     id: "wizard.tasks.correctorsText",
-    defaultMessage: "Assigned like the readers. Empty: any other annotator, first come.",
+    defaultMessage: "Empty: any other annotator.",
   },
   consensus: { id: "wizard.tasks.consensus", defaultMessage: "Consensus" },
   consensusText: {
     id: "wizard.tasks.consensusText",
-    defaultMessage: "A derived answer; the readers' own answers are kept.",
+    defaultMessage: "Derived; readers' answers are kept.",
   },
   independent: {
     id: "wizard.tasks.independent",
@@ -133,12 +133,11 @@ const messages = defineMessages({
   },
   autoAccept: {
     id: "wizard.tasks.autoAccept",
-    defaultMessage: "Take processor outputs as answers, without a member correcting them",
+    defaultMessage: "Take processor outputs as answers, without a reader correcting them",
   },
   correction: {
     id: "wizard.tasks.correction",
-    defaultMessage:
-      "Correction stage: once an item's readers submit, another annotator corrects their annotations",
+    defaultMessage: "Correction stage (another annotator corrects submitted items)",
   },
   research: { id: "wizard.tasks.research", defaultMessage: "Research options" },
   researchText: {
@@ -151,30 +150,26 @@ const messages = defineMessages({
   },
   knownAnswers: {
     id: "wizard.tasks.knownAnswers",
-    defaultMessage:
-      "Known answers: admins' answers are the reference readers are measured against; annotators never see them",
+    defaultMessage: "Known answers (admins' reference, hidden from readers)",
   },
   randomAssist: {
     id: "wizard.tasks.randomAssist",
-    defaultMessage:
-      "Randomise AI help per item: offer smart segment and processors' answers on some items only",
+    defaultMessage: "Randomise AI help per item",
   },
   assistPercent: { id: "wizard.tasks.assistPercent", defaultMessage: "Items with AI help (%)" },
   assistKeepTools: {
     id: "wizard.tasks.assistKeepTools",
-    defaultMessage: "Keep smart segment on every item: only processors' answers are withheld",
+    defaultMessage: "Keep smart segment on every item",
   },
   repeat: {
     id: "wizard.tasks.repeat",
-    defaultMessage:
-      "Hidden repeat items: show some items again to the same reader later, without saying so, to measure how readers agree with themselves",
+    defaultMessage: "Hidden repeat items (self-agreement)",
   },
   repeatPercent: { id: "wizard.tasks.repeatPercent", defaultMessage: "Items read twice (%)" },
   repeatAfter: { id: "wizard.tasks.repeatAfter", defaultMessage: "Back after (items)" },
   confidenceOfText: {
     id: "wizard.tasks.confidenceOfText",
-    defaultMessage:
-      "Readers rate here how confident they are in their answer to this task, on the same items. It follows that task's level and modality.",
+    defaultMessage: "Same items, level and modality as that task.",
   },
   guideline: { id: "wizard.tasks.guideline", defaultMessage: "Annotation guideline" },
   guidelineText: {
@@ -237,7 +232,7 @@ const levelMessages: Readonly<Record<TaskLevel, MessageDescriptor>> = defineMess
 
 const assignmentMessages = defineMessages({
   open: { id: "wizard.tasks.assignment.open", defaultMessage: "Any annotator" },
-  assigned: { id: "wizard.tasks.assignment.assigned", defaultMessage: "Assigned members" },
+  assigned: { id: "wizard.tasks.assignment.assigned", defaultMessage: "Assigned people" },
 });
 
 const splitMessages = defineMessages({
@@ -595,7 +590,28 @@ function TaskFields({
           value={task.name}
           error={fieldErrors("name").errorMessage}
           onChange={(name) =>
-            update((t) => {
+            update((t, d) => {
+              // A new task's ID follows its name until the admin types one (published IDs stay:
+              // exports and statistics name them).
+              const next = publishedTasks(wizard.base).has(t.id)
+                ? undefined
+                : idFollowingName(
+                    t.id,
+                    typeof t.name === "string" ? t.name : "",
+                    name,
+                    "task",
+                    d.tasks.map((x) => x.id),
+                  );
+              if (next) {
+                renameRefs(
+                  d,
+                  "task",
+                  d.tasks.map((x) => x.id),
+                  t.id,
+                  next,
+                );
+                t.id = next;
+              }
               t.name = name;
             })
           }
@@ -1157,7 +1173,9 @@ export function TasksStep({ wizard }: { wizard: WizardState }) {
   const text = useText();
   const { draft, edit } = useDraft(wizard);
   const [type, setType] = useState(() => types()[0]?.ref ?? "");
-  const add = () =>
+  const selection = useSelectedItem("tasks", draft.tasks.length);
+  const add = () => {
+    selection[1](draft.tasks.length);
     edit((d) => {
       const plugin = registry.annotationType(type);
       if (!plugin) return;
@@ -1175,7 +1193,9 @@ export function TasksStep({ wizard }: { wizard: WizardState }) {
       bind(d, task, firstLevel(d, plugin, type));
       d.tasks.push(task);
     });
+  };
   return (
+    // As on every step with a preview: the content takes the whole width, the preview follows.
     <div className="flex flex-col gap-4">
       <ReadOnly wizard={wizard}>
         <Section
@@ -1183,13 +1203,12 @@ export function TasksStep({ wizard }: { wizard: WizardState }) {
           guide="wizard-task-list"
           pointer="/tasks"
           deep={false}
+          help={<FormattedMessage {...messages.tasksText} />}
         >
-          <p className="text-sm text-fg-muted">
-            <FormattedMessage {...messages.tasksText} />
-          </p>
           {draft.modalities.length === 0 && (
             <Notice>
               <FormattedMessage {...messages.noModalities} />
+              <GoToStep step="modalities" />
             </Notice>
           )}
           {draft.tasks.length === 0 ? (
@@ -1200,42 +1219,60 @@ export function TasksStep({ wizard }: { wizard: WizardState }) {
               data-guide="tasks-empty"
             />
           ) : (
-            <ol className="flex flex-col gap-3">
-              {draft.tasks.map((task, index) => (
-                <ItemCard
-                  // Keyed by position: keying by the ID would remount a card while its ID is typed.
-                  key={index}
-                  title={text(task.name) || task.id}
-                  guide={`task-${index}`}
-                  index={index}
-                  count={draft.tasks.length}
-                  onMove={(to) => edit((d) => moveItem(d.tasks, index, to))}
-                  onRemove={() =>
-                    edit((d) => {
-                      const [removed] = d.tasks.splice(index, 1);
-                      if (removed) dropRefs(d, "task", removed.id);
-                    })
-                  }
-                  pointer={`/tasks/${index}`}
-                  problems={problemsAt(wizard.shown, `/tasks/${index}`).filter(
-                    (p) => !FIELDS.some((member) => p.pointer === fieldPointer(index, member)),
-                  )}
-                >
-                  <TaskFields
-                    wizard={wizard}
-                    draft={draft}
-                    task={task}
+            <ItemList
+              selection={selection}
+              label={intl.formatMessage(messages.tasksTitle)}
+              guide={(index) => `task-row-${index}`}
+              rows={draft.tasks.map((task, index) => {
+                const plugin = registry.annotationType(task.type);
+                return {
+                  title: text(task.name) || task.id,
+                  summary: [
+                    plugin ? pluginTypeName(intl, plugin) : task.type,
+                    intl.formatMessage(levelMessages[task.level]),
+                  ].join(" · "),
+                  problems: problemsAt(wizard.shown, `/tasks/${index}`).length,
+                };
+              })}
+              detail={(index) => {
+                const task = draft.tasks[index];
+                if (!task) return null;
+                return (
+                  <ItemCard
+                    // Keyed by position: keying by the ID would remount a card while its ID is typed.
+                    key={index}
+                    title={text(task.name) || task.id}
+                    guide={`task-${index}`}
                     index={index}
-                    update={(change) =>
+                    count={draft.tasks.length}
+                    onMove={(to) => edit((d) => moveItem(d.tasks, index, to))}
+                    onRemove={() =>
                       edit((d) => {
-                        const target = d.tasks[index];
-                        if (target) change(target, d);
+                        const [removed] = d.tasks.splice(index, 1);
+                        if (removed) dropRefs(d, "task", removed.id);
                       })
                     }
-                  />
-                </ItemCard>
-              ))}
-            </ol>
+                    pointer={`/tasks/${index}`}
+                    problems={problemsAt(wizard.shown, `/tasks/${index}`).filter(
+                      (p) => !FIELDS.some((member) => p.pointer === fieldPointer(index, member)),
+                    )}
+                  >
+                    <TaskFields
+                      wizard={wizard}
+                      draft={draft}
+                      task={task}
+                      index={index}
+                      update={(change) =>
+                        edit((d) => {
+                          const target = d.tasks[index];
+                          if (target) change(target, d);
+                        })
+                      }
+                    />
+                  </ItemCard>
+                );
+              }}
+            />
           )}
           <div className="flex flex-wrap items-end gap-2" data-guide="add-task">
             <Select
@@ -1263,7 +1300,9 @@ export function TasksStep({ wizard }: { wizard: WizardState }) {
                 aria-label={intl.formatMessage(messages.examples)}
                 onAction={(key) => {
                   const example = EXAMPLE_TASKS.find((e) => e.key === key);
-                  if (example) edit((d) => addExample(d, example.task));
+                  if (!example) return;
+                  selection[1](draft.tasks.length);
+                  edit((d) => addExample(d, example.task));
                 }}
               >
                 {EXAMPLE_TASKS.map(({ key, task, template }) => {

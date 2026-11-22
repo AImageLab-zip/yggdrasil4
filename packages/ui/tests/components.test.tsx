@@ -312,6 +312,8 @@ describe("Table", () => {
       </Table>,
     );
     expect(screen.getByText("No events")).toBeDefined();
+    // Text becomes the shared empty state (announced politely).
+    expect(screen.getByRole("status").textContent).toBe("No events");
   });
 });
 
@@ -442,6 +444,16 @@ describe("Spinner", () => {
   test("says what loads, and the bytes read inside a load progress", async () => {
     const { rerender } = render(<Spinner label="Loading the images…" data-guide="spinner" />);
     expect(screen.getByRole("status").textContent).toBe("Loading the images…");
+    // A standard ring, not the old tree; big in viewers by default.
+    const ring = document.querySelector('[data-part="ring"]');
+    expect(ring?.getAttribute("aria-hidden")).toBe("true");
+    expect(ring?.getAttribute("class")).toContain("animate-spin");
+    expect(ring?.getAttribute("class")).toContain("motion-reduce:animate-pulse");
+    expect(ring?.getAttribute("class")).toContain("size-16");
+    expect(document.querySelector('[data-part="tree"]')).toBeNull();
+    // Without quips (pages, dialogs) the label is the visible line, and there is no quip.
+    expect(screen.getByRole("status").className).not.toContain("sr-only");
+    expect(document.querySelector('[data-part="quip"]')).toBeNull();
     expect(screen.queryByRole("progressbar")).toBeNull();
     const source: LoadProgressSource = {
       subscribe: () => () => {},

@@ -18,9 +18,9 @@ const badge = (annotation: OpenedAnnotation) =>
   );
 
 describe("the author badge", () => {
-  it("marks a revision signed with a retired key, and nothing for a current one", () => {
-    badge(item({ verified: true, signer: "u1", current: false }));
-    expect(screen.getByText("Signed with an earlier key")).toBeTruthy();
+  it("shows nothing for a valid signature, a retired key's included; a failing one is marked", () => {
+    const retired = badge(item({ verified: true, signer: "u1", current: false }));
+    expect(retired.container.textContent).toBe("");
     cleanup();
     const { container } = badge(item({ verified: true, signer: "u1", current: true }));
     expect(container.textContent).toBe("");

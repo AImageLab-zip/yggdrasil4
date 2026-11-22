@@ -17,6 +17,8 @@ export interface TextFieldProps extends Omit<RACTextFieldProps, "children">, Gui
   placeholder?: string;
   /** Monospace input for IDs, coordinates and measurements. */
   mono?: boolean;
+  /** The label is for screen readers only (a table row under a column header). */
+  hideLabel?: boolean;
 }
 
 export function TextField({
@@ -25,12 +27,13 @@ export function TextField({
   errorMessage,
   placeholder,
   mono = false,
+  hideLabel = false,
   className,
   ...props
 }: TextFieldProps) {
   return (
     <RACTextField {...props} className={withClassName(className, fieldClasses)}>
-      <FieldLabel label={label} required={props.isRequired} />
+      <FieldLabel label={label} required={props.isRequired} hidden={hideLabel} />
       <Input
         placeholder={placeholder}
         className={mono ? `${inputClasses} font-mono` : inputClasses}

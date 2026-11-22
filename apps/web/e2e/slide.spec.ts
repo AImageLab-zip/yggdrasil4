@@ -22,6 +22,7 @@ import { WEB_URL } from "./env.ts";
 import { FreshProject } from "./fresh.ts";
 import {
   annotating,
+  chooseExportSelection,
   expectSynced,
   signInWithOtp,
   submitByLeaving,
@@ -166,11 +167,13 @@ test("upload a slide, pan and zoom across its levels, draw a polygon, reload", a
     const chooser = page.waitForEvent("filechooser");
     await page.locator('[data-guide="upload-choose-folder"]').click();
     await (await chooser).setFiles(root);
-    await expect(page.locator('[data-guide="upload-scan"]')).toContainText("2 files: 1 series");
+    await expect(page.locator('[data-guide="upload-scan"]')).toContainText(
+      "1 file, 1 left out: 1 series",
+    );
     const refused = page.locator('[data-guide="upload-rejected-reason"]');
     await expect(refused).toHaveCount(1);
     await expect(refused).toHaveAttribute("data-reason", "slide");
-    await expect(refused).toContainText("Convert to a pyramidal TIFF or OME-TIFF");
+    await expect(refused).toContainText("Convert to pyramidal TIFF/OME-TIFF");
     await expect(refused).toContainText("old.ndpi");
     await page.getByRole("textbox", { name: "Pseudonym" }).fill("PATH-001");
     const status = page.locator('[data-guide="upload-status"]');
@@ -178,7 +181,7 @@ test("upload a slide, pan and zoom across its levels, draw a polygon, reload", a
     await expect(status).toHaveAttribute("data-phase", "review");
     const reviewed = page.locator('[data-guide="upload-review-series"]');
     await expect(reviewed).toHaveAttribute("data-state", "unconfirmed", { timeout: 60_000 });
-    await expect(reviewed).toContainText("label, macro and overview pictures are removed");
+    await expect(reviewed).toContainText("Labels removed");
     await expect(reviewed).toContainText("label image");
     await expectNoViolations(page);
     await reviewed.locator('[data-guide="upload-review-confirm"]').click();
@@ -305,17 +308,18 @@ test("the export holds the slide without its text, and the polygon as GeoJSON", 
   await signInWithOtp(page, project.admin.email);
   await unlockWithDeviceKey(page, project.admin.device);
   await page.getByRole("link", { name: project.title }).click();
-  await page.locator('[data-guide="project-export"]').click();
+  await page.locator('[data-guide="project-releases"]').click();
   await expect(page.locator('[data-guide="export-page"]')).toBeVisible();
   await page.locator('[data-guide="export-register-bundled-open"]').click();
   const dialog = page.locator('[data-guide="export-register-bundled"]');
   await dialog.locator('[data-guide="export-register-submit"]').click();
   await expect(dialog.getByRole("status")).toContainText("Registered.");
   await dialog.locator('[data-guide="export-register-done"]').click();
+  await chooseExportSelection(page);
   await expect(page.locator('[data-guide="export-tree-patient"]')).toHaveCount(1, {
     timeout: 30_000,
   });
-  await page.getByRole("button", { name: "Choose every patient shown" }).click();
+  await page.getByRole("button", { name: "Select all shown" }).click();
   const tasks: Locator = page.locator('[data-guide="export-task"]');
   await tasks.getByText("Tumour outline", { exact: true }).click();
   await expect(tasks.getByRole("checkbox", { name: "Tumour outline", exact: true })).toBeChecked();

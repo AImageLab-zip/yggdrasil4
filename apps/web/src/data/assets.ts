@@ -55,6 +55,10 @@ const HEADER_BYTES = 37;
 const TAG_BYTES = 16;
 /** The API's batch limit for download URLs. */
 const MAX_DOWNLOADS = 1000;
+/** Times a failed Range request is tried again, after 0.5 s, then 1 s. */
+const FETCH_RETRIES = 2;
+const pause = (retry: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, 500 * 2 ** retry));
 
 export interface AssetGeometry {
   readonly chunkSize: number;
@@ -218,18 +222,24 @@ export class AssetLoader {
     const runs: number[] = [];
     for (let first = 0; first < geometry.chunkCount; first += this.runChunks) runs.push(first);
     const runEnd = (first: number) => Math.min(first + this.runChunks, geometry.chunkCount);
-    const header = this.fetchRange(asset, 0, HEADER_BYTES).then((bytes) => {
+    // A container of one run (a slice of a series, most pictures) comes in one request, the
+    // header with it; a larger one as its header and its runs.
+    const single = runs.length === 1 ? this.fetchRange(asset, 0, asset.size) : undefined;
+    const header = (
+      single
+        ? single.then((bytes) => bytes.slice(0, HEADER_BYTES))
+        : this.fetchRange(asset, 0, HEADER_BYTES)
+    ).then((bytes) => {
       whole.set(bytes);
       return bytes;
     });
     const out = new Uint8Array(geometry.plaintextLength);
     const sealed = runs.map(async (first) => {
       const start = chunkRange(geometry, first).start;
-      const bytes = await this.fetchRange(
-        asset,
-        start,
-        chunkRange(geometry, runEnd(first) - 1).end,
-      );
+      const end = chunkRange(geometry, runEnd(first) - 1).end;
+      const bytes = single
+        ? (await single).slice(start, end)
+        : await this.fetchRange(asset, start, end);
       whole.set(bytes, start);
       return { first, bytes };
     });
@@ -311,15 +321,32 @@ export class AssetLoader {
     return header;
   }
 
-  /** Container bytes `[start, end)` by one Range request; an expired URL is renewed once. */
+  /**
+   * Container bytes `[start, end)` by one Range request; an expired URL is renewed once, and a
+   * lost connection or a storage error (5xx) is tried again after a pause, up to
+   * {@link FETCH_RETRIES} times, so one dropped request does not fail a whole series.
+   */
   private async fetchRange(asset: AssetSource, start: number, end: number): Promise<Uint8Array> {
     await this.slot();
     try {
-      for (let attempt = 0; ; attempt++) {
+      let renewed = false;
+      for (let retry = 0; ; retry++) {
         const { url } = await this.url(asset.id);
-        const response = await fetch(url, { headers: { Range: `bytes=${start}-${end - 1}` } });
-        if (response.status === 403 && attempt === 0) {
+        let response: Response;
+        try {
+          response = await fetch(url, { headers: { Range: `bytes=${start}-${end - 1}` } });
+        } catch (error) {
+          if (retry >= FETCH_RETRIES) throw error;
+          await pause(retry);
+          continue;
+        }
+        if (response.status === 403 && !renewed) {
+          renewed = true;
           this.urls.delete(asset.id);
+          continue;
+        }
+        if (response.status >= 500 && retry < FETCH_RETRIES) {
+          await pause(retry);
           continue;
         }
         if (response.status !== 206) throw new Error(`range request answered ${response.status}`);
@@ -344,6 +371,15 @@ export class AssetLoader {
     const next = this.waiting.shift();
     if (next) next();
     else this.active--;
+  }
+
+  /**
+   * Asks for the download URLs of a series' assets up front, in one API call per
+   * {@link MAX_DOWNLOADS}: reads then find them known instead of asking a few at a time as the
+   * viewer's requests free their slots. A failure here is the reads' to report.
+   */
+  presign(assetIds: readonly string[]): void {
+    for (const id of assetIds) this.url(id).catch(() => undefined);
   }
 
   /** A presigned GET for the asset; requests made in the same task share one API call. */

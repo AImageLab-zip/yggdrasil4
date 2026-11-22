@@ -20,10 +20,13 @@ import {
 } from "@cornerstonejs/core";
 import { ToolGroupManager, Enums as ToolsEnums } from "@cornerstonejs/tools";
 import type { ViewerAsset, ViewerProps } from "@yggdrasil/plugin-api";
-import { IconButton, Spinner } from "@yggdrasil/ui";
+import { Button, cn } from "@yggdrasil/ui";
 import {
   annotationFrames,
+  LOADING_ONLY,
   type PictureTransform,
+  releaseFocus,
+  ToolAction,
   ToolButton,
   ToolbarGroup,
   useShapeLayer,
@@ -32,14 +35,29 @@ import {
   useUndo,
   useVideoLayer,
   useViewerCell,
+  ViewerSpinner,
 } from "@yggdrasil/viewer-shell";
-import { Contrast, Hand, RotateCcw, Search, ZoomIn } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ChevronDown,
+  ChevronUp,
+  Contrast,
+  FlipHorizontal2,
+  Hand,
+  Ratio,
+  RotateCcw,
+  RotateCw,
+  Search,
+  Shrink,
+  ZoomIn,
+} from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ToggleButtonGroup } from "react-aria-components";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
 import { AssistOverlay } from "./AssistOverlay.tsx";
 import { Calibration } from "./Calibration.tsx";
+import { applyCamera, type ShownCamera, shownCamera } from "./camera.ts";
 import { followSize, renderingEngine, startCornerstone } from "./engine.ts";
+import { causeMessages, type FailureCause, failureCause } from "./failure.ts";
 import { dicomVolume } from "./geometry.ts";
 import { ImageLabelmapOverlay, type PixelSampler } from "./LabelmapOverlay.tsx";
 import { FrameLoadError, imageIdOf, registerSource, releaseAsset, videoTrackOf } from "./loader.ts";
@@ -60,6 +78,7 @@ import {
   edgeLabels,
   exifPresentation,
   imageAtFraction,
+  isClip,
   NEAREST_FROM,
   nearestImage,
   patientOrientationEdges,
@@ -70,6 +89,7 @@ import {
   type Vec3,
   type WindowPreset,
   windowPresets,
+  zoomPercent,
 } from "./stack.ts";
 import { exposeViewer } from "./testHooks.ts";
 import { displayMap, fittedCamera, isIdentity } from "./transform.ts";
@@ -77,9 +97,12 @@ import { VideoBar } from "./VideoBar.tsx";
 import { decoderConfig, VideoError } from "./video.ts";
 import {
   appliedPreset,
+  exactWindow,
   IMAGE_WINDOW,
+  InvertButton,
   presetName,
   type ShownWindow,
+  useImageKeys,
   WindowPresetButtons,
 } from "./WindowPresets.tsx";
 import { useCtrlWheel } from "./wheel.ts";
@@ -91,33 +114,46 @@ const messages = defineMessages({
   windowLevel: { id: "stackViewer.windowLevel", defaultMessage: "Window/level" },
   pan: { id: "stackViewer.pan", defaultMessage: "Pan" },
   zoom: { id: "stackViewer.zoom", defaultMessage: "Zoom" },
-  zoomNote: { id: "stackViewer.zoomNote", defaultMessage: "Ctrl+wheel zooms with any tool" },
+  zoomNote: { id: "stackViewer.zoomNote", defaultMessage: "Ctrl+wheel to zoom" },
   magnify: { id: "stackViewer.magnify", defaultMessage: "Magnifier" },
   reset: { id: "stackViewer.reset", defaultMessage: "Reset the view" },
+  rotate: { id: "stackViewer.rotate", defaultMessage: "Rotate the view" },
+  flip: { id: "stackViewer.flip", defaultMessage: "Mirror the view" },
+  fit: { id: "stackViewer.fit", defaultMessage: "Fit to the view" },
+  actualSize: { id: "stackViewer.actualSize", defaultMessage: "Actual size (1:1)" },
+  viewOnlyNote: {
+    id: "stackViewer.viewOnlyNote",
+    defaultMessage: "On this screen only: the picture is unchanged.",
+  },
   previous: { id: "stackViewer.previous", defaultMessage: "Previous image" },
   next: { id: "stackViewer.next", defaultMessage: "Next image" },
   loading: { id: "stackViewer.loading", defaultMessage: "Loading the images…" },
-  failed: { id: "stackViewer.failed", defaultMessage: "The images could not be shown." },
+  failed: { id: "stackViewer.failed", defaultMessage: "Images failed to load." },
+  failedOne: { id: "stackViewer.failedOne", defaultMessage: "The image failed to load." },
+  failedVideo: { id: "stackViewer.failedVideo", defaultMessage: "The video failed to load." },
+  retry: { id: "stackViewer.retry", defaultMessage: "Try again" },
+  first: { id: "stackViewer.first", defaultMessage: "First image" },
+  last: { id: "stackViewer.last", defaultMessage: "Last image" },
+  back10: { id: "stackViewer.back10", defaultMessage: "Back 10 images" },
+  forward10: { id: "stackViewer.forward10", defaultMessage: "Forward 10 images" },
   someFailed: {
     id: "stackViewer.someFailed",
-    defaultMessage: "Some images of this series could not be shown.",
+    defaultMessage: "Some images failed to load.",
   },
-  empty: { id: "stackViewer.empty", defaultMessage: "This series has no readable images." },
+  empty: { id: "stackViewer.empty", defaultMessage: "No readable images." },
   noWebcodecs: {
     id: "stackViewer.noWebcodecs",
-    defaultMessage:
-      "This browser cannot decode videos (it has no WebCodecs). Use a recent Chrome, Edge or Firefox.",
+    defaultMessage: "Video not supported. Use a recent Chrome, Edge or Firefox.",
   },
 });
 const codecMessage = defineMessage<{ codec: string }>({
   id: "stackViewer.codec",
-  defaultMessage: "This browser cannot decode this video's codec ({codec}).",
+  defaultMessage: "Codec not supported ({codec}).",
 });
 
 const unsupported = defineMessage<{ format: string }>({
   id: "stackViewer.unsupported",
-  defaultMessage:
-    "This viewer shows DICOM, PNG and JPEG images and MP4 and WebM videos, not {format}.",
+  defaultMessage: "Unsupported format: {format}.",
 });
 const position = defineMessage<{ index: number; count: number }>({
   id: "stackViewer.position",
@@ -131,10 +167,17 @@ const scaleValue = defineMessage<{ mm: number }>({
   id: "stackViewer.scale",
   defaultMessage: "{mm} mm",
 });
+const zoomValue = defineMessage<{ zoom: number }>({
+  id: "stackViewer.zoomValue",
+  defaultMessage: "{zoom}%",
+});
 const windowChange = defineMessage<{ preset: string }>({
   id: "stackViewer.windowChange",
   defaultMessage: "Window: {preset}",
 });
+
+/** The corner texts a viewer narrower than 16rem leaves out: the window, the scale and the zoom. */
+const NARROW_HIDDEN = "@max-[16rem]:hidden";
 
 const SUPPORTED = new Set([
   "application/dicom",
@@ -162,11 +205,20 @@ interface Overlay {
   readonly edges?: ReturnType<typeof edgeLabels>;
   /** The image's calibrated ultrasound regions, as canvas polygons (`x,y …`). */
   readonly regions?: readonly string[];
+  /** The zoom and pan, as the address keeps them. */
+  readonly camera?: ShownCamera;
+  /** The zoom in percent: 100 is one image pixel per CSS pixel ("Actual size"). */
+  readonly zoom?: number;
 }
 
 type Status =
   | { kind: "loading" }
-  | { kind: "ready"; modality?: string }
+  | {
+      kind: "ready";
+      modality?: string;
+      /** A colour picture: no window, so Pan holds the primary button and there is no Invert. */
+      colour?: boolean;
+    }
   | { kind: "error"; message: "failed" | "empty" | "noWebcodecs" }
   | { kind: "codec"; codec: string }
   | { kind: "unsupported"; format: string };
@@ -179,12 +231,27 @@ interface ViewState {
 
 let viewports = 0;
 
-export default function StackViewer({ target, assets, read }: ViewerProps) {
+/** The stack viewer; "Try again" on a failed load opens it afresh. */
+export default function StackViewer(props: ViewerProps) {
+  const [attempt, setAttempt] = useState(0);
+  return <StackView key={attempt} {...props} onRetry={() => setAttempt((n) => n + 1)} />;
+}
+
+function StackView({
+  target,
+  assets,
+  read,
+  view,
+  onView,
+  onRetry,
+}: ViewerProps & { onRetry: () => void }) {
   const intl = useIntl();
   const { stack: undo } = useUndo();
   const { active, link } = useViewerCell();
   const element = useRef<HTMLDivElement>(null);
-  const root = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLElement>(null);
+  /** The view to open on (the address'), read once when the stack is shown. */
+  const openingView = useRef(view);
   useCtrlWheel(root);
   const viewportRef = useRef<StackViewport | null>(null);
   const toolGroupRef = useRef<string | null>(null);
@@ -193,6 +260,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
   const [tool, setTool] = useState<Tool>("window-level");
   /** An image other than the first one shown failed to load or decode. */
   const [loadFailed, setLoadFailed] = useState(false);
+  const [loadCause, setLoadCause] = useState<FailureCause | undefined>();
   const [shapeView, setShapeView] = useState<ShapeView | null>(null);
   const [sampler, setSampler] = useState<PixelSampler | null>(null);
   const drafts = useMemo(() => new Drafts(), []);
@@ -298,7 +366,14 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
       for (const asset of assets) {
         if (track && asset.id === videoId) {
           timing.set(asset.id, { times: track.times, duration: track.duration, timed: true });
-        } else if (asset.meta.dicom) timing.set(asset.id, dicomCine(asset.meta.dicom));
+        } else if (asset.meta.dicom) {
+          const cine = dicomCine(asset.meta.dicom);
+          // A clip without a stated frame time still plays, at the assumed rate.
+          timing.set(
+            asset.id,
+            !cine.timed && isClip(asset.meta.dicom) ? { ...cine, timed: true } : cine,
+          );
+        }
       }
       /** A series of one cine loop (a video, or a timed multi-frame instance) starts at frame 0. */
       const loop = assets.length === 1 && (timing.get(assets[0]?.id ?? "")?.timed ?? false);
@@ -443,11 +518,15 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
             ),
           index,
           count: imageIds.length,
+          // An 8-bit picture's whole range is no window worth reading ("W 255 L 128"): shown
+          // once the reader changes it.
           voi:
-            window && !image?.color
+            window && !image?.color && !(range && wholeByte(range))
               ? { width: Math.round(window.windowWidth), center: Math.round(window.windowCenter) }
               : undefined,
           scale: hasSpacing ? scaleBar(worldPerPixel, host.clientWidth / 4) : undefined,
+          camera: shownCamera(viewport),
+          zoom: zoomPercent(imagePixel, worldPerPixel),
           edges: !(camera.viewUp && camera.viewPlaneNormal)
             ? undefined
             : placed.has(assetId)
@@ -468,7 +547,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
       // The tools cancel mousedown, which would leave the focus where it was (say, in the
       // worklist, which keeps the arrow keys): pressing the image releases it, as a click would.
       listen(host, "pointerdown", () => {
-        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        releaseFocus(host);
       });
       listen(host, Enums.Events.CAMERA_MODIFIED, update);
       listen(host, Enums.Events.VOI_MODIFIED, update);
@@ -511,20 +590,50 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
         joined?.navigate(planes?.[index]?.centre ?? null, stackFraction(index, imageIds.length));
       });
       listen(eventTarget, Enums.Events.IMAGE_LOAD_ERROR, ((event: CustomEvent) => {
-        if (imageIds.includes(event.detail?.imageId)) setLoadFailed(true);
+        if (imageIds.includes(event.detail?.imageId)) {
+          setLoadFailed(true);
+          setLoadCause(failureCause(event.detail?.error));
+        }
       }) as EventListener);
 
-      // A video or cine loop starts at its first frame, other stacks in their middle.
-      await viewport.setStack(imageIds, loop ? 0 : Math.floor((imageIds.length - 1) / 2));
+      // The image the workspace asks for (the address' `asset`) comes first, so the first image
+      // reported is the one asked for and the address keeps it; else a video or cine loop starts
+      // at its first frame, other stacks in their middle.
+      const wanted = layerRef.current?.image;
+      const asked = wanted === undefined ? -1 : images.findIndex((i) => i.assetId === wanted);
+      // Else the address' slice, else a video or cine loop starts at its first frame, other stacks
+      // in their middle.
+      const kept = openingView.current;
+      const slice =
+        !loop && kept?.slice !== undefined && kept.slice <= imageIds.length ? kept.slice - 1 : -1;
+      const opening = loop ? 0 : slice >= 0 ? slice : Math.floor((imageIds.length - 1) / 2);
+      const first = asked < 0 || (!loop && images[opening]?.assetId === wanted) ? opening : asked;
+      await viewport.setStack(imageIds, first);
       if (closed) return;
+      // The address' window, on a grey-scale image.
+      if (kept?.window && viewport.getCornerstoneImage()?.color !== true) {
+        const { width, center } = kept.window;
+        viewport.setProperties({
+          voiRange: utilities.windowLevel.toLowHighRange(width, center),
+        });
+      }
       present(true);
+      // The address' zoom and pan, on the fitted image.
+      if (kept) applyCamera(viewport, kept);
       viewport.render();
       const modality = metaData.get(
         Enums.MetadataModules.GENERAL_SERIES,
         viewport.getCurrentImageId(),
       )?.modality as string | undefined;
       update();
-      setStatus({ kind: "ready", modality });
+      const colour = viewport.getCornerstoneImage()?.color === true;
+      if (colour) {
+        const primary = { mouseButton: MouseBindings.Primary };
+        toolGroup.setToolPassive("WindowLevel", { removeAllBindings: [primary] });
+        toolGroup.setToolActive("Pan", { bindings: [primary] });
+        setTool("pan");
+      }
+      setStatus({ kind: "ready", modality, colour });
       setCines(timing);
       exposeViewer(target.id, viewport, imageIds, host);
       if (link) {
@@ -607,6 +716,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
               frame: pixelFrame(data.origin, data.direction, data.spacing),
               at: (column, row) => pixelValue(viewport.getCornerstoneImage(), [column, row]),
             },
+            span: pixelSpan(viewport.getCornerstoneImage()),
           };
         },
       });
@@ -654,6 +764,13 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
   }, [target.id, assets, read, unsupportedAsset, link, placedSeries, transformOf]);
 
   const ready = status.kind === "ready";
+  // A load that failed is tried again by itself once the connection is back.
+  const failedLoad = (status.kind === "error" && status.message === "failed") || loadFailed;
+  useEffect(() => {
+    if (!failedLoad) return;
+    window.addEventListener("online", onRetry);
+    return () => window.removeEventListener("online", onRetry);
+  }, [failedLoad, onRetry]);
   // In a hanging protocol, only the active cell's viewer has the toolbar and the keys.
   const controls = ready && active;
 
@@ -681,6 +798,32 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
   // start in the stack.
   const cine = onScreen && cines?.get(onScreen.assetId);
   const loop = cine?.timed && cine.times.length > 1 ? cine : null;
+  // The view as the reader moves (the address keeps it): the image and, on grey scale, the window.
+  const reportView = useRef(onView);
+  reportView.current = onView;
+  const shownWidth = overlay.voi?.width;
+  const shownCenter = overlay.voi?.center;
+  const looping = loop !== null;
+  const zoom = overlay.camera?.zoom;
+  const [panX, panY] = overlay.camera?.pan ?? [];
+  useEffect(() => {
+    if (!ready || overlay.count < 1 || looping) return;
+    // The window as the view has it, not as the overlay rounds it: the address opens on the
+    // same range again.
+    const range =
+      shownWidth === undefined ? undefined : viewportRef.current?.getProperties().voiRange;
+    const window = range
+      ? exactWindow(range)
+      : shownWidth !== undefined && shownCenter !== undefined
+        ? { width: shownWidth, center: shownCenter }
+        : undefined;
+    reportView.current?.({
+      ...(overlay.count > 1 && { slice: overlay.index + 1 }),
+      ...(window && { window }),
+      ...(zoom !== undefined && { zoom }),
+      ...(panX !== undefined && panY !== undefined && { pan: [panX, panY] as const }),
+    });
+  }, [ready, overlay.index, overlay.count, shownWidth, shownCenter, looping, zoom, panX, panY]);
   const start = onScreen ? firstImageOf(assets, onScreen.assetId) : 0;
   const cineRef = useRef({ cine, start });
   cineRef.current = { cine, start };
@@ -796,7 +939,18 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
     );
   };
 
-  const resetView = () =>
+  // Invert: the grey scale the other way round (a reset clears it, as it clears the window).
+  const [inverted, setInverted] = useState(false);
+  const invert = (next: boolean) => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    viewport.setProperties({ invert: next });
+    viewport.render();
+    setInverted(next);
+  };
+
+  const resetView = () => {
+    setInverted(false);
     change(
       intl.formatMessage(messages.reset),
       (viewport) => {
@@ -809,6 +963,53 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
         const assetId = stackImages(assets)[viewport.getCurrentImageIdIndex()]?.assetId;
         const orientation = assets.find(({ id }) => id === assetId)?.meta.image?.orientation;
         viewport.setViewPresentation(exifPresentation(orientation));
+      },
+      { camera: true },
+    );
+  };
+
+  // The reader's own view of a picture (spec §12): turned, mirrored, fitted or at one screen pixel
+  // per image pixel. Camera changes only, undoable, never stored: the picture's display transform
+  // (`PictureTransform`) is the uploaders' and every reader's.
+  const rotateView = () =>
+    change(
+      intl.formatMessage(messages.rotate),
+      (viewport) => {
+        const { rotation = 0 } = viewport.getViewPresentation();
+        viewport.setViewPresentation({ rotation: (rotation + 90) % 360 });
+      },
+      { camera: true },
+    );
+  const flipView = () =>
+    change(
+      intl.formatMessage(messages.flip),
+      (viewport) => {
+        const { flipHorizontal = false } = viewport.getViewPresentation();
+        viewport.setViewPresentation({ flipHorizontal: !flipHorizontal });
+      },
+      { camera: true },
+    );
+  const fitView = () =>
+    change(
+      intl.formatMessage(messages.fit),
+      (viewport) => {
+        const presentation = viewport.getViewPresentation();
+        viewport.resetCamera();
+        viewport.setViewPresentation({
+          rotation: presentation.rotation ?? 0,
+          flipHorizontal: presentation.flipHorizontal ?? false,
+        });
+      },
+      { camera: true },
+    );
+  const actualSize = () =>
+    change(
+      intl.formatMessage(messages.actualSize),
+      (viewport) => {
+        // The view's height in world units over two, for one image pixel per CSS pixel.
+        const spacing = viewport.getImageData()?.spacing?.[1] ?? 1;
+        const height = viewport.element.clientHeight;
+        if (height > 0) viewport.setCamera({ parallelScale: (height * spacing) / 2 });
       },
       { camera: true },
     );
@@ -831,7 +1032,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
     run,
   });
   useShortcut(
-    controls
+    controls && !(status.kind === "ready" && status.colour)
       ? shortcut("window-level", "w", intl.formatMessage(messages.windowLevel), () =>
           selectTool("window-level"),
         )
@@ -867,6 +1068,23 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
       ? shortcut("next", "arrowdown", intl.formatMessage(messages.next), () => step(1))
       : null,
   );
+  // Jumps through the stack; fallbacks, so a video's Page Up and Down win.
+  const jump = (id: string, keys: string, label: string, delta: number) =>
+    stepping ? { ...shortcut(id, keys, label, () => step(delta)), fallback: true } : null;
+  useShortcut(jump("first", "home", intl.formatMessage(messages.first), -1_000_000));
+  useShortcut(jump("last", "end", intl.formatMessage(messages.last), 1_000_000));
+  useShortcut(jump("back-10", "pageup", intl.formatMessage(messages.back10), -10));
+  useShortcut(jump("forward-10", "pagedown", intl.formatMessage(messages.forward10), 10));
+
+  const presets = windowPresets(status.kind === "ready" ? status.modality : undefined);
+  const colour = status.kind === "ready" && status.colour === true;
+  useImageKeys({
+    enabled: controls,
+    group,
+    presets: presets.length > 0 || overlay.voi ? presets : null,
+    onApply: applyPreset,
+    invert: colour ? null : () => invert(!inverted),
+  });
 
   if (unsupportedAsset) {
     return (
@@ -874,16 +1092,39 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
     );
   }
 
-  const presets = windowPresets(status.kind === "ready" ? status.modality : undefined);
   const tools: [Tool, typeof Contrast, keyof typeof messages, string][] = [
-    ["window-level", Contrast, "windowLevel", "W"],
+    ...(colour
+      ? []
+      : [
+          ["window-level", Contrast, "windowLevel", "W"] as [
+            Tool,
+            typeof Contrast,
+            keyof typeof messages,
+            string,
+          ],
+        ]),
     ["pan", Hand, "pan", "H"],
     ["zoom", ZoomIn, "zoom", "Z"],
     ["magnify", Search, "magnify", "M"],
   ];
 
   return (
-    <div ref={root} className="absolute inset-0" data-guide="stack-viewer" data-state={status.kind}>
+    // Focusable, so a keyboard reaches the image: the arrow keys and the other viewer keys are the
+    // shell's shortcuts, typed here rather than into Cornerstone's element (which cancels them).
+    <section
+      ref={root}
+      aria-label={intl.formatMessage(messages.group)}
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: the viewport takes the keyboard focus (spec §12)
+      tabIndex={0}
+      // A size container: a narrow viewer drops its window and scale texts (`NARROW_HIDDEN`).
+      className={cn(
+        "@container absolute inset-0 outline-none focus-visible:focus-ring focus-visible:outline-offset-[-2px]",
+        // Until the first image, only the spinner.
+        status.kind === "loading" && LOADING_ONLY,
+      )}
+      data-guide="stack-viewer"
+      data-state={status.kind}
+    >
       {controls && (
         <ToolbarGroup
           label={intl.formatMessage(messages.tools)}
@@ -915,6 +1156,25 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
               />
             ))}
           </ToggleButtonGroup>
+          {/* A stack's other images are a press away, not only a wheel or a key. */}
+          {loop === null && overlay.count > 1 && (
+            <>
+              <ToolAction
+                icon={ChevronUp}
+                label={intl.formatMessage(messages.previous)}
+                shortcut="stack.previous"
+                onPress={() => step(-1)}
+                data-guide="stack-previous"
+              />
+              <ToolAction
+                icon={ChevronDown}
+                label={intl.formatMessage(messages.next)}
+                shortcut="stack.next"
+                onPress={() => step(1)}
+                data-guide="stack-next"
+              />
+            </>
+          )}
         </ToolbarGroup>
       )}
       {controls && (
@@ -926,10 +1186,38 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
           <WindowPresetButtons
             presets={presets}
             selected={appliedPreset(presets, overlay.voi, chosen)}
+            shown={overlay.voi}
             onApply={applyPreset}
             guide="stack"
           />
-          <IconButton
+          {!colour && <InvertButton inverted={inverted} onChange={invert} guide="stack" />}
+          <ToolAction
+            icon={RotateCw}
+            label={intl.formatMessage(messages.rotate)}
+            note={intl.formatMessage(messages.viewOnlyNote)}
+            onPress={rotateView}
+            data-guide="stack-rotate"
+          />
+          <ToolAction
+            icon={FlipHorizontal2}
+            label={intl.formatMessage(messages.flip)}
+            note={intl.formatMessage(messages.viewOnlyNote)}
+            onPress={flipView}
+            data-guide="stack-flip"
+          />
+          <ToolAction
+            icon={Shrink}
+            label={intl.formatMessage(messages.fit)}
+            onPress={fitView}
+            data-guide="stack-fit"
+          />
+          <ToolAction
+            icon={Ratio}
+            label={intl.formatMessage(messages.actualSize)}
+            onPress={actualSize}
+            data-guide="stack-actual-size"
+          />
+          <ToolAction
             icon={RotateCcw}
             label={intl.formatMessage(messages.reset)}
             onPress={resetView}
@@ -941,6 +1229,13 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
           magnifier's loupe) the cursor is a crosshair (spec §12). */}
       <div
         ref={element}
+        // Named for screen readers: which image of the stack is on screen.
+        role="img"
+        aria-label={
+          ready && overlay.count > 0
+            ? intl.formatMessage(position, { index: overlay.index + 1, count: overlay.count })
+            : intl.formatMessage(messages.image)
+        }
         className="absolute inset-0 [&_canvas]:cursor-crosshair"
         data-guide="stack-canvas"
       />
@@ -974,7 +1269,10 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
           ))}
         </svg>
       )}
-      {ready && <Overlays overlay={overlay} video={loop !== null} />}
+      {/* A single image that failed has no position, window or scale to show. */}
+      {ready && !(loadFailed && overlay.count === 1) && (
+        <Overlays overlay={overlay} video={loop !== null} />
+      )}
       {ready && loop && (
         <VideoBar
           seriesId={target.id}
@@ -994,20 +1292,41 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
           className="absolute inset-x-0 top-0 bg-surface px-3 py-1 text-sm text-warn-fg"
           data-guide="stack-load-failed"
         >
-          {intl.formatMessage(messages.someFailed)}
+          {intl.formatMessage(overlay.count === 1 ? messages.failedOne : messages.someFailed)}
+          {loadCause && ` ${intl.formatMessage(causeMessages[loadCause])}`}{" "}
+          <Button variant="ghost" className="ms-2" onPress={onRetry}>
+            {intl.formatMessage(messages.retry)}
+          </Button>
         </p>
       )}
       {status.kind === "loading" && (
-        <Spinner
+        <ViewerSpinner
           label={intl.formatMessage(messages.loading)}
           className="pointer-events-none absolute inset-0"
         />
       )}
-      {status.kind === "error" && <Note alert>{intl.formatMessage(messages[status.message])}</Note>}
+      {status.kind === "error" && (
+        <Note
+          alert
+          {...(status.message === "failed" && {
+            action: <Button onPress={onRetry}>{intl.formatMessage(messages.retry)}</Button>,
+          })}
+        >
+          {intl.formatMessage(
+            status.message !== "failed"
+              ? messages[status.message]
+              : assets.length === 1 && assets[0]?.meta.video
+                ? messages.failedVideo
+                : stackImages(assets).length === 1
+                  ? messages.failedOne
+                  : messages.failed,
+          )}
+        </Note>
+      )}
       {status.kind === "codec" && (
         <Note alert>{intl.formatMessage(codecMessage, { codec: status.codec })}</Note>
       )}
-    </div>
+    </section>
   );
 }
 
@@ -1035,6 +1354,25 @@ export function pixelValue(
   return image.preScale?.scaled ? stored : stored * (image.slope ?? 1) + (image.intercept ?? 0);
 }
 
+/**
+ * The value range of `image`, its highest value less its lowest, in the values `pixelValue` reads
+ * (a colour picture's: 0 to 255); undefined when the image does not record it.
+ */
+export function pixelSpan(image: Types.IImage | undefined): number | undefined {
+  if (!image) return undefined;
+  const samples = image.numberOfComponents || (image.color ? 3 : 1);
+  if (samples >= 3) return 255;
+  const { minPixelValue: lower, maxPixelValue: upper } = image;
+  if (!Number.isFinite(lower) || !Number.isFinite(upper)) return undefined;
+  const scale = image.preScale?.scaled ? 1 : Math.abs(image.slope ?? 1);
+  return (upper - lower) * scale;
+}
+
+/** Whether a window is an 8-bit picture's whole range, 0 to 255, as it opens. */
+export function wholeByte(range: { readonly lower: number; readonly upper: number }): boolean {
+  return Math.round(range.lower) === 0 && [255, 256].includes(Math.round(range.upper));
+}
+
 /** The index in the stack of the first image (frame) of asset `assetId`. */
 function firstImageOf(assets: readonly ViewerAsset[], assetId: string): number {
   return Math.max(
@@ -1045,29 +1383,39 @@ function firstImageOf(assets: readonly ViewerAsset[], assetId: string): number {
 
 function Overlays({ overlay, video }: { overlay: Overlay; video: boolean }) {
   const intl = useIntl();
-  const { index, count, voi, scale, edges } = overlay;
+  const { index, count, voi, scale, edges, zoom } = overlay;
   // A video's place is in its player's bar.
   if (video) return null;
   const text =
-    "pointer-events-none absolute font-mono text-xs text-white/85 [text-shadow:0_0_2px_black]";
+    "pointer-events-none absolute font-mono text-xs text-white/90 [text-shadow:0_0_2px_black,0_0_1px_black,1px_1px_0_black,-1px_-1px_0_black]";
   return (
     <>
-      <p className={`${text} start-2 bottom-2`} data-guide="stack-position">
-        {intl.formatMessage(position, { index: index + 1, count })}
-      </p>
+      <div className={`${text} start-2 bottom-2 flex max-w-[calc(50%-0.75rem)] flex-col`}>
+        {zoom !== undefined && (
+          <p className={`${NARROW_HIDDEN} truncate`} data-guide="stack-zoom">
+            {intl.formatMessage(zoomValue, { zoom })}
+          </p>
+        )}
+        <p className="truncate" data-guide="stack-position">
+          {intl.formatMessage(position, { index: index + 1, count })}
+        </p>
+      </div>
       {voi && (
-        <p className={`${text} end-2 bottom-2`} data-guide="stack-voi">
+        <p
+          className={`${text} ${NARROW_HIDDEN} end-2 bottom-2 max-w-[calc(50%-0.75rem)] truncate`}
+          data-guide="stack-voi"
+        >
           {intl.formatMessage(windowValue, voi)}
         </p>
       )}
       {scale && (
         <div
-          className={`${text} bottom-8 end-2 flex flex-col items-end gap-0.5`}
+          className={`${text} ${NARROW_HIDDEN} bottom-8 end-2 flex flex-col items-end gap-0.5`}
           data-guide="stack-scale"
         >
           <span>{intl.formatMessage(scaleValue, { mm: scale.mm })}</span>
           <span
-            className="block h-1.5 border-x border-b border-white/85"
+            className="block h-1.5 border-x border-b border-white/90 [filter:drop-shadow(0_0_1px_black)]"
             style={{ width: `${scale.pixels}px` }}
           />
         </div>
@@ -1093,15 +1441,25 @@ function Overlays({ overlay, video }: { overlay: Overlay; video: boolean }) {
   );
 }
 
-function Note({ children, alert = false }: { children: string; alert?: boolean }) {
+function Note({
+  children,
+  alert = false,
+  action,
+}: {
+  children: string;
+  alert?: boolean;
+  /** A way out of the state the note describes (Try again). */
+  action?: ReactNode;
+}) {
   return (
-    <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center">
+    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 p-6 text-center">
       <p
         role={alert ? "alert" : "status"}
         className="max-w-sm rounded-control bg-surface px-3 py-2 text-sm text-fg-muted"
       >
         {children}
       </p>
+      {action && <div className="pointer-events-auto">{action}</div>}
     </div>
   );
 }

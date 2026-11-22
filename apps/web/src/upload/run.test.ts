@@ -62,6 +62,23 @@ describe("UploadRun", () => {
   });
 });
 
+describe("UploadRun.createdRows (SETUP-25)", () => {
+  it("names the patients it made, and its studies under patients that were there", () => {
+    const run = new UploadRun();
+    const made = run.id("patient:p1");
+    run.written.add("patient:p1");
+    run.written.add("study:p1/s1");
+    run.id("study:p1/s1");
+    // An existing patient (no ID of the run's), its form rewritten, and a new study under it.
+    run.written.add("patient:p2");
+    const study = run.id("study:p2/s1");
+    run.written.add("study:p2/s1");
+    // Assigned but never written.
+    run.id("patient:p3");
+    expect(run.createdRows()).toEqual({ patients: [made], studies: [study] });
+  });
+});
+
 describe("assetIdentity", () => {
   it("is the remapped SOP Instance UID, else the hash of the bytes", async () => {
     const bytes = new TextEncoder().encode("abc").buffer as ArrayBuffer;

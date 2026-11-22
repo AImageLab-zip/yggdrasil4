@@ -94,6 +94,45 @@ const files = [
   file("notes.txt", ascii("not an image")),
 ];
 
+/**
+ * An explicit VR little endian file of `mr` (no sequences) as explicit VR big endian: the transfer
+ * syntax in its meta, then each data element's tag, length and 16-bit values byte-swapped.
+ */
+function bigEndian(little: Uint8Array): Uint8Array {
+  const out = little.slice();
+  const view = new DataView(out.buffer);
+  let at = 132;
+  while (view.getUint16(at, true) === 0x0002) {
+    const vr = String.fromCharCode(out[at + 4] ?? 0, out[at + 5] ?? 0);
+    const long = ["OB", "OW", "UN", "SQ", "UT"].includes(vr);
+    const length = long ? view.getUint32(at + 8, true) : view.getUint16(at + 6, true);
+    const start = at + (long ? 12 : 8);
+    if (view.getUint16(at + 2, true) === 0x0010) {
+      out.set(ascii("1.2.840.10008.1.2.2".padEnd(length, "\0")), start);
+    }
+    at = start + length;
+  }
+  while (at < out.length) {
+    const group = view.getUint16(at, true);
+    const element = view.getUint16(at + 2, true);
+    const vr = String.fromCharCode(out[at + 4] ?? 0, out[at + 5] ?? 0);
+    const long = ["OB", "OW", "UN", "SQ", "UT"].includes(vr);
+    const length = long ? view.getUint32(at + 8, true) : view.getUint16(at + 6, true);
+    view.setUint16(at, group, false);
+    view.setUint16(at + 2, element, false);
+    if (long) view.setUint32(at + 8, length, false);
+    else view.setUint16(at + 6, length, false);
+    const start = at + (long ? 12 : 8);
+    if (vr === "US" || vr === "OW") {
+      for (let i = start; i < start + length; i += 2) {
+        view.setUint16(i, view.getUint16(i, true), false);
+      }
+    }
+    at = start + length;
+  }
+  return out;
+}
+
 const volume = () =>
   createIngest({ formats: ["dicom", "nifti", "nrrd"], dicomModalities: ["CT", "MR", "PT"] });
 const byLabel = (series: readonly ScannedSeries[], label: string) => {
@@ -103,6 +142,24 @@ const byLabel = (series: readonly ScannedSeries[], label: string) => {
 };
 
 describe("volume ingest", () => {
+  it("leaves out a DICOM file cut short in its pixel data (SETUP-29)", async () => {
+    const [whole] = mr("CUT", { patientId: "MRN-CUT" }) as [Uint8Array];
+    // The 8 × 8 slice's pixel data is 128 bytes: its last 40 are gone.
+    const list = [file("whole.dcm", whole), file("cut.dcm", whole.slice(0, whole.length - 40))];
+    const { series, rejected } = await opened(volume(), [brain], list);
+    expect(rejected).toEqual([{ file: 1, code: "truncated" }]);
+    expect(series).toHaveLength(1);
+  });
+
+  it("reads the transfer syntax from the file meta: a whole big endian file is kept", async () => {
+    const [whole] = mr("BE", { patientId: "MRN-BE" }) as [Uint8Array];
+    const swapped = bigEndian(whole);
+    const list = [file("be.dcm", swapped), file("cut.dcm", whole.slice(0, whole.length - 40))];
+    const { series, rejected } = await opened(volume(), [brain], list);
+    expect(rejected).toEqual([{ file: 1, code: "truncated" }]);
+    expect(series).toHaveLength(1);
+  });
+
   it("groups DICOM by patient, study and series and assigns sequences", async () => {
     const { series, rejected } = await opened(volume(), [brain], files);
     const index = (path: string) => files.findIndex((item) => item.path === path);

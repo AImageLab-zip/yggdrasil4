@@ -123,6 +123,11 @@ export type RejectCode =
   | "too-large"
   /** A DICOM Modality the plugin does not take. */
   | "modality"
+  /**
+   * A DICOM file whose pixel data ends before the length its header gives, or that has the
+   * image's attributes and no pixel data: a file cut short (in a copy, a transfer).
+   */
+  | "truncated"
   /** The same DICOM instance again. */
   | "duplicate"
   /** No manifest entry takes its format. */
@@ -365,6 +370,8 @@ export function createIngest(config: IngestConfig): IngestPipeline {
 
   /** How many leading bytes held each DICOM file's header when it was last read. */
   const headerReads = new Map<number, number>();
+  /** Bytes the Part 10 wrapping added before a DICOM file's own (none for a Part 10 file). */
+  const headerAdded = new Map<number, number>();
 
   const fileAt = (index: number) => {
     const file = files[index];
@@ -393,11 +400,56 @@ export function createIngest(config: IngestConfig): IngestPipeline {
       const end = dicomHeaderLength(wrapped, size + added);
       if (end !== undefined) {
         headerReads.set(index, length);
+        headerAdded.set(index, added);
         return wrapped.subarray(0, end);
       }
       length = Math.min(size, Math.max(length * 4, 64 * 1024));
       prefix = await readStart(index, length);
     }
+  }
+
+  /**
+   * Whether a DICOM file was cut short: its pixel data element runs past the end of the file, or
+   * it names rows of an image but holds no pixel data. Big endian and deflated files, and
+   * encapsulated pixel data with at least one item, are not checked further (the decoder finds
+   * those): the header's end is not where their pixel data starts in the file's own bytes.
+   */
+  async function pixelsCutShort(index: number, head?: Uint8Array): Promise<boolean> {
+    const { size } = fileAt(index);
+    const header = await readHeader(index, head);
+    const at = header.length - (headerAdded.get(index) ?? 0);
+    const { dict, meta } = readPart10(header, true);
+    // The transfer syntax is in the file meta information, not the dataset.
+    const syntax = text(meta, "00020010") ?? "";
+    if (syntax === "1.2.840.10008.1.2.2" || syntax === "1.2.840.10008.1.2.1.99") return false;
+    if (at >= size) return text(dict, "00280010") !== undefined;
+    // The pixel data element's header: in the head already read, else those bytes alone.
+    const end = Math.min(size, at + 12);
+    const element =
+      head && head.length >= end
+        ? head.subarray(at, end)
+        : new Uint8Array(await fileAt(index).slice(at, end).arrayBuffer());
+    if (element.length < 8) return true;
+    const view = new DataView(element.buffer, element.byteOffset, element.byteLength);
+    let length: number;
+    let headerBytes: number;
+    if (syntax === "1.2.840.10008.1.2") {
+      length = view.getUint32(4, true);
+      headerBytes = 8;
+    } else {
+      const vr = String.fromCharCode(view.getUint8(4), view.getUint8(5));
+      if (["OB", "OW", "OF", "OD", "OL", "OV", "UN"].includes(vr)) {
+        if (element.length < 12) return true;
+        length = view.getUint32(8, true);
+        headerBytes = 12;
+      } else {
+        length = view.getUint16(6, true);
+        headerBytes = 8;
+      }
+    }
+    // Encapsulated: at least the basic offset table's item header must follow.
+    if (length === 0xffffffff) return size < at + headerBytes + 8;
+    return at + headerBytes + length > size;
   }
 
   /**
@@ -761,6 +813,10 @@ export function createIngest(config: IngestConfig): IngestPipeline {
         }
         if (!config.dicomModalities.includes(info.modality ?? "")) {
           rejected.push({ file: index, code: "modality" });
+          return;
+        }
+        if (await pixelsCutShort(index, head).catch(() => false)) {
+          rejected.push({ file: index, code: "truncated" });
           return;
         }
         if (info.modality === "SM") {

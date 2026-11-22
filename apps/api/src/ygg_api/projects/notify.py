@@ -36,8 +36,9 @@ TEXTS = catalog(
         "en": {
             "subject": "Invitation to {title}",
             "invited": "You have been invited to the Yggdrasil project “{title}” as {role}.",
-            "sign-in": "Sign in at {url} with this email address. Once your keys are set up, a "
-            "project admin shares the project key with you.",
+            "invited-by": "{inviter} invited you to the Yggdrasil project “{title}” as {role}.",
+            "sign-in": "Sign in at {url} with this email address. The first time, a project "
+            "admin then lets your browser in: tell them once you have signed in.",
             "first-visit": "On your first visit you give your name and affiliation and accept the "
             "research-use terms.",
             "ignore": "If you did not expect this, ignore this email.",
@@ -45,13 +46,21 @@ TEXTS = catalog(
             "role.admin": "admin",
             "role.annotator": "annotator",
             "role.viewer": "viewer",
+            "first.subject": "Set up your project {title}",
+            "first.request": "Your request for the Yggdrasil project “{title}” was approved.",
+            "first.created": "An operator created the Yggdrasil project “{title}” for you.",
+            "first.role": "You are its first admin: nobody else can open it yet.",
+            "first.sign-in": "Sign in at {url} with this email address and set the project up: "
+            "turn on encryption, add its sites and tasks, and invite a second admin, who can let "
+            "you back in if you lose your devices.",
         },
         "it": {
             "subject": "Invito a {title}",
             "invited": "Sei stato invitato al progetto Yggdrasil “{title}” come {role}.",
-            "sign-in": "Accedi su {url} con questo indirizzo email. Quando le tue chiavi saranno "
-            "configurate, un amministratore del progetto condividerà con te la chiave del "
-            "progetto.",
+            "invited-by": "{inviter} ti ha invitato al progetto Yggdrasil “{title}” come {role}.",
+            "sign-in": "Accedi su {url} con questo indirizzo email. La prima volta, un "
+            "amministratore del progetto deve poi far entrare il tuo browser: avvisalo quando "
+            "hai effettuato l'accesso.",
             "first-visit": "Alla prima visita indichi nome e affiliazione e accetti le condizioni "
             "d'uso per la ricerca.",
             "ignore": "Se non te lo aspettavi, ignora questa email.",
@@ -59,6 +68,14 @@ TEXTS = catalog(
             "role.admin": "amministratore",
             "role.annotator": "annotatore",
             "role.viewer": "osservatore",
+            "first.subject": "Configura il tuo progetto {title}",
+            "first.request": "La tua richiesta per il progetto Yggdrasil “{title}” è stata "
+            "approvata.",
+            "first.created": "Un operatore ha creato per te il progetto Yggdrasil “{title}”.",
+            "first.role": "Ne sei il primo amministratore: nessun altro può ancora aprirlo.",
+            "first.sign-in": "Accedi su {url} con questo indirizzo email e configura il "
+            "progetto: attiva la cifratura, aggiungi centri e attività e invita un secondo "
+            "amministratore, che può riammetterti se perdi i tuoi dispositivi.",
         },
     },
 )
@@ -91,10 +108,16 @@ async def send_invitation_email(
     user_id: str | None = None,
     invitation_id: str | None = None,
     locale: str | None = None,
+    inviter: str | None = None,
+    first_admin: str | None = None,
 ) -> None:
     """Tell someone they were made a member of a project (invited, or named its first admin),
     unless the project or the invitation is gone by now. In the invitee's language, else the
-    inviter's (``locale``)."""
+    inviter's or the request form's (``locale``). ``inviter`` names the admin who invited them
+    (their name, else their address). A new project's first admin (``first_admin``: `request`
+    when their request was approved, `created` when an operator created it; or an admin with
+    no inviter) is told to set it up, not to wait for an admin who does not exist. The link
+    opens the project, through sign-in."""
     if (
         project_id is not None
         and user_id is not None
@@ -111,21 +134,38 @@ async def send_invitation_email(
     settings = get_settings()
     language = pick(chosen, locale, settings.default_locale)
     texts = TEXTS[language]
-    url = settings.web_origins[0]
+    origin = settings.web_origins[0]
+    url = f"{origin}/projects/{project_id}" if project_id else origin
     title = " ".join(project_title.split())  # No line breaks in headers.
     shown_role = texts.get(f"role.{role}", role)
-    invited = texts["invited"].format(title=title, role=shown_role)
-    sign_in = texts["sign-in"].format(url=url)
+    first = first_admin in ("request", "created") or (inviter is None and role == Role.ADMIN.value)
+    if first:
+        lead = (
+            texts[f"first.{first_admin}"].format(title=title)
+            if first_admin in ("request", "created")
+            else texts["invited"].format(title=title, role=shown_role)
+        )
+        invited = " ".join((lead, texts["first.role"]))
+    elif inviter:
+        who = " ".join(inviter.split())
+        invited = texts["invited-by"].format(inviter=who, title=title, role=shown_role)
+    else:
+        invited = texts["invited"].format(title=title, role=shown_role)
+    sign_key = "first.sign-in" if first else "sign-in"
+    sign_in = texts[sign_key].format(url=url)
     lines = [sign_in, texts["first-visit"]] if first_visit else [sign_in]
     text = "\n\n".join([invited, *lines, texts["ignore"]]) + "\n"
-    linked = texts["sign-in"].format(url=f'<a href="{html.escape(url)}">{html.escape(url)}</a>')
+    # The URL goes in as a link: the rest of the sentence is escaped around it.
+    before, _, after = texts[sign_key].partition("{url}")
+    link = f'<a href="{html.escape(url)}">{html.escape(url)}</a>'
+    linked = f"{html.escape(before)}{link}{html.escape(after)}"
     page = (
         f"<p>{html.escape(invited)}</p>{mail.button(url, texts['button'])}"
         f"<p>{linked}</p>"
         + (f"<p>{html.escape(texts['first-visit'])}</p>" if first_visit else "")
         + f"<p>{html.escape(texts['ignore'])}</p>"
     )
-    subject = texts["subject"].format(title=title)
+    subject = texts["first.subject" if first else "subject"].format(title=title)
     msg = mail.message(settings, to=to, subject=subject, text=text, html=page, locale=language)
     await mail.send(settings, msg)
     logger.info("Invitation email sent")
@@ -135,28 +175,27 @@ KEY_WAITING_TEXTS = catalog(
     "key-waiting",
     {
         "en": {
-            "subject": "{email} is waiting for the key of {title}",
-            "waiting": "{email} has set up their keys and is waiting for the project key of "
-            "“{title}”. Only a project admin's app can share it.",
-            "changed": "{email} has new keys and is waiting for the project key of “{title}” "
-            "again. Only a project admin's app can share it.",
-            "how": "Open Yggdrasil and unlock your keys: your app shares the key at once.",
-            "how-changed": "Open the project's Members page and compare a safety code with "
-            "them, by phone or in person, before you share the key: new keys are confirmed by a "
-            "person, never silently.",
-            "button": "Open the members",
+            "subject": "{email} is waiting to join {title}",
+            "waiting": "{email} has signed in and is waiting to join “{title}”. Only a project "
+            "admin's app can let them in.",
+            "changed": "{email} signs in differently now and is waiting to join “{title}” "
+            "again. Only a project admin's app can let them in.",
+            "how": "Open Yggdrasil: your app lets them in at once.",
+            "how-changed": "Confirm it's really them: open the project's People page, call them "
+            "or meet them, and compare the numbers shown there before you let them in.",
+            "button": "Open People",
         },
         "it": {
-            "subject": "{email} attende la chiave di {title}",
-            "waiting": "{email} ha configurato le sue chiavi e attende la chiave del progetto "
-            "“{title}”. Solo l'app di un amministratore del progetto può condividerla.",
-            "changed": "{email} ha nuove chiavi e attende di nuovo la chiave del progetto "
-            "“{title}”. Solo l'app di un amministratore del progetto può condividerla.",
-            "how": "Apri Yggdrasil e sblocca le tue chiavi: la tua app condivide subito la chiave.",
-            "how-changed": "Apri la pagina Membri del progetto e confronta con questa persona un "
-            "codice di sicurezza, al telefono o di persona, prima di condividere la chiave: le "
-            "nuove chiavi le conferma una persona, mai in silenzio.",
-            "button": "Apri i membri",
+            "subject": "{email} attende di entrare in {title}",
+            "waiting": "{email} ha effettuato l'accesso e attende di entrare in “{title}”. Solo "
+            "l'app di un amministratore del progetto può farlo entrare.",
+            "changed": "{email} ora accede in modo diverso e attende di nuovo di entrare in "
+            "“{title}”. Solo l'app di un amministratore del progetto può farlo entrare.",
+            "how": "Apri Yggdrasil: la tua app lo fa entrare subito.",
+            "how-changed": "Conferma che è davvero questa persona: apri la pagina Persone del "
+            "progetto, chiamala o incontrala e confrontate i numeri mostrati lì prima di farla "
+            "entrare.",
+            "button": "Apri Persone",
         },
     },
 )

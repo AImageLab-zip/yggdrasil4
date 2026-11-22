@@ -13,6 +13,7 @@ import { holdsFiles } from "../annotate/regions.ts";
 import { FieldRenderer } from "../fields/FieldRenderer.tsx";
 import { registry } from "../plugins.ts";
 import { typeName } from "../pluginText.ts";
+import { ItemList, useSelectedItem } from "./ItemList.tsx";
 import {
   ConfigField,
   conditionRefs,
@@ -25,11 +26,12 @@ import {
   ShowIfField,
   useText,
 } from "./items.tsx";
-import { problemsAt } from "./manifest.ts";
+import { parseManifest, problemsAt } from "./manifest.ts";
 import {
   type DraftField,
   dropRefs,
   freshId,
+  idFollowingName,
   type Named,
   readDraft,
   renamed,
@@ -38,7 +40,7 @@ import {
   useDraft,
 } from "./model.ts";
 import { fieldError, ProblemList } from "./ProblemList.tsx";
-import { ReadOnly, Section, type WizardState } from "./parts.tsx";
+import { GoToStep, ReadOnly, Section, type WizardState } from "./parts.tsx";
 import { WorkspacePreview } from "./preview/WorkspacePreview.tsx";
 
 const messages = defineMessages({
@@ -78,7 +80,7 @@ const messages = defineMessages({
   previewTitle: { id: "wizard.structure.previewTitle", defaultMessage: "Form preview" },
   previewText: {
     id: "wizard.structure.previewText",
-    defaultMessage: "Try the form as uploaders see it. Answers here are not saved.",
+    defaultMessage: "The form as uploaders see it. Answers here are not kept.",
   },
 });
 
@@ -116,10 +118,8 @@ function Timepoints({ wizard }: { wizard: WizardState }) {
       title={intl.formatMessage(messages.timepointsTitle)}
       guide="wizard-timepoints"
       pointer="/structure/timepoints"
+      help={<FormattedMessage {...messages.timepointsText} />}
     >
-      <p className="text-sm text-fg-muted">
-        <FormattedMessage {...messages.timepointsText} />
-      </p>
       <OptionsEditor
         label={intl.formatMessage(messages.timepointsTitle)}
         options={timepoints}
@@ -151,10 +151,8 @@ function RequiredSeries({ wizard }: { wizard: WizardState }) {
       guide="wizard-required-series"
       pointer="/structure/requiredSeries"
       deep={false}
+      help={<FormattedMessage {...messages.seriesText} />}
     >
-      <p className="text-sm text-fg-muted">
-        <FormattedMessage {...messages.seriesText} />
-      </p>
       {required.length > 0 && (
         <ol className="flex flex-col gap-2">
           {required.map((row, index) => {
@@ -254,6 +252,7 @@ function RequiredSeries({ wizard }: { wizard: WizardState }) {
       {draft.modalities.length === 0 ? (
         <p className="text-sm text-fg-muted">
           <FormattedMessage {...messages.noModalities} />
+          <GoToStep step="modalities" />
         </p>
       ) : (
         <Button
@@ -330,7 +329,9 @@ function FormFields({ wizard }: { wizard: WizardState }) {
       const field = d.structure?.clinicalForm?.[index];
       if (field) change(field);
     });
-  const add = () =>
+  const selection = useSelectedItem("form", form.length);
+  const add = () => {
+    selection[1](form.length);
     edit((d) => {
       const structure = structureOf(d);
       const fields = structure.clinicalForm ?? [];
@@ -341,6 +342,7 @@ function FormFields({ wizard }: { wizard: WizardState }) {
       const config = initialConfig(type);
       structure.clinicalForm = [...fields, { id, name: "", type, ...(config && { config }) }];
     });
+  };
 
   return (
     <>
@@ -349,17 +351,28 @@ function FormFields({ wizard }: { wizard: WizardState }) {
         guide="wizard-clinical-form"
         pointer="/structure/clinicalForm"
         deep={false}
+        help={<FormattedMessage {...messages.formText} />}
       >
-        <p className="text-sm text-fg-muted">
-          <FormattedMessage {...messages.formText} />
-        </p>
         {form.length === 0 ? (
           <p className="text-sm text-fg-muted">
             <FormattedMessage {...messages.noFields} />
           </p>
         ) : (
-          <ol className="flex flex-col gap-3">
-            {form.map((field, index) => {
+          <ItemList
+            selection={selection}
+            label={intl.formatMessage(messages.formTitle)}
+            guide={(index) => `form-field-row-${index}`}
+            rows={form.map((field, index) => {
+              const type = registry.annotationType(field.type);
+              return {
+                title: text(field.name) || field.id,
+                summary: type ? typeName(intl, type) : field.type,
+                problems: problemsAt(wizard.shown, `/structure/clinicalForm/${index}`).length,
+              };
+            })}
+            detail={(index) => {
+              const field = form[index];
+              if (!field) return null;
               const title = text(field.name) || field.id;
               return (
                 <ItemCard
@@ -393,7 +406,34 @@ function FormFields({ wizard }: { wizard: WizardState }) {
                         wizard.shown,
                         `/structure/clinicalForm/${index}/name`,
                       )}
-                      onChange={(name) => update(index, (f) => (f.name = name))}
+                      onChange={(name) =>
+                        edit((d) => {
+                          const fields = d.structure?.clinicalForm ?? [];
+                          const target = fields[index];
+                          if (!target) return;
+                          // A new field's ID follows its name until the admin types one.
+                          const next = publishedFields(wizard.base).has(target.id)
+                            ? undefined
+                            : idFollowingName(
+                                target.id,
+                                typeof target.name === "string" ? target.name : "",
+                                name,
+                                "field",
+                                fields.map((f) => f.id),
+                              );
+                          if (next) {
+                            renameRefs(
+                              d,
+                              "field",
+                              fields.map((f) => f.id),
+                              target.id,
+                              next,
+                            );
+                            target.id = next;
+                          }
+                          target.name = name;
+                        })
+                      }
                     />
                     <IdField
                       value={field.id}
@@ -448,8 +488,8 @@ function FormFields({ wizard }: { wizard: WizardState }) {
                   />
                 </ItemCard>
               );
-            })}
-          </ol>
+            }}
+          />
         )}
         <ProblemList
           problems={problemsAt(wizard.shown, "/structure/clinicalForm").filter(
@@ -469,10 +509,11 @@ function FormFields({ wizard }: { wizard: WizardState }) {
         </div>
       </Section>
       {form.length > 0 && (
-        <Section title={intl.formatMessage(messages.previewTitle)} guide="wizard-form-preview">
-          <p className="text-sm text-fg-muted">
-            <FormattedMessage {...messages.previewText} />
-          </p>
+        <Section
+          title={intl.formatMessage(messages.previewTitle)}
+          guide="wizard-form-preview"
+          help={<FormattedMessage {...messages.previewText} />}
+        >
           <FieldRenderer
             fields={form}
             values={answers}
@@ -485,10 +526,21 @@ function FormFields({ wizard }: { wizard: WizardState }) {
   );
 }
 
+/** The clinical form fields of the published version, whose IDs stay as they are. */
+function publishedFields(base: string | undefined): ReadonlySet<string> {
+  const structure = base === undefined ? undefined : parseManifest(base)?.structure;
+  const form = (structure as { clinicalForm?: unknown } | undefined)?.clinicalForm;
+  return new Set(
+    Array.isArray(form)
+      ? form.flatMap((field: { id?: unknown }) => (typeof field.id === "string" ? [field.id] : []))
+      : [],
+  );
+}
+
 export function StructureStep({ wizard }: { wizard: WizardState }) {
   return (
     <div className="flex flex-col gap-4">
-      <ReadOnly wizard={wizard}>
+      <ReadOnly wizard={wizard} columns>
         <Timepoints wizard={wizard} />
         <RequiredSeries wizard={wizard} />
         <FormFields wizard={wizard} />

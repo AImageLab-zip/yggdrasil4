@@ -21,6 +21,8 @@ services:
 
   garage:
     restart: unless-stopped
+    mem_limit: ${YGG_GARAGE_MEM_LIMIT:-2g}
+    pids_limit: 1024
     security_opt:
       - no-new-privileges:true
     cap_drop: [ALL]
@@ -34,6 +36,7 @@ services:
       GARAGE_RPC_SECRET_FILE: /run/secrets/garage_rpc_secret
       GARAGE_ADMIN_TOKEN_FILE: /run/secrets/garage_admin_token
     secrets: [garage_rpc_secret, garage_admin_token]
+    group_add: ["${YGG_SECRETS_GID:-10000}"]
     tmpfs: [/tmp]
     volumes:
       - ./garage/garage.prod.toml:/etc/garage.toml:ro

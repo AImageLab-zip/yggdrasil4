@@ -19,7 +19,7 @@ import ygg_api.annotations.models
 import ygg_api.data.models
 import ygg_api.instance.models
 import ygg_api.processors.models  # noqa: F401
-from ygg_api import backup, db, migrations
+from ygg_api import audit, backup, db, migrations
 from ygg_api.auth.keys import reset_identity, restore_keys
 from ygg_api.auth.models import AccountTier, User
 from ygg_api.auth.users import get_or_create_user, normalize_email
@@ -103,11 +103,25 @@ def _sweep_exports(settings: Settings, _: argparse.Namespace) -> None:
     print(" ".join(f"{name}={count}" for name, count in counts.items()))
 
 
+async def record_backup(settings: Settings) -> None:
+    """Records a completed backup in the instance chain, for the console's health page."""
+
+    async def run(session: AsyncSession) -> None:
+        await audit.append(session, audit.AuditAction.INSTANCE_BACKUP, actor_id=None, instance=True)
+        await session.commit()
+
+    await _in_session(settings, run)
+
+
 def _backup(settings: Settings, args: argparse.Namespace) -> None:
     try:
         result = backup.backup(settings, args.directory, prune=args.prune)
     except (backup.BackupError, OSError) as exc:
         sys.exit(f"ygg-admin: backup: {exc}")
+    try:
+        asyncio.run(record_backup(settings))
+    except Exception:  # The backup is complete; only the console's "last backup" misses it.
+        logger.warning("Could not record the backup in the instance chain", exc_info=True)
     database, objects = result.manifest["database"], result.objects
     lines = [
         f"backup complete in {args.directory}",
@@ -319,6 +333,7 @@ async def maintenance_command(
                     starts_at=starts_at,
                     duration_minutes=args.duration,
                     reason=args.reason,
+                    note=args.note,
                     actor_id=None,
                     replace=args.replace,
                 )
@@ -396,7 +411,15 @@ def _add_maintenance(commands: argparse._SubParsersAction[argparse.ArgumentParse
         help=f"Expected length, 1 to 240 minutes (default {maintenance.DEFAULT_DURATION_MINUTES}).",
     )
     schedule.add_argument(
-        "--reason", default="", help="For operators (never shown to users), up to 500 chars."
+        "--reason",
+        default="",
+        help=f"For operators (never shown to users), up to {maintenance.MAX_REASON} chars.",
+    )
+    schedule.add_argument(
+        "--note",
+        default="",
+        help=f"Shown to every user in the banner, up to {maintenance.MAX_NOTE} chars "
+        "(as in the Console).",
     )
     schedule.add_argument(
         "--replace",

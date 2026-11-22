@@ -22,7 +22,7 @@ import {
   TextField,
 } from "@yggdrasil/ui";
 import { FileUp, KeyRound } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { FileTrigger } from "react-aria-components";
 import {
   defineMessage,
@@ -48,6 +48,7 @@ import {
   registrationProblems,
   requiredInputs,
 } from "./descriptor.ts";
+import { invalidDescriptorText } from "./descriptorText.ts";
 import { installationProcessorFor, offersFor } from "./installation.ts";
 import {
   forgetDescriptor,
@@ -56,135 +57,143 @@ import {
   keptDescriptorsQuery,
   keptFor,
 } from "./keptDescriptors.ts";
+import {
+  completePairing,
+  type Entered,
+  foundMessage,
+  PairingCode,
+  PairingConnected,
+  PairingModeSwitch,
+} from "./pairing.tsx";
 import { inputText } from "./stacking.tsx";
 import { waitingFor } from "./trigger.ts";
 
 const messages = defineMessages({
   title: { id: "processors.register.title", defaultMessage: "Register a processor" },
+  loading: {
+    id: "processors.register.loading",
+    defaultMessage: "Checking the processors this server runs…",
+  },
   chooseFile: {
     id: "processors.register.chooseFile",
-    defaultMessage: "Choose the descriptor file",
+    defaultMessage: "Choose descriptor",
   },
   descriptor: { id: "processors.register.descriptor", defaultMessage: "Descriptor (JSON)" },
   descriptorHelp: {
     id: "processors.register.descriptorHelp",
-    defaultMessage:
-      "The registration commits to these exact bytes, and the processor refuses to run with a different file: choose the file it runs with.",
+    defaultMessage: "Must be the exact file the processor runs.",
   },
   keys: { id: "processors.register.keys", defaultMessage: "Public keys" },
   keysHelp: {
     id: "processors.register.keysHelp",
-    defaultMessage: "What `ygg-processor public-keys` prints on the operator's machine.",
+    defaultMessage:
+      "On the processor's machine: `ygg-processor keygen`, then paste what `ygg-processor public-keys` prints, or choose a file holding it.",
   },
+  chooseKeys: { id: "processors.register.chooseKeys", defaultMessage: "Choose keys file" },
   entry: { id: "processors.register.entry", defaultMessage: "Manifest entry" },
   noEntry: {
     id: "processors.register.noEntry",
-    defaultMessage:
-      "Every processor entry of the manifest is registered. Add an entry in the setup wizard's Processors step first.",
+    defaultMessage: "All entries registered. Add one in Settings first.",
   },
-  openWizard: { id: "processors.register.openWizard", defaultMessage: "Open the Processors step" },
+  openWizard: {
+    id: "processors.register.openWizard",
+    defaultMessage: "Open Processors in Settings",
+  },
   register: { id: "processors.register.submit", defaultMessage: "Sign and register" },
+  add: { id: "processors.register.add", defaultMessage: "Add" },
   cancel: { id: "processors.register.cancel", defaultMessage: "Cancel" },
   notJson: { id: "processors.register.notJson", defaultMessage: "Not JSON text." },
   badKeys: {
     id: "processors.register.badKeys",
-    defaultMessage: "Expected an object with two different base64 keys, x25519 and ed25519.",
+    defaultMessage:
+      "Paste exactly what `ygg-processor public-keys` prints (JSON with x25519 and ed25519).",
+  },
+  privateKeys: {
+    id: "processors.register.privateKeys",
+    defaultMessage:
+      "This is the processor's private keys file: never share it. Use what `ygg-processor public-keys` prints.",
   },
   fullAccess: {
     id: "processors.register.fullAccess",
-    defaultMessage:
-      "This processor asks for full-project access: it receives the project key like a member, and every member sees a badge.",
+    defaultMessage: "Requests full project access (project key).",
   },
   perJob: {
     id: "processors.register.perJob",
-    defaultMessage: "Per-job access: each job grants only the keys of its inputs.",
+    defaultMessage: "Per job: only its inputs' keys.",
   },
   notInManifest: {
     id: "processors.problem.notInManifest",
-    defaultMessage: "The manifest has no such processor entry.",
+    defaultMessage: "Not in the manifest.",
   },
   accessMismatch: {
     id: "processors.problem.accessMismatch",
-    defaultMessage: "The entry and the descriptor name different access.",
+    defaultMessage: "Entry and descriptor differ in access.",
   },
   unsupportedTrigger: {
     id: "processors.problem.unsupportedTrigger",
-    defaultMessage: "The descriptor does not support the entry's trigger.",
+    defaultMessage: "Trigger not supported by the descriptor.",
   },
   voice: {
     id: "processors.register.voice",
     defaultMessage:
-      "A transcription processor receives readers' voices while they dictate, and none of the project's data. It declares that it keeps no audio; register only one whose operator you trust with voices.",
+      "Receives readers' voices, no project data. Register only if you trust its operator.",
   },
   confirmFull: {
     id: "processors.register.confirmFull",
-    defaultMessage:
-      "I give this processor the project key: it can decrypt all of the project's data, and every member sees a badge for it.",
+    defaultMessage: "Give it the project key (decrypts all data; members see a badge).",
   },
   tokenTitle: { id: "processors.token.title", defaultMessage: "Processor token" },
   tokenOnce: {
     id: "processors.token.once",
-    defaultMessage:
-      "Shown once: the server keeps only its hash. Give the registration ID, the token and the project root to the processor's operator, through a channel you trust.",
+    defaultMessage: "Shown once. Give ID, token and root to the operator securely.",
   },
   registrationId: { id: "processors.token.registrationId", defaultMessage: "Registration ID" },
   token: { id: "processors.token.token", defaultMessage: "Token" },
   root: { id: "processors.token.root", defaultMessage: "Project root" },
   rootHelp: {
     id: "processors.token.rootHelp",
-    defaultMessage:
-      "The processor's trust anchor (YGG_PROCESSOR_ROOT): it refuses a project history with another root, so the server cannot show it a forged one.",
+    defaultMessage: "YGG_PROCESSOR_ROOT: blocks forged histories.",
   },
   copy: { id: "processors.token.copy", defaultMessage: "Copy the settings" },
   copied: { id: "processors.token.copied", defaultMessage: "Copied." },
   done: { id: "processors.token.done", defaultMessage: "Done" },
 });
 
-const invalidMessage = defineMessage<{ pointer: string; detail: string }>({
-  id: "processors.register.invalid",
-  defaultMessage: "Not a processor descriptor: {pointer} {detail}",
-});
-
 const keptMessage = defineMessage<{ sha256: string }>({
   id: "processors.register.kept",
-  defaultMessage:
-    "The descriptor file chosen in the setup wizard, kept encrypted on this device (SHA-256 {sha256}…). Choose another file to replace it.",
+  defaultMessage: "From Settings (SHA-256 {sha256}…). Choose another file to replace.",
 });
 
 const catalogMessage = defineMessage<{ institution: string; sha256: string }>({
   id: "processors.register.catalog",
   defaultMessage:
-    "The descriptor offered by {institution} (SHA-256 {sha256}…), not verified: check it is the file the processor runs with. Choose another file to replace it.",
+    "From {institution} (SHA-256 {sha256}…), unverified. Must match the file it runs.",
 });
 
 const catalogHereMessage = defineMessage<{ sha256: string }>({
   id: "processors.register.catalogHere",
   defaultMessage:
-    "The descriptor offered by this installation (SHA-256 {sha256}…), not verified: check it is the file the processor runs with. Choose another file to replace it.",
+    "From this installation (SHA-256 {sha256}…), unverified. Must match the file it runs.",
 });
 
 const runByMessage = defineMessage<{ institution: string; fingerprint: string }>({
   id: "processors.register.runBy",
-  defaultMessage:
-    "{institution} runs this processor: its public keys are filled in (fingerprint {fingerprint}). It collects its registration by itself, with no token to copy.",
+  defaultMessage: "Run by {institution} (fingerprint {fingerprint}). No token needed.",
 });
 
 const runHereMessage = defineMessage<{ fingerprint: string }>({
   id: "processors.register.runHere",
-  defaultMessage:
-    "This installation runs this processor: its public keys are filled in (fingerprint {fingerprint}). It collects its registration by itself, with no token to copy.",
+  defaultMessage: "Run by this installation (fingerprint {fingerprint}). No token needed.",
 });
 
 const collectsMessage = defineMessage<{ institution: string }>({
   id: "processors.register.collects",
-  defaultMessage:
-    "Registered. The processor {institution} runs collects its registration by itself within a minute: there is nothing to copy.",
+  defaultMessage: "Registered. {institution}'s processor connects within a minute.",
 });
 
 const collectsHereMessage = defineMessage({
   id: "processors.register.collectsHere",
-  defaultMessage:
-    "Registered. The processor this installation runs collects its registration by itself within a minute: there is nothing to copy.",
+  defaultMessage: "Registered. It connects within a minute.",
 });
 
 /** A short fingerprint of a processor's public keys: SHA-256 of both, 16 hex digits. */
@@ -201,20 +210,17 @@ const describedMessage = defineMessage<{ name: string; id: string; version: stri
 
 const bindingMessage = defineMessage<{ output: string; task: string }>({
   id: "processors.problem.invalidBinding",
-  defaultMessage:
-    "The entry binds output {output} to task {task}, which the descriptor does not fit.",
+  defaultMessage: "Output {output} doesn't fit task {task}.",
 });
 
 const missingLabelsMessage = defineMessage<{ output: string; task: string; labels: string }>({
   id: "processors.problem.missingLabels",
-  defaultMessage:
-    "Output {output} writes labels that task {task} lacks: {labels}. Add them to the task in the project's setup, or bind the output to a task that has them.",
+  defaultMessage: "Task {task} lacks labels for {output}: {labels}. Add them in Settings.",
 });
 
 const inputBindingMessage = defineMessage<{ input: string; task: string }>({
   id: "processors.problem.invalidInputBinding",
-  defaultMessage:
-    "The entry binds input {input} to task {task}, which the descriptor does not fit.",
+  defaultMessage: "Input {input} doesn't fit task {task}.",
 });
 
 const needsMessage = defineMessage<{ input: string; from: string }>({
@@ -227,10 +233,22 @@ const entryMessage = defineMessage<{ id: string; trigger: string; access: string
   defaultMessage: "{id} ({trigger}, {access})",
 });
 
+/**
+ * What is wrong with pasted public keys, whatever it is: what to paste instead (never "not
+ * JSON", which says nothing to someone who pasted a command's output), or that it is the private
+ * keys file.
+ */
+export function keysProblemText(intl: ReturnType<typeof useIntl>, problem: InputProblem): string {
+  return intl.formatMessage(
+    problem.code === "private-keys" ? messages.privateKeys : messages.badKeys,
+  );
+}
+
 export function inputProblemText(intl: ReturnType<typeof useIntl>, problem: InputProblem): string {
   if (problem.code === "not-json") return intl.formatMessage(messages.notJson);
-  if (problem.code === "keys") return intl.formatMessage(messages.badKeys);
-  return intl.formatMessage(invalidMessage, { pointer: problem.pointer, detail: problem.detail });
+  if (problem.code === "keys" || problem.code === "private-keys")
+    return keysProblemText(intl, problem);
+  return invalidDescriptorText(intl, problem.problems);
 }
 
 export function entryProblemText(intl: ReturnType<typeof useIntl>, problem: EntryProblem): string {
@@ -407,11 +425,27 @@ export function RegisterDialog({
       ? installationProcessorFor(chosenEntry, manifest, catalog.data, offered)
       : undefined;
   const [ownKeys, setOwnKeys] = useState(false);
+  const [keysPick, setKeysPick] = useState<InputProblem | null>(null);
   useEffect(() => {
     if (ownKeys || !installation) return;
     setKeysText(JSON.stringify(installation.keys));
   }, [installation, ownKeys]);
   const [fingerprint, setFingerprint] = useState<string | null>(null);
+  // Pairing with a code (a processor another institution runs) unless the installation runs it;
+  // undecided until the catalog says, so the dialog does not switch under the admin's pointer.
+  const [pairingChoice, setPairingChoice] = useState<boolean | null>(null);
+  const pairing = pairingChoice ?? (catalog.isPending ? undefined : installation === undefined);
+  const [paired, setPaired] = useState<Entered | null>(null);
+  const onEntered = useCallback((entered: Entered) => {
+    setPaired(entered);
+    setOwnChoice(true);
+    setFromWizard(null);
+    setBytes(entered.bytes);
+    setText(new TextDecoder().decode(entered.bytes));
+    setOwnKeys(true);
+    setKeysPick(null);
+    setKeysText(JSON.stringify(entered.keys));
+  }, []);
 
   // The bytes the registration hashes: the chosen file's until the text is edited.
   useEffect(() => {
@@ -452,6 +486,7 @@ export function RegisterDialog({
     descriptor && entry ? entryProblems(descriptor.descriptor, entry, tasks, modalities) : [];
   const full = descriptor?.descriptor.access === "full-project";
   const ready =
+    (!paired || root !== undefined) &&
     descriptor &&
     keys &&
     !isProblem(keys) &&
@@ -474,7 +509,12 @@ export function RegisterDialog({
       await forgetDescriptor(queryClient, projectId, entry.id, descriptor.sha256).catch(
         () => undefined,
       );
-      return { ...registered, collects: runByInstallation };
+      if (paired && root) {
+        // The processor collects its token and the root itself.
+        await completePairing(projectId, paired.pairing.id, registered.processor.id, root);
+        return { ...registered, collects: false, paired: true };
+      }
+      return { ...registered, collects: runByInstallation, paired: false };
     },
   });
 
@@ -487,16 +527,36 @@ export function RegisterDialog({
     setBytes(read);
     setText(new TextDecoder().decode(read));
   };
+  // The operator's public keys as the file they sent: nothing to select and paste.
+  const pickKeys = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    const parsed = parsePublicKeys(text);
+    setOwnKeys(true);
+    // A private keys file stays out of the form: only the problem is shown.
+    if (isProblem(parsed) && parsed.code === "private-keys") {
+      setKeysText("");
+      setKeysPick(parsed);
+      return;
+    }
+    setKeysPick(null);
+    setKeysText(text);
+  };
 
   return (
     <Modal isOpen onOpenChange={(open) => !open && onClose()} data-guide="register-dialog">
       <Dialog
-        title={intl.formatMessage(submit.data ? messages.tokenTitle : messages.title)}
+        title={intl.formatMessage(
+          submit.data && !submit.data.paired ? messages.tokenTitle : messages.title,
+        )}
         className="max-w-2xl"
       >
         {submit.data ? (
           <>
-            {submit.data.collects ? (
+            {submit.data.paired ? (
+              <PairingConnected />
+            ) : submit.data.collects ? (
               <p className="text-sm" data-guide="register-collects">
                 {institution
                   ? intl.formatMessage(collectsMessage, { institution })
@@ -534,85 +594,142 @@ export function RegisterDialog({
               </Button>
             </div>
           </>
+        ) : pairing === undefined && !paired ? (
+          <div className="flex flex-col gap-4">
+            <p role="status" className="text-sm text-fg-muted" data-guide="register-loading">
+              <FormattedMessage {...messages.loading} />
+            </p>
+            <div className="flex justify-end">
+              <Button variant="ghost" onPress={onClose}>
+                <FormattedMessage {...messages.cancel} />
+              </Button>
+            </div>
+          </div>
+        ) : pairing && !paired ? (
+          <div className="flex flex-col gap-4">
+            <PairingCode
+              projectId={projectId}
+              kind="processor"
+              program="ygg-processor"
+              onEntered={onEntered}
+            />
+            <div className="flex justify-between gap-2">
+              <PairingModeSwitch pairing onChange={setPairingChoice} />
+              <Button variant="ghost" onPress={onClose}>
+                <FormattedMessage {...messages.cancel} />
+              </Button>
+            </div>
+          </div>
         ) : (
           <div className="flex flex-col gap-4">
-            <FileTrigger
-              acceptedFileTypes={["application/json", ".json"]}
-              onSelect={(files) => void pick(files)}
-            >
-              <Button className="self-start" data-guide="register-descriptor-file">
-                <FileUp aria-hidden />
-                <FormattedMessage {...messages.chooseFile} />
-              </Button>
-            </FileTrigger>
-            <TextArea
-              label={intl.formatMessage(messages.descriptor)}
-              description={intl.formatMessage(messages.descriptorHelp)}
-              value={text}
-              onChange={(next) => {
-                setOwnChoice(true);
-                setFromWizard(null);
-                setBytes(null);
-                setText(next);
-              }}
-              rows={6}
-              isInvalid={parsed !== null && isProblem(parsed)}
-              errorMessage={
-                parsed && isProblem(parsed) ? inputProblemText(intl, parsed) : undefined
-              }
-              data-guide="register-descriptor"
-            />
-            {fromWizard && descriptor && !("parsed" in fromWizard) && (
-              <p className="text-sm text-fg-muted" data-guide="register-kept">
+            {paired && descriptor && (
+              <p className="text-sm" data-guide="register-paired">
                 <FormattedMessage
-                  {...keptMessage}
-                  values={{ sha256: hexOf(descriptor.sha256).slice(0, 16) }}
-                />
-              </p>
-            )}
-            {fromWizard && descriptor && "parsed" in fromWizard && (
-              <p className="text-sm text-fg-muted" data-guide="register-catalog">
-                {institution
-                  ? intl.formatMessage(catalogMessage, {
-                      institution,
-                      sha256: hexOf(descriptor.sha256).slice(0, 16),
-                    })
-                  : intl.formatMessage(catalogHereMessage, {
-                      sha256: hexOf(descriptor.sha256).slice(0, 16),
-                    })}
-              </p>
-            )}
-            {descriptor && (
-              <p className="text-sm" data-guide="register-described">
-                <FormattedMessage
-                  {...describedMessage}
+                  {...foundMessage}
                   values={{
                     name: descriptor.descriptor.name,
-                    id: descriptor.descriptor.id,
                     version: descriptor.descriptor.version,
                   }}
                 />
-                {" · "}
-                <FormattedMessage
-                  {...(descriptor.descriptor.access === "full-project"
-                    ? messages.fullAccess
-                    : messages.perJob)}
-                />
               </p>
             )}
-            <TextArea
-              label={intl.formatMessage(messages.keys)}
-              description={intl.formatMessage(messages.keysHelp)}
-              value={keysText}
-              onChange={(next) => {
-                setOwnKeys(true);
-                setKeysText(next);
-              }}
-              rows={3}
-              isInvalid={keys !== null && isProblem(keys)}
-              errorMessage={keys && isProblem(keys) ? inputProblemText(intl, keys) : undefined}
-              data-guide="register-keys"
-            />
+            {!paired && (
+              <>
+                <FileTrigger
+                  acceptedFileTypes={["application/json", ".json"]}
+                  onSelect={(files) => void pick(files)}
+                >
+                  <Button className="self-start" data-guide="register-descriptor-file">
+                    <FileUp aria-hidden />
+                    <FormattedMessage {...messages.chooseFile} />
+                  </Button>
+                </FileTrigger>
+                <TextArea
+                  label={intl.formatMessage(messages.descriptor)}
+                  description={intl.formatMessage(messages.descriptorHelp)}
+                  value={text}
+                  onChange={(next) => {
+                    setOwnChoice(true);
+                    setFromWizard(null);
+                    setBytes(null);
+                    setText(next);
+                  }}
+                  rows={6}
+                  isInvalid={parsed !== null && isProblem(parsed)}
+                  errorMessage={
+                    parsed && isProblem(parsed) ? inputProblemText(intl, parsed) : undefined
+                  }
+                  data-guide="register-descriptor"
+                />
+                {fromWizard && descriptor && !("parsed" in fromWizard) && (
+                  <p className="text-sm text-fg-muted" data-guide="register-kept">
+                    <FormattedMessage
+                      {...keptMessage}
+                      values={{ sha256: hexOf(descriptor.sha256).slice(0, 16) }}
+                    />
+                  </p>
+                )}
+                {fromWizard && descriptor && "parsed" in fromWizard && (
+                  <p className="text-sm text-fg-muted" data-guide="register-catalog">
+                    {institution
+                      ? intl.formatMessage(catalogMessage, {
+                          institution,
+                          sha256: hexOf(descriptor.sha256).slice(0, 16),
+                        })
+                      : intl.formatMessage(catalogHereMessage, {
+                          sha256: hexOf(descriptor.sha256).slice(0, 16),
+                        })}
+                  </p>
+                )}
+                {descriptor && !paired && (
+                  <p className="text-sm" data-guide="register-described">
+                    <FormattedMessage
+                      {...describedMessage}
+                      values={{
+                        name: descriptor.descriptor.name,
+                        id: descriptor.descriptor.id,
+                        version: descriptor.descriptor.version,
+                      }}
+                    />
+                    {" · "}
+                    <FormattedMessage
+                      {...(descriptor.descriptor.access === "full-project"
+                        ? messages.fullAccess
+                        : messages.perJob)}
+                    />
+                  </p>
+                )}
+                <TextArea
+                  label={intl.formatMessage(messages.keys)}
+                  description={intl.formatMessage(messages.keysHelp)}
+                  value={keysText}
+                  onChange={(next) => {
+                    setOwnKeys(true);
+                    setKeysPick(null);
+                    setKeysText(next);
+                  }}
+                  rows={3}
+                  isInvalid={(keys !== null && isProblem(keys)) || keysPick !== null}
+                  errorMessage={
+                    keys && isProblem(keys)
+                      ? keysProblemText(intl, keys)
+                      : keysPick
+                        ? keysProblemText(intl, keysPick)
+                        : undefined
+                  }
+                  data-guide="register-keys"
+                />
+                <FileTrigger
+                  acceptedFileTypes={["application/json", ".json", "text/plain", ".txt"]}
+                  onSelect={(files) => void pickKeys(files)}
+                >
+                  <Button className="self-start" data-guide="register-keys-file">
+                    <FileUp aria-hidden />
+                    <FormattedMessage {...messages.chooseKeys} />
+                  </Button>
+                </FileTrigger>
+              </>
+            )}
             {runByInstallation && fingerprint && (
               <p className="text-sm text-fg-muted" data-guide="register-run-by">
                 {institution
@@ -666,7 +783,6 @@ export function RegisterDialog({
                 <FormattedMessage {...messages.confirmFull} />
               </Checkbox>
             )}
-            {root && !runByInstallation && <RootField root={root} />}
             {problems.length > 0 && (
               <ul
                 className="flex flex-col gap-1 text-sm text-error-fg"
@@ -683,6 +799,8 @@ export function RegisterDialog({
               </p>
             )}
             <div className="flex justify-end gap-2">
+              {!paired && <PairingModeSwitch pairing={false} onChange={setPairingChoice} />}
+              <span className="flex-1" />
               <Button variant="ghost" onPress={onClose}>
                 <FormattedMessage {...messages.cancel} />
               </Button>
@@ -694,7 +812,7 @@ export function RegisterDialog({
                 data-guide="register-submit"
               >
                 <KeyRound aria-hidden />
-                <FormattedMessage {...messages.register} />
+                <FormattedMessage {...(paired ? messages.add : messages.register)} />
               </Button>
             </div>
           </div>

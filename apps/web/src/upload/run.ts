@@ -13,7 +13,7 @@
  * again, map to the rows and assets already written and only the others are uploaded.
  */
 import { uuidv7 } from "@yggdrasil/crypto";
-import { importUidKey, patientDateShift } from "@yggdrasil/deid";
+import { importUidKey, patientDateShift, withPixelCheck } from "@yggdrasil/deid";
 import { encodePng, thumbnailOf } from "@yggdrasil/ingest/thumbnail";
 import type { IngestContext } from "@yggdrasil/plugin-api";
 import type {
@@ -26,6 +26,7 @@ import type {
 import {
   assetIdentity,
   fileGeometry,
+  firstOfIdentity,
   type SealedMeta,
   seriesLayout,
 } from "@yggdrasil/upload/layout";
@@ -216,6 +217,28 @@ export class UploadRun {
       this.ids.set(key, id);
     }
     return id;
+  }
+
+  /**
+   * The rows this run created and wrote, at their top level: the patients it made, and the
+   * studies it made under patients that were there before (with their series, which are always
+   * in a study of the run's own unless adopted). Deleting these takes back what a stopped upload
+   * sent; files it added to series that were there before stay.
+   */
+  createdRows(): { patients: string[]; studies: string[] } {
+    const patients = new Map<string, string>();
+    for (const key of this.written) {
+      const id = key.startsWith("patient:") ? this.ids.get(key) : undefined;
+      if (id) patients.set(key.slice("patient:".length), id);
+    }
+    const studies: string[] = [];
+    for (const key of this.written) {
+      if (!key.startsWith("study:")) continue;
+      const id = this.ids.get(key);
+      const underNew = [...patients.keys()].some((patient) => key.startsWith(`study:${patient}/`));
+      if (id && !underNew) studies.push(id);
+    }
+    return { patients: [...patients.values()], studies };
   }
 
   /** Whether `id` is a row ID this run assigned (to write it, or adopted). */
@@ -549,7 +572,8 @@ export async function runUpload(
               modality: series.modality,
               plugin: series.plugin,
               encMeta: await sealMeta(projectId, seriesId, meta, studyId),
-              deidReceipt: { ...described.receipt },
+              deidReceipt: { ...withPixelCheck(described.receipt, "web", series.confirmed) },
+              ...(scanned.assets.length > 0 && { expectedAssets: scanned.assets.length }),
             },
           }),
         ),
@@ -577,8 +601,9 @@ export async function runUpload(
           const identity = await assetIdentity(prepared.bytes, prepared.meta);
           run.identities.set(`${series.key}@${i}`, identity);
           const key = `${series.key}#${identity}`;
-          // Uploaded before a reload: its bytes are not sent again.
-          if (run.complete.has(key)) continue;
+          // Uploaded before a reload, or a byte-identical file of this series (in this batch or
+          // an earlier one): stored once, and the series expects one fewer (below).
+          if (run.complete.has(key) || keys.includes(key)) continue;
           bytes += prepared.bytes.byteLength;
           // Before sealing, which may hand the bytes to the crypto worker.
           const layout = await fileGeometry(prepared.bytes, prepared.meta);
@@ -659,9 +684,11 @@ export async function runUpload(
         run.assetMetas.set(key, { id, meta: prepared.meta, ...layout });
       }
     }
+    // Byte-identical files are one asset: its metadata once.
+    const firsts = firstOfIdentity(scanned.assets.map((_, i) => keyOf(i)));
     const metas = scanned.assets.map((_, i) => {
       const key = keyOf(i);
-      return key === undefined ? undefined : run.assetMetas.get(key);
+      return key === undefined || !firsts[i] ? undefined : run.assetMetas.get(key);
     });
     if (!run.written.has(geometryKey) && adopted) {
       await writeAdoptedLayout(seriesId, metas);
@@ -680,6 +707,22 @@ export async function runUpload(
         await rewriteMeta("series", seriesId, studyId, meta, 1);
       }
       run.written.add(geometryKey);
+    }
+    // Byte-identical files were stored once: the series this run created expects as many
+    // assets as it holds distinct files, or it would stay marked incomplete.
+    const expectedKey = `expected:${series.key}`;
+    const distinct = firstOfIdentity(scanned.assets.map((_, i) => keyOf(i))).filter(Boolean).length;
+    if (!adopted && distinct < total && !run.written.has(expectedKey)) {
+      await write(async () =>
+        unwrap(
+          await api.PATCH("/v1/projects/{project_id}/series/{series_id}", {
+            params: { path: { project_id: projectId, series_id: seriesId } },
+            body: { expectedAssets: distinct },
+            signal,
+          }),
+        ),
+      );
+      run.written.add(expectedKey);
     }
     const thumbnailKey = `thumbnail:${series.key}`;
     if (!run.written.has(thumbnailKey)) {

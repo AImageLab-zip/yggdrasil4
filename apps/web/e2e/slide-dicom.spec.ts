@@ -222,14 +222,14 @@ test("a DICOM slide: levels from its instances, label and overview left out", as
 
   let series = "";
   await test.step("upload: the label and overview left out, the levels one series", async () => {
-    await choose(page, slides, root, "5 files: 1 series");
+    await choose(page, slides, root, "3 files, 2 left out: 1 series");
     const refused = page.locator('[data-guide="upload-rejected-reason"]');
     await expect(refused).toHaveCount(1);
     await expect(refused).toHaveAttribute("data-reason", "slideLabel");
     await expect(refused).toContainText("label.dcm");
     await expect(refused).toContainText("overview.dcm");
     const reviewed = await review(page, "PATH-002");
-    await expect(reviewed).toContainText("overview pictures are removed");
+    await expect(reviewed).toContainText("Labels removed");
     await expectNoViolations(page);
     await finishUpload(page, reviewed);
   });

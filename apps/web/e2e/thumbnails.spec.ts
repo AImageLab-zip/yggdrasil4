@@ -150,7 +150,7 @@ test("uploads make thumbnails, and guideline cards show example images", async (
   await test.step("an admin adds an example image to a guideline", async () => {
     await page.goto(`/projects/${project.id}`);
     await page.locator('[data-guide="project-manifest"]').click();
-    await expect(page.getByRole("heading", { name: `Set up ${project.title}` })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
     await page.locator('[data-guide="manifest-start-edit"]').click();
     await expect(page.locator('[data-guide="manifest-discard"]')).toBeVisible();
     await goToStep(page, "guides", "Guides");
@@ -167,8 +167,10 @@ test("uploads make thumbnails, and guideline cards show example images", async (
     // The draft autosaves; publishing makes it version 2.
     await goToStep(page, "review", "Review and publish");
     await page.locator('[data-guide="manifest-publish"]').click();
+    // A later version asks first (a38923e9, #64).
+    await page.locator('[data-guide="manifest-publish-confirm"]').click();
     await expect(page.locator('[data-guide="manifest-published"]')).toContainText(
-      "Version 2 of the manifest is published and signed.",
+      "Version 2 is live and published.",
     );
   });
 

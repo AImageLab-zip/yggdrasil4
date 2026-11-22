@@ -28,8 +28,9 @@ from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
+from pydantic import AwareDatetime, StringConstraints
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -66,6 +67,8 @@ class ChainEventOut(ApiModel):
     occurred_at: datetime
     has_reason: bool
     """The event carries an encrypted reason, which superadmins do not receive."""
+    note: str | None = None
+    """Plaintext a superadmin wrote, such as the reason for a status change (hashed)."""
     prev_hash: Base64Bytes
     hash: Base64Bytes
 
@@ -79,9 +82,61 @@ class ChainEventOut(ApiModel):
             object_id=event.object_id,
             occurred_at=event.occurred_at,
             has_reason=event.reason is not None,
+            note=event.note,
             prev_hash=event.prev_hash,
             hash=event.hash,
         )
+
+
+ActionName = Annotated[str, StringConstraints(pattern=r"^[a-z0-9-]+\.[a-z0-9-]+$", max_length=64)]
+
+
+class ChainFilters:
+    """What a page of a chain may be narrowed to; absent ones narrow nothing. Cursors (`after`,
+    `before`) still count in `seq`, so a filtered chain pages as an unfiltered one."""
+
+    def __init__(
+        self,
+        action: Annotated[
+            list[ActionName] | None,
+            Query(
+                description="Only these actions (repeat the parameter for several): the "
+                "`AuditAction` values and a status change's `project.<status>`."
+            ),
+        ] = None,
+        actor: Annotated[uuid.UUID | None, Query(description="Only this actor's events.")] = None,
+        object: Annotated[
+            uuid.UUID | None, Query(description="Only events about this object.")
+        ] = None,
+        since: Annotated[
+            AwareDatetime | None, Query(description="Only events at or after this time.")
+        ] = None,
+        until: Annotated[
+            AwareDatetime | None, Query(description="Only events before this time.")
+        ] = None,
+    ) -> None:
+        self.action = action
+        self.actor = actor
+        self.object = object
+        self.since = since
+        self.until = until
+
+    def where(self) -> list[Any]:
+        clauses: list[Any] = []
+        if self.action:
+            clauses.append(AuditEvent.action.in_(self.action))
+        if self.actor is not None:
+            clauses.append(AuditEvent.actor_id == self.actor)
+        if self.object is not None:
+            clauses.append(AuditEvent.object_id == self.object)
+        if self.since is not None:
+            clauses.append(AuditEvent.occurred_at >= self.since)
+        if self.until is not None:
+            clauses.append(AuditEvent.occurred_at < self.until)
+        return clauses
+
+
+Filters = Annotated[ChainFilters, Depends()]
 
 
 async def chain_page(
@@ -92,10 +147,13 @@ async def chain_page(
     after: int,
     before: int | None,
     limit: int,
+    filters: ChainFilters | None = None,
 ) -> list[ChainEventOut]:
     """A page of a chain: ascending after `after`, or descending before `before` (from the
-    head when absent)."""
+    head when absent), narrowed by `filters`."""
     query = select(AuditEvent).where(in_chain(project_id))
+    if filters is not None:
+        query = query.where(*filters.where())
     if order == "asc":
         query = query.where(AuditEvent.seq > after).order_by(AuditEvent.seq)
     else:
@@ -110,14 +168,18 @@ async def chain_page(
 async def list_instance_chain(
     _: Superadmin,
     db: Session,
+    filters: Filters,
     order: Order = "asc",
     after: AfterSeq = 0,
     before: BeforeSeq = None,
     limit: Limit = 100,
 ) -> list[ChainEventOut]:
     """The instance chain without encrypted reasons: superadmin actions, project creation and
-    deletion, project requests and user changes."""
-    return await chain_page(db, None, order=order, after=after, before=before, limit=limit)
+    deletion, project requests and user changes; optionally only some actions, one actor, one
+    object or a time range."""
+    return await chain_page(
+        db, None, order=order, after=after, before=before, limit=limit, filters=filters
+    )
 
 
 @projects_router.get("/{project_id}/audit")
@@ -125,13 +187,17 @@ async def list_project_chain(
     project_id: uuid.UUID,
     _: Superadmin,
     db: Session,
+    filters: Filters,
     order: Order = "asc",
     after: AfterSeq = 0,
     before: BeforeSeq = None,
     limit: Limit = 100,
 ) -> list[ChainEventOut]:
-    """A project's audit chain without encrypted reasons; also for a deleted project."""
-    return await chain_page(db, project_id, order=order, after=after, before=before, limit=limit)
+    """A project's audit chain without encrypted reasons; also for a deleted project. Filters as
+    the instance chain's."""
+    return await chain_page(
+        db, project_id, order=order, after=after, before=before, limit=limit, filters=filters
+    )
 
 
 class ChainHead(ApiModel):

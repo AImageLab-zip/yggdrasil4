@@ -54,9 +54,7 @@ describe("DeviceDraftsNotice", () => {
     );
     expect(container.textContent).toBe("");
     session.change(slotKey("note", info.target.id), { text: "kept?" });
-    expect((await screen.findByRole("alert")).textContent).toBe(
-      "This browser is not keeping drafts; changes are saved to the server only.",
-    );
+    expect((await screen.findByRole("alert")).textContent).toBe("No local drafts on this browser.");
     await expectNoAxeViolations();
     session.dispose();
   });

@@ -17,14 +17,19 @@
 import { Enums, getWebWorkerManager, type Types } from "@cornerstonejs/core";
 import type { ViewerProps } from "@yggdrasil/plugin-api";
 import type { Selector, SlideAssetStructure, Target } from "@yggdrasil/specs";
-import { IconButton, Spinner } from "@yggdrasil/ui";
+import { cn } from "@yggdrasil/ui";
 import {
+  LOADING_ONLY,
+  releaseFocus,
   type ShapeLayer,
   ShapeLayerContext,
+  SizeObserver,
+  ToolAction,
   ToolbarGroup,
   useShapeLayer,
   useShortcut,
   useViewerCell,
+  ViewerSpinner,
 } from "@yggdrasil/viewer-shell";
 import { ChevronDown, ChevronUp, Maximize, ZoomIn, ZoomOut } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -68,17 +73,17 @@ const messages = defineMessages({
   up: { id: "slideViewer.up", defaultMessage: "Pan up" },
   down: { id: "slideViewer.down", defaultMessage: "Pan down" },
   loading: { id: "slideViewer.loading", defaultMessage: "Loading the slide…" },
-  failed: { id: "slideViewer.failed", defaultMessage: "The slide could not be shown." },
+  failed: { id: "slideViewer.failed", defaultMessage: "Slide failed to load." },
   someFailed: {
     id: "slideViewer.someFailed",
-    defaultMessage: "Some tiles of this slide could not be shown.",
+    defaultMessage: "Some tiles failed to load.",
   },
   planes: { id: "slideViewer.planes", defaultMessage: "Planes" },
   previousPlane: { id: "slideViewer.previousPlane", defaultMessage: "Previous plane" },
   nextPlane: { id: "slideViewer.nextPlane", defaultMessage: "Next plane" },
   notSlide: {
     id: "slideViewer.notSlide",
-    defaultMessage: "This series holds no slide this viewer reads.",
+    defaultMessage: "No readable slide.",
   },
 });
 const magnificationMessage = defineMessage<{ magnification: number }>({
@@ -542,7 +547,7 @@ export default function SlideViewer({ target, assets, read }: ViewerProps) {
       const slideView = new SlideView(host, surface, opened);
       current = slideView;
       slideView.resize();
-      const observer = new ResizeObserver(() => slideView.resize());
+      const observer = new SizeObserver(() => slideView.resize());
       observer.observe(host);
       cleanups.push(() => observer.disconnect());
 
@@ -556,7 +561,7 @@ export default function SlideViewer({ target, assets, read }: ViewerProps) {
       };
       const down = (event: PointerEvent) => {
         if (event.defaultPrevented || (event.button !== 0 && event.button !== 1)) return;
-        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        releaseFocus(host);
         pointers.set(event.pointerId, local(event));
         host.setPointerCapture?.(event.pointerId);
         if (pointers.size === 2) {
@@ -681,22 +686,26 @@ export default function SlideViewer({ target, assets, read }: ViewerProps) {
   const text =
     "pointer-events-none absolute font-mono text-xs text-white/85 [text-shadow:0_0_2px_black]";
   return (
-    <div className="absolute inset-0" data-guide="slide-viewer" data-state={status.kind}>
+    <div
+      className={cn("absolute inset-0", status.kind === "loading" && LOADING_ONLY)}
+      data-guide="slide-viewer"
+      data-state={status.kind}
+    >
       {controls && (
         <ToolbarGroup label={intl.formatMessage(messages.tools)} data-guide="slide-tools">
-          <IconButton
+          <ToolAction
             icon={ZoomIn}
             label={intl.formatMessage(messages.zoomIn)}
             onPress={() => view?.zoomBy(STEP)}
             data-guide="slide-zoom-in"
           />
-          <IconButton
+          <ToolAction
             icon={ZoomOut}
             label={intl.formatMessage(messages.zoomOut)}
             onPress={() => view?.zoomBy(1 / STEP)}
             data-guide="slide-zoom-out"
           />
-          <IconButton
+          <ToolAction
             icon={Maximize}
             label={intl.formatMessage(messages.fit)}
             onPress={() => view?.fit()}
@@ -706,7 +715,7 @@ export default function SlideViewer({ target, assets, read }: ViewerProps) {
       )}
       {controls && planes > 1 && (
         <ToolbarGroup label={intl.formatMessage(messages.planes)} data-guide="slide-planes">
-          <IconButton
+          <ToolAction
             icon={ChevronUp}
             label={intl.formatMessage(messages.previousPlane)}
             onPress={() => stepPlane(-1)}
@@ -716,7 +725,7 @@ export default function SlideViewer({ target, assets, read }: ViewerProps) {
           <span className="px-1 font-mono text-xs tabular-nums" data-guide="slide-plane">
             {intl.formatMessage(planeMessage, { plane: readout.plane + 1, planes })}
           </span>
-          <IconButton
+          <ToolAction
             icon={ChevronDown}
             label={intl.formatMessage(messages.nextPlane)}
             onPress={() => stepPlane(1)}
@@ -778,7 +787,7 @@ export default function SlideViewer({ target, assets, read }: ViewerProps) {
         </>
       )}
       {status.kind === "loading" && (
-        <Spinner
+        <ViewerSpinner
           label={intl.formatMessage(messages.loading)}
           className="pointer-events-none absolute inset-0"
           // A slide reads the tiles it shows, never the whole file: no byte bar.

@@ -57,6 +57,7 @@ from ygg_api.projects.models import (
     Site,
 )
 from ygg_api.projects.routes import MemberFlags, Quotas
+from ygg_api.projects.status import ever_active, restore_status
 from ygg_api.schema import ApiModel
 
 router = APIRouter(prefix="/admin/projects", tags=["admin"])
@@ -117,6 +118,12 @@ class AdminProject(ApiModel):
     status: ProjectStatus
     resume_status: ProjectStatus | None
     """While suspended, the status that resuming restores."""
+    was_active: bool
+    """Whether the project was ever active (its chain records it): an archived project goes back
+    to read-only only then."""
+    restore_status: ProjectStatus | None
+    """For an archive of a project that was never active, the status restoring it gives back
+    (`shell` or `keyed`)."""
     quotas: Quotas
     manifest_version: int | None
     epoch: int
@@ -202,6 +209,14 @@ def _storage_parts(scope: Scope) -> list[Subquery]:
     ]
 
 
+async def storage_used(db: AsyncSession) -> int:
+    """Every project's storage use together (what the storage quotas count)."""
+    total = 0
+    for part in _storage_parts(None):
+        total += int(await db.scalar(select(func.coalesce(func.sum(part.c.value), 0))) or 0)
+    return total
+
+
 def _admins_with_key(scope: Scope) -> Subquery:
     query = (
         select(Membership.project_id.label("project_id"), func.count().label("value"))
@@ -284,7 +299,9 @@ FIGURES = (
 )
 
 
-def _project_out(project: Project, figures: dict[str, Any], last: datetime | None) -> AdminProject:
+def _project_out(
+    project: Project, figures: dict[str, Any], last: datetime | None, was_active: bool
+) -> AdminProject:
     return AdminProject(
         id=project.id,
         slug=project.slug,
@@ -292,6 +309,12 @@ def _project_out(project: Project, figures: dict[str, Any], last: datetime | Non
         summary=project.summary,
         status=project.status,
         resume_status=project.resume_status,
+        was_active=was_active,
+        restore_status=(
+            restore_status(project)
+            if project.status is ProjectStatus.ARCHIVED and not was_active
+            else None
+        ),
         quotas=Quotas.of(project),
         manifest_version=project.manifest_version,
         epoch=project.epoch,
@@ -331,8 +354,11 @@ async def admin_projects(db: AsyncSession, ids: Sequence[uuid.UUID]) -> list[Adm
     rows = await db.execute(
         query.add_columns(*columns, _last_activity()).where(Project.id.in_(ids))
     )
+    ever = await ever_active(db, ids)
     found = {
-        row[0].id: _project_out(row[0], dict(zip(names, row[1:-1], strict=True)), row[-1])
+        row[0].id: _project_out(
+            row[0], dict(zip(names, row[1:-1], strict=True)), row[-1], row[0].id in ever
+        )
         for row in rows
     }
     return [found[i] for i in ids if i in found]
@@ -448,6 +474,8 @@ class ActiveUsers(ApiModel):
 class AdminMember(ApiModel):
     user_id: uuid.UUID
     email: str
+    display_name: str | None = None
+    """The account's given and family names, when it gave them."""
     role: str
     state: MembershipState
     flags: MemberFlags
@@ -602,7 +630,14 @@ async def _members(db: AsyncSession, project_id: uuid.UUID) -> list[AdminMember]
         .scalar_subquery()
     )
     rows = await db.execute(
-        select(Membership, User.email, User.last_sign_in_at, last_seen)
+        select(
+            Membership,
+            User.email,
+            User.given_name,
+            User.family_name,
+            User.last_sign_in_at,
+            last_seen,
+        )
         .join(User, User.id == Membership.user_id)
         .where(Membership.project_id == project_id, Membership.state != MembershipState.REMOVED)
         .order_by(Membership.created_at, Membership.user_id)
@@ -611,6 +646,7 @@ async def _members(db: AsyncSession, project_id: uuid.UUID) -> list[AdminMember]
         AdminMember(
             user_id=membership.user_id,
             email=email,
+            display_name=" ".join(name for name in (given, family) if name) or None,
             role=membership.role,
             state=membership.state,
             flags=MemberFlags(
@@ -622,7 +658,7 @@ async def _members(db: AsyncSession, project_id: uuid.UUID) -> list[AdminMember]
             last_sign_in_at=signed_in,
             last_seen_at=seen,
         )
-        for membership, email, signed_in, seen in rows
+        for membership, email, given, family, signed_in, seen in rows
     ]
 
 

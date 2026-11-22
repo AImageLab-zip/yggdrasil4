@@ -43,6 +43,36 @@ describe("single choice input", () => {
   });
 });
 
+describe("clearing an optional answer", () => {
+  test("marks the options processors propose, without answering", () => {
+    const onChange = renderInput(
+      singleChoice,
+      { options: [...options] },
+      { proposed: [{ choice: "nevus" }] },
+    );
+    expect(screen.getByRole("radio", { name: /^Nevus ?Proposed by a processor$/ })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Melanoma" })).toBeTruthy();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  test("a Clear button empties an optional single choice or ordinal answer", async () => {
+    const user = userEvent.setup();
+    const onChange = renderInput(
+      singleChoice,
+      { options: [...options] },
+      { initial: { choice: "nevus" } },
+    );
+    await user.click(screen.getByRole("button", { name: "Clear Field" }));
+    expect(onChange).toHaveBeenLastCalledWith(undefined);
+    expect(screen.queryByRole("button", { name: "Clear Field" })).toBeNull();
+  });
+
+  test("none for a required or unanswered field", () => {
+    renderInput(ordinalScale, { scale: [...scale] }, { required: true, initial: { level: "2" } });
+    expect(screen.queryByRole("button", { name: "Clear Field" })).toBeNull();
+  });
+});
+
 describe("multiple choice input", () => {
   test("toggles with Space and number keys; an empty selection is unanswered", async () => {
     const user = userEvent.setup();
@@ -100,6 +130,26 @@ describe("ordinal scale input", () => {
   });
 });
 
+describe("a long ordinal scale", () => {
+  test("is a list, never a ragged row, and keeps its number keys", async () => {
+    const user = userEvent.setup();
+    const long = ["1", "2", "3", "4", "5"].map((id) => ({ id, name: `Level ${id}` })) as [
+      { id: string; name: string },
+      { id: string; name: string },
+      ...{ id: string; name: string }[],
+    ];
+    const onChange = renderInput(ordinalScale, { scale: long });
+    const radios = screen.getAllByRole("radio");
+    expect(radios).toHaveLength(5);
+    expect(radios.every((radio) => radio.tagName === "INPUT")).toBe(true);
+    await user.click(screen.getByText("Level 1"));
+    expect(onChange).toHaveBeenLastCalledWith({ level: "1" });
+    await user.keyboard("5");
+    expect(onChange).toHaveBeenLastCalledWith({ level: "5" });
+    await expectNoAxeViolations();
+  });
+});
+
 describe("options editor", () => {
   test("edits names and IDs, flags bad IDs, adds, reorders and removes", async () => {
     const user = userEvent.setup();
@@ -119,6 +169,12 @@ describe("options editor", () => {
     const ids = screen.getAllByRole("textbox", { name: "ID" });
     expect((ids[2] as HTMLInputElement).value).toBe("option-3");
     await user.type(screen.getAllByRole("textbox", { name: "Name" })[2] as HTMLElement, "Other");
+    // A new option's ID follows its name until an ID is typed; the others keep theirs.
+    expect((ids[2] as HTMLInputElement).value).toBe("other");
+    await user.type(screen.getAllByRole("textbox", { name: "Name" })[0] as HTMLElement, "s");
+    expect((ids[0] as HTMLInputElement).value).toBe("melanoma");
+    await user.clear(screen.getAllByRole("textbox", { name: "Name" })[0] as HTMLElement);
+    await user.type(screen.getAllByRole("textbox", { name: "Name" })[0] as HTMLElement, "Melanoma");
     await user.clear(ids[2] as HTMLElement);
     await user.type(ids[2] as HTMLElement, "nevus");
     expect(screen.getByText("This ID is already used.")).toBeTruthy();

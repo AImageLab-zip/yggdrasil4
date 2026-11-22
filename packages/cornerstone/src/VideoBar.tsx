@@ -7,9 +7,9 @@
  * but play pauses it.
  */
 import { parseTimePosition } from "@yggdrasil/plugin-api";
-import { Menu, MenuItem, MenuTrigger } from "@yggdrasil/ui";
+import { Menu, MenuItem, MenuTrigger, Tooltip } from "@yggdrasil/ui";
 import { annotationFrames, frameAt, timecode, useShortcut } from "@yggdrasil/viewer-shell";
-import { Gauge, Hash, Pause, Play, StepBack, StepForward } from "lucide-react";
+import { Gauge, Hash, LocateFixed, Pause, Play, Repeat, StepBack, StepForward } from "lucide-react";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import {
   Input,
@@ -18,10 +18,14 @@ import {
   SliderThumb,
   SliderTrack,
   TextField,
+  ToggleButton,
 } from "react-aria-components";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
 import { PhaseTimeline } from "./PhaseTimeline.tsx";
 import type { Playback } from "./playback.ts";
+
+/** Goes to the annotation frame nearest the one shown. */
+export const NEAREST_KEY = "shift+f";
 
 const messages = defineMessages({
   group: { id: "video.group", defaultMessage: "Video player" },
@@ -29,6 +33,7 @@ const messages = defineMessages({
   pause: { id: "video.pause", defaultMessage: "Pause" },
   previous: { id: "video.previous", defaultMessage: "Previous annotation frame" },
   next: { id: "video.next", defaultMessage: "Next annotation frame" },
+  nearest: { id: "video.nearest", defaultMessage: "Go to the nearest annotation frame" },
   previousFrame: { id: "video.previousFrame", defaultMessage: "Previous frame" },
   nextFrame: { id: "video.nextFrame", defaultMessage: "Next frame" },
   playPause: { id: "video.playPause", defaultMessage: "Play or pause" },
@@ -36,10 +41,15 @@ const messages = defineMessages({
   goToField: { id: "video.goToField", defaultMessage: "Frame or time" },
   goToInvalid: {
     id: "video.goToInvalid",
-    defaultMessage: "Type a frame number (125) or a time (1:02.5).",
+    defaultMessage: "Frame (125) or time (1:02.5).",
   },
   rate: { id: "video.rate", defaultMessage: "Playback rate" },
+  loop: { id: "video.loop", defaultMessage: "Loop" },
   position: { id: "video.position", defaultMessage: "Position in the video" },
+  playLocked: {
+    id: "video.playLocked",
+    defaultMessage: "Annotation mode holds the frame: play in view mode (Esc).",
+  },
 });
 const where = defineMessage<{ time: string; duration: string; frame: number; frames: number }>({
   id: "video.where",
@@ -47,7 +57,7 @@ const where = defineMessage<{ time: string; duration: string; frame: number; fra
 });
 const annotated = defineMessage<{ rate: number }>({
   id: "video.annotated",
-  defaultMessage: "Annotating {rate} {rate, plural, one {frame} other {frames}} per second",
+  defaultMessage: "Annotating {rate} {rate, plural, one {frame} other {frames}}/s",
 });
 const rateName = defineMessage<{ rate: number }>({
   id: "video.rateValue",
@@ -110,7 +120,7 @@ export function VideoBar({
   locked = false,
 }: VideoBarProps) {
   const intl = useIntl();
-  const { playing, rate } = useSyncExternalStore(playback.subscribe, playback.snapshot);
+  const { playing, rate, loop } = useSyncExternalStore(playback.subscribe, playback.snapshot);
   const marks = useMemo(() => annotationFrames(times, frameRate), [times, frameRate]);
   const count = times.length;
 
@@ -131,6 +141,15 @@ export function VideoBar({
     setTyping(null);
     setInvalid(false);
   };
+
+  /** The annotation frame nearest the one shown; undefined when that one is one already. */
+  const nearest = (() => {
+    const current = playback.frame;
+    if (!frameRate || marks.length === 0 || marks.includes(current)) return undefined;
+    return marks.reduce((best, mark) =>
+      Math.abs(mark - current) < Math.abs(best - current) ? mark : best,
+    );
+  })();
 
   const step = (direction: 1 | -1) => {
     const current = playback.frame;
@@ -155,8 +174,9 @@ export function VideoBar({
         }
       : null,
   );
+  // Annotation frames mean something only while a task annotates some (annotation mode).
   useShortcut(
-    controls
+    controls && frameRate
       ? {
           id: "video.previous",
           keys: "pageup",
@@ -167,13 +187,24 @@ export function VideoBar({
       : null,
   );
   useShortcut(
-    controls
+    controls && frameRate
       ? {
           id: "video.next",
           keys: "pagedown",
           label: intl.formatMessage(messages.next),
           group,
           run: () => step(1),
+        }
+      : null,
+  );
+  useShortcut(
+    controls && nearest !== undefined
+      ? {
+          id: "video.nearest",
+          keys: NEAREST_KEY,
+          label: intl.formatMessage(messages.nearest),
+          group,
+          run: () => void playback.seek(nearest),
         }
       : null,
   );
@@ -287,19 +318,26 @@ export function VideoBar({
         </SliderTrack>
       </Slider>
       <div className="flex flex-wrap items-center gap-1">
-        <RACButton
-          aria-label={playLabel}
-          className={button}
-          isDisabled={locked}
-          onPress={() => playback.toggle()}
-          data-guide="video-play"
-        >
-          {playing ? (
-            <Pause aria-hidden className="size-4" />
-          ) : (
-            <Play aria-hidden className="size-4" />
-          )}
-        </RACButton>
+        {/* Held in annotation mode (spec §12): it stays hoverable and says why. */}
+        <Tooltip content={locked ? intl.formatMessage(messages.playLocked) : playLabel}>
+          <RACButton
+            aria-label={playLabel}
+            {...(locked
+              ? {
+                  "aria-disabled": true,
+                  "aria-description": intl.formatMessage(messages.playLocked),
+                }
+              : { onPress: () => playback.toggle() })}
+            className={`${button} aria-disabled:opacity-40`}
+            data-guide="video-play"
+          >
+            {playing ? (
+              <Pause aria-hidden className="size-4" />
+            ) : (
+              <Play aria-hidden className="size-4" />
+            )}
+          </RACButton>
+        </Tooltip>
         {(["-10", "-1"] as const).map((seconds) => (
           <RACButton
             key={seconds}
@@ -312,7 +350,7 @@ export function VideoBar({
           </RACButton>
         ))}
         <RACButton
-          aria-label={intl.formatMessage(messages.previous)}
+          aria-label={intl.formatMessage(frameRate ? messages.previous : messages.previousFrame)}
           className={button}
           onPress={() => step(-1)}
           data-guide="video-previous"
@@ -320,7 +358,7 @@ export function VideoBar({
           <StepBack aria-hidden className="size-4" />
         </RACButton>
         <RACButton
-          aria-label={intl.formatMessage(messages.next)}
+          aria-label={intl.formatMessage(frameRate ? messages.next : messages.nextFrame)}
           className={button}
           onPress={() => step(1)}
           data-guide="video-next"
@@ -338,6 +376,15 @@ export function VideoBar({
             {intl.formatMessage(jumps[seconds].text)}
           </RACButton>
         ))}
+        <ToggleButton
+          aria-label={intl.formatMessage(messages.loop)}
+          className={`${button} data-selected:bg-white/25`}
+          isSelected={loop}
+          onChange={(on) => playback.setLoop(on)}
+          data-guide="video-loop"
+        >
+          <Repeat aria-hidden className="size-4" />
+        </ToggleButton>
         <MenuTrigger>
           <RACButton
             aria-label={intl.formatMessage(messages.rate)}
@@ -408,6 +455,20 @@ export function VideoBar({
               </span>
             )}
           </TextField>
+        )}
+        {nearest !== undefined && controls && (
+          // An icon, as every workspace control: its name and key are in the tooltip.
+          <Tooltip content={`${intl.formatMessage(messages.nearest)} (Shift+F)`}>
+            <RACButton
+              aria-label={intl.formatMessage(messages.nearest)}
+              aria-keyshortcuts="Shift+F"
+              onPress={() => void playback.seek(nearest)}
+              className={`${button} border border-amber-300/70`}
+              data-guide="video-nearest"
+            >
+              <LocateFixed aria-hidden className="size-4" />
+            </RACButton>
+          </Tooltip>
         )}
         {frameRate && (
           <p className="ms-auto truncate text-xs text-white/80" data-guide="video-rate-note">

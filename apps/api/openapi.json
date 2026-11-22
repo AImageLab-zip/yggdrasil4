@@ -248,6 +248,12 @@
             "title": "Updatedat",
             "type": "string"
           },
+          "usedBy": {
+            "default": 0,
+            "description": "Projects with an active registration of this descriptor file. An entry no project uses\ncan be deleted at once, offered or not.",
+            "title": "Usedby",
+            "type": "integer"
+          },
           "withdrawnAt": {
             "anyOf": [
               {
@@ -391,6 +397,11 @@
             "title": "Id",
             "type": "string"
           },
+          "note": {
+            "description": "Shown to users in the banner; empty for none.",
+            "title": "Note",
+            "type": "string"
+          },
           "reason": {
             "description": "For operators only; never shown to users.",
             "title": "Reason",
@@ -411,6 +422,7 @@
           "durationMinutes",
           "state",
           "reason",
+          "note",
           "beganAt",
           "endedAt",
           "createdAt",
@@ -423,6 +435,18 @@
       "AdminMember": {
         "additionalProperties": false,
         "properties": {
+          "displayName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The account's given and family names, when it gave them.",
+            "title": "Displayname"
+          },
           "email": {
             "title": "Email",
             "type": "string"
@@ -877,6 +901,17 @@
           "recovery": {
             "$ref": "#/components/schemas/RecoveryState"
           },
+          "restoreStatus": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectStatus"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For an archive of a project that was never active, the status restoring it gives back\n(`shell` or `keyed`)."
+          },
           "resumeStatus": {
             "anyOf": [
               {
@@ -910,6 +945,11 @@
           },
           "usage": {
             "$ref": "#/components/schemas/ProjectUsage"
+          },
+          "wasActive": {
+            "description": "Whether the project was ever active (its chain records it): an archived project goes back\nto read-only only then.",
+            "title": "Wasactive",
+            "type": "boolean"
           }
         },
         "required": [
@@ -919,6 +959,8 @@
           "summary",
           "status",
           "resumeStatus",
+          "wasActive",
+          "restoreStatus",
           "quotas",
           "manifestVersion",
           "epoch",
@@ -1021,6 +1063,17 @@
           "recovery": {
             "$ref": "#/components/schemas/RecoveryState"
           },
+          "restoreStatus": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectStatus"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For an archive of a project that was never active, the status restoring it gives back\n(`shell` or `keyed`)."
+          },
           "resumeStatus": {
             "anyOf": [
               {
@@ -1081,6 +1134,11 @@
           },
           "usage": {
             "$ref": "#/components/schemas/ProjectUsage"
+          },
+          "wasActive": {
+            "description": "Whether the project was ever active (its chain records it): an archived project goes back\nto read-only only then.",
+            "title": "Wasactive",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1090,6 +1148,8 @@
           "summary",
           "status",
           "resumeStatus",
+          "wasActive",
+          "restoreStatus",
           "quotas",
           "manifestVersion",
           "epoch",
@@ -2867,6 +2927,8 @@
           "annotation.delete",
           "annotation.undelete",
           "annotation.publish",
+          "annotation.dismiss",
+          "annotation.restore",
           "annotation.archive",
           "annotation.migrate",
           "annotation-session.start",
@@ -2880,6 +2942,10 @@
           "processor.remove",
           "processor.claim",
           "processor.offer",
+          "processor.pairing-create",
+          "processor.pairing-redeem",
+          "processor.pairing-complete",
+          "processor.pairing-cancel",
           "job.create",
           "job.grant",
           "job.cancel",
@@ -2927,9 +2993,14 @@
           "plugin.disable",
           "plugin.remove",
           "instance.terms-notice",
+          "instance.backup",
           "maintenance.schedule",
           "maintenance.reschedule",
-          "maintenance.cancel"
+          "maintenance.cancel",
+          "maintenance.end",
+          "maintenance.missed",
+          "feedback.close",
+          "feedback.reopen"
         ],
         "title": "AuditAction",
         "type": "string"
@@ -2963,6 +3034,18 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Plaintext a superadmin wrote, such as the reason for a status change.",
+            "title": "Note"
           },
           "objectId": {
             "anyOf": [
@@ -3013,6 +3096,29 @@
           "hash"
         ],
         "title": "AuditEventOut",
+        "type": "object"
+      },
+      "BackupHealth": {
+        "additionalProperties": false,
+        "properties": {
+          "lastAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When `ygg-admin backup` last completed, if it ever did.",
+            "title": "Lastat"
+          }
+        },
+        "required": [
+          "lastAt"
+        ],
+        "title": "BackupHealth",
         "type": "object"
       },
       "BundledClaim": {
@@ -3374,6 +3480,18 @@
             "title": "Id",
             "type": "string"
           },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Plaintext a superadmin wrote, such as the reason for a status change (hashed).",
+            "title": "Note"
+          },
           "objectId": {
             "anyOf": [
               {
@@ -3472,6 +3590,94 @@
         "title": "ClaimedRegistration",
         "type": "object"
       },
+      "CollectRequest": {
+        "additionalProperties": false,
+        "description": "`urn:ygg:schema:processor:api:pairing-collect-request:1`.",
+        "properties": {
+          "claim": {
+            "contentEncoding": "base64",
+            "description": "A processor claim (specs/ygg1 \u00a76.6) naming the pairing's keys.",
+            "title": "Claim",
+            "type": "string"
+          },
+          "signature": {
+            "contentEncoding": "base64",
+            "title": "Signature",
+            "type": "string"
+          }
+        },
+        "required": [
+          "claim",
+          "signature"
+        ],
+        "title": "CollectRequest",
+        "type": "object"
+      },
+      "CollectResponse": {
+        "additionalProperties": false,
+        "description": "`urn:ygg:schema:processor:api:pairing-collect-response:1`.",
+        "properties": {
+          "expiresAt": {
+            "format": "date-time",
+            "title": "Expiresat",
+            "type": "string"
+          },
+          "processor": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The registration ID (`YGG_PROCESSOR_ID`).",
+            "title": "Processor"
+          },
+          "project": {
+            "format": "uuid",
+            "title": "Project",
+            "type": "string"
+          },
+          "root": {
+            "anyOf": [
+              {
+                "contentEncoding": "base64",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project's root, the trust anchor to check the log against.",
+            "title": "Root"
+          },
+          "status": {
+            "$ref": "#/components/schemas/PairingStatus",
+            "description": "`entered` while the admin has not registered it; else `connected`, with the rest."
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A new token; any earlier one stopped working.",
+            "title": "Token"
+          }
+        },
+        "required": [
+          "status",
+          "expiresAt",
+          "project"
+        ],
+        "title": "CollectResponse",
+        "type": "object"
+      },
       "CompleteRequest": {
         "additionalProperties": false,
         "properties": {
@@ -3503,6 +3709,16 @@
         "additionalProperties": false,
         "description": "The signed-in superadmin's own console settings and counts.",
         "properties": {
+          "feedbackNotices": {
+            "description": "Emailed when someone sends feedback.",
+            "title": "Feedbacknotices",
+            "type": "boolean"
+          },
+          "openRequests": {
+            "description": "Requests waiting for a decision (pending or details requested): the rail's count.",
+            "title": "Openrequests",
+            "type": "integer"
+          },
           "requestDigest": {
             "description": "Those emails come as one daily digest instead of one per request.",
             "title": "Requestdigest",
@@ -3513,6 +3729,18 @@
             "title": "Requestnotices",
             "type": "boolean"
           },
+          "requestReplyTo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where requesters' answers go (`YGG_PROJECT_REQUESTS_REPLY_TO`); asking for details is\nrefused while it is unset.",
+            "title": "Requestreplyto"
+          },
           "unreadRequests": {
             "description": "Pending requests that arrived after this superadmin last opened the inbox.",
             "title": "Unreadrequests",
@@ -3522,7 +3750,10 @@
         "required": [
           "requestNotices",
           "requestDigest",
-          "unreadRequests"
+          "feedbackNotices",
+          "unreadRequests",
+          "openRequests",
+          "requestReplyTo"
         ],
         "title": "ConsoleSettings",
         "type": "object"
@@ -3530,6 +3761,18 @@
       "ConsoleSettingsChange": {
         "additionalProperties": false,
         "properties": {
+          "feedbackNotices": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Turn the emails about new feedback on or off for this account.",
+            "title": "Feedbacknotices"
+          },
           "requestDigest": {
             "anyOf": [
               {
@@ -4128,6 +4371,19 @@
             "title": "Current",
             "type": "boolean"
           },
+          "deviceSlotId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The account's device slot the browser holds, as it reported it; null when it holds\nnone, or the slot was removed since.",
+            "title": "Deviceslotid"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -4173,9 +4429,33 @@
           "ipPrefix",
           "createdAt",
           "lastSeenAt",
-          "current"
+          "current",
+          "deviceSlotId"
         ],
         "title": "DeviceSession",
+        "type": "object"
+      },
+      "DeviceSlotLink": {
+        "additionalProperties": false,
+        "properties": {
+          "slotId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The account's device slot this browser holds; null: none.",
+            "title": "Slotid"
+          }
+        },
+        "required": [
+          "slotId"
+        ],
+        "title": "DeviceSlotLink",
         "type": "object"
       },
       "DiscardOut": {
@@ -4258,6 +4538,63 @@
         "title": "DiscardOut",
         "type": "object"
       },
+      "DismissalCount": {
+        "additionalProperties": false,
+        "properties": {
+          "annotation": {
+            "format": "uuid",
+            "title": "Annotation",
+            "type": "string"
+          },
+          "readers": {
+            "description": "How many members dismissed the proposal.",
+            "title": "Readers",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "annotation",
+          "readers"
+        ],
+        "title": "DismissalCount",
+        "type": "object"
+      },
+      "DismissalCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "counts": {
+            "items": {
+              "$ref": "#/components/schemas/DismissalCount"
+            },
+            "title": "Counts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "counts"
+        ],
+        "title": "DismissalCounts",
+        "type": "object"
+      },
+      "Dismissed": {
+        "additionalProperties": false,
+        "properties": {
+          "annotations": {
+            "description": "The caller's dismissed proposals, live ones only.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Annotations",
+            "type": "array"
+          }
+        },
+        "required": [
+          "annotations"
+        ],
+        "title": "Dismissed",
+        "type": "object"
+      },
       "Download": {
         "additionalProperties": false,
         "properties": {
@@ -4320,6 +4657,81 @@
           "downloads"
         ],
         "title": "Downloads",
+        "type": "object"
+      },
+      "DraftIn": {
+        "additionalProperties": false,
+        "properties": {
+          "base": {
+            "description": "The revision this write replaces, as the client last read it; 0 when there was none.",
+            "minimum": 0.0,
+            "title": "Base",
+            "type": "integer"
+          },
+          "enc": {
+            "contentEncoding": "base64",
+            "description": "The `project-text` small object, its object ID the project's.",
+            "title": "Enc",
+            "type": "string"
+          },
+          "epoch": {
+            "description": "The project key epoch the draft is sealed under: the current one.",
+            "minimum": 1.0,
+            "title": "Epoch",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "base",
+          "epoch",
+          "enc"
+        ],
+        "title": "DraftIn",
+        "type": "object"
+      },
+      "DraftOut": {
+        "additionalProperties": false,
+        "properties": {
+          "enc": {
+            "contentEncoding": "base64",
+            "title": "Enc",
+            "type": "string"
+          },
+          "epoch": {
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "revision": {
+            "description": "1 for the first write, one more for each later one.",
+            "title": "Revision",
+            "type": "integer"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "title": "Updatedat",
+            "type": "string"
+          },
+          "updatedBy": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updatedby"
+          }
+        },
+        "required": [
+          "epoch",
+          "enc",
+          "revision",
+          "updatedBy",
+          "updatedAt"
+        ],
+        "title": "DraftOut",
         "type": "object"
       },
       "EmailHealth": {
@@ -4937,6 +5349,17 @@
             "$ref": "#/components/schemas/SignedStatement",
             "description": "The export statement the admin signed (YGG1 1.3 \u00a76.3; review finding R1-H1): this ID,\nworker, destination, days and parameters. The export worker verifies it against the signed\nlog and refuses the export otherwise; the server checks that it is the caller's, an admin's\nof the log, and names this export."
           },
+          "title": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EncryptedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The release's title, sealed for the project's admins (a `project-text` small object), so\nthe Releases list can name it; the server cannot open it."
+          },
           "worker": {
             "description": "The export worker's registration ID.",
             "format": "uuid",
@@ -5159,6 +5582,17 @@
           "status": {
             "$ref": "#/components/schemas/ExportStatus"
           },
+          "title": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EncryptedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The title sealed for the project's admins (a `project-text` small object), when the\nrelease has one."
+          },
           "totals": {
             "$ref": "#/components/schemas/ygg_api__exports__routes__Counters",
             "description": "The inputs and their ciphertext bytes (fixed once started)."
@@ -5197,6 +5631,7 @@
           "parts",
           "link",
           "linkProtected",
+          "title",
           "snapshot",
           "parameters",
           "error",
@@ -5712,6 +6147,17 @@
           "status": {
             "$ref": "#/components/schemas/ExportStatus"
           },
+          "title": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EncryptedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The title sealed for the project's admins (a `project-text` small object), when the\nrelease has one."
+          },
           "totals": {
             "$ref": "#/components/schemas/ygg_api__exports__routes__Counters",
             "description": "The inputs and their ciphertext bytes (fixed once started)."
@@ -5750,6 +6196,7 @@
           "parts",
           "link",
           "linkProtected",
+          "title",
           "snapshot"
         ],
         "title": "ExportOut",
@@ -5886,6 +6333,52 @@
         ],
         "title": "ExportStatus",
         "type": "string"
+      },
+      "ExportWorkerHealth": {
+        "additionalProperties": false,
+        "description": "The hosting server's export worker.",
+        "properties": {
+          "seenAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seenat"
+          },
+          "status": {
+            "description": "`off`: no instance token is set, so none runs; `not-seen`: none asked for work lately.",
+            "enum": [
+              "ok",
+              "not-seen",
+              "off"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "status",
+          "seenAt",
+          "version"
+        ],
+        "title": "ExportWorkerHealth",
+        "type": "object"
       },
       "ExportWorkerInstance": {
         "additionalProperties": false,
@@ -6062,6 +6555,330 @@
         "title": "FailRequest",
         "type": "object"
       },
+      "FeedbackContext": {
+        "additionalProperties": false,
+        "description": "Where the feedback was sent from, as the app attached it.",
+        "properties": {
+          "browser": {
+            "default": "",
+            "description": "The browser's user agent.",
+            "maxLength": 200,
+            "title": "Browser",
+            "type": "string"
+          },
+          "commit": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Commit",
+            "type": "string"
+          },
+          "locale": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Locale",
+            "type": "string"
+          },
+          "path": {
+            "default": "",
+            "description": "The page's path; the server drops any query string or fragment.",
+            "maxLength": 500,
+            "title": "Path",
+            "type": "string"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedbackProject"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "On a project's pages: its slug and title. The server keeps it only for a project the\nsender belongs to or visits, with the project's own title."
+          },
+          "route": {
+            "default": "",
+            "description": "The route pattern, for example `/p/$slug/data`.",
+            "maxLength": 200,
+            "title": "Route",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "description": "The page's title.",
+            "maxLength": 200,
+            "title": "Title",
+            "type": "string"
+          },
+          "user": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedbackSender"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set by the server; whatever the app sends here is replaced."
+          },
+          "version": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Version",
+            "type": "string"
+          },
+          "viewport": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Viewport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "FeedbackContext",
+        "type": "object"
+      },
+      "FeedbackIn": {
+        "additionalProperties": false,
+        "description": "An idea, a problem or a question. Not encrypted: never include patient data.",
+        "properties": {
+          "context": {
+            "$ref": "#/components/schemas/FeedbackContext"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/FeedbackKind"
+          },
+          "text": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "text"
+        ],
+        "title": "FeedbackIn",
+        "type": "object"
+      },
+      "FeedbackKind": {
+        "enum": [
+          "idea",
+          "problem",
+          "question"
+        ],
+        "title": "FeedbackKind",
+        "type": "string"
+      },
+      "FeedbackOut": {
+        "additionalProperties": false,
+        "properties": {
+          "context": {
+            "$ref": "#/components/schemas/FeedbackContext"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "title": "Createdat",
+            "type": "string"
+          },
+          "githubIssueUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Githubissueurl"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/FeedbackKind"
+          },
+          "status": {
+            "$ref": "#/components/schemas/FeedbackStatus"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "title": "Updatedat",
+            "type": "string"
+          },
+          "userId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The sender's account; null once it is deleted.",
+            "title": "Userid"
+          }
+        },
+        "required": [
+          "id",
+          "userId",
+          "kind",
+          "text",
+          "context",
+          "status",
+          "githubIssueUrl",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "FeedbackOut",
+        "type": "object"
+      },
+      "FeedbackPage": {
+        "additionalProperties": false,
+        "description": "One page of the inbox, newest first.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FeedbackOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "open": {
+            "description": "Open feedback, whatever the filter (the console's badge).",
+            "title": "Open",
+            "type": "integer"
+          },
+          "total": {
+            "description": "Feedback matching the filter, on every page.",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "open"
+        ],
+        "title": "FeedbackPage",
+        "type": "object"
+      },
+      "FeedbackProject": {
+        "additionalProperties": false,
+        "description": "The project of the page it was sent from.",
+        "properties": {
+          "slug": {
+            "maxLength": 200,
+            "title": "Slug",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 200,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "title"
+        ],
+        "title": "FeedbackProject",
+        "type": "object"
+      },
+      "FeedbackReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "title": "Createdat",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "createdAt"
+        ],
+        "title": "FeedbackReceipt",
+        "type": "object"
+      },
+      "FeedbackSender": {
+        "additionalProperties": false,
+        "description": "The sender as their account was when they sent it (filled by the server).",
+        "properties": {
+          "email": {
+            "maxLength": 200,
+            "title": "Email",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 200,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "email"
+        ],
+        "title": "FeedbackSender",
+        "type": "object"
+      },
+      "FeedbackStatus": {
+        "enum": [
+          "open",
+          "closed"
+        ],
+        "title": "FeedbackStatus",
+        "type": "string"
+      },
+      "FeedbackUpdate": {
+        "additionalProperties": false,
+        "description": "Fields to change; absent ones stay.",
+        "properties": {
+          "githubIssueUrl": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "pattern": "^(https://\\S+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The GitHub issue opened from it; an empty string clears it.",
+            "title": "Githubissueurl"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedbackStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "FeedbackUpdate",
+        "type": "object"
+      },
       "GrantedKey": {
         "additionalProperties": false,
         "properties": {
@@ -6135,7 +6952,7 @@
             "title": "News"
           },
           "tours": {
-            "description": "First-run tour keys already offered (taken or declined).",
+            "description": "First-run tour keys already offered (taken or declined); `taken.<key>` for those taken.",
             "items": {
               "type": "string"
             },
@@ -6465,6 +7282,9 @@
       "InstanceHealth": {
         "additionalProperties": false,
         "properties": {
+          "backup": {
+            "$ref": "#/components/schemas/BackupHealth"
+          },
           "checkedAt": {
             "format": "date-time",
             "title": "Checkedat",
@@ -6476,6 +7296,9 @@
           "email": {
             "$ref": "#/components/schemas/EmailHealth"
           },
+          "exportWorker": {
+            "$ref": "#/components/schemas/ExportWorkerHealth"
+          },
           "migrations": {
             "$ref": "#/components/schemas/MigrationState"
           },
@@ -6483,7 +7306,7 @@
             "$ref": "#/components/schemas/QueueHealth"
           },
           "status": {
-            "description": "`degraded` when any probe failed, no worker is alive or migrations are pending.",
+            "description": "`degraded` when any probe failed, no worker is alive, the export worker is configured\nbut not seen, or migrations are pending.",
             "enum": [
               "ok",
               "degraded"
@@ -6493,6 +7316,9 @@
           },
           "storage": {
             "$ref": "#/components/schemas/HealthProbe"
+          },
+          "storageUse": {
+            "$ref": "#/components/schemas/StorageUse"
           },
           "version": {
             "title": "Version",
@@ -6505,8 +7331,11 @@
           "checkedAt",
           "database",
           "storage",
+          "storageUse",
           "queue",
+          "exportWorker",
           "email",
+          "backup",
           "migrations"
         ],
         "title": "InstanceHealth",
@@ -6527,6 +7356,18 @@
             ],
             "description": "The institution that runs this installation (`YGG_INSTITUTION_NAME`), or null when it\nnames none.",
             "title": "Institutionname"
+          },
+          "operatorEmail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where to write to the operator (`YGG_OPERATOR_EMAIL`), or null when unset.",
+            "title": "Operatoremail"
           },
           "privacyUrl": {
             "anyOf": [
@@ -7671,6 +8512,18 @@
             "title": "Parts",
             "type": "array"
           },
+          "project": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The title of the project the release comes from (plaintext, spec \u00a74), so whoever was\ngiven the link can tell what it is; the release's own title is sealed for the admins.",
+            "title": "Project"
+          },
           "size": {
             "description": "All parts together, in bytes.",
             "title": "Size",
@@ -8076,6 +8929,22 @@
         "title": "LogEntry",
         "type": "object"
       },
+      "MaintenanceDismissal": {
+        "additionalProperties": false,
+        "properties": {
+          "windowId": {
+            "description": "The window whose banner the account dismisses.",
+            "format": "uuid",
+            "title": "Windowid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "windowId"
+        ],
+        "title": "MaintenanceDismissal",
+        "type": "object"
+      },
       "MaintenanceNotice": {
         "additionalProperties": false,
         "description": "The open window, as every user sees it.",
@@ -8088,6 +8957,11 @@
           "id": {
             "format": "uuid",
             "title": "Id",
+            "type": "string"
+          },
+          "note": {
+            "description": "The operator's public note; empty for none.",
+            "title": "Note",
             "type": "string"
           },
           "startsAt": {
@@ -8108,7 +8982,8 @@
           "id",
           "startsAt",
           "durationMinutes",
-          "state"
+          "state",
+          "note"
         ],
         "title": "MaintenanceNotice",
         "type": "object"
@@ -8119,7 +8994,8 @@
           "in-progress",
           "done",
           "failed",
-          "cancelled"
+          "cancelled",
+          "missed"
         ],
         "title": "MaintenanceState",
         "type": "string"
@@ -8346,6 +9222,19 @@
             "description": "The interface and email language the account chose; null: the browser's.",
             "title": "Locale"
           },
+          "maintenanceDismissed": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The maintenance window whose banner the account dismissed (on any device).",
+            "title": "Maintenancedismissed"
+          },
           "passkeyRequired": {
             "description": "The session may only register a passkey: a superadmin signed in without one.",
             "title": "Passkeyrequired",
@@ -8427,8 +9316,31 @@
             "title": "Email",
             "type": "string"
           },
+          "familyName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Familyname"
+          },
           "flags": {
             "$ref": "#/components/schemas/MemberFlags"
+          },
+          "givenName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The account's profile names (spec \u00a74), so admins see people rather than addresses; null\nuntil the account gives its profile.",
+            "title": "Givenname"
           },
           "invitationId": {
             "anyOf": [
@@ -8499,6 +9411,8 @@
         "required": [
           "userId",
           "email",
+          "givenName",
+          "familyName",
           "role",
           "state",
           "flags",
@@ -8875,6 +9789,12 @@
             ],
             "title": "Assetid"
           },
+          "optional": {
+            "default": false,
+            "description": "Present (true) when nothing required is left and `tasks` are optional work.",
+            "title": "Optional",
+            "type": "boolean"
+          },
           "patientId": {
             "format": "uuid",
             "title": "Patientid",
@@ -8918,7 +9838,7 @@
             "$ref": "#/components/schemas/Target"
           },
           "tasks": {
-            "description": "The required tasks that lack the caller's annotation of this target, in manifest order;\na region-level task when a shape or mask of the caller's on it lacks its answer; with\n`reading` 2, the tasks that read it a second time.",
+            "description": "The required tasks that lack the caller's annotation of this target, in manifest order;\na region-level task when a shape or mask of the caller's on it lacks its answer; with\n`reading` 2, the tasks that read it a second time; with `optional`, the optional tasks open on\nit.",
             "items": {
               "type": "string"
             },
@@ -9148,6 +10068,146 @@
         ],
         "title": "OutputTask",
         "type": "object"
+      },
+      "PairingCompletion": {
+        "additionalProperties": false,
+        "properties": {
+          "processor": {
+            "description": "The registration the admin's browser just made from the pairing's descriptor and keys.",
+            "format": "uuid",
+            "title": "Processor",
+            "type": "string"
+          },
+          "root": {
+            "contentEncoding": "base64",
+            "description": "The project's root as the admin's verified log has it.",
+            "title": "Root",
+            "type": "string"
+          }
+        },
+        "required": [
+          "processor",
+          "root"
+        ],
+        "title": "PairingCompletion",
+        "type": "object"
+      },
+      "PairingCreated": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "Shown only here (``XXXX-XXXX``); the server keeps its keyed hash.",
+            "title": "Code",
+            "type": "string"
+          },
+          "pairing": {
+            "$ref": "#/components/schemas/PairingOut"
+          }
+        },
+        "required": [
+          "pairing",
+          "code"
+        ],
+        "title": "PairingCreated",
+        "type": "object"
+      },
+      "PairingOut": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "title": "Createdat",
+            "type": "string"
+          },
+          "descriptorBytes": {
+            "anyOf": [
+              {
+                "contentEncoding": "base64",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The descriptor file's exact bytes the processor sent with the code.",
+            "title": "Descriptorbytes"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "title": "Expiresat",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ProcessorKind"
+          },
+          "processor": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The registration made from it.",
+            "title": "Processor"
+          },
+          "publicKeys": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProcessorPublicKeys"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/PairingStatus"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "status",
+          "createdAt",
+          "expiresAt",
+          "descriptorBytes",
+          "publicKeys",
+          "processor"
+        ],
+        "title": "PairingOut",
+        "type": "object"
+      },
+      "PairingRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ProcessorKind",
+            "description": "What the code pairs: a `processor` or an `export-worker`."
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "PairingRequest",
+        "type": "object"
+      },
+      "PairingStatus": {
+        "enum": [
+          "waiting",
+          "entered",
+          "registered",
+          "connected"
+        ],
+        "title": "PairingStatus",
+        "type": "string"
       },
       "PartChunk": {
         "additionalProperties": false,
@@ -9499,6 +10559,23 @@
         "title": "PasskeyRegistration",
         "type": "object"
       },
+      "PasskeyRename": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The passkey's new label in the account's list.",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "PasskeyRename",
+        "type": "object"
+      },
       "PatientIn": {
         "additionalProperties": false,
         "properties": {
@@ -9735,6 +10812,31 @@
         "title": "Payload",
         "type": "object"
       },
+      "PendingAdmissions": {
+        "additionalProperties": false,
+        "description": "The people who wait for the project key in one project the caller manages.",
+        "properties": {
+          "members": {
+            "description": "Waiting members whose keys are set, by user ID, at most `WAITING_PER_PROJECT`.",
+            "items": {
+              "$ref": "#/components/schemas/MemberOut"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "projectId": {
+            "format": "uuid",
+            "title": "Projectid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectId",
+          "members"
+        ],
+        "title": "PendingAdmissions",
+        "type": "object"
+      },
       "PendingMembership": {
         "additionalProperties": false,
         "description": "A project the caller was invited to and cannot open yet.",
@@ -9788,6 +10890,7 @@
       "Permission": {
         "enum": [
           "project.read",
+          "audit.read",
           "usage.read",
           "data.read",
           "manifest.edit",
@@ -10214,6 +11317,133 @@
         "title": "ProjectJob",
         "type": "object"
       },
+      "ProjectNeeds": {
+        "additionalProperties": false,
+        "description": "What waits in one project. A figure the caller's role does not allow is null.",
+        "properties": {
+          "awaitingKey": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "People whose keys are set and who wait for an admin's app to share the project key.",
+            "title": "Awaitingkey"
+          },
+          "consensus": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Items (per video frame) whose readers have all submitted and that have no consensus yet.",
+            "title": "Consensus"
+          },
+          "consensusItem": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The first of them, when it is a worklist item (a patient, study or series).",
+            "title": "Consensusitem"
+          },
+          "draftItem": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the first of them is, when it is a worklist item.",
+            "title": "Draftitem"
+          },
+          "drafts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The caller's own drafts of the current manifest's tasks.",
+            "title": "Drafts"
+          },
+          "failedJobs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Jobs that failed, created at or after `since`.",
+            "title": "Failedjobs"
+          },
+          "projectId": {
+            "format": "uuid",
+            "title": "Projectid",
+            "type": "string"
+          },
+          "queue": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Items the caller's queue still offers them over the required tasks (active projects).",
+            "title": "Queue"
+          },
+          "readyReleases": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ready releases nobody downloaded yet that have not expired.",
+            "title": "Readyreleases"
+          },
+          "releaseExpires": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The soonest expiry among them.",
+            "title": "Releaseexpires"
+          }
+        },
+        "required": [
+          "projectId"
+        ],
+        "title": "ProjectNeeds",
+        "type": "object"
+      },
       "ProjectOut": {
         "additionalProperties": false,
         "properties": {
@@ -10328,6 +11558,17 @@
           "status": {
             "$ref": "#/components/schemas/ProjectStatus"
           },
+          "statusChange": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StatusChange-Output"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a member of a suspended, read-only or archived project: when the operator set that\nstatus, and their note, if any (from the latest status event of the project's chain)."
+          },
           "summary": {
             "title": "Summary",
             "type": "string"
@@ -10409,6 +11650,19 @@
             "title": "Id",
             "type": "string"
           },
+          "lastSeenAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the processor last reached the server (its token or a signed claim), to the minute;\nnull if it never did. Nothing picks up its jobs when this is old.",
+            "title": "Lastseenat"
+          },
           "processor": {
             "description": "The processor entry of the manifest.",
             "title": "Processor",
@@ -10446,9 +11700,160 @@
           "descriptorDocument",
           "descriptorBytes",
           "holdsKey",
-          "revokedAt"
+          "revokedAt",
+          "lastSeenAt"
         ],
         "title": "ProjectProcessor",
+        "type": "object"
+      },
+      "ProjectRequestDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "annotators": {
+            "title": "Annotators",
+            "type": "integer"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "title": "Createdat",
+            "type": "string"
+          },
+          "dataVolume": {
+            "title": "Datavolume",
+            "type": "string"
+          },
+          "duration": {
+            "title": "Duration",
+            "type": "string"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "ethics": {
+            "$ref": "#/components/schemas/EthicsStatus"
+          },
+          "handledAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Handledat"
+          },
+          "handledBy": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The superadmin who last approved, declined or asked for details.",
+            "title": "Handledby"
+          },
+          "history": {
+            "description": "Each question, approval and decline, oldest first (the request's `created_at` is when\nit arrived).",
+            "items": {
+              "$ref": "#/components/schemas/RequestStep"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "institution": {
+            "title": "Institution",
+            "type": "string"
+          },
+          "modalities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Modalities",
+            "type": "array"
+          },
+          "projectId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The shell that approval created (null once that project is deleted).",
+            "title": "Projectid"
+          },
+          "projectTitle": {
+            "title": "Projecttitle",
+            "type": "string"
+          },
+          "reply": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest message emailed to the requester.",
+            "title": "Reply"
+          },
+          "requesterName": {
+            "title": "Requestername",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RequestStatus"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "support": {
+            "$ref": "#/components/schemas/Support"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "title": "Updatedat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "requesterName",
+          "institution",
+          "projectTitle",
+          "summary",
+          "modalities",
+          "dataVolume",
+          "annotators",
+          "ethics",
+          "duration",
+          "support",
+          "status",
+          "handledBy",
+          "handledAt",
+          "reply",
+          "projectId",
+          "createdAt",
+          "updatedAt",
+          "history"
+        ],
+        "title": "ProjectRequestDetail",
         "type": "object"
       },
       "ProjectRequestIn": {
@@ -11073,6 +12478,19 @@
             ],
             "description": "Annotations and patients' answers this version archives or migrates, applied in\nthe same transaction: what it removes or redefines may then be in use before."
           },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For version 2 or later: the admin's note to the members, quoted in the email that\ntells them of the new version (plaintext, in the email job only; not kept with the manifest).",
+            "title": "Note"
+          },
           "record": {
             "$ref": "#/components/schemas/SignedRecord",
             "description": "The admin's `manifest` record for this version."
@@ -11402,6 +12820,67 @@
         "title": "RecoveryState",
         "type": "object"
       },
+      "RedeemRequest": {
+        "additionalProperties": false,
+        "description": "`urn:ygg:schema:processor:api:pairing-redeem-request:1`.",
+        "properties": {
+          "code": {
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "descriptorBytes": {
+            "contentEncoding": "base64",
+            "description": "The descriptor file the processor runs with, byte for byte.",
+            "title": "Descriptorbytes",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ProcessorKind"
+          },
+          "publicKeys": {
+            "$ref": "#/components/schemas/ProcessorPublicKeys"
+          }
+        },
+        "required": [
+          "code",
+          "kind",
+          "descriptorBytes",
+          "publicKeys"
+        ],
+        "title": "RedeemRequest",
+        "type": "object"
+      },
+      "RedeemResponse": {
+        "additionalProperties": false,
+        "description": "`urn:ygg:schema:processor:api:pairing-redeem-response:1`.",
+        "properties": {
+          "expiresAt": {
+            "description": "When the pairing ends if the admin has not registered it and it has not collected.",
+            "format": "date-time",
+            "title": "Expiresat",
+            "type": "string"
+          },
+          "pairing": {
+            "format": "uuid",
+            "title": "Pairing",
+            "type": "string"
+          },
+          "project": {
+            "format": "uuid",
+            "title": "Project",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pairing",
+          "project",
+          "expiresAt"
+        ],
+        "title": "RedeemResponse",
+        "type": "object"
+      },
       "RegistrationRequest": {
         "additionalProperties": false,
         "description": "`urn:ygg:schema:processor:api:registration-request:1`.",
@@ -11530,6 +13009,63 @@
         "title": "Removal",
         "type": "object"
       },
+      "RemovedPlugin": {
+        "additionalProperties": false,
+        "description": "A removed catalog entry, as its removal record keeps it.",
+        "properties": {
+          "addedAt": {
+            "format": "date-time",
+            "title": "Addedat",
+            "type": "string"
+          },
+          "entryId": {
+            "description": "The removed entry's ID: the object of its `plugin.*` audit events.",
+            "format": "uuid",
+            "title": "Entryid",
+            "type": "string"
+          },
+          "integrity": {
+            "title": "Integrity",
+            "type": "string"
+          },
+          "pluginId": {
+            "title": "Pluginid",
+            "type": "string"
+          },
+          "removedAt": {
+            "format": "date-time",
+            "title": "Removedat",
+            "type": "string"
+          },
+          "removedBy": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Removedby"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entryId",
+          "pluginId",
+          "version",
+          "integrity",
+          "addedAt",
+          "removedAt",
+          "removedBy"
+        ],
+        "title": "RemovedPlugin",
+        "type": "object"
+      },
       "Reply": {
         "additionalProperties": false,
         "properties": {
@@ -11547,6 +13083,15 @@
         "title": "Reply",
         "type": "object"
       },
+      "RequestMessageKind": {
+        "enum": [
+          "ask",
+          "approve",
+          "decline"
+        ],
+        "title": "RequestMessageKind",
+        "type": "string"
+      },
       "RequestStatus": {
         "enum": [
           "pending",
@@ -11556,6 +13101,71 @@
         ],
         "title": "RequestStatus",
         "type": "string"
+      },
+      "RequestStep": {
+        "additionalProperties": false,
+        "description": "One step of a request's history after it arrived.",
+        "properties": {
+          "authorEmail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The superadmin who acted; null once that account is deleted.",
+            "title": "Authoremail"
+          },
+          "authorId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Authorid"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "title": "Createdat",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RequestMessageKind"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the requester was emailed; null for an approval or a decline without a message.",
+            "title": "Message"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "message",
+          "authorId",
+          "authorEmail",
+          "createdAt"
+        ],
+        "title": "RequestStep",
+        "type": "object"
       },
       "RequestSummary": {
         "additionalProperties": false,
@@ -11602,6 +13212,19 @@
               }
             ],
             "title": "Durationminutes"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 280,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The public note; an empty string removes it.",
+            "title": "Note"
           },
           "startsAt": {
             "anyOf": [
@@ -12025,6 +13648,13 @@
             "title": "Durationminutes",
             "type": "integer"
           },
+          "note": {
+            "default": "",
+            "description": "Shown to users in the banner.",
+            "maxLength": 280,
+            "title": "Note",
+            "type": "string"
+          },
           "reason": {
             "default": "",
             "description": "For operators (what the maintenance is for); never shown to users.",
@@ -12033,7 +13663,7 @@
             "type": "string"
           },
           "startsAt": {
-            "description": "A time in the past starts the window now.",
+            "description": "Not in the past (a minute of clock skew is allowed): Start now begins a window at once.",
             "format": "date-time",
             "title": "Startsat",
             "type": "string"
@@ -12157,6 +13787,20 @@
             "$ref": "#/components/schemas/EncMeta",
             "description": "Description, acquisition parameters, the de-identified header."
           },
+          "expectedAssets": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The source assets the upload will write: until that many are complete, the series is\nan incomplete upload, marked as such and left out of the reader's queue.",
+            "title": "Expectedassets"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -12257,6 +13901,18 @@
           },
           "encMeta": {
             "$ref": "#/components/schemas/EncMeta"
+          },
+          "expectedAssets": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The source assets its upload stated; more than `assetCount`: an incomplete upload.",
+            "title": "Expectedassets"
           },
           "id": {
             "format": "uuid",
@@ -12458,6 +14114,20 @@
                 "type": "null"
               }
             ]
+          },
+          "expectedAssets": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Lowers the source assets the upload expects, never raises it: the uploader's client\nfound byte-identical files in the series, which it stores once.",
+            "title": "Expectedassets"
           }
         },
         "title": "SeriesUpdate",
@@ -12796,7 +14466,8 @@
             "type": "integer"
           },
           "salt": {
-            "pattern": "^[0-9a-f]{24}\\.[0-9]{1,12}$",
+            "description": "As issued: 24 hex digits, a dot and the expiry in epoch seconds (10 digits).",
+            "pattern": "^[0-9a-f]{24}\\.[0-9]{10}$",
             "title": "Salt",
             "type": "string"
           },
@@ -13153,6 +14824,20 @@
           },
           "kind": {
             "$ref": "#/components/schemas/SlotKind"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Plaintext name of the browser and system a `device` slot was made on, for the person to\ntell their devices apart. Display only: not part of the signed change (\u00a711.5), so the server\ncould alter it; the client never relies on it for anything else.",
+            "title": "Label"
           },
           "wrapped": {
             "contentEncoding": "base64",
@@ -13671,16 +15356,56 @@
         "title": "StartOver",
         "type": "object"
       },
-      "StatusChange": {
+      "StatusChange-Input": {
         "additionalProperties": false,
         "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why, optional: kept in both audit chains (plaintext) and quoted in the admins' email\non a suspension or an archive.",
+            "title": "Reason"
+          },
           "status": {
             "$ref": "#/components/schemas/ProjectStatus",
-            "description": "`read-only`, `archived` or `suspended`; `active` for a read-only project; or, for a\nsuspended one, the status it had before (`resumeStatus`)."
+            "description": "`read-only`, `archived` or `suspended`; `active` for a read-only project; for a\nsuspended one, the status it had before (`resumeStatus`); for an archive of a project that\nwas never active, the status it had (`restoreStatus`: `shell` or `keyed`)."
           }
         },
         "required": [
           "status"
+        ],
+        "title": "StatusChange",
+        "type": "object"
+      },
+      "StatusChange-Output": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          }
+        },
+        "required": [
+          "since",
+          "note"
         ],
         "title": "StatusChange",
         "type": "object"
@@ -13762,6 +15487,28 @@
           "bytes"
         ],
         "title": "StorageShare",
+        "type": "object"
+      },
+      "StorageUse": {
+        "additionalProperties": false,
+        "description": "What the projects store, against what their quotas allow (the storage service reports no\ncapacity of its own).",
+        "properties": {
+          "allocatedBytes": {
+            "description": "Every project's storage quota, together.",
+            "title": "Allocatedbytes",
+            "type": "integer"
+          },
+          "usedBytes": {
+            "description": "Live assets and export archives on the host, every project.",
+            "title": "Usedbytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "usedBytes",
+          "allocatedBytes"
+        ],
+        "title": "StorageUse",
         "type": "object"
       },
       "StoredAssetMeta": {
@@ -14017,6 +15764,29 @@
       "SuperadminChange": {
         "additionalProperties": false,
         "properties": {
+          "assertion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PasskeyAssertion"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Granting: a fresh assertion by the caller's own passkey, over a challenge from\n`POST /v1/me/passkeys/confirm/options` (403 `confirmation-required` without one)."
+          },
+          "confirmEmail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Granting: the account's email, typed by the superadmin (422 `email-mismatch`).",
+            "title": "Confirmemail"
+          },
           "superadmin": {
             "description": "`true` makes the account a superadmin; `false` stops it being one.",
             "title": "Superadmin",
@@ -14766,6 +16536,29 @@
         "title": "UserStatusChange",
         "type": "object"
       },
+      "Viewport": {
+        "additionalProperties": false,
+        "properties": {
+          "height": {
+            "maximum": 100000.0,
+            "minimum": 0.0,
+            "title": "Height",
+            "type": "integer"
+          },
+          "width": {
+            "maximum": 100000.0,
+            "minimum": 0.0,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "width",
+          "height"
+        ],
+        "title": "Viewport",
+        "type": "object"
+      },
       "Visit": {
         "additionalProperties": false,
         "description": "What a visitor's client holds in place of the verified log (spec \u00a79): the server's word,\nsince the project is open.",
@@ -14859,6 +16652,117 @@
           "sha256"
         ],
         "title": "VisitManifest",
+        "type": "object"
+      },
+      "Work": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "Per task and target: the caller's own work and the queue's open work for them, in no\nparticular order. Hidden repeat items (second readings) are never listed.",
+            "items": {
+              "$ref": "#/components/schemas/WorkItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "manifestVersion": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manifestversion"
+          },
+          "truncated": {
+            "description": "More rows than `WORK_LIMIT`: the list is cut.",
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "manifestVersion",
+          "items",
+          "truncated"
+        ],
+        "title": "Work",
+        "type": "object"
+      },
+      "WorkItem": {
+        "additionalProperties": false,
+        "properties": {
+          "assigned": {
+            "default": false,
+            "description": "Present (true) when a split names the caller among the target's readers or correctors.",
+            "title": "Assigned",
+            "type": "boolean"
+          },
+          "patientId": {
+            "format": "uuid",
+            "title": "Patientid",
+            "type": "string"
+          },
+          "seriesId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seriesid"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "todo",
+                  "draft",
+                  "submitted"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`todo` when the queue still offers the target to the caller for this task; else the\ncaller's own annotations of it: `draft` when one of them is a draft, else `submitted`; null\nfor a target only assigned to them.",
+            "title": "Status"
+          },
+          "studyId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Studyid"
+          },
+          "target": {
+            "$ref": "#/components/schemas/Target"
+          },
+          "task": {
+            "description": "The task's ID in the current manifest.",
+            "title": "Task",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task",
+          "target",
+          "patientId",
+          "studyId",
+          "seriesId",
+          "status"
+        ],
+        "title": "WorkItem",
         "type": "object"
       },
       "Wrap": {
@@ -14970,6 +16874,20 @@
           },
           "kind": {
             "$ref": "#/components/schemas/SlotKind"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Plaintext name of the browser and system a `device` slot was made on, for the person to\ntell their devices apart. Display only: not part of the signed change (\u00a711.5), so the server\ncould alter it; the client never relies on it for anything else.",
+            "title": "Label"
           },
           "wrapped": {
             "contentEncoding": "base64",
@@ -15178,7 +17096,7 @@
     },
     "/v1/admin/audit": {
       "get": {
-        "description": "The instance chain without encrypted reasons: superadmin actions, project creation and\ndeletion, project requests and user changes.",
+        "description": "The instance chain without encrypted reasons: superadmin actions, project creation and\ndeletion, project requests and user changes; optionally only some actions, one actor, one\nobject or a time range.",
         "operationId": "admin_list_instance_chain",
         "parameters": [
           {
@@ -15239,6 +17157,105 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "description": "Only these actions (repeat the parameter for several): the `AuditAction` values and a status change's `project.<status>`.",
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "maxLength": 64,
+                    "pattern": "^[a-z0-9-]+\\.[a-z0-9-]+$",
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only these actions (repeat the parameter for several): the `AuditAction` values and a status change's `project.<status>`.",
+              "title": "Action"
+            }
+          },
+          {
+            "description": "Only this actor's events.",
+            "in": "query",
+            "name": "actor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this actor's events.",
+              "title": "Actor"
+            }
+          },
+          {
+            "description": "Only events about this object.",
+            "in": "query",
+            "name": "object",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only events about this object.",
+              "title": "Object"
+            }
+          },
+          {
+            "description": "Only events at or after this time.",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only events at or after this time.",
+              "title": "Since"
+            }
+          },
+          {
+            "description": "Only events before this time.",
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only events before this time.",
+              "title": "Until"
             }
           }
         ],
@@ -15347,9 +17364,158 @@
         ]
       }
     },
+    "/v1/admin/feedback": {
+      "get": {
+        "description": "Feedback, newest first.",
+        "operationId": "admin_list_feedback",
+        "parameters": [
+          {
+            "description": "Only feedback in this status.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/FeedbackStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only feedback in this status.",
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "List Feedback",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/feedback/{feedback_id}": {
+      "patch": {
+        "description": "Close or reopen feedback, or keep the GitHub issue opened from it. A close or a reopen\nis recorded in the instance chain.",
+        "operationId": "admin_update_feedback",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "feedback_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Feedback Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Update Feedback",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/v1/admin/health": {
       "get": {
-        "description": "Probe the database, storage and SMTP server; report the job queue and migrations.",
+        "description": "Probe the database, storage and SMTP server; report storage use, the job queue, the\nexport worker, the last backup and migrations.",
         "operationId": "admin_instance_health",
         "responses": {
           "200": {
@@ -15431,7 +17597,7 @@
         ]
       },
       "post": {
-        "description": "Schedule a maintenance window; refused (409 `maintenance-open`) while one is open.\nAudited `maintenance.scheduled`.",
+        "description": "Schedule a maintenance window; refused (409 `maintenance-open`) while one is open.\nAudited `maintenance.scheduled`. A start in the past is refused (422 `start-in-past`): the\nconsole starts a window at once only through Start now; past-means-now stays the command\nline's and `PATCH`'s (architecture \u00a742).",
         "operationId": "admin_schedule_maintenance",
         "requestBody": {
           "content": {
@@ -15599,9 +17765,63 @@
         ]
       }
     },
+    "/v1/admin/maintenance/{window_id}/end": {
+      "post": {
+        "description": "End now: a window in progress, or a scheduled one whose start has passed, is done (409\n`status-transition` otherwise). Audited `maintenance.end`.",
+        "operationId": "admin_end_maintenance",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "window_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Window Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminMaintenanceWindow"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "End Maintenance",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/v1/admin/me": {
       "get": {
-        "description": "Whether the caller gets request notices, and how many requests they have not seen.",
+        "description": "Whether the caller gets request notices, how many requests they have not seen and how\nmany wait, and where requesters' answers go.",
         "operationId": "admin_get_console_settings",
         "responses": {
           "200": {
@@ -15787,9 +18007,55 @@
         ]
       }
     },
+    "/v1/admin/plugins/removed": {
+      "get": {
+        "description": "Removed entries, newest removal first: what the audit chain's `plugin.*` events named.",
+        "operationId": "admin_list_removed_plugins",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RemovedPlugin"
+                  },
+                  "title": "Response Admin List Removed Plugins",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "List Removed Plugins",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/v1/admin/plugins/{entry_id}": {
       "delete": {
-        "description": "Remove a disabled entry, its module and its files (409 `plugin-enabled` while it is\nenabled).",
+        "description": "Remove a disabled entry, its module and its files (409 `plugin-enabled` while it is\nenabled). What it was (package, version, integrity) stays as a removal record, which the\n`plugin.remove` audit event names (`GET \u2026/removed`).",
         "operationId": "admin_remove_plugin",
         "parameters": [
           {
@@ -16040,7 +18306,7 @@
     },
     "/v1/admin/processor-catalog/{entry_id}": {
       "delete": {
-        "description": "Delete a withdrawn entry for good (409 `catalog-offered` while it is on offer: withdraw\nit first). Projects that registered its processor keep their own registration and copy of\nits descriptor; nothing else refers to the entry.",
+        "description": "Delete an entry for good: a withdrawn one, or one no project uses (409 `catalog-offered`\nfor an entry on offer that a project registered: withdraw it first). Projects that registered\nits processor keep their own registration and copy of its descriptor; nothing else refers to\nthe entry.",
         "operationId": "admin_delete_catalog_entry",
         "parameters": [
           {
@@ -16335,7 +18601,7 @@
     },
     "/v1/admin/project-requests/{request_id}": {
       "get": {
-        "description": "One project request.",
+        "description": "One project request, with its history.",
         "operationId": "admin_get_request",
         "parameters": [
           {
@@ -16354,7 +18620,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProjectRequestOut"
+                  "$ref": "#/components/schemas/ProjectRequestDetail"
                 }
               }
             },
@@ -16418,7 +18684,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProjectRequestOut"
+                  "$ref": "#/components/schemas/ProjectRequestDetail"
                 }
               }
             },
@@ -16453,7 +18719,7 @@
     },
     "/v1/admin/project-requests/{request_id}/ask": {
       "post": {
-        "description": "Ask the requester for more details by email. The request stays open; the requester\nanswers by replying to the email.",
+        "description": "Ask the requester for more details by email. The request stays open; the requester\nanswers by replying to the email, which goes to `YGG_PROJECT_REQUESTS_REPLY_TO` (409\n`no-reply-address` while it is unset).",
         "operationId": "admin_ask_for_details",
         "parameters": [
           {
@@ -16482,7 +18748,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProjectRequestOut"
+                  "$ref": "#/components/schemas/ProjectRequestDetail"
                 }
               }
             },
@@ -16546,7 +18812,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProjectRequestOut"
+                  "$ref": "#/components/schemas/ProjectRequestDetail"
                 }
               }
             },
@@ -16995,7 +19261,7 @@
     },
     "/v1/admin/projects/{project_id}/audit": {
       "get": {
-        "description": "A project's audit chain without encrypted reasons; also for a deleted project.",
+        "description": "A project's audit chain without encrypted reasons; also for a deleted project. Filters as\nthe instance chain's.",
         "operationId": "admin_list_project_chain",
         "parameters": [
           {
@@ -17066,6 +19332,105 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "description": "Only these actions (repeat the parameter for several): the `AuditAction` values and a status change's `project.<status>`.",
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "maxLength": 64,
+                    "pattern": "^[a-z0-9-]+\\.[a-z0-9-]+$",
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only these actions (repeat the parameter for several): the `AuditAction` values and a status change's `project.<status>`.",
+              "title": "Action"
+            }
+          },
+          {
+            "description": "Only this actor's events.",
+            "in": "query",
+            "name": "actor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this actor's events.",
+              "title": "Actor"
+            }
+          },
+          {
+            "description": "Only events about this object.",
+            "in": "query",
+            "name": "object",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only events about this object.",
+              "title": "Object"
+            }
+          },
+          {
+            "description": "Only events at or after this time.",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only events at or after this time.",
+              "title": "Since"
+            }
+          },
+          {
+            "description": "Only events before this time.",
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only events before this time.",
+              "title": "Until"
             }
           }
         ],
@@ -17259,7 +19624,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/StatusChange"
+                "$ref": "#/components/schemas/StatusChange-Input"
               }
             }
           },
@@ -17357,11 +19722,11 @@
     },
     "/v1/admin/users": {
       "get": {
-        "description": "Accounts by ID, optionally searched by email (case-insensitive substring).",
+        "description": "Accounts by ID, optionally searched by email or name (case-insensitive substring).",
         "operationId": "admin_list_users",
         "parameters": [
           {
-            "description": "Only accounts whose email contains this text.",
+            "description": "Only accounts whose email, given name or family name contains this text (the console's one search field).",
             "in": "query",
             "name": "email",
             "required": false,
@@ -17375,7 +19740,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Only accounts whose email contains this text.",
+              "description": "Only accounts whose email, given name or family name contains this text (the console's one search field).",
               "title": "Email"
             }
           },
@@ -17843,7 +20208,7 @@
     },
     "/v1/admin/users/{user_id}/superadmin": {
       "post": {
-        "description": "Make an account a superadmin, or stop it being one. Never the caller's own account (the\ninstallation keeps at least one superadmin) and never a demo account. Setting the current\nrole changes nothing.",
+        "description": "Make an account a superadmin, or stop it being one. Never the caller's own account (the\ninstallation keeps at least one superadmin) and never a demo account. Setting the current\nrole changes nothing. Granting the role needs the account's email typed and a fresh passkey\nconfirmation by the caller (a step-up: an unattended session cannot mint an operator).",
         "operationId": "admin_change_superadmin",
         "parameters": [
           {
@@ -18393,6 +20758,58 @@
         ]
       }
     },
+    "/v1/feedback": {
+      "post": {
+        "description": "Send an idea, a problem or a question to the instance's superadmins.",
+        "operationId": "feedback_submit_feedback",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Submit Feedback",
+        "tags": [
+          "feedback"
+        ]
+      }
+    },
     "/v1/health": {
       "get": {
         "description": "The process is up. Says nothing about its dependencies.",
@@ -18702,6 +21119,52 @@
           }
         },
         "summary": "Get Me",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/v1/me/admissions": {
+      "get": {
+        "description": "Projects with a key in which the caller may manage members (`members.manage` and\n`usage.read`, in a status that allows it), each with the people waiting for the project\nkey. Projects where nobody waits are left out.",
+        "operationId": "me_list_admissions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PendingAdmissions"
+                  },
+                  "title": "Response Me List Admissions",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "List Admissions",
         "tags": [
           "me"
         ]
@@ -19519,6 +21982,118 @@
         ]
       }
     },
+    "/v1/me/maintenance-dismissal": {
+      "put": {
+        "description": "The account dismissed the banner of a maintenance window: it stays hidden on every device\nuntil shortly before the start (the web app's rule). An account setting: not audited.",
+        "operationId": "me_dismiss_maintenance",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MaintenanceDismissal"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Dismiss Maintenance",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/v1/me/needs": {
+      "get": {
+        "description": "What waits for the caller in each project they are an active member of (but suspended\nones), each figure where their role allows it.",
+        "operationId": "me_list_needs",
+        "parameters": [
+          {
+            "description": "Failed jobs created at or after this time; default 7 days ago.",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Failed jobs created at or after this time; default 7 days ago.",
+              "title": "Since"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProjectNeeds"
+                  },
+                  "title": "Response Me List Needs",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "List Needs",
+        "tags": [
+          "me"
+        ]
+      }
+    },
     "/v1/me/passkeys": {
       "get": {
         "description": "The account's passkeys, oldest first.",
@@ -19615,6 +22190,48 @@
         ]
       }
     },
+    "/v1/me/passkeys/confirm/options": {
+      "post": {
+        "description": "Start confirming a sensitive action with one of the caller's own passkeys (a step-up:\nthe person at the keyboard proves it is them now). The assertion goes with the action's\nrequest, which checks it with `confirm_with_passkey`.",
+        "operationId": "me_start_passkey_confirmation",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CeremonyOptions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Start Passkey Confirmation",
+        "tags": [
+          "me"
+        ]
+      }
+    },
     "/v1/me/passkeys/options": {
       "post": {
         "description": "Start registering a passkey. Open to a superadmin's passkey-less session.",
@@ -19699,6 +22316,68 @@
           }
         },
         "summary": "Delete Passkey",
+        "tags": [
+          "me"
+        ]
+      },
+      "patch": {
+        "description": "Rename one of the account's passkeys (its label only: nothing about keys changes).",
+        "operationId": "me_rename_passkey",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "passkey_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Passkey Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyRename"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyCredential"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Rename Passkey",
         "tags": [
           "me"
         ]
@@ -19797,6 +22476,51 @@
           }
         },
         "summary": "List Sessions",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/v1/me/sessions/current/device-slot": {
+      "put": {
+        "description": "Record which of the account's device slots this session's browser holds (none: null), so\nthe device list shows each browser once. Plaintext, display and sign-out only: the slot's\nkey stays in the browser.",
+        "operationId": "me_link_device_slot",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceSlotLink"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Link Device Slot",
         "tags": [
           "me"
         ]
@@ -20188,6 +22912,122 @@
           }
         },
         "summary": "Claim Registrations",
+        "tags": [
+          "processor"
+        ]
+      }
+    },
+    "/v1/processors/pairings/redeem": {
+      "post": {
+        "description": "Enter a pairing code with the processor's descriptor and public keys (no token: the code\nis the credential, once).\n\n404 `invalid-code` for a wrong, used or expired code; wrong codes count against the client\nnetwork's and the instance's limits (429 `rate-limited`).",
+        "operationId": "processor_redeem_pairing",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RedeemRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RedeemResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Redeem Pairing",
+        "tags": [
+          "processor"
+        ]
+      }
+    },
+    "/v1/processors/pairings/{pairing_id}/collect": {
+      "post": {
+        "description": "Collect a pairing's registration ID, a fresh token and the project's root, against a\nclaim signed with the key the processor sent with the code (specs/ygg1 \u00a76.6).\n\n401 `invalid-claim` for a claim that does not verify, names other keys or another server,\nor is stale; 404 for a pairing that ended. While the admin has not registered it, the\nstatus is `entered` and nothing else is given.",
+        "operationId": "processor_collect_pairing",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pairing_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Pairing Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CollectRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Collect Pairing",
         "tags": [
           "processor"
         ]
@@ -22481,7 +25321,7 @@
     },
     "/v1/projects/{project_id}/annotation-sessions": {
       "get": {
-        "description": "An item's history: the sessions whose revisions touched the annotations on it, or that\ndeleted one (of the patient, and of the study and series named; without one, none of that\nlevel), newest first, with what each changed. Members who annotate see their own sessions;\nadmins and viewers everyone's. Only the annotations the caller may see count (site,\nindependence).",
+        "description": "An item's history: the sessions whose revisions touched the annotations on it, or that\ndeleted one (of the patient, and of the study and series named; without one, none of that\nlevel), newest first, with what each changed. Admins see everyone's sessions, every other\nmember their own only. Only the annotations the caller may see count (site,\nindependence).",
         "operationId": "annotations_list_sessions",
         "parameters": [
           {
@@ -23229,6 +26069,18 @@
               "description": "`after` of the current item, to skip it.",
               "title": "After"
             }
+          },
+          {
+            "description": "Once nothing required is left, offer optional work too.",
+            "in": "query",
+            "name": "optional",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Once nothing required is left, offer optional work too.",
+              "title": "Optional",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -23388,6 +26240,60 @@
           }
         },
         "summary": "Get Stages",
+        "tags": [
+          "annotations"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/annotations/work": {
+      "get": {
+        "description": "The caller's own work per task and target, for the worklist's status marks and filter\n(spec \u00a712): open work as the queue has it, their annotations' status, their assignments.\nPlaintext columns only (spec \u00a74); other readers' answers are never involved.",
+        "operationId": "annotations_get_work",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Work"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Get Work",
         "tags": [
           "annotations"
         ]
@@ -23619,7 +26525,7 @@
     },
     "/v1/projects/{project_id}/annotations/{annotation_id}/revisions": {
       "get": {
-        "description": "Every revision, oldest first.",
+        "description": "Every revision, oldest first. Of another reader's annotation, only admins get the\nearlier revisions written as drafts (the current one is what the annotation shows).",
         "operationId": "annotations_list_revisions",
         "parameters": [
           {
@@ -24493,7 +27399,7 @@
     },
     "/v1/projects/{project_id}/audit": {
       "get": {
-        "description": "The project's audit chain, oldest first (or newest first with `order=desc`). A member\nlimited to one site sees that site's events and the project-wide ones only (other sites'\nobjects and review reasons stay out).",
+        "description": "The project's audit chain, oldest first (or newest first with `order=desc`): who did what\nand when, for the project's admins only.",
         "operationId": "projects_list_project_events",
         "parameters": [
           {
@@ -27491,6 +30397,318 @@
         ]
       }
     },
+    "/v1/projects/{project_id}/pairings": {
+      "get": {
+        "description": "The project's open pairings, oldest first.",
+        "operationId": "processors_list_pairings",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PairingOut"
+                  },
+                  "title": "Response Processors List Pairings",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "List Pairings",
+        "tags": [
+          "processors"
+        ]
+      },
+      "post": {
+        "description": "Make a pairing code for a processor or export worker another institution runs; the code\nis shown once and works once, for 15 minutes.",
+        "operationId": "processors_create_pairing",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PairingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairingCreated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Create Pairing",
+        "tags": [
+          "processors"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/pairings/{pairing_id}": {
+      "delete": {
+        "description": "End a pairing: its code stops working, and its processor collects nothing. A registration\nalready made from it stays (revoke it like any other).",
+        "operationId": "processors_cancel_pairing",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pairing_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Pairing Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Cancel Pairing",
+        "tags": [
+          "processors"
+        ]
+      },
+      "get": {
+        "operationId": "processors_get_pairing",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pairing_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Pairing Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairingOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Get Pairing",
+        "tags": [
+          "processors"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/pairings/{pairing_id}/complete": {
+      "post": {
+        "description": "Hand the processor of a pairing its registration and the project's root.\n\nThe registration (``POST \u2026/processors`` or ``POST \u2026/export-workers``, signed as always)\nmust name the keys and descriptor bytes the processor sent with the code: 409\n`pairing-mismatch` otherwise. The root must be the project's (409 `root-mismatch`).",
+        "operationId": "processors_complete_pairing",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pairing_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Pairing Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PairingCompletion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairingOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Complete Pairing",
+        "tags": [
+          "processors"
+        ]
+      }
+    },
     "/v1/projects/{project_id}/patients": {
       "get": {
         "description": "The patients the caller may see, in `(updatedAt, id)` order.",
@@ -28319,6 +31537,226 @@
         ]
       }
     },
+    "/v1/projects/{project_id}/proposal-dismissals": {
+      "get": {
+        "description": "The proposals the caller dismissed.",
+        "operationId": "annotations_list_dismissed",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Dismissed"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "List Dismissed",
+        "tags": [
+          "annotations"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/proposal-dismissals/counts": {
+      "get": {
+        "description": "Per proposal, how many members dismissed it (none: not listed).",
+        "operationId": "annotations_dismissal_counts",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DismissalCounts"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Dismissal Counts",
+        "tags": [
+          "annotations"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/proposal-dismissals/{annotation_id}": {
+      "delete": {
+        "description": "Bring a dismissed proposal back; one not dismissed changes nothing.",
+        "operationId": "annotations_bring_back",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "annotation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Annotation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Bring Back",
+        "tags": [
+          "annotations"
+        ]
+      },
+      "put": {
+        "description": "Dismiss a processor's proposal the caller sees; dismissing it again changes nothing.",
+        "operationId": "annotations_dismiss",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "annotation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Annotation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Dismiss",
+        "tags": [
+          "annotations"
+        ]
+      }
+    },
     "/v1/projects/{project_id}/proposal-runs": {
       "get": {
         "description": "The runs of each processor entry of the manifest, and which one annotators are offered.",
@@ -28611,6 +32049,9 @@
               }
             },
             "description": "Successful Response"
+          },
+          "403": {
+            "description": "Only admins and uploaders read secrets"
           },
           "4XX": {
             "content": {
@@ -29245,6 +32686,178 @@
         "summary": "Chain Series",
         "tags": [
           "data"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/setup-draft": {
+      "delete": {
+        "description": "Forget the draft: once it is published, or when an admin discards it.",
+        "operationId": "projects_delete_setup_draft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Delete Setup Draft",
+        "tags": [
+          "projects"
+        ]
+      },
+      "get": {
+        "description": "The stored setup draft, or null when there is none.",
+        "operationId": "projects_get_setup_draft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DraftOut"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Projects Get Setup Draft"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Get Setup Draft",
+        "tags": [
+          "projects"
+        ]
+      },
+      "put": {
+        "description": "Replace the draft, if it is still at revision ``base`` (409 ``draft-changed`` if not).",
+        "operationId": "projects_put_setup_draft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "Another write came first (`draft-changed`): read it instead"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Put Setup Draft",
+        "tags": [
+          "projects"
         ]
       }
     },
@@ -30116,7 +33729,7 @@
     },
     "/v1/projects/{project_id}/splits": {
       "get": {
-        "description": "How the current manifest's split tasks share their items among annotators.",
+        "description": "How the current manifest's split tasks share their items among annotators: for a member\nlimited to a site, that site's items only (audit SEC-08).",
         "operationId": "annotations_list_splits",
         "parameters": [
           {

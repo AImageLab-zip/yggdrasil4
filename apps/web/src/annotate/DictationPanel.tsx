@@ -27,17 +27,17 @@ const messages = defineMessages({
   toggle: { id: "dictation.toggle", defaultMessage: "Dictate" },
   processor: { id: "dictation.processor", defaultMessage: "Processor" },
   talk: { id: "dictation.talk", defaultMessage: "Hold to talk" },
-  talking: { id: "dictation.talking", defaultMessage: "Listening… release to finish." },
+  talking: { id: "dictation.talking", defaultMessage: "Listening… release to finish" },
   stop: { id: "dictation.stop", defaultMessage: "End dictation" },
   starting: { id: "dictation.status.starting", defaultMessage: "Starting a session…" },
   waiting: {
     id: "dictation.status.waiting",
-    defaultMessage: "Waiting for the processor to take the session…",
+    defaultMessage: "Waiting for the processor…",
   },
-  loading: { id: "dictation.status.loading", defaultMessage: "The processor is getting ready…" },
+  loading: { id: "dictation.status.loading", defaultMessage: "Starting processor…" },
   ready: {
     id: "dictation.status.ready",
-    defaultMessage: "Hold the button (or Space) while you speak; release to finish.",
+    defaultMessage: "Hold to speak (or Space).",
   },
   finishing: { id: "dictation.finishing", defaultMessage: "Finishing the text…" },
   keep: { id: "dictation.keep", defaultMessage: "Keep" },
@@ -46,13 +46,11 @@ const messages = defineMessages({
   keeping: { id: "dictation.keeping", defaultMessage: "Storing the recording…" },
   voiceKept: {
     id: "dictation.voice.kept",
-    defaultMessage:
-      "Your voice is sent to the processor, which receives no images. This task keeps each dictation you keep as an encrypted recording with your answer.",
+    defaultMessage: "Voice goes to the processor (no images). Recordings are kept encrypted.",
   },
   voiceNotKept: {
     id: "dictation.voice.notKept",
-    defaultMessage:
-      "Your voice is sent to the processor, which receives no images and declares it keeps no audio. Only the text is kept.",
+    defaultMessage: "Voice goes to the processor (no images). Only text is kept.",
   },
   recordings: { id: "dictation.recordings", defaultMessage: "Recordings" },
   play: { id: "dictation.play", defaultMessage: "Play" },
@@ -61,20 +59,20 @@ const messages = defineMessages({
 const endedMessage = defineMessage<{ key: string; reason: string }>({
   id: "dictation.status.ended",
   defaultMessage:
-    "The session ended ({key, select, idle {idle} cancelled {cancelled} signedOut {signed out} processorLeft {the processor left} leaseLost {the processor stopped} notAuthentic {a message did not verify} other {{reason}}}).",
+    "Session ended ({key, select, idle {idle} cancelled {cancelled} signedOut {signed out} processorLeft {processor left} leaseLost {processor stopped} notAuthentic {verification failed} other {{reason}}}).",
 });
 const errorMessage = defineMessage<{ key: string; message: string }>({
   id: "dictation.error",
   defaultMessage:
-    "{key, select, micDenied {The browser was not allowed to use the microphone.} micAbsent {No microphone was found.} micUnsupported {This browser cannot record audio.} micFailed {The microphone could not be opened.} other {The processor could not answer: {message}}}",
+    "{key, select, micDenied {Microphone access denied.} micAbsent {No microphone found.} micUnsupported {Audio recording not supported.} micFailed {Microphone failed to open.} other {Processor error: {message}}}",
 });
 const keepFailedMessage = defineMessage<{ reason: string }>({
   id: "dictation.keepFailed",
-  defaultMessage: "The recording was not stored ({reason}). Try Keep again.",
+  defaultMessage: "Recording not stored ({reason}). Retry.",
 });
 const playFailedMessage = defineMessage<{ reason: string }>({
   id: "dictation.playFailed",
-  defaultMessage: "The recording could not be played ({reason}).",
+  defaultMessage: "Playback failed ({reason}).",
 });
 const secondsMessage = defineMessage<{ seconds: number }>({
   id: "dictation.seconds",
@@ -143,7 +141,7 @@ function TalkButton({
   };
   return (
     <Button
-      variant={talking ? "danger" : "secondary"}
+      variant={talking ? "primary" : "secondary"}
       isDisabled={disabled}
       onPressStart={start}
       data-guide="dictation-talk"

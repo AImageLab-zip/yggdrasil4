@@ -1,6 +1,6 @@
 /**
  * What each account has seen of the guides: the first-run tours it was offered (taken or
- * declined) and the last "what's new" entry. The account's state lives on the server
+ * declined), those it took (`taken.<key>`), and the last "what's new" entry. The account's state lives on the server
  * (`/v1/me/guides`), so a tour seen on one device is not offered on another; this device
  * keeps a copy in localStorage per account, used until the server answers and when it cannot,
  * and sends what it learned offline the next time. Tour keys and roles only, nothing about
@@ -10,7 +10,10 @@ import { api, unwrap } from "../api/client.ts";
 import type { WhatsNew } from "./whatsNew.ts";
 
 export interface GuideState {
-  /** First-run keys already offered (`projects`, `project.admin`, …). */
+  /**
+   * First-run keys already offered (`projects`, `project.admin`, …), and `taken.<key>` for each
+   * tour taken: the Guide button carries a dot until the page's tour is taken.
+   */
   readonly seen: readonly string[];
   /** The last "what's new" entry seen; undefined before the account's first visit here. */
   readonly whatsNew?: string;
@@ -52,8 +55,37 @@ export function writeGuideState(userId: string, state: GuideState): void {
   }
 }
 
+/**
+ * Forgets every account's copy on this device (on sign-out): the server keeps the state, and a
+ * later user of the browser profile does not learn earlier accounts' IDs from the keys.
+ */
+export function clearGuideStates(): void {
+  try {
+    const store = storage();
+    if (!store) return;
+    const keys = Array.from({ length: store.length }, (_, i) => store.key(i)).filter(
+      (key): key is string => !!key?.startsWith("ygg-guides:"),
+    );
+    for (const key of keys) store.removeItem(key);
+  } catch {
+    // Storage blocked: nothing was kept.
+  }
+}
+
 export function withSeen(state: GuideState, key: string): GuideState {
   return state.seen.includes(key) ? state : { ...state, seen: [...state.seen, key] };
+}
+
+/** The key recording that first-run tour `key` was taken, not only offered. */
+export const takenKey = (key: string) => `taken.${key}`;
+
+/** The state once first-run tour `key` was taken: offered, and taken. */
+export function withTaken(state: GuideState, key: string): GuideState {
+  return withSeen(withSeen(state, key), takenKey(key));
+}
+
+export function tourTaken(state: GuideState, key: string): boolean {
+  return state.seen.includes(takenKey(key));
 }
 
 /**

@@ -8,14 +8,15 @@
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import type { ModalityPlugin, ViewerData } from "@yggdrasil/plugin-api";
+import type { ModalityPlugin, ViewerData, ViewerView } from "@yggdrasil/plugin-api";
 import type { Manifest, ManifestModality } from "@yggdrasil/specs";
-import { EmptyState, LoadProgressContext, Spinner } from "@yggdrasil/ui";
+import { buttonClasses, cn, EmptyState, LoadProgressContext, Tooltip } from "@yggdrasil/ui";
 import {
   AssistLayerContext,
   COMPACT_QUERY,
   CROWDED_QUERY,
   closePopOut,
+  type HangingPlace,
   type HangingSeries,
   HangingView,
   LabelmapLayerContext,
@@ -31,11 +32,28 @@ import {
   type VideoLayer,
   VideoLayerContext,
   ViewerSlot,
+  ViewerSpinner,
   WorkspaceShell,
 } from "@yggdrasil/viewer-shell";
-import { ArrowLeft, BookOpen, History, Info, ListChecks, MessagesSquare } from "lucide-react";
+import {
+  ArrowLeft,
+  BookOpen,
+  ChevronRight,
+  FolderOpen,
+  History,
+  Info,
+  ListChecks,
+  MessagesSquare,
+} from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { Focusable, Button as RACButton } from "react-aria-components";
+import {
+  defineMessage,
+  defineMessages,
+  FormattedMessage,
+  type IntlShape,
+  useIntl,
+} from "react-intl";
 import { formatBytes } from "../admin/format.ts";
 import {
   type NextItem,
@@ -52,6 +70,7 @@ import { type LabelmapIo, labelmapSelector, useWorkspaceLabelmaps } from "../ann
 import { LeaveHooks } from "../annotate/leave.ts";
 import { useAutosaveLifecycle } from "../annotate/lifecycle.ts";
 import { NextItemButton } from "../annotate/NextItemButton.tsx";
+import { OverlaysControl } from "../annotate/Overlays.tsx";
 import { useWorkspacePhases } from "../annotate/phases.ts";
 import { annotationFrameRate, PlayerPosition, timeAxisServices } from "../annotate/player.ts";
 import {
@@ -63,7 +82,7 @@ import {
 import { logFrame, logProcess, useProcessLog, word } from "../annotate/processLog.ts";
 import { apiRecorderIo, SessionRecorder, useSessionRecorder } from "../annotate/recorder.ts";
 import { inReading, withRatings } from "../annotate/research.ts";
-import { SyncIndicator, UnsavedBoard } from "../annotate/SyncIndicator.tsx";
+import { SyncIndicator, SyncLine, UnsavedBoard } from "../annotate/SyncIndicator.tsx";
 import { AnnotationSession } from "../annotate/session.ts";
 import { useWorkspaceShapes } from "../annotate/shapes.ts";
 import { useWorkspaceSignals } from "../annotate/signals.ts";
@@ -78,7 +97,6 @@ import {
   sectionsOf,
 } from "../annotate/tasks.ts";
 import { storeTransform, transformOf } from "../annotate/transform.ts";
-import { ApiError } from "../api/client.ts";
 import { HelpButton } from "../assistant/HelpDialog.tsx";
 import { meQuery } from "../auth/session.ts";
 import { onLock } from "../crypto/keys.ts";
@@ -86,7 +104,8 @@ import { assetGeometry, assetLoader, seriesAssetsQuery } from "../data/assets.ts
 import type { ProjectIndex, StudyEntry } from "../data/projectIndex.ts";
 import { projectIndexQuery } from "../data/sync.ts";
 import { errorMessage } from "../errors.ts";
-import { GuideOffer, usePageGuide, useStartGuide } from "../guides/GuideContext.tsx";
+import { FieldRenderer } from "../fields/FieldRenderer.tsx";
+import { useGuideUntaken, usePageGuide, useStartGuide } from "../guides/GuideContext.tsx";
 import { workspaceTour } from "../guides/generate.ts";
 import { useTourOptions } from "../guides/hooks.ts";
 import { registry } from "../plugins.ts";
@@ -96,73 +115,123 @@ import { useChaining } from "../processors/useChaining.ts";
 import { isVisitor, type Project, projectQuery, sitesQuery } from "../projects/data.ts";
 import { DemoBanner } from "../projects/demo.tsx";
 import { usePublishedManifest } from "../projects/manifest.ts";
-import { ProjectForgotten } from "../projects/ProjectForgotten.tsx";
+import { StatusNotice } from "../projects/StatusNotice.tsx";
 import { AccountMenu } from "../shell/Layout.tsx";
+import { usePhone } from "../shell/phone.tsx";
+import { toasts } from "../toasts.ts";
+import { AdjudicateButton } from "../workspace/AdjudicateButton.tsx";
 import { DerivedFrom, useDerivedNames } from "../workspace/DerivedFrom.tsx";
 import { fieldTypes, formFilterControls, type UrlFormFilters } from "../workspace/formFilters.ts";
+import { IncompleteBadge, useIncompleteText } from "../workspace/IncompleteUpload.tsx";
 import { loadCounter } from "../workspace/loadProgress.ts";
+import { modalityName, seriesName, studyMessage, studyName } from "../workspace/names.ts";
 import { SeriesThumbnail } from "../workspace/SeriesThumbnail.tsx";
+import {
+  addressView,
+  type CellView,
+  viewerView,
+  withCell,
+  withoutView,
+} from "../workspace/viewAddress.ts";
 import { Worklist, type WorklistView } from "../workspace/Worklist.tsx";
-import { type Located, locate } from "../workspace/worklist.ts";
+import {
+  matches,
+  type StatusFilter,
+  useConsensusItems,
+  useRowWork,
+  workQuery,
+} from "../workspace/work.ts";
+import { firstSeriesOf, itemsInOrder, type Located, locate } from "../workspace/worklist.ts";
 
 const route = getRouteApi("/app/keys/projects/$projectId/workspace");
 
 const messages = defineMessages({
   loading: { id: "workspace.loading", defaultMessage: "Loading the project…" },
-  notFound: {
-    id: "workspace.notFound",
-    defaultMessage: "No such project, or you are not an active member of it.",
-  },
   back: { id: "workspace.back", defaultMessage: "Projects" },
-  decrypting: { id: "workspace.decrypting", defaultMessage: "Decrypting the project index…" },
-  selectSeries: {
-    id: "workspace.selectSeries",
-    defaultMessage: "Select a study or a series in the worklist.",
+  breadcrumb: { id: "workspace.breadcrumb", defaultMessage: "Open item" },
+  decrypting: { id: "workspace.decrypting", defaultMessage: "Decrypting index…" },
+  notInProject: {
+    id: "workspace.notInProject",
+    defaultMessage: "This item is not in the project (removed, or outside your sites).",
   },
+  noStudies: { id: "workspace.noStudies", defaultMessage: "No studies for this patient yet." },
+  noImages: {
+    id: "workspace.noImages",
+    defaultMessage: "No images here. The tasks are in the task panel.",
+  },
+  noData: {
+    id: "workspace.noData",
+    defaultMessage: "No data yet. The admins have not uploaded anything.",
+  },
+  noDataUpload: {
+    id: "workspace.noDataUpload",
+    defaultMessage: "No data yet. Upload the first patients to start.",
+  },
+  noDataDemo: { id: "workspace.noDataDemo", defaultMessage: "This demo has no images yet." },
+  uploadData: { id: "workspace.uploadData", defaultMessage: "Upload data" },
   noViewer: {
     id: "workspace.noViewer",
-    defaultMessage: "This version of the app has no viewer for this series.",
+    defaultMessage: "No viewer for this series.",
   },
   decryptingSeries: {
     id: "workspace.openingSeries",
-    defaultMessage: "Decrypting the series records…",
+    defaultMessage: "Decrypting series…",
   },
   item: { id: "workspace.item", defaultMessage: "Open item" },
   patient: { id: "workspace.patient", defaultMessage: "Patient" },
   study: { id: "workspace.study", defaultMessage: "Study" },
   series: { id: "workspace.series", defaultMessage: "Series" },
   modality: { id: "workspace.modality", defaultMessage: "Modality" },
+  images: { id: "workspace.imageCount", defaultMessage: "Images" },
+  matrix: { id: "workspace.matrix", defaultMessage: "Matrix" },
+  spacing: { id: "workspace.spacing", defaultMessage: "Spacing" },
+  thickness: { id: "workspace.sliceThickness", defaultMessage: "Slice thickness" },
+  scanner: { id: "workspace.scanner", defaultMessage: "Scanner" },
+  site: { id: "workspace.site", defaultMessage: "Site" },
+  derivedFrom: { id: "workspace.derivedFrom", defaultMessage: "Made from" },
   noItem: { id: "workspace.noItem", defaultMessage: "Nothing open." },
   noItemNext: {
     id: "workspace.noItemNext",
-    defaultMessage: "Pick a patient, study or series in the worklist, or use Next item.",
+    defaultMessage: "Pick an item in the worklist.",
+  },
+  viewOnly: { id: "workspace.viewOnly", defaultMessage: "View only" },
+  closedReadOnly: {
+    id: "workspace.closedReadOnly",
+    defaultMessage: "This project is read-only: annotation is closed.",
+  },
+  closedArchived: {
+    id: "workspace.closedArchived",
+    defaultMessage: "This project is archived: annotation is closed.",
+  },
+  viewOnlyHint: {
+    id: "workspace.viewOnlyHint",
+    defaultMessage: "Your role views this project; it does not annotate.",
   },
 });
 
 /** The side bar's items (spec §12). */
 const railMessages = defineMessages({
-  info: { id: "workspace.rail.info", defaultMessage: "Open item" },
+  info: { id: "workspace.rail.info", defaultMessage: "Item details" },
   answers: { id: "workspace.rail.answers", defaultMessage: "Answers" },
   opinions: { id: "workspace.rail.opinions", defaultMessage: "Opinions" },
   guidelines: { id: "workspace.rail.guidelines", defaultMessage: "Guidelines" },
   history: { id: "workspace.rail.history", defaultMessage: "History" },
 });
-const imagesMessage = defineMessage<{ count: number }>({
-  id: "workspace.images",
-  defaultMessage: "{count, plural, one {# image} other {# images}}",
+const millimetres = defineMessage<{ value: string }>({
+  id: "workspace.millimetres",
+  defaultMessage: "{value} mm",
 });
 const unreadableAssets = defineMessage<{ count: number }>({
   id: "workspace.unreadableAssets",
-  defaultMessage:
-    "{count, plural, one {# image} other {# images}} of this series could not be decrypted and are not shown.",
+  defaultMessage: "{count, plural, one {# image} other {# images}} could not be decrypted.",
 });
 const bytesRead = defineMessage<{ loaded: string; total: string }>({
   id: "workspace.bytesRead",
-  defaultMessage: "{loaded} of {total} downloaded and decrypted",
+  defaultMessage: "{loaded} of {total}",
 });
 const unknownPlugin = defineMessage<{ plugin: string }>({
   id: "workspace.unknownPlugin",
-  defaultMessage: "This app has no modality plugin {plugin}.",
+  defaultMessage: "Missing modality plugin {plugin}.",
 });
 
 /**
@@ -209,6 +278,9 @@ function useAnnotationSession(
   return state;
 }
 
+/** How long the player's frame stays before the address takes it. */
+const FRAME_ADDRESS_MS = 400;
+
 /** A message centred on the viewer canvas. */
 function CanvasNote({ children, alert = false }: { children: ReactNode; alert?: boolean }) {
   return (
@@ -223,20 +295,62 @@ function CanvasNote({ children, alert = false }: { children: ReactNode; alert?: 
 function ViewerArea({
   projectId,
   index,
+  item,
+  onOpenItem,
   located,
   entries,
   volume,
   onVolume,
+  view,
+  onView,
+  layout,
+  onLayout,
+  hanging,
+  canUpload,
+  visitor,
 }: {
   projectId: string;
+  /** A study's hanging protocol and its cells' views, as the address keeps them. */
+  hanging: HangingAddress;
+  /** The member may upload now: the empty project offers Upload. */
+  canUpload: boolean;
+  /** A visitor of a demo project: the empty project is a demo with nothing in it yet. */
+  visitor: boolean;
+  /** The open series' view as the address keeps it (`slice`, `w`, `l`), and its changes. */
+  view: ViewerView | undefined;
+  onView: (view: ViewerView) => void;
+  /** The viewer layout the reader chose (`?layout=`), and its change. */
+  layout: string | undefined;
+  onLayout: (layout: string) => void;
   index: ProjectIndex | undefined;
+  /** The address' item, found or not. */
+  item: string | undefined;
+  onOpenItem: (id: string) => void;
   located: Located;
   entries: ReadonlyMap<string, ManifestModality>;
   /** The volume shown of the open series (`?volume=`), for series that hold several. */
   volume: number | undefined;
   onVolume: (volume: number) => void;
 }) {
-  const { series, study } = located;
+  const { patient, series, study } = located;
+  if (!patient && item !== undefined && index) {
+    return (
+      <CanvasNote>
+        <FormattedMessage {...messages.notInProject} />
+      </CanvasNote>
+    );
+  }
+  if (!study && patient && index) {
+    return (
+      <PatientOverview
+        projectId={projectId}
+        index={index}
+        patientId={patient.id}
+        entries={entries}
+        onOpenItem={onOpenItem}
+      />
+    );
+  }
   if (!series && study && index) {
     return (
       <StudyViewer
@@ -245,13 +359,43 @@ function ViewerArea({
         index={index}
         study={study}
         entries={entries}
+        onOpenItem={onOpenItem}
+        hanging={hanging}
       />
+    );
+  }
+  if (!series && index && index.patients.size === 0) {
+    // Nothing uploaded yet: say so, and where to upload for those who may.
+    return (
+      <div
+        className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center"
+        data-guide="workspace-empty"
+      >
+        <p role="status" className="max-w-sm text-sm text-fg-muted">
+          <FormattedMessage
+            {...(visitor
+              ? messages.noDataDemo
+              : canUpload
+                ? messages.noDataUpload
+                : messages.noData)}
+          />
+        </p>
+        {canUpload && (
+          <Link
+            to="/projects/$projectId/upload"
+            params={{ projectId }}
+            className={`${buttonClasses("primary")} hover:bg-ash-700 focus-visible:focus-ring`}
+          >
+            <FormattedMessage {...messages.uploadData} />
+          </Link>
+        )}
+      </div>
     );
   }
   if (!series) {
     return (
       <CanvasNote>
-        <FormattedMessage {...messages.selectSeries} />
+        <FormattedMessage {...messages.noItemNext} />
       </CanvasNote>
     );
   }
@@ -272,9 +416,90 @@ function ViewerArea({
       layout={entries.get(series.modality)?.layout}
       volume={volume}
       onVolume={onVolume}
+      view={view}
+      onView={onView}
+      chosenLayout={layout}
+      onLayout={onLayout}
     />
   );
 }
+
+/** A patient selected: its studies and their series, each a press away. */
+function PatientOverview({
+  projectId,
+  index,
+  patientId,
+  entries,
+  onOpenItem,
+  studyId,
+}: {
+  projectId: string;
+  index: ProjectIndex;
+  patientId: string;
+  entries: ReadonlyMap<string, ManifestModality>;
+  onOpenItem: (id: string) => void;
+  /** One study of the patient only (a study whose series no layout shows). */
+  studyId?: string;
+}) {
+  const intl = useIntl();
+  const studies = index
+    .studiesOf(patientId)
+    .filter((study) => studyId === undefined || study.id === studyId);
+  if (studies.length === 0) {
+    return (
+      <CanvasNote>
+        <FormattedMessage {...messages.noStudies} />
+      </CanvasNote>
+    );
+  }
+  // A forms-only project (or a visit without images): nothing to pick, the tasks are the work.
+  if (studies.every((study) => index.seriesOf(study.id).length === 0)) {
+    return (
+      <CanvasNote>
+        <FormattedMessage {...messages.noImages} />
+      </CanvasNote>
+    );
+  }
+  return (
+    <div className="h-full overflow-y-auto p-4" data-guide="patient-overview">
+      {studies.map((study) => (
+        <section key={study.id} className="mb-4" aria-label={studyLabel(intl, study)}>
+          <RACButton
+            className="mb-2 rounded-control text-start text-sm font-semibold text-fg outline-none hover:underline data-focus-visible:focus-ring"
+            onPress={() => onOpenItem(study.id)}
+          >
+            {studyLabel(intl, study)}
+          </RACButton>
+          <ul className="flex flex-wrap gap-2">
+            {index.seriesOf(study.id).map((series) => (
+              <li key={series.id}>
+                <RACButton
+                  className="flex w-44 items-center gap-2 rounded-control border border-line bg-surface px-2 py-1.5 text-start outline-none hover:border-line-strong data-focus-visible:focus-ring"
+                  onPress={() => onOpenItem(series.id)}
+                  data-guide="patient-overview-series"
+                >
+                  <SeriesThumbnail projectId={projectId} seriesId={series.id} />
+                  <span className="min-w-0 flex-1 wrap-break-word text-[0.8125rem]">
+                    {seriesName(entries, series)}
+                  </span>
+                  <IncompleteBadge series={series} />
+                  <span className="shrink-0 font-mono text-[0.6875rem] text-fg-muted tabular-nums">
+                    {intl.formatNumber(series.assetCount)}
+                  </span>
+                </RACButton>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+const studyLabel = (intl: IntlShape, study: StudyEntry) =>
+  [studyName(study) ?? intl.formatMessage(studyMessage, { number: study.ordinal }), study.meta.date]
+    .filter(Boolean)
+    .join(" · ");
 
 /**
  * A study laid out by the hanging protocol of its first modality entry (in manifest order) that
@@ -285,11 +510,15 @@ function StudyViewer({
   index,
   study,
   entries,
+  onOpenItem,
+  hanging,
 }: {
   projectId: string;
   index: ProjectIndex;
   study: StudyEntry;
   entries: ReadonlyMap<string, ManifestModality>;
+  onOpenItem: (id: string) => void;
+  hanging: HangingAddress;
 }) {
   const all = useMemo(() => index.seriesOf(study.id), [index, study.id]);
   const entry = [...entries.values()].find(({ id }) => all.some((s) => s.modality === id));
@@ -317,10 +546,16 @@ function StudyViewer({
         })),
     [all, entry, sequences],
   );
+  // No layout shows the study: its series, each a press away (or, without any, the note).
   const select = (
-    <CanvasNote>
-      <FormattedMessage {...messages.selectSeries} />
-    </CanvasNote>
+    <PatientOverview
+      projectId={projectId}
+      index={index}
+      patientId={study.patientId}
+      studyId={study.id}
+      entries={entries}
+      onOpenItem={onOpenItem}
+    />
   );
   if (!entry || !plugin) return select;
   return (
@@ -329,18 +564,39 @@ function StudyViewer({
       protocol={entry.hangingProtocol}
       series={series}
       sequences={sequences}
-      renderSeries={(item, layout, volume) => (
-        <SeriesViewer
-          projectId={projectId}
-          seriesId={item.id}
-          plugin={plugin}
-          layout={layout ?? entry.layout}
-          volume={volume}
-        />
-      )}
+      chosen={hanging.protocol}
+      onChoose={hanging.onProtocol}
+      renderSeries={(item, layout, volume, place) => {
+        // The address' cells are the protocol's it names (or, naming none, the opening one's).
+        const kept =
+          hanging.protocol === undefined || hanging.protocol === place.protocol
+            ? hanging.cells?.[place.cell]
+            : undefined;
+        return (
+          <SeriesViewer
+            projectId={projectId}
+            seriesId={item.id}
+            plugin={plugin}
+            layout={layout ?? entry.layout}
+            volume={kept?.volume ?? volume}
+            onVolume={(next) => hanging.onCellVolume(place, next)}
+            view={viewerView(kept)}
+            onView={(next) => hanging.onCellView(place, next)}
+          />
+        );
+      }}
       fallback={select}
     />
   );
+}
+
+/** A study's hanging protocol and its cells' views in the address, and their changes. */
+interface HangingAddress {
+  readonly protocol: string | undefined;
+  readonly cells: readonly (CellView | null)[] | undefined;
+  readonly onProtocol: (protocol: string) => void;
+  readonly onCellView: (place: HangingPlace, view: ViewerView) => void;
+  readonly onCellVolume: (place: HangingPlace, volume: number) => void;
 }
 
 /** A series' viewer, once its assets are listed and their metadata decrypted. */
@@ -351,6 +607,10 @@ function SeriesViewer({
   layout,
   volume,
   onVolume,
+  view,
+  onView,
+  chosenLayout,
+  onLayout,
 }: {
   projectId: string;
   seriesId: string;
@@ -358,8 +618,14 @@ function SeriesViewer({
   layout: string | undefined;
   /** The volume shown of a series that holds several (volume-v1.md §7). */
   volume?: number | undefined;
-  /** Keeps the reader's choice (in the URL); a hanging protocol cell keeps its own. */
+  /** Keeps the reader's choice (in the URL, a hanging protocol cell's in its `cells` entry). */
   onVolume?: (volume: number) => void;
+  /** The view to open on and its changes, kept in the URL (a cell's in its `cells` entry). */
+  view?: ViewerView | undefined;
+  onView?: (view: ViewerView) => void;
+  /** The layout the reader chose, kept in the URL. */
+  chosenLayout?: string | undefined;
+  onLayout?: (layout: string) => void;
 }) {
   const intl = useIntl();
   const intlRef = useRef(intl);
@@ -369,6 +635,8 @@ function SeriesViewer({
     if (!query.data) return undefined;
     const rows = new Map(query.data.assets.map(({ row }) => [row.id, row]));
     const loader = assetLoader(projectId);
+    // Every image of the series is read: their URLs come in one call rather than one per slot.
+    loader.presign(query.data.assets.map(({ row }) => row.id));
     const assets = query.data.assets.map(({ row, meta }) => ({
       id: row.id,
       meta,
@@ -398,7 +666,9 @@ function SeriesViewer({
     return <CanvasNote alert>{errorMessage(intl, query.error)}</CanvasNote>;
   }
   if (!loading) {
-    return <Spinner label={intl.formatMessage(messages.decryptingSeries)} className="h-full p-6" />;
+    return (
+      <ViewerSpinner label={intl.formatMessage(messages.decryptingSeries)} className="h-full p-6" />
+    );
   }
   const { data, counter } = loading;
   const unreadable = query.data?.unreadable.length ?? 0;
@@ -420,6 +690,10 @@ function SeriesViewer({
         layout={layout}
         {...(volume === undefined ? {} : { volume })}
         {...(onVolume ? { onVolume } : {})}
+        {...(view ? { view } : {})}
+        {...(onView ? { onView } : {})}
+        {...(chosenLayout === undefined ? {} : { chosenLayout })}
+        {...(onLayout ? { onLayout } : {})}
         fallback={
           <CanvasNote>
             <FormattedMessage {...messages.noViewer} />
@@ -430,9 +704,25 @@ function SeriesViewer({
   );
 }
 
-/** What is open, above the tasks. */
-function ItemSummary({ located }: { located: Located }) {
+/** What is open, above the tasks: one row per fact, each on one line. */
+function ItemSummary({
+  projectId,
+  located,
+  entries,
+  index,
+  manifest,
+  siteName,
+}: {
+  projectId: string;
+  located: Located;
+  entries: ReadonlyMap<string, ManifestModality>;
+  index: ProjectIndex | undefined;
+  manifest: Manifest | undefined;
+  /** A site's name by ID, when the member may list sites. */
+  siteName: (id: string) => string | undefined;
+}) {
   const intl = useIntl();
+  const incompleteText = useIncompleteText();
   // On a desktop the side bar's panel names it.
   const { compact } = useShell();
   const { patient, study, series } = located;
@@ -446,42 +736,121 @@ function ItemSummary({ located }: { located: Located }) {
       />
     );
   }
-  const rows: [string, ReactNode][] = [
-    [intl.formatMessage(messages.patient), patient.meta.pseudonym],
+  const rows: [string, string, boolean][] = [
+    [intl.formatMessage(messages.patient), patient.meta.pseudonym, true],
   ];
+  const site = siteName(patient.siteId);
+  if (site) rows.push([intl.formatMessage(messages.site), site, false]);
   if (study) {
-    const { label, timepoint, date } = study.meta;
+    const name = studyName(study) ?? intl.formatMessage(studyMessage, { number: study.ordinal });
     rows.push([
       intl.formatMessage(messages.study),
-      [label ?? timepoint, date].filter(Boolean).join(" · ") || "—",
+      [name, study.meta.date].filter(Boolean).join(" · "),
+      false,
     ]);
   }
   if (series) {
-    rows.push([intl.formatMessage(messages.series), series.meta.description ?? "—"]);
+    rows.push([intl.formatMessage(messages.series), seriesName(entries, series), false]);
     rows.push([
       intl.formatMessage(messages.modality),
-      <>
-        <span className="font-mono">{series.modality}</span>
-        {" · "}
-        <FormattedMessage {...imagesMessage} values={{ count: series.assetCount }} />
-      </>,
+      modalityName(entries, series.modality),
+      false,
     ]);
+    rows.push([
+      intl.formatMessage(messages.images),
+      incompleteText(series) ?? intl.formatNumber(series.assetCount),
+      true,
+    ]);
+    // What the decrypted metadata says of the images: the volume's matrix and voxel size, and
+    // the header values de-identification kept.
+    const { geometry, header } = series.meta;
+    const number = (value: number) => intl.formatNumber(value, { maximumFractionDigits: 2 });
+    if (geometry) {
+      rows.push([
+        intl.formatMessage(messages.matrix),
+        geometry.dimensions.map((n) => intl.formatNumber(n)).join(" × "),
+        true,
+      ]);
+      rows.push([
+        intl.formatMessage(messages.spacing),
+        intl.formatMessage(millimetres, { value: geometry.spacing.map(number).join(" × ") }),
+        true,
+      ]);
+    }
+    const thickness = Number(header?.SliceThickness);
+    if (Number.isFinite(thickness) && thickness > 0) {
+      rows.push([
+        intl.formatMessage(messages.thickness),
+        intl.formatMessage(millimetres, { value: number(thickness) }),
+        true,
+      ]);
+    }
+    const scanner = [header?.Manufacturer, header?.ManufacturerModelName]
+      .filter((part) => typeof part === "string" && part !== "")
+      .join(" ");
+    if (scanner) rows.push([intl.formatMessage(messages.scanner), scanner, false]);
   }
+  // The series it was made from (a processor's output), and the patient's clinical form.
+  const source = series?.meta.derivedFrom && index?.series.get(series.meta.derivedFrom.series);
+  const form = manifest?.structure?.clinicalForm ?? [];
+  const answers = patient.meta.form ?? {};
+  const answered = form.filter((field) => answers[field.id] !== undefined);
   return (
-    <section className="flex flex-col gap-2" data-guide="item-summary">
+    <section className="flex flex-col" data-guide="item-summary">
       {compact && (
-        <h2 className="text-sm font-semibold">
+        <h2 className="px-3 pb-1 text-sm font-semibold">
           <FormattedMessage {...messages.item} />
         </h2>
       )}
-      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
-        {rows.map(([term, value]) => (
-          <div key={term} className="contents">
-            <dt className="text-fg-muted">{term}</dt>
-            <dd className="min-w-0 break-words">{value}</dd>
+      <dl className="flex flex-col">
+        {rows.map(([term, value, mono]) => (
+          <div
+            key={term}
+            className="flex h-7.5 items-center gap-2 border-b border-line px-3 text-[0.8125rem]"
+          >
+            <dt className="w-21 shrink-0 wrap-break-word text-fg-muted">{term}</dt>
+            <dd
+              className={cn(
+                "min-w-0 flex-1 wrap-anywhere",
+                mono && "font-mono text-xs tabular-nums",
+              )}
+              title={value}
+            >
+              {value}
+            </dd>
           </div>
         ))}
+        {source && (
+          <div className="flex h-7.5 items-center gap-2 border-b border-line px-3 text-[0.8125rem]">
+            <dt className="w-21 shrink-0 wrap-break-word text-fg-muted">
+              <FormattedMessage {...messages.derivedFrom} />
+            </dt>
+            <dd className="min-w-0 flex-1 wrap-break-word">
+              <Link
+                to="/projects/$projectId/workspace"
+                params={{ projectId }}
+                search={{ item: source.id }}
+                className="rounded-control underline outline-none focus-visible:focus-ring"
+                data-guide="item-derived-from"
+              >
+                {seriesName(entries, source)}
+              </Link>
+            </dd>
+          </div>
+        )}
       </dl>
+      {answered.length > 0 && (
+        <div className="border-b border-line px-3 py-2" data-guide="item-form">
+          <FieldRenderer
+            fields={answered.map((field) => ({ ...field, showIf: undefined, required: false }))}
+            values={answers}
+            onChange={() => {}}
+            registry={registry}
+            asText
+            density="compact"
+          />
+        </div>
+      )}
     </section>
   );
 }
@@ -493,6 +862,7 @@ function TopBar({
   located,
   next,
   sync,
+  viewOnly = false,
 }: {
   project: Project;
   manifest: Manifest | undefined;
@@ -502,48 +872,108 @@ function TopBar({
   next: ReactNode;
   /** The sync cloud: where the reader's work stands. */
   sync: ReactNode;
+  /** The member may not annotate: the bar says so where the mode switch would be. */
+  viewOnly?: boolean;
 }) {
+  const intl = useIntl();
   const me = useQuery(meQuery);
   // Below 1440px the provenance of a derived series yields its words first (to a popover), so the
   // project, the pseudonym and every control keep their room.
   const crowded = useMediaQuery(CROWDED_QUERY);
+  const { patient, study, series } = located;
+  // What is open under the patient, in words: the study, then the series.
+  const entries = new Map((manifest?.modalities ?? []).map((entry) => [entry.id, entry]));
+  const context = [
+    study &&
+      [
+        studyName(study) ?? intl.formatMessage(studyMessage, { number: study.ordinal }),
+        study.meta.date,
+      ]
+        .filter(Boolean)
+        .join(" "),
+    series && seriesName(entries, series),
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <>
-      <Link
-        to="/projects/$projectId"
-        params={{ projectId: project.id }}
-        className="min-w-6 shrink truncate rounded-control text-sm leading-6 font-semibold outline-none hover:underline focus-visible:focus-ring"
-        data-guide="workspace-project"
+      <nav
+        aria-label={intl.formatMessage(messages.breadcrumb)}
+        // Its parts are the top bar's own: the project is an icon (its name in the tooltip), the
+        // pseudonym keeps its width, and the study and series wrap rather than being cut.
+        className="contents"
       >
-        {project.title}
-      </Link>
-      {located.patient && (
-        <span
-          className="max-w-48 shrink-0 truncate font-mono text-sm"
-          title={located.patient.meta.pseudonym}
-          data-guide="workspace-patient"
-        >
-          {located.patient.meta.pseudonym}
-        </span>
-      )}
-      {index && located.series?.meta.derivedFrom && (
+        {/* The app's tooltip, not a native title: keyboard users see the name too. */}
+        <Tooltip content={project.title} placement="bottom" delay={300}>
+          <Focusable>
+            <Link
+              to="/projects/$projectId"
+              params={{ projectId: project.id }}
+              aria-label={project.title}
+              className="grid size-6 shrink-0 place-items-center rounded-control text-fg-muted outline-none hover:text-fg focus-visible:focus-ring"
+              data-guide="workspace-project"
+            >
+              <FolderOpen aria-hidden className="size-4" />
+            </Link>
+          </Focusable>
+        </Tooltip>
+        {patient && (
+          <>
+            <ChevronRight aria-hidden className="size-3.5 shrink-0 text-fg-muted rtl:rotate-180" />
+            <span
+              className="max-w-48 shrink-0 wrap-anywhere font-mono text-sm font-semibold"
+              title={patient.meta.pseudonym}
+              data-guide="workspace-patient"
+            >
+              {patient.meta.pseudonym}
+            </span>
+          </>
+        )}
+        {context && (
+          <span
+            className="min-w-24 shrink-[2] wrap-break-word text-[0.8125rem] leading-4 text-fg-muted max-md:hidden"
+            title={context}
+            data-guide="workspace-context"
+          >
+            {context}
+          </span>
+        )}
+      </nav>
+      {index && series?.meta.derivedFrom && (
         <DerivedFrom
           projectId={project.id}
           index={index}
-          entry={located.series}
+          entry={series}
           visitor={isVisitor(project)}
           collapsed={crowded}
         />
       )}
       {!isVisitor(project) && <FullAccessBadges project={project} />}
-      <div className="flex-1" />
-      {sync}
-      <RunProcessorButton project={project} manifest={manifest} located={located} />
-      <ModeSwitch />
+      <div className="min-w-2 flex-1" />
+      {/* Before the mode switch, so the switch stays in place when Next item leaves the bar
+          (annotation mode has it in the task panel). */}
       {next}
-      <GuideOffer compact />
-      <HelpButton me={me.data} compact guide="workspace-help" />
-      <AccountMenu compact />
+      {sync}
+      <RunProcessorButton project={project} manifest={manifest} located={located} iconOnly />
+      <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-line" />
+      <ModeSwitch />
+      {viewOnly && (
+        <span
+          className="shrink-0 rounded-control border border-line px-2 py-0.5 text-xs text-fg-muted"
+          title={intl.formatMessage(messages.viewOnlyHint)}
+          data-guide="view-only"
+        >
+          <FormattedMessage {...messages.viewOnly} />
+          <span className="sr-only">: {intl.formatMessage(messages.viewOnlyHint)}</span>
+        </span>
+      )}
+      {/* No tour offer here: the bar's Guide button starts the same tour, and a sparkle and a bare
+          X beside the mode switch read as an AI feature and as "leave". */}
+      {/* The app's own buttons, at the top bar's height. */}
+      <div className="flex shrink-0 items-center [&>button]:h-8 [&>button]:min-w-8 [&>button]:text-fg-muted">
+        <HelpButton me={me.data} compact guide="workspace-help" />
+        <AccountMenu compact />
+      </div>
     </>
   );
 }
@@ -565,22 +995,73 @@ type WorkspaceSearch = {
   mode?: "annotate";
   repeat?: RepeatReading;
   frame?: number;
+  status?: StatusFilter;
+  site?: string;
+  slice?: number;
+  w?: number;
+  l?: number;
+  z?: number;
+  x?: number;
+  y?: number;
+  layout?: string;
+  protocol?: string;
+  cells?: (CellView | null)[];
+  task?: string;
 };
+
+/** What the address keeps of the open item's view and task page: kept by moves on the same item. */
+function heldOnItem(search: WorkspaceSearch): WorkspaceSearch {
+  const { slice, w, l, z, x, y, layout, protocol, cells, task } = search;
+  return {
+    ...(slice !== undefined && { slice }),
+    ...(w !== undefined && l !== undefined && { w, l }),
+    ...(z !== undefined && { z }),
+    ...(x !== undefined && y !== undefined && { x, y }),
+    ...(layout !== undefined && { layout }),
+    ...(protocol !== undefined && { protocol }),
+    ...(cells !== undefined && { cells }),
+    ...(task !== undefined && { task }),
+  };
+}
 
 function Workspace({ project, userId }: { project: Project; userId: string }) {
   const intl = useIntl();
-  const { item, asset, volume, form, mode: urlMode, repeat, frame } = route.useSearch();
+  const {
+    item,
+    asset,
+    volume,
+    form,
+    mode: urlMode,
+    repeat,
+    frame,
+    status: statusFilter,
+    site,
+    slice,
+    w: windowWidth,
+    l: windowLevel,
+    z: zoom,
+    x: panX,
+    y: panY,
+    layout: chosenLayout,
+    protocol: chosenProtocol,
+    cells: cellViews,
+    task: taskPage,
+  } = route.useSearch();
   const routeNavigate = route.useNavigate();
   // The pop-out window shows decrypted work: a Lock or sign-out closes it with the keys (after
   // `beforeLock`, so its answers have reached their device drafts).
   useEffect(() => onLock(() => closePopOut()), []);
-  // Every move keeps the worklist's clinical form filters (`?form=`) and annotation mode, as the
-  // address has it when the move happens (a move may be one scheduled before the mode changed).
+  // Every move keeps the worklist's filters (clinical form `?form=`, `status`, `site`) and
+  // annotation mode, as the address has it when the move happens (a move may be one scheduled
+  // before the mode changed); a move on the same item keeps its view and task page.
   const navigate = ({ search, replace }: { search: WorkspaceSearch; replace?: boolean }) =>
     routeNavigate({
       search: (previous) => ({
+        ...(search.item !== undefined && search.item === previous.item && heldOnItem(previous)),
         ...search,
         ...(form && { form }),
+        ...(previous.status && { status: previous.status }),
+        ...(previous.site && { site: previous.site }),
         ...(previous.mode && { mode: previous.mode }),
       }),
       ...(replace && { replace }),
@@ -610,6 +1091,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     return { ...located, assetId, ...(reading && { repeat: reading }) };
   }, [located, asset, repeat, manifest]);
   const visitor = isVisitor(project);
+  const queryClient = useQueryClient();
   const { session, sync, recorder, masks } = useAnnotationSession(project.id, userId, visitor);
   // The task sheet's choice on a phone; on a desktop, the side bar's Opinions panel.
   const [panelMode, setPanelMode] = useState<PanelMode>("annotate");
@@ -623,6 +1105,10 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   // The queue item on screen, so "Next item" moves past it even when it is left unanswered.
   const [queued, setQueued] = useState<{ after: string; target: string } | null>(null);
   const onScreen = asset ?? item;
+  const shownTargets = useMemo(
+    () => [item, asset].filter((id): id is string => id !== undefined),
+    [item, asset],
+  );
 
   // Shapes: the reader's drawings on the open series, shared by the viewers and the task panel.
   const [undo] = useState(() => new UndoStack());
@@ -630,12 +1116,71 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   // A visitor of a demo project annotates too, in this tab's memory (spec §9).
   const canWrite =
     project.status === "active" && (permissions.includes("annotations.write") || visitor);
-  // Annotation mode (spec §12): readers who may annotate change answers only in it.
-  const annotating = canWrite && urlMode === "annotate";
+  // Annotation mode (spec §12): readers who may annotate change answers only in it. A phone
+  // views only: no annotation mode below `sm` (the address keeps it for a wider window).
+  const small = usePhone();
+  const annotating = canWrite && !small && urlMode === "annotate";
+  // A reader whose project the operator closed sees Annotate unavailable, with the reason.
+  const closed =
+    !canWrite &&
+    permissions.includes("annotations.write") &&
+    (project.status === "read-only" || project.status === "archived")
+      ? intl.formatMessage(
+          project.status === "read-only" ? messages.closedReadOnly : messages.closedArchived,
+        )
+      : undefined;
+  // Admins record consensuses (permission `annotations.consensus`).
+  const decides = project.status === "active" && permissions.includes("annotations.consensus");
+  // The worklist's marks: the member's own work, and the items waiting for a consensus.
+  const tracksWork = canWrite && !visitor;
+  const work = useRowWork(project, tracksWork);
+  const consensusItems = useConsensusItems(project, decides && !visitor);
+  // Another item, or leaving annotation mode: the marks catch up with what was just done.
+  useEffect(() => {
+    if (tracksWork)
+      void queryClient.invalidateQueries({ queryKey: workQuery(project.id).queryKey });
+  }, [item, annotating]);
+  // An item the index lacks (another site's, removed, a stale link) leaves the address, and
+  // the canvas says why; so does annotation mode for a member who may not annotate.
+  const [lostItem, setLostItem] = useState<string | null>(null);
+  const unknownItem = item !== undefined && index.data !== undefined && !located.patient;
+  useEffect(() => {
+    if (!unknownItem && !(urlMode === "annotate" && !canWrite)) return;
+    if (unknownItem) setLostItem(item ?? null);
+    void routeNavigate({
+      search: (previous) => {
+        const { item: _item, asset: _asset, volume: _volume, frame: _frame, ...others } = previous;
+        const { layout: _layout, task: _task, protocol: _p, cells: _cells, ...view } = others;
+        const rest = withoutView(view);
+        const kept = unknownItem ? rest : previous;
+        if (canWrite) return kept;
+        const { mode: _mode, ...viewing } = kept;
+        return viewing;
+      },
+      replace: true,
+    });
+  }, [unknownItem, urlMode, canWrite]);
+  useEffect(() => {
+    if (item !== undefined && located.patient) setLostItem(null);
+  }, [item, located.patient]);
+  const statusKeep = useCallback(
+    (id: string) =>
+      statusFilter !== undefined && matches(statusFilter, work.get(id), consensusItems.get(id)),
+    [statusFilter, work, consensusItems],
+  );
+  const adjudicating = decides && statusFilter === "consensus";
+  const adjudicationOrder = useMemo(
+    () =>
+      adjudicating && index.data ? itemsInOrder(index.data, (id) => consensusItems.has(id)) : [],
+    [adjudicating, index.data, consensusItems],
+  );
   const mode: PanelMode = annotating
     ? "annotate"
     : compact
-      ? panelMode
+      ? // A member who may not annotate has only the readers' answers to show.
+        canWrite
+        ? panelMode
+        : "opinions"
       : railOpen === "opinions"
         ? "opinions"
         : "annotate";
@@ -660,6 +1205,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   );
   usePageGuide(tour, `workspace.${project.membership?.role ?? "member"}`);
   const startGuide = useStartGuide();
+  const guideUntaken = useGuideUntaken();
   const patientId = located.patient?.id;
   // A second reading shows none of the first readings (`inReading`).
   const inView = useCallback(
@@ -689,6 +1235,131 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
       250,
     );
   };
+  // The view in the address (`slice`, `w`, `l`, `z`, `x`, `y`): a reload or a shared link opens
+  // the series on the same slice, window, zoom and pan. The viewer reports it as the reader
+  // moves; the address follows a moment after they stop, replacing its entry.
+  const shownView = useMemo(
+    () =>
+      viewerView({
+        ...(slice !== undefined && { slice }),
+        ...(windowWidth !== undefined &&
+          windowLevel !== undefined && { w: windowWidth, l: windowLevel }),
+        ...(zoom !== undefined && { z: zoom }),
+        ...(panX !== undefined && panY !== undefined && { x: panX, y: panY }),
+      }),
+    [slice, windowWidth, windowLevel, zoom, panX, panY],
+  );
+  const viewTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(viewTimer.current), []);
+  const onView = useCallback(
+    (next: ViewerView) => {
+      clearTimeout(viewTimer.current);
+      const shown = item;
+      viewTimer.current = setTimeout(
+        () =>
+          void routeNavigate({
+            search: (previous) => {
+              if (previous.item !== shown) return previous;
+              return { ...withoutView(previous), ...addressView(next) };
+            },
+            replace: true,
+          }),
+        300,
+      );
+    },
+    [item, routeNavigate],
+  );
+  // A study's hanging protocol cells keep their views (and volumes) in `cells`, by position in the
+  // protocol shown (`protocol`): each cell's view follows a moment after it stops moving.
+  const cellTimers = useRef(new Map<number, ReturnType<typeof setTimeout>>());
+  const clearCellTimers = useCallback(() => {
+    for (const timer of cellTimers.current.values()) clearTimeout(timer);
+    cellTimers.current.clear();
+  }, []);
+  useEffect(() => clearCellTimers, [clearCellTimers]);
+  const changeCell = useCallback(
+    (place: HangingPlace, change: (cell: CellView) => CellView) => {
+      const shown = item;
+      void routeNavigate({
+        search: (previous) => {
+          if (previous.item !== shown) return previous;
+          const { cells: kept, ...rest } = previous;
+          const same = previous.protocol === undefined || previous.protocol === place.protocol;
+          const cells = withCell(same ? kept : undefined, place.cell, change);
+          return { ...rest, protocol: place.protocol, ...(cells && { cells }) };
+        },
+        replace: true,
+      });
+    },
+    [item, routeNavigate],
+  );
+  const hanging = useMemo(
+    (): HangingAddress => ({
+      protocol: chosenProtocol,
+      cells: cellViews,
+      onProtocol: (next) => {
+        // The other protocol's cells: none of the last one's views, nor its pending ones.
+        clearCellTimers();
+        const shown = item;
+        void routeNavigate({
+          search: (previous) => {
+            if (previous.item !== shown) return previous;
+            const { cells: _cells, ...rest } = previous;
+            return { ...rest, protocol: next };
+          },
+          replace: true,
+        });
+      },
+      onCellView: (place, next) => {
+        clearTimeout(cellTimers.current.get(place.cell));
+        cellTimers.current.set(
+          place.cell,
+          setTimeout(
+            () => changeCell(place, (cell) => ({ ...withoutView(cell), ...addressView(next) })),
+            300,
+          ),
+        );
+      },
+      // Another volume opens on its own window, as in the single viewer.
+      onCellVolume: (place, next) =>
+        changeCell(place, ({ volume: _volume, w: _w, l: _l, ...rest }) => ({
+          ...rest,
+          volume: next,
+        })),
+    }),
+    [chosenProtocol, cellViews, item, routeNavigate, changeCell, clearCellTimers],
+  );
+  // The task page open (annotation mode) in the address: a reload or a link opens on it.
+  const onTaskPage = useCallback(
+    (kind: string) => {
+      const shown = item;
+      void routeNavigate({
+        search: (previous) =>
+          previous.item !== shown || previous.task === kind
+            ? previous
+            : { ...previous, task: kind },
+        replace: true,
+      });
+    },
+    [item, routeNavigate],
+  );
+  const onLayout = (next: string) =>
+    void routeNavigate({ search: (previous) => ({ ...previous, layout: next }), replace: true });
+  // An `asset` that is not an image of the open series (a link kept from another series, or
+  // typed) leaves the address rather than naming an image nobody shows.
+  const seriesAssets = useQuery({
+    ...seriesAssetsQuery(project.id, series?.id ?? ""),
+    enabled: series !== undefined && asset !== undefined,
+  });
+  const foreignAsset =
+    asset !== undefined &&
+    seriesAssets.data !== undefined &&
+    !seriesAssets.data.assets.some(({ row }) => row.id === asset);
+  useEffect(() => {
+    if (!foreignAsset) return;
+    void navigate({ search: { item, volume, ...(repeat && { repeat }) }, replace: true });
+    // Once per foreign `asset`: the move itself changes nothing else here.
+  }, [foreignAsset]);
   // Undo and redo per item, and per image where the panel follows the viewer's image (asset-level
   // tasks): each keeps its history while the item is open, and in annotation mode for the whole
   // session, so coming back to an item brings its history back (never undoing what is off screen).
@@ -696,7 +1367,6 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   useEffect(() => undo.use(undoScope), [undo, undoScope]);
   useEffect(() => undo.onStep((step) => logProcess({ type: step })), [undo]);
   const openPath = useMemo(() => pathOf(open), [open]);
-  const queryClient = useQueryClient();
   // Label colours this reader chose on this device, in place of the manifest's.
   const colours = useLabelColours(project.id);
   // Videos: the player's position for temporal fields and tracked shapes, the frames it steps
@@ -757,11 +1427,36 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     player.set(null);
     setSeek(undefined);
   }, [player, seriesId]);
-  // A frame in the address (a hard example of a video's frame): the player goes there once the
-  // video is ready. Any other move drops it from the address.
+  // A frame in the address (a hard example of a video's frame, a copied link): the player goes
+  // there once the video is ready. The address then follows the player (`followFrame`).
+  // The frame the address asked for, until the player shows it: the address waits for it.
+  const addressFrame = useRef<number | null>(null);
   useEffect(() => {
-    if (seriesId && frame !== undefined) setSeek({ seriesId, frame, nonce: ++seeks.current });
-  }, [seriesId, frame]);
+    // The address counts frames from 1, as the player shows them.
+    if (!seriesId || frame === undefined) return;
+    // The address only caught up with the player: nothing to seek.
+    if (player.at(seriesId)?.frame === frame - 1) return;
+    addressFrame.current = frame - 1;
+    setSeek({ seriesId, frame: frame - 1, nonce: ++seeks.current });
+  }, [seriesId, frame, player]);
+  // The player's frame in the address (replaced, never pushed), once it stays for a moment: a
+  // reload or a copied link opens the same frame, without an address change per frame played.
+  const frameTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(frameTimer.current), []);
+  const followFrame = (shown: number) => {
+    if (addressFrame.current !== null) {
+      if (shown !== addressFrame.current) return;
+      addressFrame.current = null;
+    }
+    clearTimeout(frameTimer.current);
+    frameTimer.current = setTimeout(() => {
+      void routeNavigate({
+        search: (previous) =>
+          previous.frame === shown + 1 ? previous : { ...previous, frame: shown + 1 },
+        replace: true,
+      });
+    }, FRAME_ADDRESS_MS);
+  };
   const media = useMemo(
     () =>
       player.services(seriesId, (frame) => {
@@ -838,13 +1533,26 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   useEffect(() => {
     if (armedKey) logProcess({ type: "tool", ...(armedRef.current ?? { tool: "none" }) });
   }, [armedKey]);
-  const labelmapLayer =
-    assist.shownLabelmaps.length > 0
-      ? { ...labelmaps.layer, labelmaps: [...labelmaps.layer.labelmaps, ...assist.shownLabelmaps] }
+  // The toolbar's Overlays switch: every mask and shape drawn over the image, or none.
+  const [overlaysShown, setOverlaysShown] = useState(true);
+  const shownMasks = [...labelmaps.layer.labelmaps, ...assist.shownLabelmaps];
+  const shownShapes = assist.shownShape
+    ? [...shapes.layer.shapes, assist.shownShape]
+    : shapes.layer.shapes;
+  // Shown while the open series has something to overlay (layers hold the open series' shapes).
+  const seriesOverlays =
+    series !== undefined &&
+    (shownMasks.some(({ seriesId }) => seriesId === series.id) || shownShapes.length > 0);
+  const labelmapLayer = !overlaysShown
+    ? { ...labelmaps.layer, labelmaps: [] }
+    : assist.shownLabelmaps.length > 0
+      ? { ...labelmaps.layer, labelmaps: shownMasks }
       : labelmaps.layer;
-  const shapeLayer = assist.shownShape
-    ? { ...shapes.layer, shapes: [...shapes.layer.shapes, assist.shownShape] }
-    : shapes.layer;
+  const shapeLayer = !overlaysShown
+    ? { ...shapes.layer, shapes: [] }
+    : assist.shownShape
+      ? { ...shapes.layer, shapes: shownShapes }
+      : shapes.layer;
   // Recordings: the signal tasks' marks in the waveform viewer, its cursor for the panel.
   const signals = useWorkspaceSignals({
     session,
@@ -884,12 +1592,14 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   );
   const videoLayer = useMemo(
     (): VideoLayer => ({
-      ...(frameRate !== undefined && { frameRate }),
+      // Annotation frames (the bar's marks, steps and note) only where something is annotated.
+      ...(annotating && frameRate !== undefined && { frameRate }),
       ...(seek && { seek }),
       onFrame: (position) => {
         // A step or a jump of the reader's, in the process log (annotation mode holds the frame).
         logFrame(player.at(position.seriesId), position);
         player.set(position);
+        followFrame(position.frame);
       },
       // Annotation mode holds a video's frame (spec §12).
       ...(annotating && { locked: true }),
@@ -1007,7 +1717,14 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
       (ref) => manifest?.tasks.find((task) => task.id === ref.split("@")[0])?.level === "region",
     );
     setSelectPending(regionTask ? next.target.id : null);
-    const id = next.seriesId ?? next.studyId ?? next.patientId;
+    // A patient- or study-level task is answered over an image: a series under its target opens
+    // (the panel lists the questions of every level on the open item's path), and the queue's
+    // place stays the target's.
+    const id =
+      next.seriesId ??
+      (index.data && firstSeriesOf(index.data, next)) ??
+      next.studyId ??
+      next.patientId;
     // A second reading (hidden repeat item): its target and tasks, which the panel alone shows.
     const reading =
       next.reading === 2
@@ -1026,23 +1743,29 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
         id: "info",
         icon: Info,
         label: intl.formatMessage(railMessages.info),
+        keys: "shift+i",
         "data-guide": "rail-info",
       },
     ];
     if (!manifest) return items;
     if (!annotating) {
-      items.push({
-        id: "answers",
-        icon: ListChecks,
-        label: intl.formatMessage(railMessages.answers),
-        "data-guide": "rail-answers",
-      });
-      const decides = project.status === "active" && permissions.includes("annotations.consensus");
-      if (decides || seesOpinions(project, manifest)) {
+      // A member who may not annotate has no answers of their own: the readers' are under
+      // Opinions instead.
+      if (canWrite) {
+        items.push({
+          id: "answers",
+          icon: ListChecks,
+          label: intl.formatMessage(railMessages.answers),
+          keys: "shift+n",
+          "data-guide": "rail-answers",
+        });
+      }
+      if (decides || !canWrite || seesOpinions(project, manifest)) {
         items.push({
           id: "opinions",
           icon: MessagesSquare,
           label: intl.formatMessage(railMessages.opinions),
+          keys: "shift+p",
           "data-guide": "rail-opinions",
         });
       }
@@ -1052,6 +1775,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
         id: "guidelines",
         icon: BookOpen,
         label: intl.formatMessage(railMessages.guidelines),
+        keys: "shift+e",
         "data-guide": "rail-guidelines",
       });
     }
@@ -1060,11 +1784,12 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
         id: "history",
         icon: History,
         label: intl.formatMessage(railMessages.history),
+        keys: "shift+h",
         "data-guide": "rail-history",
       });
     }
     return items;
-  }, [intl, manifest, annotating, project, permissions, visitor]);
+  }, [intl, manifest, annotating, project, decides, visitor, canWrite]);
   const railShown = railItems.some(({ id }) => id === railOpen) ? railOpen : null;
 
   let worklist: ReactNode;
@@ -1090,17 +1815,52 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
         onSelect={(id) => void navigate({ search: { item: id } })}
         view={view}
         onViewChange={setView}
+        entries={entries}
         syncing={index.isFetching}
         onRefresh={() => void index.refetch()}
         thumbnail={(seriesId) => <SeriesThumbnail projectId={project.id} seriesId={seriesId} />}
         processorName={processorName}
+        site={{
+          value: site ?? "",
+          onChange: (next) =>
+            void routeNavigate({
+              search: (previous) => {
+                const { site: _, ...rest } = previous;
+                return next ? { ...rest, site: next } : rest;
+              },
+              replace: true,
+            }),
+        }}
+        {...((tracksWork || decides) && {
+          status: {
+            work: (id) => work.get(id),
+            consensus: (id) => (decides ? consensusItems.get(id) : undefined),
+            filter: statusFilter,
+            filters: [
+              ...(tracksWork ? (["todo", "draft", "done"] as const) : []),
+              ...(decides ? (["consensus"] as const) : []),
+            ],
+            onFilterChange: (next) =>
+              void routeNavigate({
+                search: (previous) => {
+                  const { status: _, ...rest } = previous;
+                  return next ? { ...rest, status: next } : rest;
+                },
+                replace: true,
+              }),
+            keep: statusKeep,
+          },
+        })}
         form={{
           controls: formControls,
           types: formTypes,
           filters: form,
           onFiltersChange: (next) =>
             void routeNavigate({
-              search: { item, asset, volume, ...(next && { form: next }) },
+              search: (previous) => {
+                const { form: _, ...rest } = previous;
+                return next ? { ...rest, form: next } : rest;
+              },
               replace: true,
             }),
         }}
@@ -1124,6 +1884,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                           manifest={manifest}
                           index={index.data}
                           located={located}
+                          viewOnly={!canWrite && closed === undefined}
                           sync={
                             canWrite &&
                             !visitor && (
@@ -1137,25 +1898,59 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                           }
                           // In annotation mode "Next item" is the task panel's last step.
                           next={
-                            canWrite &&
-                            !visitor &&
-                            !annotating &&
-                            manifest && (
-                              <NextItemButton
-                                projectId={project.id}
-                                session={session}
-                                queueAfter={
-                                  queued && queued.target === onScreen ? queued.after : undefined
-                                }
-                                onOpen={openQueued}
+                            adjudicating && !annotating ? (
+                              <AdjudicateButton
+                                order={adjudicationOrder}
+                                current={item}
+                                onOpen={(id) => {
+                                  void navigate({ search: { item: id } });
+                                  setRailOpen("opinions");
+                                }}
                               />
+                            ) : (
+                              canWrite &&
+                              !visitor &&
+                              !annotating &&
+                              manifest && (
+                                <NextItemButton
+                                  projectId={project.id}
+                                  session={session}
+                                  queueAfter={
+                                    queued && queued.target === onScreen ? queued.after : undefined
+                                  }
+                                  onOpen={openQueued}
+                                  shown={shownTargets}
+                                />
+                              )
                             )
                           }
                         />
                       }
-                      notice={visitor && <DemoBanner project={project} />}
+                      notice={
+                        visitor ? (
+                          <DemoBanner project={project} />
+                        ) : (
+                          <StatusNotice
+                            project={project}
+                            className="rounded-none border-x-0 border-t-0"
+                          />
+                        )
+                      }
+                      // Focus mode keeps where the work stands on screen.
+                      focusStatus={
+                        canWrite &&
+                        !visitor && (
+                          <SyncIndicator
+                            session={session}
+                            masks={labelmaps.store}
+                            sync={sync}
+                            unsaved={unsaved}
+                          />
+                        )
+                      }
                       worklist={worklist}
                       rail={{ items: railItems, open: railShown, onOpenChange: setRailOpen }}
+                      onNotice={(notice) => toasts.add(notice, { timeout: 10_000 })}
                       taskPanel={
                         <TaskPanel
                           project={project}
@@ -1163,7 +1958,18 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                           manifest={manifest}
                           registry={registry}
                           item={open}
-                          summary={<ItemSummary located={located} />}
+                          taskPage={taskPage}
+                          onTaskPage={onTaskPage}
+                          summary={
+                            <ItemSummary
+                              projectId={project.id}
+                              located={located}
+                              entries={entries}
+                              index={index.data}
+                              manifest={manifest}
+                              siteName={(id) => sites.data?.find((site) => site.id === id)?.name}
+                            />
+                          }
                           session={session}
                           sync={sync}
                           unsaved={unsaved}
@@ -1182,7 +1988,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                           onPreview={(id, states) => setPreview(id ? { id, states } : null)}
                           {...(canWrite && !visitor && manifest !== undefined
                             ? {
-                                nextItem: (hidden: boolean) => (
+                                nextItem: (hidden: boolean, submits: boolean, missing: number) => (
                                   <NextItemButton
                                     projectId={project.id}
                                     session={session}
@@ -1193,8 +1999,21 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                                     }
                                     leave={leaveItem}
                                     onOpen={openQueued}
+                                    shown={shownTargets}
                                     primary
                                     hidden={hidden}
+                                    submits={submits}
+                                    missing={missing}
+                                    {...(item !== undefined && { current: item })}
+                                    onReturn={(id) => void navigate({ search: { item: id } })}
+                                  />
+                                ),
+                                footerStatus: (
+                                  <SyncLine
+                                    session={session}
+                                    masks={labelmaps.store}
+                                    sync={sync}
+                                    unsaved={unsaved}
                                   />
                                 ),
                               }
@@ -1205,39 +2024,79 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                       undoScope={annotating ? "annotating" : (item ?? "")}
                       undo={undo}
                       onGuide={() => startGuide()}
-                      {...(canWrite && {
-                        annotate: {
-                          active: annotating,
-                          onChange: setAnnotating,
-                          tool: annotationTool,
-                          // Escape discards a smart segment prompt, cancels picking a value from
-                          // the image, or puts the tool or the brush down before it leaves
-                          // annotation mode.
-                          cancel: () => {
-                            if (assist.cancel()) return true;
-                            if (labelmaps.picking !== null) {
-                              labelmaps.setPicking(null);
+                      guideUntaken={guideUntaken}
+                      {...(closed !== undefined &&
+                        !small && {
+                          annotate: { active: false, onChange: setAnnotating, closed },
+                        })}
+                      {...(canWrite &&
+                        !small && {
+                          annotate: {
+                            active: annotating,
+                            // Nothing open: the worklist stays beside the task panel.
+                            needsItem:
+                              item === undefined || (index.data !== undefined && !located.patient),
+                            onChange: setAnnotating,
+                            tool: annotationTool,
+                            // Escape discards a smart segment prompt, cancels picking a value from
+                            // the image, or puts the tool or the brush down before it leaves
+                            // annotation mode.
+                            cancel: () => {
+                              if (assist.cancel()) return true;
+                              if (labelmaps.picking !== null) {
+                                labelmaps.setPicking(null);
+                                return true;
+                              }
+                              if (labelmaps.tool === null) return false;
+                              labelmaps.disarm();
                               return true;
-                            }
-                            if (labelmaps.tool === null) return false;
-                            labelmaps.disarm();
-                            return true;
+                            },
                           },
-                        },
-                      })}
+                        })}
                     >
+                      {seriesOverlays && (
+                        <OverlaysControl
+                          shown={overlaysShown}
+                          onShown={setOverlaysShown}
+                          opacity={labelmaps.opacity}
+                          onOpacity={labelmaps.setOpacity}
+                          masks={shownMasks.length > 0}
+                        />
+                      )}
                       <ViewerArea
                         projectId={project.id}
+                        canUpload={
+                          project.status === "active" &&
+                          !!project.membership?.permissions.includes("data.upload")
+                        }
+                        visitor={visitor}
                         index={index.data}
+                        item={item ?? lostItem ?? undefined}
+                        onOpenItem={(id) => void navigate({ search: { item: id } })}
                         located={located}
                         entries={entries}
                         volume={volume}
                         onVolume={(next) =>
-                          void navigate({
-                            search: { item, asset, ...(next > 0 && { volume: next }) },
+                          // Another volume opens on its own window (the viewer resets it), so the
+                          // address drops the last one's; it keeps the slice and a second reading.
+                          void routeNavigate({
+                            search: (previous) => {
+                              if (previous.item !== item) return previous;
+                              const { asset: _a, volume: _v, w: _w, l: _l, ...rest } = previous;
+                              return {
+                                ...rest,
+                                ...(asset !== undefined && { asset }),
+                                ...(next > 0 && { volume: next }),
+                              };
+                            },
                             replace: true,
                           })
                         }
+                        view={shownView}
+                        onView={onView}
+                        layout={chosenLayout}
+                        onLayout={onLayout}
+                        hanging={hanging}
                       />
                     </WorkspaceShell>
                   </DictationContext.Provider>
@@ -1257,7 +2116,7 @@ export function WorkspacePage() {
   const project = useQuery(projectQuery(projectId));
   const me = useQuery(meQuery);
   if (project.data && me.data) return <Workspace project={project.data} userId={me.data.id} />;
-  const notFound = project.error instanceof ApiError && project.error.status === 404;
+  // A project that is gone or out of reach never gets here: the route's gate shows that state.
   return (
     <main className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-6">
       <Link
@@ -1268,15 +2127,14 @@ export function WorkspacePage() {
         <FormattedMessage {...messages.back} />
       </Link>
       {project.isError ? (
-        <p role="alert" className="text-sm text-error-fg" data-guide="project-not-found">
-          {notFound ? intl.formatMessage(messages.notFound) : errorMessage(intl, project.error)}
+        <p role="alert" className="text-sm text-error-fg">
+          {errorMessage(intl, project.error)}
         </p>
       ) : (
         <p role="status" className="text-sm text-fg-muted">
           <FormattedMessage {...messages.loading} />
         </p>
       )}
-      {notFound && <ProjectForgotten projectId={projectId} />}
     </main>
   );
 }

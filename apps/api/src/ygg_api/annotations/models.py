@@ -388,6 +388,24 @@ class ProposalOffer(TimestampMixin, Base):
     set_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
 
 
+class ProposalDismissal(Base):
+    """A member dismissed a processor's proposal (spec §6): it leaves their task panel, and the
+    processor's statistics count it as a reader who disagreed. Plaintext metadata (spec §4); the
+    member brings it back by deleting the row."""
+
+    __tablename__ = "proposal_dismissals"
+    __table_args__ = (Index("ix_proposal_dismissals_project_id_user_id", "project_id", "user_id"),)
+
+    annotation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("annotations.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class AnnotationRevision(Base):
     """One immutable revision: the envelope fields that may change, and the encrypted payload."""
 

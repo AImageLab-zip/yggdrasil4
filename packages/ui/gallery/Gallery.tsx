@@ -1,6 +1,6 @@
 // Development gallery: every component, side by side in the light and dark themes.
 // Its text is sample content, not product copy, so it does not go through catalogs.
-import { Copy, FolderOpen, Pencil, Plus, Trash2, Upload } from "lucide-react";
+import { Copy, FolderOpen, Lock, Pencil, Plus, Trash2, Upload } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import {
   Badge,
@@ -11,6 +11,7 @@ import {
   ColorPicker,
   Column,
   ComboBox,
+  DateField,
   Dialog,
   DialogTrigger,
   DropZone,
@@ -29,6 +30,8 @@ import {
   Meter,
   Modal,
   NumberField,
+  PageHeader,
+  PageState,
   Popover,
   PopoverTrigger,
   ProgressBar,
@@ -40,6 +43,7 @@ import {
   Sheet,
   Slider,
   Spinner,
+  Stat,
   Tab,
   TabList,
   Table,
@@ -128,6 +132,41 @@ function GuideDemo() {
 function Showcase() {
   return (
     <div className="flex flex-col gap-6">
+      <Section title="PageHeader">
+        <PageHeader
+          className="w-full"
+          title="People"
+          status={<Badge tone="ok">Active</Badge>}
+          subtitle="Lung nodules on chest CT"
+          actions={
+            <>
+              <Button>Export list</Button>
+              <Button variant="primary">
+                <Plus aria-hidden />
+                Invite people
+              </Button>
+            </>
+          }
+        />
+      </Section>
+
+      <Section title="Stat">
+        <div className="grid w-full grid-cols-2 gap-3 sm:grid-cols-4">
+          <Stat label="Patients" value="128" />
+          <Stat label="Series" value="512" detail="3 sites" />
+          <Stat label="Failed jobs" value="2" tone="warn" detail="in the last 24 h" />
+          <Stat
+            label="Members"
+            value="7"
+            link={({ className, children }) => (
+              <a href="#members" className={className}>
+                {children}
+              </a>
+            )}
+          />
+        </div>
+      </Section>
+
       <Section title="Brand">
         <Logo size={16} title="Yggdrasil" />
         <Logo size={24} />
@@ -180,7 +219,7 @@ function Showcase() {
         </Button>
         <Button>Cancel</Button>
         <Button variant="ghost">Skip</Button>
-        <Button variant="danger">Delete project</Button>
+        {/* Danger only confirms, inside a dialog (see Dialog below). */}
         <Button variant="primary" isDisabled>
           Disabled
         </Button>
@@ -197,7 +236,7 @@ function Showcase() {
         <IconButton label="Add" icon={Plus} />
         <IconButton label="Copy ID" icon={Copy} variant="secondary" />
         <IconButton label="Edit" icon={Pencil} variant="primary" />
-        <IconButton label="Delete" icon={Trash2} variant="danger" />
+        <IconButton label="Delete" icon={Trash2} variant="secondary" />
       </Section>
 
       <Section title="TextField">
@@ -263,6 +302,10 @@ function Showcase() {
           className="w-48"
         />
         <TextArea label="Findings" placeholder="Describe the lesion" className="w-72" />
+      </Section>
+
+      <Section title="DateField">
+        <GalleryDates />
       </Section>
 
       <Section title="Select">
@@ -354,7 +397,10 @@ function Showcase() {
 
       <Section title="Dialog">
         <DialogTrigger>
-          <Button variant="danger">Delete project…</Button>
+          <Button>
+            <Trash2 aria-hidden />
+            Delete project…
+          </Button>
           <Modal>
             <Dialog title="Delete project">
               {({ close }) => (
@@ -389,7 +435,7 @@ function Showcase() {
       </Section>
 
       <Section title="Table">
-        <Table aria-label="Audit events" className="max-w-md">
+        <Table aria-label="Recent changes" className="max-w-md">
           <TableHeader>
             <Column isRowHeader>Action</Column>
             <Column>Actor</Column>
@@ -439,6 +485,15 @@ function Showcase() {
           data-guide="gallery-empty"
         />
         <EmptyState size="compact" title="Nothing left in your queue." />
+      </Section>
+
+      <Section title="PageState">
+        <PageState
+          icon={Lock}
+          title="No access to this project"
+          description="It does not exist, or you are not a member. Ask a project admin for an invitation."
+          action={<Button variant="secondary">Back to projects</Button>}
+        />
       </Section>
 
       <Section title="GuideHighlight">
@@ -495,6 +550,14 @@ function Showcase() {
         <Meter label="Storage" value={42} showValue className="w-64" />
         <Meter label="Members" value={9} maxValue={10} showValue className="w-64" />
         <Meter label="Over quota" value={130} showValue className="w-64" />
+        <Meter
+          label="Readers done"
+          value={0}
+          maxValue={4}
+          valueLabel="0 of 4"
+          showValue
+          className="w-64"
+        />
       </Section>
 
       <Section title="ProgressBar">
@@ -505,8 +568,13 @@ function Showcase() {
       <Section title="Spinner">
         <Spinner label="Loading the viewer…" className="h-40 w-64" />
         <LoadProgressContext.Provider value={GALLERY_LOAD}>
-          <Spinner label="Loading the volume…" className="h-40 w-64" />
+          <Spinner
+            label="Loading the volume…"
+            quips={["Reslicing in three planes…", "Counting the slices twice…"]}
+            className="h-48 w-64"
+          />
         </LoadProgressContext.Provider>
+        <Spinner label="Loading…" size="sm" className="h-24 w-64" />
       </Section>
 
       <Section title="Viewer surface">
@@ -540,6 +608,25 @@ export function Gallery() {
       </div>
       <ToastRegion queue={toasts} />
     </main>
+  );
+}
+
+/** A day and a start time, in the browser's language. */
+function GalleryDates() {
+  const [day, setDay] = useState("2026-11-21");
+  const [start, setStart] = useState("2026-11-21T18:30");
+  return (
+    <>
+      <DateField label="From" value={day} onChange={setDay} className="w-40" />
+      <DateField
+        label="Start"
+        granularity="minute"
+        value={start}
+        onChange={setStart}
+        isRequired
+        className="w-48"
+      />
+    </>
   );
 }
 

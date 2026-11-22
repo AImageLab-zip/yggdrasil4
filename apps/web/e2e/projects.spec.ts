@@ -1,9 +1,12 @@
+import { readFileSync } from "node:fs";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { niftiVolume, photoPng } from "@yggdrasil/scripts/synthetic";
 import { validate } from "@yggdrasil/specs";
 import { expectNoViolations } from "./axe.ts";
+import { type E2eDescriptor, FreshProject } from "./fresh.ts";
 import {
   annotate,
+  expectNoSidewaysScroll,
   expectSynced,
   openPanel,
   operatorSql,
@@ -14,9 +17,11 @@ import {
   syncCloud,
   uniqueEmail,
   unlockHere,
+  unlockWithDeviceKey,
 } from "./helpers.ts";
 import {
   ADA,
+  adaNextItem,
   adaStatuses,
   BRUNO,
   CHIARA,
@@ -48,22 +53,43 @@ test("a seeded member opens the project and sees its decrypted texts and secret"
   // Six axe passes (two themes each): slow when the whole suite runs in parallel.
   test.setTimeout(60_000);
   await signInSeeded(page, CHIARA);
-  const badges = card(page).locator('[data-guide="project-badges"]');
+  // The table's row: status and role; no site, no protection.
+  const badges = card(page);
   await expect(badges).toContainText("Active");
   await expect(badges).toContainText("Annotator");
-  await expect(badges).toContainText("Site: Bologna");
-  await expect(badges).not.toContainText("Recovery");
-  await expect(badges.locator('[data-guide="project-encryption"]')).toHaveText("E2E encrypted");
+  await expect(badges).not.toContainText("Site: Bologna");
+  await expect(badges.locator('[data-guide="project-encryption"]')).toHaveCount(0);
+  await expect(page.getByRole("columnheader", { name: "Role" })).toBeVisible();
+  // The page never scrolls sideways.
+  for (const width of [1280, 1440, 1920, 375]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(card(page).first()).toBeVisible();
+    await expectNoSidewaysScroll(page);
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
+  // The slim footer: the version and the links, under every page but the workspace.
+  const footer = page.locator('[data-guide="footer"]:visible');
+  await expect(footer).toHaveCount(1);
+  await expect(footer.locator('[data-guide="footer-security"]')).toHaveAttribute(
+    "href",
+    /\/security\/advisories\/new$/,
+  );
+  await expect(footer.locator('[data-guide="footer-source"]')).toBeVisible();
   // Annotators do not set projects up.
   await expect(card(page).locator('[data-guide="project-setup"]')).toHaveCount(0);
 
   await card(page).getByRole("link", { name: SEED_TITLE }).click();
   await expect(page.getByRole("heading", { name: SEED_TITLE })).toBeVisible();
-  // The landing: the workspace first, each required task's progress from the server's counts,
-  // and the pages an annotator opens; no tabs.
+  // No protection mode inside a project: the settings say it where it is chosen.
+  await expect(page.locator('[data-guide="project-badges"]')).toContainText("Annotator");
+  await expect(page.locator('[data-guide="project-encryption"]')).toHaveCount(0);
+  // The landing: the workspace first, each required task's progress from the server's counts
+  // within her sites, and the pages an annotator opens; no tabs. The one required task reads CT
+  // series, and Bologna has only photos: a task with no targets there says nothing.
   await expect(page.getByRole("link", { name: "Open the workspace" })).toBeVisible();
-  const tasks = page.locator('[data-guide="project-progress-task"]');
-  await expect(tasks.first()).toContainText(/\d+ (of \d+ )?done$/);
+  const progress = page.locator('[data-guide="project-progress"]');
+  await expect(progress).toContainText("No items to annotate in your sites yet.");
+  await expect(progress.locator('[data-guide="project-progress-task"]')).toHaveCount(0);
   await expect(page.getByRole("tab")).toHaveCount(0);
   await expect(page.locator('[data-guide="project-statistics"]')).toBeVisible();
   await expect(page.locator('[data-guide="project-members"]')).toHaveCount(0);
@@ -71,26 +97,18 @@ test("a seeded member opens the project and sees its decrypted texts and secret"
     "Synthetic demo protocol",
   );
   await expect(page.locator('[data-guide="project-notes"]')).toContainText("Seeded by make seed");
-  // Keys and signed history are folded away until opened.
-  await expect(page.locator('[data-guide="project-secret"]')).toBeHidden();
-  await page.locator('[data-guide="project-details"] summary').click();
-  const secret = page.locator('[data-guide="project-secret"]').filter({ hasText: "deid-uid" });
-  await expect(secret.locator("code")).toHaveText(/^[0-9a-f]{64}$/);
-  await expect(page.locator('[data-guide="log-status"]')).toContainText(
-    /\d+ records verified in this browser\. Origin [0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4}\. Key epoch 1; your app holds 1 key\./,
-  );
+  // No signed history, keys or audit log on the page: the decrypted protocol above proves the
+  // key, and only an alert would show. Project secrets are for admins.
+  await expect(page.locator('[data-guide="project-details"]')).toHaveCount(0);
+  await expect(page.locator('[data-guide="project-secrets"]')).toHaveCount(0);
   await expect(page.locator('[data-guide="log-alert"]')).toHaveCount(0);
+  await expect(page.locator('[data-guide="project-key-changes"]')).toHaveCount(0);
 
   await expectNoViolations(page);
 
-  // The audit log is on the Key changes page.
-  await page.locator('[data-guide="project-key-changes"]').click();
-  const audit = page.getByRole("grid", { name: "Audit events" });
-  await expect(audit.getByRole("row").filter({ hasText: "project.create" })).toHaveCount(1);
-  await expect(audit.getByRole("row").filter({ hasText: "secret.update" })).toHaveCount(1);
-  await expectNoViolations(page);
-  await page.getByRole("link", { name: "Back to the project" }).click();
-  await expect(page.locator('[data-guide="project-details"]')).toBeVisible();
+  // The audit chain is out of the UI, and in the API for admins only.
+  const projectId = new URL(page.url()).pathname.split("/")[2];
+  expect((await page.request.get(`/v1/projects/${projectId}/audit`)).status()).toBe(403);
   // In-app navigation: a reload would ask an untrusted browser to unlock again.
   await page.getByRole("link", { name: "Projects" }).click();
   await expect(card(page)).toBeVisible();
@@ -104,15 +122,30 @@ test("a pending invitee sees the invitation and no project data", async ({ page 
   await setUpKeys(page);
 
   const invitation = page.locator('[data-guide="invitation"]').filter({ hasText: SEED_TITLE });
-  await expect(invitation).toContainText("Awaiting key");
+  await expect(invitation).toContainText("Waiting for access");
   await expect(invitation).toContainText("Viewer");
-  await expect(page.getByText("You are not a member of any project yet.")).toBeVisible();
+  // With no project yet, the invitation is the page's main content, not "No projects yet".
+  await expect(page.getByText("No projects yet")).toHaveCount(0);
   await expect(page.locator('[data-guide="project-card"]')).toHaveCount(0);
   await expectNoViolations(page);
 
   await page.goto(`/projects/${projectId}`);
   await expect(page.locator('[data-guide="project-not-found"]')).toBeVisible();
   await expect(page.locator('[data-guide="project-protocol"]')).toHaveCount(0);
+
+  // The gated pages show the same state and ask for the project once, not in a loop.
+  for (const sub of ["statistics", "workspace"]) {
+    let asked = 0;
+    const count = (request: { url(): string }) => {
+      if (new URL(request.url()).pathname === `/v1/projects/${projectId}`) asked++;
+    };
+    page.on("request", count);
+    await page.goto(`/projects/${projectId}/${sub}`);
+    await expect(page.locator('[data-guide="project-not-found"]')).toBeVisible();
+    await page.waitForTimeout(2_000);
+    page.off("request", count);
+    expect(asked).toBeLessThanOrEqual(3);
+  }
 });
 
 // --- Data access: the seed's rows decrypt in the page's worker -----------------------
@@ -317,7 +350,9 @@ test("Chiara's rows are Bologna's only, and her photo decrypts", async ({ page }
 async function openWorkspace(page: Page): Promise<void> {
   await card(page).getByRole("link", { name: SEED_TITLE }).click();
   await page.locator('[data-guide="project-workspace"]').click();
-  await expect(page.locator('[data-guide="workspace-top-bar"]')).toContainText(SEED_TITLE);
+  await expect(
+    page.locator('[data-guide="workspace-top-bar"]').getByRole("link", { name: SEED_TITLE }),
+  ).toBeVisible();
   await expect(page.locator('[data-guide="worklist-tree"]')).toBeVisible();
 }
 
@@ -367,11 +402,9 @@ test("Ada browses the seed project in the workspace: worklist, viewer, focus mod
   await expect(page.locator('[data-guide="worklist-count"]')).toHaveText("3 patients");
   await expect(page.locator('[data-guide="worklist-unreadable"]')).toHaveCount(0);
   await expect(page.locator('[data-guide="rail"]')).toBeVisible();
-  // The viewer canvas is dark whatever the app theme.
-  await expect(page.locator('[data-guide="workspace-viewer"]')).toHaveAttribute(
-    "data-theme",
-    "dark",
-  );
+  // The workspace is a dark reading room whatever the app theme.
+  await expect(page.locator('[data-guide="workspace"]')).toHaveAttribute("data-theme", "dark");
+  await expect(page.locator('[data-guide="footer"]')).toHaveCount(0);
   await expectNoViolations(page);
 
   // Site filter: Ada belongs to no single site.
@@ -442,6 +475,7 @@ test("Ada browses the seed project in the workspace: worklist, viewer, focus mod
   await viewer.locator('[data-guide="stack-canvas"]').click();
   await page.keyboard.press("ArrowDown");
   await expect(viewer.locator('[data-guide="stack-position"]')).toHaveText("Image 9 of 16");
+  await page.locator('[data-guide="stack-window"]').click();
   await page.locator('[data-guide="stack-window-lung"]').click();
   await expect(viewer.locator('[data-guide="stack-voi"]')).toHaveText("W 1500 L -600");
   await expect(page.locator('[data-guide="undo"]')).toBeEnabled();
@@ -534,7 +568,9 @@ test("Ada filters the worklist by clinical form answers; a reload keeps the filt
   await expect(tree.getByRole("row")).toHaveCount(1);
   await expect(worklistRow(page, "SEED-003")).toBeVisible();
   await expect(count).toHaveText("1 of 3 patients");
-  await expect(page.locator('[data-guide="worklist-filters-toggle"]')).toHaveText("Filters (2)");
+  await expect(page.locator('[data-guide="worklist-filters-toggle"]')).toHaveAccessibleName(
+    "Filters (2)",
+  );
   await expect(page).toHaveURL(/[?&]form=/);
   await expectNoViolations(page);
 
@@ -624,6 +660,8 @@ test("Chiara's worklist is Bologna's only, her photo displays; on a phone the pa
   await expect(page.locator('[data-guide="workspace"]')).toHaveAttribute("data-layout", "phone");
   await expect(page.locator('[data-guide="workspace-worklist"]')).toHaveCount(0);
   await expect(page.locator('[data-guide="workspace-viewer"]')).toBeVisible();
+  // A phone views: no annotation mode.
+  await expect(page.locator('[data-guide="mode-switch"]')).toHaveCount(0);
   await expectNoViolations(page);
   await page.locator('[data-guide="open-worklist"]').click();
   const worklist = page.getByRole("dialog", { name: "Worklist" });
@@ -685,8 +723,22 @@ test("Ada annotates from her queue: autosave, reload, a closed tab's draft, subm
   await expect(panel.locator('[data-guide="task-description"]')).toHaveCount(0);
   // The panel opens on what the item still requires: the questions, of four tasks.
   await expect(panel.locator('[data-guide="task-switcher"]')).toContainText("Questions");
-  await expect(panel.locator('[data-guide="task-progress"]')).toContainText("0/4");
+  await expect(panel.locator('[data-guide="task-progress"]')).toContainText("0 / 4 done");
   await expectNoViolations(page);
+
+  // Alt+↓ and Alt+↑ turn the task pages; the page open is in the address, so a reload keeps it.
+  // (The questions are the last page here.)
+  const switcher = panel.locator('[data-guide="task-switcher"]').getByRole("button");
+  await page.keyboard.press("Alt+ArrowUp");
+  await expect(switcher).not.toContainText("Questions");
+  await expect(page).toHaveURL(/task=(?!questions)/);
+  const turned = await switcher.textContent();
+  await page.reload();
+  await unlockAgain(page, ADA);
+  await expect(switcher).toHaveText(turned ?? "", { timeout: 20_000 });
+  await page.keyboard.press("Alt+ArrowDown");
+  await expect(switcher).toContainText("Questions");
+  await expect(page).toHaveURL(/task=questions/);
 
   // Number keys pick the options of the active task from anywhere but a text field.
   // Out of any field: the panel's progress bar takes no focus.
@@ -717,7 +769,7 @@ test("Ada annotates from her queue: autosave, reload, a closed tab's draft, subm
   await expect(syncCloud(page)).toHaveAttribute("data-state", "offline", { timeout: 15_000 });
   await syncCloud(page).click();
   await expect(page.locator('[data-guide="sync-details-state"]')).toContainText(
-    "Changes are kept on this device",
+    "Changes sync when back online",
   );
   const url = page.url();
   await page.close();
@@ -741,11 +793,14 @@ test("Ada annotates from her queue: autosave, reload, a closed tab's draft, subm
     .poll(() => adaStatuses(["finding", "description"]), { timeout: 30_000 })
     .toEqual(["submitted", "submitted"]);
   await expectNoViolations(page);
-  // Nothing else in her scope needs the finding.
+  // Nothing else in her scope needs the finding: the queue goes on with optional work.
+  expect(await adaNextItem(false)).toBeNull();
+  const optional = await adaNextItem(true);
+  expect(optional?.optional).toBe(true);
+  const before = new URL(page.url()).searchParams.get("item");
   await page.locator('[data-guide="next-item"]').click();
-  await expect(page.locator('[data-guide="queue-empty"]')).toContainText(
-    "Nothing left in your queue.",
-  );
+  await expect.poll(() => new URL(page.url()).searchParams.get("item")).not.toBe(before);
+  await expect(page.locator('[data-guide="queue-empty"]')).toHaveCount(0);
   await context.close();
 
   // Bruno, an admin, sees her answers in opinions mode, read-only: nobody accepts or rejects.
@@ -756,10 +811,18 @@ test("Ada annotates from her queue: autosave, reload, a closed tab's draft, subm
   const brunoPanel = await openPanel(bruno, "opinions");
   const items = brunoPanel.locator('[data-guide="review-item"]');
   await expect(items).toHaveCount(2);
-  const findingItem = items.filter({ hasText: "Finding" });
-  await expect(findingItem.locator('[data-guide="review-author"]')).toHaveText(ADA);
-  await expect(findingItem.getByRole("radio", { name: "Lesion" })).toBeChecked();
-  await expect(items.filter({ hasText: "Lesion description" }).getByRole("textbox")).toHaveValue(
+  // Opinions are grouped under their task's name.
+  const ofTask = (name: string) =>
+    brunoPanel
+      .locator('[data-guide="review-task"]')
+      .filter({ hasText: name })
+      .locator('[data-guide="review-item"]');
+  const findingItem = ofTask("Finding");
+  // Readers by their profile name.
+  await expect(findingItem.locator('[data-guide="review-author"]')).toHaveText("Ada Lovelace");
+  // Opinions show answers as text.
+  await expect(findingItem.locator('[data-guide="field-answer"]')).toHaveText("Lesion");
+  await expect(ofTask("Lesion description").locator('[data-guide="field-answer"]')).toHaveText(
     "Hyperdense lesion, 12 mm",
   );
   await expect(findingItem.locator('[data-guide="annotation-status"]')).toHaveText("Submitted");
@@ -1037,12 +1100,10 @@ test("guides: first-run offers, the project's role, and the workspace tour in th
   await expect(offer).toBeVisible();
   await expectNoViolations(page);
   await offer.getByRole("button", { name: "Take the tour" }).click();
-  await expect(guidePopover(page)).toContainText("The projects you are a member of.");
+  // Ada has work waiting, so the tour starts on Needs you (one request, loaded before the offer).
+  await expect(guidePopover(page)).toContainText("What waits for you across your projects");
   await expect(page.getByRole("dialog", { name: "Guide" })).toBeVisible();
-  await expect(page.locator(".driver-active-element")).toHaveAttribute(
-    "data-guide",
-    "project-list",
-  );
+  await expect(page.locator(".driver-active-element")).toHaveAttribute("data-guide", "needs-you");
   await expectNoViolations(page);
   await page.keyboard.press("Escape");
   await expect(guidePopover(page)).toHaveCount(0);
@@ -1053,10 +1114,11 @@ test("guides: first-run offers, the project's role, and the workspace tour in th
   await expect(page.getByRole("heading", { name: SEED_TITLE })).toBeVisible();
   await expect(offer).toBeVisible();
   await page.locator('[data-guide="guide-button"]').click();
+  await page.locator('[data-guide="menu-guide"]').click();
   const projectSteps = await walkGuide(page);
   expect(projectSteps[0]).toEqual({
     anchor: "project-role",
-    text: "As an admin you set the project up, invite members and follow their work.",
+    text: "As an admin you set the project up, invite people and follow their work.",
   });
   expect(projectSteps.map((step) => step.anchor)).toContain("project-workspace");
   expect(projectSteps.map((step) => step.anchor)).not.toContain("project-setup");
@@ -1143,6 +1205,14 @@ test("guides: a tour offered in one browser is not offered again in another of t
   await offer(laptop).getByRole("button", { name: "No thanks" }).click();
   expect((await recorded).status()).toBe(200);
   await expect(offer(laptop)).toHaveCount(0);
+  // Declined, the tour lives on in Help, whose button keeps a dot until the tour is taken.
+  const dot = laptop.locator('[data-guide="guide-button"] [data-guide="guide-dot"]');
+  await expect(dot).toBeVisible();
+  await laptop.locator('[data-guide="guide-button"]').click();
+  await laptop.locator('[data-guide="menu-guide"]').click();
+  await expect(guidePopover(laptop)).toBeVisible();
+  await laptop.keyboard.press("Escape");
+  await expect(dot).toHaveCount(0);
   await first.close();
 
   // Another browser, with nothing on its device: the project page's tour is still offered (the
@@ -1172,6 +1242,7 @@ test("guides: the upload tour on an empty page shows an example patient for its 
   await expect(page.locator('[data-guide="upload-patient"]')).toHaveCount(0);
 
   await page.locator('[data-guide="guide-button"]').click();
+  await page.locator('[data-guide="menu-guide"]').click();
   await expect(page.locator('[data-guide="upload-example"]')).toBeVisible();
   await expectNoViolations(page);
   const steps = await walkGuide(page);
@@ -1199,4 +1270,75 @@ test("guides: the upload tour on an empty page shows an example patient for its 
   await expect(page.locator('[data-guide="upload-example"]')).toHaveCount(0);
   await expect(page.locator('[data-guide="upload-patient"]')).toHaveCount(0);
   await context.close();
+});
+
+// --- Needs you: what waits for an admin across their projects -------------------------
+
+const root = new URL("../../..", import.meta.url).pathname;
+const THRESHOLD = JSON.parse(
+  readFileSync(`${root}sdk/python-processor/examples/threshold/descriptor.json`, "utf8"),
+) as E2eDescriptor;
+
+const JOBS_MANIFEST = JSON.stringify({
+  manifestVersion: 1,
+  modalities: [
+    {
+      id: "ct",
+      plugin: "ygg.volume@1",
+      name: "CT",
+      formats: ["dicom"],
+      deid: { profile: "ps3.15-basic", options: ["clean-descriptors"] },
+      layout: "mpr",
+    },
+  ],
+  tasks: [
+    {
+      id: "bone",
+      name: "Bone",
+      type: "ygg.segmentation.labelmap@1",
+      level: "series",
+      modality: "ct",
+      config: { labels: [{ id: "foreground", name: "Bone", color: "#E5484D" }] },
+    },
+  ],
+  processors: [
+    {
+      id: "threshold",
+      trigger: "manual",
+      access: "per-job",
+      outputs: [{ output: "mask", task: "bone" }],
+    },
+  ],
+});
+
+test("an admin sees a failed job of the week in Needs you and opens the failed jobs", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const { project, sites } = await FreshProject.createActive("needs", JOBS_MANIFEST, ["Modena"]);
+  await project.registerProcessor("threshold", THRESHOLD);
+  const series = await project.createSeries(
+    sites.get("Modena") ?? "",
+    "NEED-001",
+    "ct",
+    "ygg.volume@1",
+  );
+  const jobId = await project.createJob(series.series);
+  // The processor gave up on it: as a worker's failure report would leave it.
+  operatorSql("UPDATE jobs SET status = 'failed' WHERE id = %s", [jobId]);
+
+  await signInWithOtp(page, project.admin.email);
+  await unlockWithDeviceKey(page, project.admin.device);
+  const needs = page.locator('[data-guide="needs-you"]');
+  const failed = needs.locator(`[data-guide="needs-jobs"][data-project="${project.id}"]`);
+  await expect(failed).toContainText("1 failed job this week");
+  await expect(failed).toContainText(project.title);
+  await expect(needs.locator('[data-guide="needs-you-nothing"]')).toHaveCount(0);
+  await expectNoViolations(page);
+
+  await failed.getByRole("link", { name: "Review" }).click();
+  await expect(page).toHaveURL(/\/processors\?.*status=failed/);
+  const rows = page.locator('[data-guide="job-row"]');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toHaveAttribute("data-job", jobId);
 });

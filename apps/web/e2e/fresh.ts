@@ -181,8 +181,13 @@ export class FreshProject {
   readonly id: string;
   readonly title: string;
   readonly admin: Account;
-  /** Hex of the `deid-uid` secret, encrypted under epoch 1. */
+  /** Hex of the `deid-uid` secret, encrypted under epoch 1 (admins and uploaders read it). */
   secret = "";
+  /**
+   * The project's protocol, encrypted under epoch 1: every member's app decrypts it on the
+   * overview, which proves the member holds the key.
+   */
+  protocol = "";
   /** The key of epoch 1. */
   epoch: EpochKey | undefined;
   private state: LogState | undefined;
@@ -459,6 +464,21 @@ export class FreshProject {
       "setting the project secret",
     );
     this.secret = secret.toString("hex");
+    const protocol = `Protocol ${randomBytes(8).toString("hex")}`;
+    const protocolId = uuidv7();
+    const protocolEnc = sealBoundObject(
+      deriveObjectKey(await epochSecret(this.id, epoch), protocolId),
+      new TextEncoder().encode(protocol),
+      { context: { type: "project-text", projectId: this.id }, objectId: protocolId },
+    );
+    ok(
+      await api.PATCH("/v1/projects/{project_id}", {
+        params: this.params,
+        body: { protocol: { enc: toBase64(protocolEnc), id: protocolId, epoch: 1 } },
+      }),
+      "setting the project protocol",
+    );
+    this.protocol = protocol;
   }
 
   /**

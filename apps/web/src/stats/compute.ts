@@ -234,6 +234,20 @@ export interface ResearchInput {
     readonly targets: readonly { readonly target: string; readonly offered: boolean }[];
   }[];
   readonly adoptions: readonly Adoption[];
+  /**
+   * Every live processor proposal, with how many members dismissed it (spec §6; the server's
+   * counts, which members who read usage get). Absent when they are not known.
+   */
+  readonly dismissals?: readonly Dismissal[];
+}
+
+/** A processor's proposal, and how many members dismissed it. */
+export interface Dismissal {
+  readonly task: string;
+  readonly target: string;
+  /** The processor's reader key (`processor:` and its manifest ID). */
+  readonly processor: string;
+  readonly readers: number;
 }
 
 export interface Filters {
@@ -460,7 +474,8 @@ export function datasetStats(rows: DatasetRows, filters: Filters): DatasetStats 
       entry.images += row.images;
     }
     for (const entry of [
-      tally(byScanner, row.scanner ?? ""),
+      // A scanner recorded as "0" (some writers' placeholder) is not recorded.
+      tally(byScanner, row.scanner === undefined || row.scanner.trim() === "0" ? "" : row.scanner),
       tally(bySpacing, millimetres(row.spacing)),
       tally(byThickness, millimetres(row.thickness)),
     ]) {

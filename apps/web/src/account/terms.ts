@@ -16,15 +16,15 @@ export const termsMessages = defineMessages({
   title: { id: "terms.title", defaultMessage: "Research-use terms" },
   research: {
     id: "terms.research",
-    defaultMessage: "This is a research platform. It is not for commercial use.",
+    defaultMessage: "Research use only. Not for commercial use.",
   },
   sponsorship: {
     id: "terms.sponsorship",
-    defaultMessage: "Companies may support the platform through sponsorship or donations.",
+    defaultMessage: "Companies may sponsor or donate.",
   },
   monitoring: {
     id: "terms.monitoring",
-    defaultMessage: "Your activity while you annotate is recorded for research.",
+    defaultMessage: "Annotation activity is recorded for research.",
   },
   device: {
     id: "terms.device",

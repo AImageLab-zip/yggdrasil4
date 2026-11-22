@@ -66,11 +66,11 @@ describe("the processors an upload starts", () => {
   it("names those that run on upload", () => {
     const { container } = show(["data.upload", "jobs.run"]);
     expect(container.querySelector('[data-guide="upload-processors"]')?.textContent).toBe(
-      "This processor runs on the new data once it is uploaded: Threshold segmentation.",
+      "Runs on upload: Threshold segmentation.",
     );
     expect(screen.queryByText(/grader/)).toBeNull();
     expect(container.querySelector('[data-guide="upload-processors-waiting"]')?.textContent).toBe(
-      "Segmentation burden reads annotations of other tasks: it starts by itself on each new item once it has them.",
+      "Segmentation burden: starts once other tasks are annotated.",
     );
   });
 
@@ -79,6 +79,6 @@ describe("the processors an upload starts", () => {
     expect(container.querySelector('[data-guide="upload-processors"]')).toBeNull();
     expect(
       container.querySelector('[data-guide="upload-processors-not-allowed"]')?.textContent,
-    ).toContain("Threshold segmentation runs on new data, but your role does not run processors");
+    ).toContain("Threshold segmentation: needs an admin to run.");
   });
 });

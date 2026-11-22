@@ -43,6 +43,8 @@ const lockupSizes: Record<LockupSize, { mark: number; name: string; by: string }
 
 export interface LockupProps extends GuideProps {
   size?: LockupSize;
+  /** "by AImageLab" after the name; off where the same frame credits AImageLab already. */
+  byline?: boolean;
   className?: string;
 }
 
@@ -50,14 +52,14 @@ export interface LockupProps extends GuideProps {
  * The endorsed lockup "Yggdrasil by AImageLab" (spec §17). It is a brand mark, so its text is fixed
  * rather than translated.
  */
-export function Lockup({ size = "md", className, ...props }: LockupProps) {
+export function Lockup({ size = "md", byline = true, className, ...props }: LockupProps) {
   const s = lockupSizes[size];
   return (
     <span {...props} className={cn("inline-flex items-center gap-2", className)}>
       <Logo size={s.mark} />
       <span className="inline-flex items-baseline gap-1.5">
         <span className={cn("font-semibold text-fg", s.name)}>Yggdrasil</span>
-        <span className={cn("text-fg-muted", s.by)}>by AImageLab</span>
+        {byline && <span className={cn("text-fg-muted", s.by)}>by AImageLab</span>}
       </span>
     </span>
   );

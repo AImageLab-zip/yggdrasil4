@@ -2,6 +2,7 @@ import type { TextLookup } from "@yggdrasil/plugin-api";
 import type { Option } from "@yggdrasil/specs";
 import { Button, IconButton, TextField } from "@yggdrasil/ui";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
+import { useRef } from "react";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
 
 const messages = defineMessages({
@@ -9,12 +10,11 @@ const messages = defineMessages({
   id: { id: "classification.optionId", defaultMessage: "ID" },
   idHelp: {
     id: "classification.optionIdHelp",
-    defaultMessage: "Stored in annotations. Letters, digits, dot, underscore and hyphen.",
+    defaultMessage: "Letters, digits, . _ -",
   },
   idInvalid: {
     id: "classification.optionIdInvalid",
-    defaultMessage:
-      "Start with a letter or digit; then letters, digits, dot, underscore or hyphen.",
+    defaultMessage: "Start with a letter or digit; then letters, digits, . _ -",
   },
   idDuplicate: {
     id: "classification.optionIdDuplicate",
@@ -50,6 +50,44 @@ const rowMessages = {
 /** `localId` in `specs/common`. */
 const LOCAL_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
+/** An ID made from a name: ASCII letters and digits joined by dashes, at most 48 long. */
+function slugOf(name: string): string {
+  return name
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48)
+    .replace(/-+$/, "");
+}
+
+/**
+ * The ID a row takes when its name changes to `name` (as the wizard's tasks and form fields do):
+ * it follows the name while the ID is automatic, that is the row was added here, or it still has
+ * no name and its counter ID (`<prefix>-<n>`; a published row always has a name). Undefined when
+ * the ID stays. `automatic` holds the automatic IDs of the rows added here.
+ */
+function idFollowingName(
+  row: { readonly id: string; readonly name: unknown },
+  name: string,
+  prefix: string,
+  used: readonly string[],
+  automatic: Set<string>,
+): string | undefined {
+  const blank = row.name === "" && new RegExp(`^${prefix}-\\d+$`).test(row.id);
+  if (!automatic.has(row.id) && !blank) return undefined;
+  const base = slugOf(name);
+  if (base === "") return undefined;
+  const taken = new Set(used.filter((other) => other !== row.id));
+  let next = base;
+  for (let n = 2; taken.has(next); n++) next = `${base}-${n}`;
+  if (next === row.id) return undefined;
+  automatic.delete(row.id);
+  automatic.add(next);
+  return next;
+}
+
 export interface OptionsEditorProps {
   /** Names the list, for example "Options" or "Levels, lowest first". */
   label: string;
@@ -81,8 +119,22 @@ export function OptionsEditor({
   addLabel,
 }: OptionsEditorProps) {
   const intl = useIntl();
+  // The IDs of rows added here, which follow their names until an ID is typed.
+  const automatic = useRef(new Set<string>()).current;
   const update = (index: number, change: Partial<Option>) =>
     onChange(options.map((option, i) => (i === index ? { ...option, ...change } : option)));
+  const rename = (index: number, name: string) => {
+    const option = options[index];
+    if (!option) return;
+    const id = idFollowingName(
+      option,
+      name,
+      idPrefix,
+      options.map((o) => o.id),
+      automatic,
+    );
+    update(index, id ? { name, id } : { name });
+  };
   const setDisplay = (index: number, display: string) =>
     onChange(
       options.map((option, i) => {
@@ -101,6 +153,7 @@ export function OptionsEditor({
     const used = new Set(options.map((o) => o.id));
     let n = options.length + 1;
     while (used.has(`${idPrefix}-${n}`)) n++;
+    automatic.add(`${idPrefix}-${n}`);
     onChange([...options, { id: `${idPrefix}-${n}`, name: "" }]);
   };
   const idError = (index: number, id: string) => {
@@ -125,7 +178,7 @@ export function OptionsEditor({
               <TextField
                 label={intl.formatMessage(messages.name)}
                 value={name}
-                onChange={(value) => update(index, { name: value })}
+                onChange={(value) => rename(index, value)}
                 isRequired
                 validationBehavior="aria"
                 className="min-w-32 flex-[2]"
@@ -133,7 +186,11 @@ export function OptionsEditor({
               <TextField
                 label={intl.formatMessage(messages.id)}
                 value={option.id}
-                onChange={(id) => update(index, { id })}
+                onChange={(id) => {
+                  // A typed ID is the admin's own: it no longer follows the name.
+                  automatic.delete(option.id);
+                  update(index, { id });
+                }}
                 mono
                 isRequired
                 isInvalid={error !== undefined}

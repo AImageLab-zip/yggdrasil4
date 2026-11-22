@@ -11,7 +11,9 @@
  * shape) picks it and the next click on the image puts it there; arrow keys nudge the selected
  * shape or its picked handle (Shift: ten times further), `.` and `,` pick the next or previous
  * handle, Delete removes a picked polygon vertex; Enter places the armed shape at the view's
- * centre. The hole tool draws an inner ring into the selected polygon with the polygon gestures.
+ * centre. The selected shape's handles are also focusable buttons (Tab reaches them, focus picks
+ * one, and `.`/`,` move the focus with the pick), and a shape placed from the keyboard takes the
+ * focus on its centre. Screen readers hear the shapes on the view as one line of text. The hole tool draws an inner ring into the selected polygon with the polygon gestures.
  *
  * A shape in progress (a polygon's vertices, a box's first corner) is the workspace's too
  * (`ShapeLayer.sketches`), kept on the device like a finished one: it survives tool and
@@ -29,14 +31,23 @@ import { DEFAULT_KINDS, type ShapeKind, type ViewerAsset } from "@yggdrasil/plug
 import type { Measurements, Selector, Target, VolumeGeometry } from "@yggdrasil/specs";
 import {
   measurementText,
+  releaseFocus,
   type Shape,
   type ShapeLayer,
   type ShapeSketch,
+  ShellContext,
   useShapeLayer,
   useShortcut,
 } from "@yggdrasil/viewer-shell";
-import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { defineMessages, useIntl } from "react-intl";
+import {
+  type ReactNode,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { defineMessage, defineMessages, useIntl } from "react-intl";
 import { add, dot, norm, scaled, sub, type Vec3 } from "./geometry.ts";
 import {
   measure,
@@ -70,59 +81,70 @@ const messages = defineMessages({
   group: { id: "shapes.group", defaultMessage: "Drawing" },
   finish: {
     id: "shapes.finish",
-    defaultMessage: "Close the polygon, or place the armed shape at the centre of the view",
+    defaultMessage: "Close polygon or place shape",
   },
   cancel: {
     id: "shapes.cancel",
-    defaultMessage:
-      "Cancel the shape in progress, drop the picked handle, put the tool down, or deselect",
+    defaultMessage: "Cancel or deselect",
   },
   delete: {
     id: "shapes.delete",
-    defaultMessage: "Delete the picked vertex, or the selected shape",
+    defaultMessage: "Delete vertex or shape",
   },
   back: {
     id: "shapes.back",
-    defaultMessage: "Remove the last vertex, the picked vertex, or the selected shape",
+    defaultMessage: "Remove last vertex or selection",
   },
-  left: { id: "shapes.left", defaultMessage: "Move the selected shape or handle left" },
-  right: { id: "shapes.right", defaultMessage: "Move the selected shape or handle right" },
-  up: { id: "shapes.up", defaultMessage: "Move the selected shape or handle up" },
-  down: { id: "shapes.down", defaultMessage: "Move the selected shape or handle down" },
+  left: { id: "shapes.left", defaultMessage: "Move left" },
+  right: { id: "shapes.right", defaultMessage: "Move right" },
+  up: { id: "shapes.up", defaultMessage: "Move up" },
+  down: { id: "shapes.down", defaultMessage: "Move down" },
   leftFar: { id: "shapes.leftFar", defaultMessage: "Move it 10 pixels left" },
   rightFar: { id: "shapes.rightFar", defaultMessage: "Move it 10 pixels right" },
   upFar: { id: "shapes.upFar", defaultMessage: "Move it 10 pixels up" },
   downFar: { id: "shapes.downFar", defaultMessage: "Move it 10 pixels down" },
   nextHandle: {
     id: "shapes.nextHandle",
-    defaultMessage: "Pick the next handle of the selected shape",
+    defaultMessage: "Next handle",
   },
   previousHandle: {
     id: "shapes.previousHandle",
-    defaultMessage: "Pick the previous handle of the selected shape",
+    defaultMessage: "Previous handle",
   },
   holeInvalid: {
     id: "shapes.holeInvalid",
-    defaultMessage: "A hole must lie inside the shape, apart from its other holes.",
+    defaultMessage: "Hole must be inside the shape, apart from other holes.",
   },
   noBoxes: {
     id: "shapes.noBoxes",
-    defaultMessage: "Boxes follow the image or patient axes, and this view is turned off them.",
+    defaultMessage: "Boxes need an axis-aligned view.",
   },
   imageOnly: {
     id: "shapes.imageOnly",
-    defaultMessage: "This task is drawn on single images: use the stack layout.",
+    defaultMessage: "Single images only: use the stack layout.",
   },
   notAnnotated: {
     id: "shapes.notAnnotated",
     defaultMessage:
-      "This task annotates some frames only: step to one with the player's annotation frame buttons.",
+      "Not an annotation frame: Shift+F goes to the nearest, Page Up or Page Down to the next.",
   },
   noSpace: {
     id: "shapes.noSpace",
-    defaultMessage:
-      "This series has several images without patient coordinates: its shapes cannot be placed.",
+    defaultMessage: "No patient coordinates: shapes can't be placed.",
   },
+});
+
+const handlePoint = defineMessage<{ number: number; shape: string }>({
+  id: "shapes.handlePoint",
+  defaultMessage: "Point {number} of {shape}",
+});
+const handleCentre = defineMessage<{ shape: string }>({
+  id: "shapes.handleCentre",
+  defaultMessage: "Centre of {shape}",
+});
+const onView = defineMessage<{ count: number; names: string }>({
+  id: "shapes.onView",
+  defaultMessage: "{count, plural, one {# shape} other {# shapes}}: {names}",
 });
 
 /** Within this many CSS pixels, a press closes a polygon on its first vertex. */
@@ -673,6 +695,10 @@ function Overlay({
 
   const drawing = plane ? drawingIn(layer, view, plane, seriesId, assets, visible) : null;
   const armed = drawing?.ok ? drawing : null;
+  // Another of the page's tools holds the primary button (a brush, smart segment): no shape takes
+  // the pointer, so a stroke over a shape paints instead of moving it.
+  const annotationTool = useContext(ShellContext)?.annotationTool ?? null;
+  const otherTool = annotationTool !== null && layer.tool === null;
   // The armed task's shape in progress here (a hole's for the hole tool), which presses continue.
   const active =
     armed && layer.tool
@@ -701,6 +727,32 @@ function Overlay({
       ? visible.find(({ shape }) => shape.key === layer.selected && shape.editable)
       : undefined;
   const pick = picked && editable?.shape.key === picked.key ? picked : null;
+  // While the keyboard is on a handle, it follows the pick (`.` and `,`); a shape placed from the
+  // keyboard takes it on its centre.
+  const placedAt = useRef<number | null>(null);
+  const pickKey = pick?.key;
+  const pickHandle = pick?.handle;
+  useEffect(() => {
+    const svg = overlay.current;
+    if (!svg) return;
+    const active = svg.ownerDocument.activeElement;
+    const placed = placedAt.current !== null && performance.now() - placedAt.current < 2000;
+    const wanted =
+      pickKey !== undefined && active instanceof SVGElement && svg.contains(active)
+        ? { key: pickKey, handle: String(pickHandle) }
+        : placed && layer.selected !== null
+          ? { key: layer.selected, handle: "centre" }
+          : null;
+    if (!wanted) return;
+    const target = [...svg.querySelectorAll<SVGElement>("[data-handle]")].find(
+      (node) =>
+        node.dataset.handle === wanted.handle &&
+        node.closest("[data-key]")?.getAttribute("data-key") === wanted.key,
+    );
+    if (!target) return;
+    if (placed) placedAt.current = null;
+    if (target !== active) target.focus();
+  });
 
   const canvasPoint = (event: { clientX: number; clientY: number }): [number, number] => {
     const box = element.getBoundingClientRect();
@@ -916,8 +968,9 @@ function Overlay({
               )
             : drawPolygon(now.space, square(x, y, side));
     shapes.add(now.target, selector, current.current.measured(selector, kind, now.target));
-    // The new shape is selected: with the tool down, arrow keys move it.
+    // The new shape is selected: with the tool down, arrow keys move it, and it takes the focus.
     shapes.disarm();
+    placedAt.current = performance.now();
     return true;
   };
 
@@ -1096,7 +1149,7 @@ function Overlay({
       }
       event.preventDefault();
       event.stopPropagation();
-      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      releaseFocus(event.target as Node);
       element.setPointerCapture?.(event.pointerId);
       const world = current.current.worldAt(event);
       const start = canvasPoint(event);
@@ -1228,11 +1281,28 @@ function Overlay({
     setTrail(null);
   }, [toolKey]);
 
+  /** A handle reached from the keyboard picks it (a click's focus does not: the click does). */
+  const focusPick = (item: Visible, target: HandleRef) => (event: React.FocusEvent<SVGElement>) => {
+    if (!keyboardFocus(event.currentTarget)) return;
+    const now = current.current.pick;
+    if (now?.key === item.shape.key && now.handle === target) return;
+    setPicked({ key: item.shape.key, handle: target });
+  };
+  /** The props of a handle as a focusable button named `label`. */
+  const handleProps = (item: Visible, target: HandleRef, label: string, on: boolean) => ({
+    tabIndex: 0,
+    role: "button" as const,
+    "aria-label": label,
+    "aria-pressed": on,
+    "data-handle": target,
+    onFocus: focusPick(item, target),
+  });
+
   /** Starts dragging a shape, or one of its handles; with a handle picked, puts it here. */
   const press = (item: Visible, target: HandleRef | undefined) => (event: React.PointerEvent) => {
     if (event.button !== 0) return;
     event.stopPropagation();
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    releaseFocus(event.target as Node);
     const world = worldAt(event);
     const onPicked =
       pick !== null &&
@@ -1392,11 +1462,25 @@ function Overlay({
     </>
   );
 
+  // The selected shape's handles are focusable: its group is named, every other drawing hidden.
+  const focusableKey = visible.find(
+    ({ shape }) => layer.selected === shape.key && shape.editable && !otherTool,
+  )?.shape.key;
   return (
     <>
+      {visible.length > 0 && (
+        <p className="sr-only" data-guide="shapes-on-view">
+          {intl.formatMessage(onView, {
+            count: visible.length,
+            names: intl.formatList(visible.map(({ shape }) => shape.label)),
+          })}
+        </p>
+      )}
       <svg
         ref={overlay}
-        aria-hidden
+        aria-hidden={focusableKey === undefined || undefined}
+        role={focusableKey === undefined ? undefined : "group"}
+        aria-label={focusableKey === undefined ? undefined : intl.formatMessage(messages.group)}
         className="pointer-events-none absolute inset-0 size-full overflow-visible"
         data-guide="shape-overlay"
         data-view={view.name}
@@ -1409,16 +1493,21 @@ function Overlay({
           const { shape } = item;
           const selected = layer.selected === shape.key;
           // With a tool armed, presses draw; only the selected shape's handles stay live.
-          const live = shape.editable && !armed;
+          const live = shape.editable && !armed && !otherTool;
           const width = selected ? 2.5 : 1.5;
           const dash = shape.interpolated ? "2 3" : shape.own ? undefined : "5 3";
           const ring = item.view.rings[0] ?? [];
-          const handles = selected && shape.editable && item.view.geometry !== "Point";
+          const handles =
+            selected && shape.editable && !otherTool && item.view.geometry !== "Point";
           const pickedHere = pick?.key === shape.key ? pick.handle : undefined;
           const [cx, cy] = toCanvas(item.view.centre);
+          const focusable = focusableKey === shape.key;
           return (
             <g
               key={shape.key}
+              aria-hidden={!focusable || undefined}
+              role={focusable ? "group" : undefined}
+              aria-label={focusable ? shape.label : undefined}
               data-guide="shape"
               data-key={shape.key}
               data-task={shape.taskId}
@@ -1475,6 +1564,8 @@ function Overlay({
                   strokeDasharray={dash}
                   style={{ pointerEvents: live ? "visiblePainted" : "none", cursor: "move" }}
                   onPointerDown={press(item, undefined)}
+                  {...(focusable &&
+                    handleProps(item, "centre", shape.label, pickedHere !== undefined))}
                 />
               ) : (
                 <path
@@ -1532,6 +1623,15 @@ function Overlay({
                       strokeWidth={1.5}
                       data-guide="shape-handle"
                       data-picked={on || undefined}
+                      {...handleProps(
+                        item,
+                        i,
+                        intl.formatMessage(handlePoint, {
+                          number: i + 1,
+                          shape: shape.label,
+                        }),
+                        on,
+                      )}
                       style={{ pointerEvents: "visiblePainted", cursor: "crosshair" }}
                       onPointerDown={press(item, i)}
                     />
@@ -1550,6 +1650,12 @@ function Overlay({
                   strokeWidth={1.5}
                   data-guide="shape-centre"
                   data-picked={pickedHere === "centre" || undefined}
+                  {...handleProps(
+                    item,
+                    "centre",
+                    intl.formatMessage(handleCentre, { shape: shape.label }),
+                    pickedHere === "centre",
+                  )}
                   style={{ pointerEvents: "visiblePainted", cursor: "move" }}
                   onPointerDown={press(item, "centre")}
                 />
@@ -1557,7 +1663,7 @@ function Overlay({
             </g>
           );
         })}
-        {preview}
+        <g aria-hidden>{preview}</g>
       </svg>
       {drawing && !drawing.ok && (
         <p
@@ -1579,6 +1685,16 @@ function Overlay({
       )}
     </>
   );
+}
+
+/** Whether `element` took the focus from the keyboard (a click's focus is not "visible"). */
+function keyboardFocus(element: Element): boolean {
+  try {
+    return element.matches(":focus-visible");
+  } catch {
+    // An engine without the selector (jsdom): the focus counts.
+    return true;
+  }
 }
 
 /** A shape's measurements, written right of its rightmost point. */

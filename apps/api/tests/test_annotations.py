@@ -169,7 +169,12 @@ class Lab:
         return self.data.admin
 
     async def tree(
-        self, site: int = 0, studies: int = 1, modality: str = "ct", plugin: str = "ygg.volume@1"
+        self,
+        site: int = 0,
+        studies: int = 1,
+        modality: str = "ct",
+        plugin: str = "ygg.volume@1",
+        expected: int | None = None,
     ) -> Tree:
         patient = await self.data.patient(site)
         made = Tree(patient, [], [])
@@ -191,6 +196,7 @@ class Lab:
                     "modality": modality,
                     "plugin": plugin,
                     "encMeta": meta(),
+                    **({"expectedAssets": expected} if expected else {}),
                 },
             )
             made.studies.append(study["id"])
@@ -503,8 +509,9 @@ async def test_transition_and_permission_matrix(lab: Lab, sign_in: SignIn) -> No
         for verdict in ("accepted", "rejected"):
             gone = await lab.status(http, draft, verdict)
             assert (gone.status_code, problem_type(gone)) == (422, "validation")
+    # Another reader's draft is not theirs to see (audit SEC-15), let alone submit.
     foreign = await lab.status(other, draft, "submitted")
-    assert (foreign.status_code, problem_type(foreign)) == (403, "not-author")
+    assert (foreign.status_code, problem_type(foreign)) == (404, "not-found")
     reason = {"enc": b64(os.urandom(48)), "id": str(uuid.uuid7()), "epoch": 1}
     with_reason = await lab.status(author, draft, "submitted", reason=reason)
     assert with_reason.status_code == 422
@@ -523,9 +530,9 @@ async def test_transition_and_permission_matrix(lab: Lab, sign_in: SignIn) -> No
     back = await lab.revise(author, fixed.json(), status="draft")
     assert back.json()["status"] == "draft", back.text
 
-    # Only the author deletes.
+    # Only the author deletes; a draft again, it is not another reader's to see (SEC-15).
     stranger = await other.delete(f"{lab.url}/annotations/{draft['id']}")
-    assert (stranger.status_code, problem_type(stranger)) == (403, "not-author")
+    assert (stranger.status_code, problem_type(stranger)) == (404, "not-found")
     gone = await author.delete(f"{lab.url}/annotations/{draft['id']}")
     assert gone.status_code == 204
     assert (await admin.get(f"{lab.url}/annotations/{draft['id']}")).status_code == 404
@@ -538,6 +545,38 @@ async def test_transition_and_permission_matrix(lab: Lab, sign_in: SignIn) -> No
         "annotation.revise",
         "annotation.delete",
     ]
+
+
+async def test_drafts_are_their_authors_and_the_admins(lab: Lab, sign_in: SignIn) -> None:
+    """Owner decision on audit SEC-15: a viewer reads submitted answers only; another reader's
+    drafts, and the draft revisions of their submitted answers, are for admins."""
+    tree = await lab.tree()
+    author, admin = lab.annotator.http, lab.admin
+    viewer = await lab.data.ring.join(sign_in, role="viewer")
+    draft = await lab.annotate(author, "finding", "series", tree.series[0])
+
+    def ids(response: httpx2.Response) -> set[str]:
+        assert response.status_code == 200, response.text
+        return {item["id"] for item in response.json()["items"]}
+
+    assert draft["id"] not in ids(await viewer.http.get(f"{lab.url}/annotations"))
+    hidden = await viewer.http.get(f"{lab.url}/annotations/{draft['id']}")
+    assert hidden.status_code == 404, hidden.text
+    assert draft["id"] in ids(await admin.get(f"{lab.url}/annotations"))
+
+    submitted = await lab.status(author, draft, "submitted")
+    assert submitted.status_code == 200, submitted.text
+    assert draft["id"] in ids(await viewer.http.get(f"{lab.url}/annotations"))
+    revisions = f"{lab.url}/annotations/{draft['id']}/revisions"
+    # The submitted state shows; the drafts written before it do not.
+    current = submitted.json()
+    revised = await lab.revise(author, current, status="submitted")
+    assert revised.status_code == 201, revised.text
+    seen = [revision["revision"] for revision in (await viewer.http.get(revisions)).json()]
+    every = [revision["revision"] for revision in (await admin.get(revisions)).json()]
+    own = [revision["revision"] for revision in (await author.get(revisions)).json()]
+    assert every == own == [1, 2]
+    assert seen == [2]
 
 
 async def test_one_live_annotation_per_task_target_and_reader(lab: Lab) -> None:
@@ -927,6 +966,136 @@ async def test_next_item_queue(lab: Lab) -> None:
     assert all("note" not in entry[2] for entry in seen)
     bad = await http.get(f"{lab.url}/annotations/next", params={"after": "nonsense"})
     assert (bad.status_code, problem_type(bad)) == (422, "invalid-cursor")
+
+
+async def test_next_item_skips_incomplete_uploads(lab: Lab) -> None:
+    """A series whose upload stopped short (fewer complete assets than it expects) is marked
+    and left out of the queue, its images too, until its last asset is complete."""
+    tree = await lab.tree(expected=2)
+    series = tree.series[0]
+    first = await lab.asset(series)
+    stored = (await lab.admin.get(f"{lab.url}/series/{series}")).json()
+    assert (stored["assetCount"], stored["expectedAssets"]) == (1, 2)
+
+    async def queued() -> list[str]:
+        found: list[str] = []
+        after: str | None = None
+        while True:
+            params: dict[str, str] = {"after": after} if after else {}
+            response = await lab.annotator.http.get(f"{lab.url}/annotations/next", params=params)
+            assert response.status_code == 200, response.text
+            if (item := response.json()["item"]) is None:
+                return found
+            found.append(item["target"]["id"])
+            after = item["after"]
+
+    assert {series, first}.isdisjoint(await queued())
+    assert tree.patient in await queued()
+    second = await lab.asset(series)
+    assert {series, first, second} <= set(await queued())
+
+    # Deleting an image lowers what the series expects: it stays complete.
+    deleted = await lab.admin.delete(f"{lab.url}/assets/{second}")
+    assert deleted.status_code in (200, 204), deleted.text
+    stored = (await lab.admin.get(f"{lab.url}/series/{series}")).json()
+    assert (stored["assetCount"], stored["expectedAssets"]) == (1, 1)
+    assert series in await queued()
+
+
+async def test_an_upload_lowers_what_its_series_expects(lab: Lab) -> None:
+    """Byte-identical files of one series are stored once: the uploader lowers the count."""
+    tree = await lab.tree(expected=3)
+    series = tree.series[0]
+    await lab.asset(series)
+    url = f"{lab.url}/series/{series}"
+    raised = await lab.admin.patch(url, json={"expectedAssets": 4})
+    assert (raised.status_code, problem_type(raised)) == (422, "expected-assets")
+    lowered = await lab.admin.patch(url, json={"expectedAssets": 1})
+    assert lowered.status_code == 200, lowered.text
+    assert (lowered.json()["assetCount"], lowered.json()["expectedAssets"]) == (1, 1)
+
+
+async def test_next_item_offers_optional_work_once_required_is_done(lab: Lab) -> None:
+    tree = await lab.tree()
+    http = lab.annotator.http
+
+    async def next_item(after: str | None = None, optional: bool = True) -> Any:
+        params: dict[str, str] = {"optional": "true"} if optional else {}
+        if after:
+            params["after"] = after
+        response = await http.get(f"{lab.url}/annotations/next", params=params)
+        assert response.status_code == 200, response.text
+        return response.json()["item"]
+
+    # Required work comes first, and says nothing of being optional.
+    first = await next_item()
+    assert (first["target"]["id"], first["tasks"]) == (tree.patient, ["grade"])
+    assert "optional" not in first
+    await lab.annotate(http, "grade", "patient", tree.patient)
+    await lab.annotate(http, "visit", "study", tree.studies[0])
+    await lab.annotate(http, "finding", "series", tree.series[0])
+    assert await next_item(optional=False) is None
+
+    # Then the series' optional tasks (not the MRI-only one, not the region-level one).
+    item = await next_item()
+    assert (item["target"]["id"], item["tasks"], item["optional"]) == (
+        tree.series[0],
+        ["lesion", "mask"],
+        True,
+    )
+    assert await next_item(item["after"]) is None
+    await lab.annotate(http, "lesion", "series", tree.series[0])
+    assert (await next_item())["tasks"] == ["mask"]
+
+    # A required item appearing later still comes first.
+    later = await lab.tree()
+    assert (await next_item(item["after"]))["target"]["id"] == later.patient
+
+
+async def test_work_status(lab: Lab) -> None:
+    tree = await lab.tree()
+    other_site = await lab.tree(site=1)
+    http = lab.annotator.http
+
+    async def work(member: Member) -> dict[tuple[str, str], dict[str, Any]]:
+        response = await member.http.get(f"{lab.url}/annotations/work")
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["truncated"] is False
+        return {(item["task"], item["target"]["id"]): item for item in body["items"]}
+
+    # Nothing done: the queue's open work, placed in the hierarchy.
+    before = await work(lab.annotator)
+    assert before[("grade", tree.patient)]["status"] == "todo"
+    finding = before[("finding", tree.series[0])]
+    assert (finding["status"], finding["patientId"], finding["studyId"], finding["seriesId"]) == (
+        "todo",
+        tree.patient,
+        tree.studies[0],
+        tree.series[0],
+    )
+    assert "assigned" not in finding
+
+    # The caller's own annotations: a draft, a submitted answer.
+    await lab.annotate(http, "grade", "patient", tree.patient)
+    await lab.annotate(http, "visit", "study", tree.studies[0], status="submitted")
+    after = await work(lab.annotator)
+    assert after[("grade", tree.patient)]["status"] == "draft"
+    assert after[("visit", tree.studies[0])]["status"] == "submitted"
+    assert after[("finding", tree.series[0])]["status"] == "todo"
+
+    # Others' work never shows as theirs: another reader's answer is not listed for the caller,
+    # and the other reader sees only their own.
+    await lab.annotate(lab.other.http, "finding", "series", tree.series[0], status="submitted")
+    mine = await work(lab.annotator)
+    assert mine[("finding", tree.series[0])]["status"] == "todo"
+    theirs = await work(lab.other)
+    assert theirs[("finding", tree.series[0])]["status"] == "submitted"
+
+    # The caller's site only.
+    scoped = await work(lab.scoped)
+    assert {key[1] for key in scoped} >= {other_site.patient}
+    assert tree.patient not in {key[1] for key in scoped}
 
 
 async def test_region_tasks_in_queue_and_progress(

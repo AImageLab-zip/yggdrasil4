@@ -6,13 +6,17 @@
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Checkbox } from "@yggdrasil/ui";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 import { Form } from "react-aria-components";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { meQuery } from "../auth/session.ts";
+import { setSharedBrowser } from "../crypto/keys.ts";
+import { canMakePasskeys } from "../crypto/passkeys.ts";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
+import { Card } from "./Card.tsx";
+import { forgetProfileDraft, useProfileDraft } from "./draft.ts";
 import {
   acceptTerms,
   completeProfile,
@@ -27,15 +31,20 @@ const messages = defineMessages({
   title: { id: "welcome.title", defaultMessage: "About you" },
   intro: {
     id: "welcome.intro",
-    defaultMessage:
-      "Before you start: who you are, for the operators of this research platform, and the terms of its use.",
+    defaultMessage: "Your details and the terms of use.",
   },
   newTerms: {
     id: "welcome.newTerms",
-    defaultMessage: "The research-use terms changed. Read and accept them to continue.",
+    defaultMessage: "The terms changed. Accept them to continue.",
   },
-  accept: { id: "welcome.accept", defaultMessage: "I accept the research-use terms" },
+  profileTitle: { id: "welcome.profileTitle", defaultMessage: "Who you are" },
+  accept: { id: "welcome.accept", defaultMessage: "I accept the terms" },
   continue: { id: "welcome.continue", defaultMessage: "Accept and continue" },
+  acceptRequired: { id: "welcome.acceptRequired", defaultMessage: "Accept the terms to continue." },
+  shared: {
+    id: "welcome.sharedComputer",
+    defaultMessage: "Shared computer: don't remember this browser",
+  },
 });
 
 export function Welcome() {
@@ -43,23 +52,47 @@ export function Welcome() {
   const intl = useIntl();
   const queryClient = useQueryClient();
   const { data: me } = useQuery(meQuery);
-  const [draft, setDraft] = useState(() => draftOf(me?.profile));
+  const [draft, setDraft] = useProfileDraft(me?.id ?? "", () => draftOf(me?.profile));
   const [accepted, setAccepted] = useState(false);
+  const [shared, setShared] = useState(false);
+  // A shared computer needs a passkey to get back in: not offered where none can be made.
+  const passkeys = useQuery({
+    queryKey: ["browser", "can-make-passkeys"],
+    queryFn: canMakePasskeys,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+  // The button is always there; a press with something missing marks what.
+  const [tried, setTried] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
   const profile = completeProfile(draft);
+  const termsOnly = !!me?.profile;
+  const offerShared = !termsOnly && passkeys.data === true;
   const send = useMutation({
     mutationFn: async () => {
       if (!profile) return;
       if (!sameProfile(profile, me?.profile)) await sendProfile(queryClient, profile);
       await acceptTerms(queryClient);
     },
+    onSuccess: forgetProfileDraft,
   });
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
-    if (profile && accepted) send.mutate();
+    if (profile && accepted) {
+      // Asked once, at the first sign-in; the browser forgets itself at sign-out (crypto/keys.ts).
+      if (me && !termsOnly) setSharedBrowser(me.id, offerShared && shared);
+      send.mutate();
+      return;
+    }
+    setTried(true);
+    // The first field that needs something takes the focus once it is marked.
+    requestAnimationFrame(() =>
+      form.current
+        ?.querySelector<HTMLElement>("[aria-invalid=true], [data-invalid] input")
+        ?.focus(),
+    );
   };
-  const termsOnly = !!me?.profile;
   return (
-    <div className="mx-auto flex max-w-2xl flex-col gap-4" data-guide="welcome">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-4" data-guide="welcome">
       <div className="flex flex-col gap-1">
         <h1 className="text-2xl font-semibold">
           <FormattedMessage {...messages.title} />
@@ -68,26 +101,46 @@ export function Welcome() {
           <FormattedMessage {...(termsOnly ? messages.newTerms : messages.intro)} />
         </p>
       </div>
-      <Form onSubmit={onSubmit} className="flex flex-col gap-4">
-        <ProfileFields draft={draft} onChange={setDraft} />
-        <TermsText />
-        <Checkbox isSelected={accepted} onChange={setAccepted} data-guide="terms-accept">
-          {intl.formatMessage(messages.accept)}
-        </Checkbox>
-        {send.error && (
-          <p role="alert" className="text-sm text-error-fg">
-            {errorMessage(intl, send.error)}
-          </p>
-        )}
-        <div>
-          <Button
-            type="submit"
-            variant="primary"
-            isDisabled={!profile || !accepted}
-            isPending={send.isPending}
+      <Form ref={form} onSubmit={onSubmit} className="grid gap-4 lg:grid-cols-2 lg:items-start">
+        <Card title={<FormattedMessage {...messages.profileTitle} />}>
+          <ProfileFields
+            draft={draft}
+            onChange={setDraft}
+            showErrors={tried}
+            autoFocus={!termsOnly}
+          />
+        </Card>
+        <div className="flex min-w-0 flex-col gap-4">
+          <TermsText />
+          <Checkbox
+            isSelected={accepted}
+            onChange={setAccepted}
+            isInvalid={tried && !accepted}
+            autoFocus={termsOnly}
+            data-guide="terms-accept"
           >
-            <FormattedMessage {...messages.continue} />
-          </Button>
+            {intl.formatMessage(messages.accept)}
+          </Checkbox>
+          {tried && !accepted && (
+            <p className="text-xs text-error-fg" data-guide="terms-accept-required">
+              <FormattedMessage {...messages.acceptRequired} />
+            </p>
+          )}
+          {offerShared && (
+            <Checkbox isSelected={shared} onChange={setShared} data-guide="welcome-shared-computer">
+              {intl.formatMessage(messages.shared)}
+            </Checkbox>
+          )}
+          {send.error && (
+            <p role="alert" className="text-sm text-error-fg">
+              {errorMessage(intl, send.error)}
+            </p>
+          )}
+          <div>
+            <Button type="submit" variant="primary" isPending={send.isPending}>
+              <FormattedMessage {...messages.continue} />
+            </Button>
+          </div>
         </div>
       </Form>
     </div>

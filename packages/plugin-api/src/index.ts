@@ -103,6 +103,7 @@ export type {
   ViewerAsset,
   ViewerData,
   ViewerProps,
+  ViewerView,
 } from "./modality.ts";
 export { geometryProblems, type PayloadResult, validatePayload } from "./payload.ts";
 export { parsePluginRef, pluginRef } from "./refs.ts";

@@ -34,7 +34,7 @@
       ]
     },
     {
-      "anchor": "wizard-json",
+      "anchor": "wizard-export",
       "body": [
         {
           "message": "guide.setup.review.json"

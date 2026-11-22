@@ -23,10 +23,12 @@ import { expectNoViolations } from "./axe.ts";
 import { API_PORT, WEB_URL } from "./env.ts";
 import {
   annotate,
+  downloadSettings,
   expectSynced,
   openPanel,
   readMail,
   readOtp,
+  registerMode,
   setUpKeys,
   showTask,
   signInAsSuperadmin,
@@ -206,7 +208,7 @@ test("golden path: request, approve, set up, invite, upload, annotate, process",
       .getByText("CT", { exact: true })
       .click();
     await requester.getByRole("textbox", { name: "Estimated data volume" }).fill("5 patients");
-    await requester.getByRole("textbox", { name: "Number of annotators" }).fill("2");
+    await requester.getByRole("textbox", { name: "Number of readers" }).fill("2");
     await requester.locator('[data-guide="request-ethics"]').getByText("Under review").click();
     await requester.getByRole("textbox", { name: "Expected duration" }).fill("6 months");
     await requester
@@ -214,7 +216,7 @@ test("golden path: request, approve, set up, invite, upload, annotate, process",
       .getByText("A project hosted on this instance")
       .click();
     const asked = new Date(Date.now() - 1000);
-    await requester.getByRole("button", { name: "Verify email and continue" }).click();
+    await requester.getByRole("button", { name: "Verify email and send" }).click();
     await requester
       .getByRole("textbox", { name: "Code" })
       .fill(await readOtp(requesterEmail, asked));
@@ -224,7 +226,7 @@ test("golden path: request, approve, set up, invite, upload, annotate, process",
   await test.step("a superadmin approves it, which invites the requester", async () => {
     await signInAsSuperadmin(page);
     await page
-      .getByRole("navigation", { name: "Console sections" })
+      .getByRole("region", { name: "Console sections" })
       .getByRole("link", { name: "Requests" })
       .click();
     await page.getByRole("searchbox", { name: "Filter by title, name or email" }).fill(title);
@@ -233,15 +235,17 @@ test("golden path: request, approve, set up, invite, upload, annotate, process",
     const approvedAt = new Date(Date.now() - 1000);
     await page.getByRole("button", { name: "Approve" }).click();
     const dialog = page.getByRole("dialog", { name: "Approve this request?" });
+    // The storage quota starts empty: the superadmin sets it (the request only asked for volume).
+    await dialog.getByRole("textbox", { name: "Storage quota" }).fill("100");
     await dialog.getByRole("button", { name: "Approve and invite" }).click();
     await expect(dialog).toBeHidden();
-    expect(await readMail(requesterEmail, /^Invitation to /, approvedAt)).toContain(title);
+    expect(await readMail(requesterEmail, /^Set up your project /, approvedAt)).toContain(title);
   });
 
   await test.step("the requester sets the project up in the wizard", async () => {
     await signInWithOtp(requester, requesterEmail);
     await setUpKeys(requester);
-    const card = requester.locator("li").filter({ hasText: title });
+    const card = requester.locator('[data-guide="project-card"]').filter({ hasText: title });
     await card.locator('[data-guide="project-setup"]').click();
     await expect(requester.getByRole("heading", { name: `Set up ${title}` })).toBeVisible();
     projectId = new URL(requester.url()).pathname.split("/")[2] ?? "";
@@ -257,22 +261,20 @@ test("golden path: request, approve, set up, invite, upload, annotate, process",
     await requester.getByRole("button", { name: "Add site" }).click();
     await expect(requester.locator('[data-guide="wizard-site"]')).toHaveText("Modena");
 
-    await goToStep(requester, "keys", "Declarations and keys");
+    await goToStep(requester, "keys", "Declarations and encryption");
     for (const name of [/only properly anonymized data/, /nobody can recover the data/]) {
       await requester.getByText(name).click();
     }
     await requester.getByRole("button", { name: "Record declarations" }).click();
-    await requester.getByRole("button", { name: "Create the project key" }).click();
-    await expect(requester.locator('[data-guide="project-keyed"]')).toHaveText(
-      "The project key exists (epoch 1).",
-    );
+    await requester.locator('[data-guide="project-key-create"]').click();
+    await expect(requester.locator('[data-guide="project-keyed"]')).toHaveText("Encryption is on.");
   });
 
   await test.step("invites a second admin, who joins; the project becomes active", async () => {
-    await goToStep(requester, "members", "Members");
+    await goToStep(requester, "members", "People");
     const email = uniqueEmail("golden-admin");
     await requester.getByRole("button", { name: "Invite", exact: true }).click();
-    const dialog = requester.getByRole("dialog", { name: "Invite a member" });
+    const dialog = requester.getByRole("dialog", { name: "Invite people" });
     await dialog.getByRole("textbox", { name: "Email" }).fill(email);
     await dialog.getByRole("button", { name: /Role$/ }).click();
     await requester.getByRole("option", { name: "Admin" }).click();
@@ -284,7 +286,7 @@ test("golden path: request, approve, set up, invite, upload, annotate, process",
     await setUpKeys(second);
     await expect(
       second.locator('[data-guide="invitation"]').filter({ hasText: title }),
-    ).toContainText("Awaiting key");
+    ).toContainText("Waiting for access");
     await second.context().close();
 
     // The first admin's app admits the new admin (a signed invitation, keys never seen).
@@ -296,10 +298,10 @@ test("golden path: request, approve, set up, invite, upload, annotate, process",
 
   await test.step("publishes version 1 of the manifest", async () => {
     await goToStep(requester, "review", "Review and publish");
-    await expect(requester.locator('[data-guide="manifest-json"]')).toHaveText(MANIFEST);
+    expect(await downloadSettings(requester)).toBe(MANIFEST);
     await requester.getByRole("button", { name: "Publish version 1" }).click();
     await expect(requester.locator('[data-guide="manifest-published"]')).toHaveText(
-      "Version 1 of the manifest is published and signed.",
+      "Version 1 is live and published.",
     );
   });
 
@@ -392,8 +394,8 @@ test("golden path: request, approve, set up, invite, upload, annotate, process",
     await showTask(requester, "Tumour");
     const tumour = series.locator('[data-guide="task-tumour"]');
     await tumour.locator('[data-guide="labelmap-label-core"]').click();
-    await tumour.getByRole("slider", { name: "Brush diameter" }).fill("10");
-    await tumour.getByRole("slider", { name: "Brush diameter" }).press("Tab");
+    await tumour.getByRole("slider", { name: "Diameter" }).fill("10");
+    await tumour.getByRole("slider", { name: "Diameter" }).press("Tab");
     const [mx, my] = await ct.clientPoint("axial", MARKER);
     await requester.mouse.move(mx, my);
     await requester.mouse.down();
@@ -411,10 +413,11 @@ test("golden path: request, approve, set up, invite, upload, annotate, process",
     yggProcessor(["keygen", "--keys", keysFile]);
     const publicKeys = yggProcessor(["public-keys", "--keys", keysFile]).trim();
 
-    await requester.goto(`/projects/${projectId}/processors`);
+    await requester.goto(`/projects/${projectId}/processors?view=connections`);
     const entry = requester.locator('[data-guide="processor-entry"]');
     await entry.locator('[data-guide="processor-entry-register"]').click();
     const dialog = requester.locator('[data-guide="register-dialog"]');
+    await registerMode(dialog, "hand");
     const chooser = requester.waitForEvent("filechooser");
     await dialog.locator('[data-guide="register-descriptor-file"]').click();
     await (await chooser).setFiles(DESCRIPTOR);

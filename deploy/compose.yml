@@ -49,13 +49,21 @@ x-api-env: &api-env
   YGG_SMTP_USERNAME: ${YGG_SMTP_USERNAME:-}
   YGG_SMTP_FROM: ${YGG_SMTP_FROM:?set YGG_SMTP_FROM in deploy/.env}
   YGG_PROJECT_REQUESTS: ${YGG_PROJECT_REQUESTS:-}
+  YGG_PROJECT_REQUESTS_REPLY_TO: ${YGG_PROJECT_REQUESTS_REPLY_TO:-}
   # Public sign-up of demo accounts (off unless set), and its daily limits.
   YGG_PUBLIC_SIGN_UP: ${YGG_PUBLIC_SIGN_UP:-}
   YGG_SIGN_UP_PER_IP: ${YGG_SIGN_UP_PER_IP:-}
   YGG_SIGN_UP_PER_DAY: ${YGG_SIGN_UP_PER_DAY:-}
   YGG_DEMO_DOWNLOADS_PER_DAY: ${YGG_DEMO_DOWNLOADS_PER_DAY:-}
+  # A session's absolute lifetime in seconds (30 days unless set), however often it refreshes.
+  YGG_SESSION_MAX_TTL_SECONDS: ${YGG_SESSION_MAX_TTL_SECONDS:-}
+  # Invitations (each an email) per project and per admin per UTC day (200 and 100 unless set).
+  YGG_INVITATIONS_PER_PROJECT_PER_DAY: ${YGG_INVITATIONS_PER_PROJECT_PER_DAY:-}
+  YGG_INVITATIONS_PER_ADMIN_PER_DAY: ${YGG_INVITATIONS_PER_ADMIN_PER_DAY:-}
   # The institution the app and emails name.
   YGG_INSTITUTION_NAME: ${YGG_INSTITUTION_NAME:-}
+  # Where the app tells people to write to the operator.
+  YGG_OPERATOR_EMAIL: ${YGG_OPERATOR_EMAIL:-}
   # The language of emails to people who chose none.
   YGG_DEFAULT_LOCALE: ${YGG_DEFAULT_LOCALE:-en}
   # The web app links the terms of use and the privacy notice on it.
@@ -75,6 +83,9 @@ x-api-env: &api-env
   # `otel` profile's collector, or any OTLP/HTTP receiver the `telemetry` network reaches.
   YGG_OTEL_ENDPOINT: ${YGG_OTEL_ENDPOINT:-}
 
+# Every service also has a memory limit (YGG_<SERVICE>_MEM_LIMIT in deploy/.env, Docker's units:
+# 512m, 2g) and a process limit, so that one runaway (an export, a huge study's decode, a query)
+# cannot take the host's memory from the other services or stacks on it.
 x-hardening: &hardening
   restart: unless-stopped
   security_opt:
@@ -85,6 +96,8 @@ x-hardening: &hardening
 services:
   caddy:
     <<: *hardening
+    mem_limit: ${YGG_CADDY_MEM_LIMIT:-512m}
+    pids_limit: 256
     image: ${YGG_WEB_IMAGE:-yggdrasil-web:local}
     build:
       context: ..
@@ -180,6 +193,8 @@ services:
 
   api:
     <<: *hardening
+    mem_limit: ${YGG_API_MEM_LIMIT:-2g}
+    pids_limit: 512
     image: ${YGG_API_IMAGE:-yggdrasil-api:local}
     build:
       context: ..
@@ -213,6 +228,7 @@ services:
     secrets:
       [postgres_password, s3_secret_access_key, auth_pepper, smtp_password, metrics_token,
        export_worker_token, open_projects_key, llm_api_key]
+    group_add: ["${YGG_SECRETS_GID:-10000}"]
     tmpfs: [/tmp]
     # Egress: the console's health page probes the SMTP server. Exports: the bundled export
     # worker's way in. Telemetry: to the optional collector.
@@ -233,12 +249,15 @@ services:
 
   worker:
     <<: *hardening
+    mem_limit: ${YGG_WORKER_MEM_LIMIT:-2g}
+    pids_limit: 512
     image: ${YGG_API_IMAGE:-yggdrasil-api:local}
     command: ["ygg-worker"]
     environment:
       <<: *api-env
       YGG_SMTP_PASSWORD_FILE: /run/secrets/smtp_password
     secrets: [postgres_password, s3_secret_access_key, auth_pepper, smtp_password]
+    group_add: ["${YGG_SECRETS_GID:-10000}"]
     tmpfs: [/tmp]
     # Egress: the worker's way out to the SMTP server.
     networks: [egress, data, telemetry]
@@ -262,6 +281,8 @@ services:
   # public storage host; it sends them to rustfs:9000 with that Host.
   export-worker:
     <<: *hardening
+    mem_limit: ${YGG_EXPORT_WORKER_MEM_LIMIT:-2g}
+    pids_limit: 256
     image: ${YGG_EXPORT_WORKER_IMAGE:-yggdrasil-export-worker:local}
     build:
       context: ..
@@ -280,6 +301,7 @@ services:
       YGG_EXPORT_WORKER_CHUNK_MIB: ${YGG_EXPORT_WORKER_CHUNK_MIB:-}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${YGG_OTEL_ENDPOINT:-}
     secrets: [export_worker_token]
+    group_add: ["${YGG_SECRETS_GID:-10000}"]
     tmpfs: [/tmp]
     volumes:
       - export-worker-state:/state
@@ -308,12 +330,15 @@ services:
   # names a configuration that exports elsewhere (egress: its way out to that backend).
   otel-collector:
     <<: *hardening
+    mem_limit: ${YGG_OTEL_MEM_LIMIT:-512m}
+    pids_limit: 128
     image: otel/opentelemetry-collector:0.161.0@sha256:b6d2b9a85b1029d05b5ad913150c1f014eed4ae99be81a1813ca5ade4a191913
     profiles: [otel]
     command: ["--config=/etc/otelcol/collector.yaml"]
     volumes:
       - ${YGG_OTEL_COLLECTOR_CONFIG:-./otel/collector.yaml}:/etc/otelcol/collector.yaml:ro
     secrets: [metrics_token]
+    group_add: ["${YGG_SECRETS_GID:-10000}"]
     networks: [telemetry, egress]
 
   # Runs on every `up`: database migrations, then storage: the bucket if it is missing (S3
@@ -323,11 +348,14 @@ services:
   # compose.garage.yml) stops the stack instead of starting it without its images.
   migrate:
     <<: *hardening
+    mem_limit: ${YGG_MIGRATE_MEM_LIMIT:-1g}
+    pids_limit: 256
     image: ${YGG_API_IMAGE:-yggdrasil-api:local}
     command: ["sh", "-c", "ygg-admin migrate && ygg-admin storage-bootstrap"]
     environment:
       <<: *api-env
     secrets: [postgres_password, s3_secret_access_key, auth_pepper]
+    group_add: ["${YGG_SECRETS_GID:-10000}"]
     tmpfs: [/tmp]
     networks: [data]
     depends_on:
@@ -339,6 +367,8 @@ services:
 
   postgres:
     <<: *hardening
+    mem_limit: ${YGG_POSTGRES_MEM_LIMIT:-4g}
+    pids_limit: 512
     image: postgres:17-trixie@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f
     # The image's own postgres user from the start: the entrypoint then neither changes owners
     # nor switches user, so it needs no capability. The data volume is that user's already.
@@ -348,6 +378,7 @@ services:
       POSTGRES_DB: ygg
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
     secrets: [postgres_password]
+    group_add: ["${YGG_SECRETS_GID:-10000}"]
     tmpfs:
       - /tmp
       - /var/run/postgresql:uid=999,gid=999,mode=0775
@@ -367,6 +398,8 @@ services:
   # is the update check.
   rustfs:
     <<: *hardening
+    mem_limit: ${YGG_RUSTFS_MEM_LIMIT:-2g}
+    pids_limit: 1024
     image: rustfs/rustfs:1.0.3@sha256:9ca9559533b537d10482fe923288b676ad08f92a7069d9a17327fbae3cab688b
     environment:
       RUSTFS_ACCESS_KEY: ${YGG_S3_ACCESS_KEY_ID:?set YGG_S3_ACCESS_KEY_ID in deploy/.env}
@@ -377,6 +410,7 @@ services:
       # Logs to stdout, not to files in the container.
       RUSTFS_OBS_LOG_DIRECTORY: ""
     secrets: [s3_secret_access_key]
+    group_add: ["${YGG_SECRETS_GID:-10000}"]
     tmpfs: [/tmp]
     volumes:
       - rustfs-data:/data
@@ -416,8 +450,9 @@ volumes:
   export-worker-state:
 
 # Files in YGG_SECRETS_DIR (default deploy/secrets), written by init-env.sh. The directory is
-# private to its owner (mode 700) and the files are readable by all (mode 644), since the
-# services read them under their own users (10001, 999, 10002 and 10004; RustFS runs as 10001).
+# private to its owner (mode 700) and the files are readable by their group only (mode 640): the
+# services read them under their own users (10001, 999 and 10004; RustFS runs as 10001), each in
+# the group YGG_SECRETS_GID (`group_add`), which init-env.sh sets in .env.
 # Empty smtp_password, metrics_token and llm_api_key files mean unset; garage_rpc_secret and
 # garage_admin_token are used with deploy/compose.garage.yml only.
 secrets:

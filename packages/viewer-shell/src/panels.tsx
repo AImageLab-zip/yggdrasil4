@@ -23,14 +23,14 @@ export interface PanelBounds {
 
 export const WORKLIST_WIDTH: PanelBounds = {
   key: "ygg-workspace-worklist-width",
-  initial: 288,
+  initial: 304,
   min: 208,
   max: 480,
 };
 /** A panel of the side bar (`Rail`), beside its icons. */
 export const RAIL_PANEL_WIDTH: PanelBounds = {
   key: "ygg-workspace-tasks-width",
-  initial: 320,
+  initial: 300,
   min: 256,
   max: 640,
 };
@@ -38,7 +38,7 @@ export const RAIL_PANEL_WIDTH: PanelBounds = {
 /** The task panel in annotation mode, where the worklist was: wider, since it holds the tools' settings. */
 export const ANNOTATE_WIDTH: PanelBounds = {
   key: "ygg-workspace-annotate-width",
-  initial: 360,
+  initial: 320,
   min: 288,
   max: 560,
 };

@@ -6,6 +6,10 @@ describe("the jobs list's URL filters", () => {
     expect(
       parseJobsSearch({ status: "failed", processor: "p1", from: "2026-10-01", to: "2026-10-14" }),
     ).toEqual({ status: "failed", processor: "p1", from: "2026-10-01", to: "2026-10-14" });
+    expect(parseJobsSearch({ view: "jobs", job: "01a1f398-1047-7000-8000-000000000000" })).toEqual({
+      view: "jobs",
+      job: "01a1f398-1047-7000-8000-000000000000",
+    });
     expect(
       parseJobsSearch({
         status: "",
@@ -15,5 +19,13 @@ describe("the jobs list's URL filters", () => {
         extra: "y",
       }),
     ).toEqual({});
+  });
+
+  it("keeps the view and the pipeline's node", () => {
+    expect(parseJobsSearch({ view: "jobs", node: "processor:seg" })).toEqual({
+      view: "jobs",
+      node: "processor:seg",
+    });
+    expect(parseJobsSearch({ view: "graph", node: "" })).toEqual({});
   });
 });

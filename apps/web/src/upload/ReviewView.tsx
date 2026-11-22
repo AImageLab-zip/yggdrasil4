@@ -5,7 +5,8 @@
  */
 import type { AssetChange, AssetReview, PixelPreview } from "@yggdrasil/plugin-api";
 import type { ManifestModality, Structure } from "@yggdrasil/specs";
-import { Badge, Checkbox } from "@yggdrasil/ui";
+import { Button, Checkbox, cn } from "@yggdrasil/ui";
+import { TriangleAlert } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import {
   defineMessage,
@@ -16,9 +17,10 @@ import {
   useIntl,
 } from "react-intl";
 import { errorMessage } from "../errors.ts";
+import type { Duplicate } from "./duplicates.ts";
 import { PixelTools } from "./PixelTools.tsx";
 import type { TextBox } from "./pixels.ts";
-import type { PlanPatient, PlanSeries, PlanStudy } from "./plan.ts";
+import { included, type PlanPatient, type PlanSeries, type PlanStudy } from "./plan.ts";
 import { assignmentName, MissingSeries, nameOf } from "./StudyAssignment.tsx";
 
 /** A series' review: running in its ingest worker, done, or failed. */
@@ -32,18 +34,20 @@ const messages = defineMessages({
   nothing: { id: "upload.review.nothing", defaultMessage: "Nothing to remove." },
   confirm: {
     id: "upload.review.confirm",
-    defaultMessage: "I checked the pixels: they show nothing that identifies the patient.",
+    defaultMessage: "I looked at the pixels: no name, date or face.",
   },
   confirmNeeded: {
     id: "upload.review.confirmNeeded",
-    defaultMessage: "Confirm, or leave this series out.",
+    defaultMessage: "Confirm or exclude.",
   },
   exclude: { id: "upload.review.exclude", defaultMessage: "Leave this series out" },
   files: { id: "upload.review.files", defaultMessage: "Changes per file" },
-  failed: { id: "upload.review.failed", defaultMessage: "This series cannot be de-identified:" },
+  details: { id: "upload.review.details", defaultMessage: "Details" },
+  nextCheck: { id: "upload.review.nextCheck", defaultMessage: "Next to check" },
+  failed: { id: "upload.review.failed", defaultMessage: "Cannot be de-identified:" },
   cleaned: {
     id: "upload.review.cleaned",
-    defaultMessage: "Cleaned text that stays. Check it names no one:",
+    defaultMessage: "Remaining text. Check it names no one:",
   },
 });
 
@@ -59,40 +63,70 @@ const actionMessages: Record<AssetChange["action"], MessageDescriptor> = defineM
 const flagMessages: Record<string, MessageDescriptor> = defineMessages({
   "burned-in-annotation": {
     id: "upload.review.flag.burnedIn",
-    defaultMessage: "The files say text is burned into the pixels.",
+    defaultMessage: "Burned-in text reported.",
   },
   "recognizable-visual-features": {
     id: "upload.review.flag.recognizable",
-    defaultMessage: "The files say the images may show recognizable features, such as a face.",
+    defaultMessage: "May show recognizable features (e.g. face).",
   },
   ultrasound: {
     id: "upload.review.flag.ultrasound",
-    defaultMessage:
-      "Ultrasound images and cine loops often show burned-in text: the patient's name, the date and the scanner's settings, usually above or beside the scan region.",
+    defaultMessage: "Ultrasound often has burned-in name and date.",
   },
   "secondary-capture": {
     id: "upload.review.flag.secondaryCapture",
-    defaultMessage: "Secondary captures and screenshots often show burned-in text.",
+    defaultMessage: "Screenshots often have burned-in text.",
+  },
+  radiograph: {
+    id: "upload.review.flag.radiograph",
+    defaultMessage: "X-rays often carry a burned-in name, date or marker in a corner.",
   },
   photo: {
     id: "upload.review.flag.photo",
-    defaultMessage: "Photos can show faces, name tags or other identifying details.",
+    defaultMessage: "Photos may show faces or name tags.",
   },
   video: {
     id: "upload.review.flag.video",
-    defaultMessage:
-      "Videos can show faces, and endoscopy towers often burn names and dates into the frames. Sound is removed.",
+    defaultMessage: "Videos may show faces or burned-in names. Sound removed.",
   },
   slide: {
     id: "upload.review.flag.slide",
-    defaultMessage:
-      "The slide's label, macro and overview pictures are removed, but handwriting or a label inside the scanned area stays in the tiles.",
+    defaultMessage: "Labels removed, but text in the scanned area stays.",
   },
   surface: {
     id: "upload.review.flag.surface",
     defaultMessage:
-      "Surface scans can show a face or other recognizable features, and colour scans the skin and its marks. The mesh's names, comments and header are removed; its shape is kept.",
+      "Surface scans may show a face or skin marks. Names, comments and header removed.",
   },
+});
+
+const duplicateMessages = {
+  copy: defineMessage<{ pseudonym: string }>({
+    id: "upload.review.duplicate.copy",
+    defaultMessage:
+      "Already in the project as {pseudonym}: left out. Include it only to upload a second copy.",
+  }),
+  resume: defineMessage<{ pseudonym: string }>({
+    id: "upload.review.duplicate.resume",
+    defaultMessage: "Partly in {pseudonym} already: only the missing files are sent.",
+  }),
+  similar: defineMessage<{ pseudonym: string }>({
+    id: "upload.review.duplicate.similar",
+    defaultMessage:
+      "{pseudonym} already has a series of this type with as many files. Check it is not the same.",
+  }),
+};
+
+const verdictMessage = defineMessage<{
+  files: number;
+  series: number;
+  pixels: number;
+  text: number;
+  failed: number;
+}>({
+  id: "upload.review.verdict",
+  defaultMessage:
+    "{files, plural, one {# file} other {# files}} in {series, plural, one {# series} other {# series}} · {pixels, plural, =0 {no pixel check needed} one {# series needs a pixel check} other {# series need a pixel check}} · {text, plural, =0 {no text left} one {# series with text left} other {# series with text left}}{failed, plural, =0 {} one { · # failed} other { · # failed}}",
 });
 
 const unknownFlagMessage = defineMessage<{ flag: string }>({
@@ -127,12 +161,11 @@ const scanMessage = defineMessage<{
 }>({
   id: "upload.review.scan",
   defaultMessage:
-    "{count, plural, one {The scan region covers} other {The # scan regions cover}} columns {left}–{right} and rows {top}–{bottom} of {width} × {height} pixels. Burned-in names, dates and settings usually lie outside it.",
+    "Scan region: columns {left}–{right}, rows {top}–{bottom} of {width} × {height}{count, plural, one {} other { (# regions)}}. Burned-in text is usually outside it.",
 });
 const bandMessage = defineMessage<{ rows: number }>({
   id: "upload.review.scanBand",
-  defaultMessage:
-    "Check the {rows, plural, one {pixel row} other {# pixel rows}} above the scan region first.",
+  defaultMessage: "Check the {rows, plural, one {row} other {# rows}} above the scan region.",
 });
 
 /** The bounds of an image's calibrated regions together, and the image's size. */
@@ -211,6 +244,59 @@ export function flagMessage(intl: IntlShape, flag: string): string {
   return message ? intl.formatMessage(message) : intl.formatMessage(unknownFlagMessage, { flag });
 }
 
+/** Plain groups of the fields de-identification changes, in the order the review lists them. */
+export const FIELD_GROUPS = ["names", "dates", "places", "uids", "private", "other"] as const;
+export type FieldGroup = (typeof FIELD_GROUPS)[number];
+
+const groupMessage = defineMessage<{ group: FieldGroup; count: number }>({
+  id: "upload.review.group",
+  defaultMessage:
+    "{group, select, names {Names and IDs} dates {Dates and times} places {Device and institution} uids {Image identifiers} private {Private tags} other {Other fields}} ({count, number})",
+});
+
+const queueMessage = defineMessage<{ checked: number; total: number }>({
+  id: "upload.review.queue",
+  defaultMessage: "Pixels checked: {checked, number} of {total, number}",
+});
+
+const groupsMessage = defineMessage<{ groups: string }>({
+  id: "upload.review.groups",
+  defaultMessage: "Removed or replaced: {groups}.",
+});
+
+/**
+ * The plain group of a changed field, by its DICOM keyword (or tag), or another format's field
+ * name: what an uploader asks first is whether names, dates and places went.
+ */
+export function fieldGroup(field: string): FieldGroup {
+  if (/^[0-9A-Fa-f]{8}$/.test(field)) {
+    // A tag without a keyword: private when its group is odd.
+    return Number.parseInt(field.slice(3, 4), 16) % 2 === 1 ? "private" : "other";
+  }
+  if (/UID$/.test(field)) return "uids";
+  if (/(Date|Time|DateTime|Age)$/.test(field) || /^(Date|Time|tIME)/.test(field)) return "dates";
+  if (/Institution|Station|Device|Manufacturer|Department|Address|Location|Site/.test(field)) {
+    return "places";
+  }
+  if (/Name|ID$|IDs$|Number$|Patient|Physician|Operator|Person|Author|Owner|Comment/.test(field)) {
+    return "names";
+  }
+  return "other";
+}
+
+/** How many distinct changed fields fall in each group, in {@link FIELD_GROUPS} order. */
+export function groupCounts(fields: Iterable<string>): [FieldGroup, number][] {
+  const counts = new Map<FieldGroup, number>();
+  for (const field of new Set(fields)) {
+    const group = fieldGroup(field);
+    counts.set(group, (counts.get(group) ?? 0) + 1);
+  }
+  return FIELD_GROUPS.flatMap((group) => {
+    const count = counts.get(group);
+    return count ? [[group, count] as [FieldGroup, number]] : [];
+  });
+}
+
 /** The fields changed in any asset of the series, by action, in the order first seen. */
 function summarize(assets: readonly AssetReview[]): Map<AssetChange["action"], string[]> {
   const byAction = new Map<AssetChange["action"], Set<string>>();
@@ -243,7 +329,7 @@ function FileChanges({ assets }: { readonly assets: readonly AssetReview[] }) {
       onToggle={(event) => setOpen(event.currentTarget.open)}
       data-guide="upload-review-files"
     >
-      <summary className="cursor-pointer rounded-control text-fg-muted outline-none focus-visible:focus-ring">
+      <summary className="min-h-6 cursor-pointer rounded-control py-0.5 text-fg-muted outline-none focus-visible:focus-ring">
         <FormattedMessage {...messages.files} />
       </summary>
       {open && (
@@ -282,6 +368,7 @@ export interface PixelServices {
 
 interface SeriesCardProps {
   readonly series: PlanSeries;
+  readonly duplicate: Duplicate | undefined;
   readonly review: SeriesReview | undefined;
   readonly entries: ReadonlyMap<string, ManifestModality>;
   readonly showProblems: boolean;
@@ -289,7 +376,15 @@ interface SeriesCardProps {
   readonly onChange: (update: (series: PlanSeries) => PlanSeries) => void;
 }
 
-function SeriesCard({ series, review, entries, showProblems, pixels, onChange }: SeriesCardProps) {
+function SeriesCard({
+  series,
+  duplicate,
+  review,
+  entries,
+  showProblems,
+  pixels,
+  onChange,
+}: SeriesCardProps) {
   const intl = useIntl();
   const { scanned } = series;
   const flagged = scanned.riskFlags.length > 0;
@@ -318,17 +413,16 @@ function SeriesCard({ series, review, entries, showProblems, pixels, onChange }:
             <FormattedMessage {...messages.nothing} />
           </p>
         ) : (
-          <ul className="flex flex-col gap-1 text-sm" data-guide="upload-review-summary">
-            {[...summary].map(([action, fields]) => (
-              <li key={action} className="break-words">
-                {intl.formatMessage(summaryMessage, {
-                  action: intl.formatMessage(actionMessages[action]),
-                  count: fields.length,
-                  fields: fields.join(", "),
-                })}
-              </li>
-            ))}
-          </ul>
+          <p className="text-sm" data-guide="upload-review-groups">
+            {intl.formatMessage(groupsMessage, {
+              groups: intl.formatList(
+                groupCounts([...summary.values()].flat()).map(([group, count]) =>
+                  intl.formatMessage(groupMessage, { group, count }),
+                ),
+                { type: "conjunction" },
+              ),
+            })}
+          </p>
         )}
         {cleaned.length > 0 && (
           <div className="flex flex-col gap-1 text-sm" data-guide="upload-review-cleaned">
@@ -344,7 +438,27 @@ function SeriesCard({ series, review, entries, showProblems, pixels, onChange }:
             </ul>
           </div>
         )}
-        <FileChanges assets={review.assets} />
+        {summary.size > 0 && (
+          <details className="text-sm" data-guide="upload-review-details">
+            <summary className="min-h-6 cursor-pointer rounded-control py-0.5 text-fg-muted outline-none focus-visible:focus-ring">
+              <FormattedMessage {...messages.details} />
+            </summary>
+            <div className="mt-2 flex flex-col gap-2 ps-3">
+              <ul className="flex flex-col gap-1" data-guide="upload-review-summary">
+                {[...summary].map(([action, fields]) => (
+                  <li key={action} className="break-words">
+                    {intl.formatMessage(summaryMessage, {
+                      action: intl.formatMessage(actionMessages[action]),
+                      count: fields.length,
+                      fields: fields.join(", "),
+                    })}
+                  </li>
+                ))}
+              </ul>
+              <FileChanges assets={review.assets} />
+            </div>
+          </details>
+        )}
       </>
     );
   }
@@ -353,6 +467,7 @@ function SeriesCard({ series, review, entries, showProblems, pixels, onChange }:
     <li
       className="flex flex-col gap-2 rounded-control border border-line p-3"
       data-guide="upload-review-series"
+      data-key={series.key}
       data-state={
         series.excluded
           ? "excluded"
@@ -368,12 +483,31 @@ function SeriesCard({ series, review, entries, showProblems, pixels, onChange }:
           count: scanned.assets.length,
         })}
       </p>
+      {duplicate && (
+        <p
+          role="status"
+          className={cn(
+            "rounded-control p-2 text-sm",
+            duplicate.samePatient && duplicate.exact
+              ? "border border-line bg-subtle"
+              : "border border-warn/40 bg-warn/10",
+          )}
+          data-guide="upload-review-duplicate"
+        >
+          {intl.formatMessage(
+            duplicateMessages[
+              !duplicate.exact ? "similar" : duplicate.samePatient ? "resume" : "copy"
+            ],
+            { pseudonym: duplicate.pseudonym },
+          )}
+        </p>
+      )}
       {flagged && !series.excluded && (
         <div className="flex flex-col gap-2 rounded-control border border-warn/40 bg-warn/10 p-2">
           <ul className="flex flex-col gap-1 text-sm" data-guide="upload-review-flags">
             {scanned.riskFlags.map((flag) => (
               <li key={flag} className="flex flex-wrap items-center gap-2">
-                <Badge tone="warn">{flag}</Badge>
+                <TriangleAlert aria-hidden className="size-4 shrink-0 text-warn-fg" />
                 {flagMessage(intl, flag)}
               </li>
             ))}
@@ -421,6 +555,8 @@ export interface ReviewViewProps {
   readonly entries: ReadonlyMap<string, ManifestModality>;
   readonly structure: Structure | undefined;
   readonly showProblems: boolean;
+  /** Series the project may already hold, by plan key (`duplicates.ts`). */
+  readonly duplicates?: ReadonlyMap<string, Duplicate>;
   /** The pixel tools' services; without them, no series shows the tools. */
   readonly pixels?: PixelServices;
   readonly onChange: (patient: string, update: (patient: PlanPatient) => PlanPatient) => void;
@@ -432,6 +568,7 @@ export function ReviewView({
   entries,
   structure,
   showProblems,
+  duplicates,
   pixels,
   onChange,
 }: ReviewViewProps) {
@@ -451,8 +588,57 @@ export function ReviewView({
         ),
       }));
 
+  const all = patients.flatMap((patient) => patient.studies.flatMap(included));
+  const verdict = {
+    files: all.reduce((sum, { scanned }) => sum + scanned.assets.length, 0),
+    series: all.length,
+    pixels: all.filter((series) => series.scanned.riskFlags.length > 0 && !series.confirmed).length,
+    text: all.filter((series) => {
+      const review = reviews.get(series.key);
+      return review?.state === "done" && cleanedValues(review.assets).length > 0;
+    }).length,
+    failed: all.filter((series) => reviews.get(series.key)?.state === "failed").length,
+  };
+  // The pixel checks as a queue: the flagged series in page order, the next unconfirmed one
+  // brought to the keyboard (its pixels opened, its confirmation focused).
+  const flagged = all.filter((series) => series.scanned.riskFlags.length > 0 && !series.excluded);
+  const checked = flagged.filter((series) => series.confirmed).length;
+  const [at, setAt] = useState(-1);
+  const next = () => {
+    const order = flagged.map((_, i) => (at + 1 + i) % flagged.length);
+    const index = order.find((i) => !flagged[i]?.confirmed) ?? -1;
+    const series = flagged[index];
+    if (!series) return;
+    setAt(index);
+    const item = [
+      ...document.querySelectorAll<HTMLElement>('[data-guide="upload-review-series"]'),
+    ].find((element) => element.dataset.key === series.key);
+    if (!item) return;
+    const tools = item.querySelector<HTMLDetailsElement>('[data-guide="upload-review-pixels"]');
+    if (tools) tools.open = true;
+    item.scrollIntoView({ block: "start" });
+    item.querySelector<HTMLElement>('[data-guide="upload-review-confirm"] input')?.focus();
+  };
   return (
     <div className="flex flex-col gap-4" data-guide="upload-review">
+      <p className="text-sm font-medium" data-guide="upload-review-verdict">
+        {intl.formatMessage(verdictMessage, verdict)}
+      </p>
+      {flagged.length > 0 && (
+        <div
+          className="flex flex-wrap items-center gap-3 rounded-control border border-line bg-subtle px-3 py-2 text-sm"
+          data-guide="upload-review-queue"
+        >
+          <span role="status" className="tabular-nums">
+            {intl.formatMessage(queueMessage, { checked, total: flagged.length })}
+          </span>
+          {checked < flagged.length && (
+            <Button onPress={next} data-guide="upload-review-next">
+              <FormattedMessage {...messages.nextCheck} />
+            </Button>
+          )}
+        </div>
+      )}
       {patients
         .filter((patient) => patient.studies.length > 0)
         .map((patient) => (
@@ -473,6 +659,7 @@ export function ReviewView({
                     <SeriesCard
                       key={series.key}
                       series={series}
+                      duplicate={duplicates?.get(series.key)}
                       review={reviews.get(series.key)}
                       entries={entries}
                       showProblems={showProblems}

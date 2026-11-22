@@ -6,22 +6,20 @@
 import type { Tour } from "@yggdrasil/specs";
 import app from "./tours/app.json";
 import archive from "./tours/archive.json";
-import consoleActivity from "./tours/console.activity.json";
-import consoleAudit from "./tours/console.audit.json";
-import consoleHealth from "./tours/console.health.json";
-import consoleMaintenance from "./tours/console.maintenance.json";
+import consoleFeedback from "./tours/console.feedback.json";
+import consoleOverview from "./tours/console.overview.json";
 import consolePlugins from "./tours/console.plugins.json";
 import consoleProcessors from "./tours/console.processors.json";
 import consoleProject from "./tours/console.project.json";
 import consoleProjects from "./tours/console.projects.json";
 import consoleRequest from "./tours/console.request.json";
 import consoleRequests from "./tours/console.requests.json";
+import consoleStatus from "./tours/console.status.json";
 import consoleUser from "./tours/console.user.json";
 import consoleUsers from "./tours/console.users.json";
 import devices from "./tours/devices.json";
 import download from "./tours/download.json";
 import exportTour from "./tours/export.json";
-import keyChanges from "./tours/key-changes.json";
 import keySetup from "./tours/key-setup.json";
 import members from "./tours/members.json";
 import passkeys from "./tours/passkeys.json";
@@ -41,6 +39,7 @@ import setupReview from "./tours/setup.review.json";
 import setupStructure from "./tours/setup.structure.json";
 import setupTasks from "./tours/setup.tasks.json";
 import setupFirst from "./tours/setup-first.json";
+import sharedPasskey from "./tours/shared-passkey.json";
 import signIn from "./tours/sign-in.json";
 import signUp from "./tours/sign-up.json";
 import snapshots from "./tours/snapshots.json";
@@ -60,10 +59,7 @@ import whatsNewStatistics from "./tours/whats-new.statistics.json";
 /** Every built-in tour, by ID. */
 export const TOURS = {
   app: app as Tour,
-  "console.activity": consoleActivity as Tour,
-  "console.audit": consoleAudit as Tour,
-  "console.health": consoleHealth as Tour,
-  "console.maintenance": consoleMaintenance as Tour,
+  "console.feedback": consoleFeedback as Tour,
   "console.processors": consoleProcessors as Tour,
   "console.plugins": consolePlugins as Tour,
   "console.project": consoleProject as Tour,
@@ -72,11 +68,13 @@ export const TOURS = {
   "console.requests": consoleRequests as Tour,
   "console.user": consoleUser as Tour,
   "console.users": consoleUsers as Tour,
+  "console.status": consoleStatus as Tour,
+  "console.overview": consoleOverview as Tour,
   devices: devices as Tour,
   download: download as Tour,
   export: exportTour as Tour,
-  "key-changes": keyChanges as Tour,
   "key-setup": keySetup as Tour,
+  "shared-passkey": sharedPasskey as Tour,
   members: members as Tour,
   passkeys: passkeys as Tour,
   processors: processors as Tour,

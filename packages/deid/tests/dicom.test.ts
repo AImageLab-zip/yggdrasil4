@@ -241,6 +241,9 @@ describe("deidentify", () => {
     ]);
     expect(await flags("XC", "1.2.840.10008.5.1.4.1.1.77.1.4")).toEqual(["photo"]);
     expect(await flags("CT", "1.2.840.10008.5.1.4.1.1.77")).toEqual([]);
+    expect(await flags("DX")).toEqual(["radiograph"]);
+    expect(await flags("CR")).toEqual(["radiograph"]);
+    expect(await flags("MG")).toEqual(["radiograph"]);
   });
 
   it("does not change its input", async () => {

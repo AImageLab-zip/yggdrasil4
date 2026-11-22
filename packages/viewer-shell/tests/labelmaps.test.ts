@@ -7,6 +7,7 @@ import {
   fillShape,
   GROW_LIMIT,
   growRange,
+  growTolerance,
   interpolateMasks,
   interpolateSlices,
   isFillMode,
@@ -14,6 +15,10 @@ import {
   LabelmapEdit,
   PointerValue,
   regionGrow,
+  ruleOf,
+  ShownValues,
+  scaledTolerance,
+  writable,
 } from "../src/labelmaps.ts";
 
 const geometry = (dimensions: [number, number, number], spacing: [number, number, number]) =>
@@ -142,6 +147,43 @@ describe("the axis a label is painted across", () => {
     expect(map.axisOf(1)).toBe(0);
     expect(map.axisOf(2)).toBe(1);
     expect(map.axisOf(3)).toBe(2);
+  });
+});
+
+describe("growTolerance", () => {
+  it("is in Hounsfield units on a CT, 100 until set", () => {
+    const ct = { hounsfield: true, span: 4095 };
+    expect(growTolerance({}, ct)).toBe(DEFAULT_TOLERANCE);
+    expect(growTolerance({ tolerance: 40, toleranceShare: 0.5 }, ct)).toBe(40);
+    expect(scaledTolerance(ct)).toBe(false);
+  });
+
+  it("follows the value range of other images, 8 % of it until set", () => {
+    // An 8-bit picture: about 20, not 100, which would flood the frame.
+    expect(growTolerance({}, { hounsfield: false, span: 255 })).toBe(20);
+    expect(
+      growTolerance({ tolerance: 300, toleranceShare: 0.1 }, { hounsfield: false, span: 3000 }),
+    ).toBe(300);
+    // A small range (values 0 to 1) steps by hundredths of it.
+    expect(growTolerance({}, { hounsfield: false, span: 1 })).toBeCloseTo(0.08);
+    expect(growTolerance({ toleranceShare: 2 }, { hounsfield: false, span: 255 })).toBe(255);
+  });
+
+  it("keeps the tolerance in values where the range is not known", () => {
+    expect(growTolerance({ tolerance: 7 }, { hounsfield: false })).toBe(7);
+    expect(growTolerance({ tolerance: 7 }, { hounsfield: false, span: 0 })).toBe(7);
+    expect(growTolerance({}, null)).toBe(DEFAULT_TOLERANCE);
+  });
+
+  it("reports the values shown once per change", () => {
+    const values = new ShownValues();
+    let calls = 0;
+    values.subscribe(() => calls++);
+    values.set({ hounsfield: false, span: 255 });
+    values.set({ hounsfield: false, span: 255 });
+    values.set({ hounsfield: true, span: 255 });
+    expect(calls).toBe(2);
+    expect(values.get()).toEqual({ hounsfield: true, span: 255 });
   });
 });
 
@@ -374,5 +416,104 @@ describe("fill shapes", () => {
   it("tells fill modes from the brush's others", () => {
     expect(["lasso", "rectangle", "circle"].every((m) => isFillMode(m as never))).toBe(true);
     expect(["brush", "eraser", "grow"].some((m) => isFillMode(m as never))).toBe(false);
+  });
+});
+
+describe("paint over other classes", () => {
+  const grid = geometry([8, 8, 1], [1, 1, 1]);
+  /** A mask whose first row is: background, class 1, class 2, class 3. */
+  const row = () => {
+    const map = Labelmap.empty(grid);
+    map.voxels.set([0, 1, 2, 3]);
+    return map;
+  };
+
+  it("off, a write changes only empty voxels and those of the current class", () => {
+    expect(writable({ value: 1, paintOver: false }, 0)).toBe(true);
+    expect(writable({ value: 1, paintOver: false }, 1)).toBe(true);
+    expect(writable({ value: 1, paintOver: false }, 2)).toBe(false);
+    expect(writable({ value: 1, paintOver: true }, 2)).toBe(true);
+    expect(writable(undefined, 2)).toBe(true);
+    expect(ruleOf({ value: 4 })).toEqual({ value: 4, paintOver: false });
+    const map = row();
+    const edit = new LabelmapEdit(map, ruleOf({ value: 1, paintOver: false }));
+    for (const n of [0, 1, 2, 3]) edit.set(n, 1);
+    expect([...map.voxels.subarray(0, 4)]).toEqual([1, 1, 2, 3]);
+    expect(edit.finish()?.indices).toEqual(new Uint32Array([0]));
+  });
+
+  it("on, a write replaces whatever is there", () => {
+    const map = row();
+    const edit = new LabelmapEdit(map, { value: 1, paintOver: true });
+    for (const n of [0, 1, 2, 3]) edit.set(n, 1);
+    expect([...map.voxels.subarray(0, 4)]).toEqual([1, 1, 1, 1]);
+  });
+
+  it("the eraser erases the current class only when off, everything when on", () => {
+    const kept = row();
+    const off = new LabelmapEdit(kept, { value: 2, paintOver: false });
+    for (const n of [0, 1, 2, 3]) off.set(n, 0);
+    expect([...kept.voxels.subarray(0, 4)]).toEqual([0, 1, 0, 3]);
+    const cleared = row();
+    const on = new LabelmapEdit(cleared, { value: 2, paintOver: true });
+    for (const n of [0, 1, 2, 3]) on.set(n, 0);
+    expect([...cleared.voxels.subarray(0, 4)]).toEqual([0, 0, 0, 0]);
+  });
+
+  it("region growing keeps to the edit's rule", () => {
+    const map = Labelmap.empty(grid);
+    map.voxels[index([4, 4, 0], [8, 8])] = 2;
+    const box = { min: [0, 0, 0], max: [7, 7, 0] } as const;
+    regionGrow(
+      new LabelmapEdit(map, { value: 1, paintOver: false }),
+      [0, 0, 0],
+      1,
+      () => true,
+      box,
+    );
+    expect(map.counts()).toEqual(
+      new Map([
+        [1, 63],
+        [2, 1],
+      ]),
+    );
+    regionGrow(new LabelmapEdit(map, { value: 1, paintOver: true }), [0, 0, 0], 1, () => true, box);
+    expect(map.counts()).toEqual(new Map([[1, 64]]));
+  });
+
+  it("slice interpolation replaces other classes only when told to", () => {
+    const make = () => {
+      const map = Labelmap.empty(geometry([9, 9, 9], [1, 1, 1]));
+      const [I, J] = map.geometry.dimensions;
+      for (const i of [0, 8]) {
+        for (let j = 3; j <= 5; j++)
+          for (let k = 3; k <= 5; k++) map.voxels[index([i, j, k], [I, J])] = 2;
+      }
+      map.voxels[index([4, 4, 4], [I, J])] = 1;
+      return map;
+    };
+    const kept = make();
+    interpolateSlices(kept, 2, 0);
+    expect(kept.voxels[index([4, 4, 4], [9, 9])]).toBe(1);
+    const over = make();
+    interpolateSlices(over, 2, 0, true);
+    expect(over.voxels[index([4, 4, 4], [9, 9])]).toBe(2);
+  });
+
+  it("frame interpolation replaces other classes only when told to", () => {
+    const frame = geometry([64, 64, 1], [0.5, 0.5, 1]);
+    const a = Labelmap.empty(frame);
+    const b = Labelmap.empty(frame);
+    disc(a, 0, 16, 16, 5, 1);
+    disc(b, 0, 16, 16, 5, 1);
+    const centre = index([32, 32, 0], [64, 64]);
+    const kept = Labelmap.empty(frame);
+    kept.voxels[centre] = 2;
+    const over = Labelmap.empty(frame);
+    over.voxels[centre] = 2;
+    interpolateMasks(a, b, 1, [{ labelmap: kept, weight: 0.5 }]);
+    interpolateMasks(a, b, 1, [{ labelmap: over, weight: 0.5 }], true);
+    expect(kept.voxels[centre]).toBe(2);
+    expect(over.voxels[centre]).toBe(1);
   });
 });

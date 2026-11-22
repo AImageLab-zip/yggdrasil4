@@ -291,3 +291,24 @@ class ProjectSecret(TimestampMixin, Base):
     )
     name: Mapped[str] = mapped_column(String(64), primary_key=True)
     value: Mapped[dict[str, Any]] = mapped_column(JSONB)
+
+
+class SetupDraft(Base):
+    """A project's setup draft, kept for its admins (spec §4): the manifest being written, with
+    the encrypted-text switch, as one `project-text` small object whose object ID is the
+    project's own (specs/ygg1 §4), under the epoch it names. Only admins read or write it; the
+    server never opens it. Each write carries the revision it replaces, so two admins never
+    overwrite each other unseen."""
+
+    __tablename__ = "setup_drafts"
+
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
+    )
+    epoch: Mapped[int]
+    enc: Mapped[bytes] = mapped_column(LargeBinary)
+    revision: Mapped[int]
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

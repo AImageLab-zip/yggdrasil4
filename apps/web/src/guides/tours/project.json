@@ -34,10 +34,34 @@
       ]
     },
     {
+      "anchor": "project-needs",
+      "body": [
+        {
+          "message": "guide.project.needs"
+        }
+      ]
+    },
+    {
       "anchor": "project-progress",
       "body": [
         {
           "message": "guide.project.progress"
+        }
+      ]
+    },
+    {
+      "anchor": "project-readers",
+      "body": [
+        {
+          "message": "guide.project.readers"
+        }
+      ]
+    },
+    {
+      "anchor": "project-figures",
+      "body": [
+        {
+          "message": "guide.project.figures"
         }
       ]
     },
@@ -58,98 +82,10 @@
       ]
     },
     {
-      "anchor": "project-upload",
+      "anchor": "project-about",
       "body": [
         {
-          "message": "guide.project.upload"
-        }
-      ]
-    },
-    {
-      "anchor": "project-setup",
-      "body": [
-        {
-          "message": "guide.project.setup"
-        }
-      ]
-    },
-    {
-      "anchor": "project-manifest",
-      "body": [
-        {
-          "message": "guide.project.manifest"
-        }
-      ]
-    },
-    {
-      "anchor": "project-members",
-      "body": [
-        {
-          "message": "guide.project.members"
-        }
-      ]
-    },
-    {
-      "anchor": "project-processors",
-      "body": [
-        {
-          "message": "guide.project.processors"
-        }
-      ]
-    },
-    {
-      "anchor": "project-statistics",
-      "body": [
-        {
-          "message": "guide.project.statistics"
-        }
-      ]
-    },
-    {
-      "anchor": "project-archive",
-      "body": [
-        {
-          "message": "guide.project.archive"
-        }
-      ]
-    },
-    {
-      "anchor": "project-export",
-      "body": [
-        {
-          "message": "guide.project.export"
-        }
-      ]
-    },
-    {
-      "anchor": "project-snapshots",
-      "body": [
-        {
-          "message": "guide.project.snapshots"
-        }
-      ]
-    },
-    {
-      "anchor": "project-key-changes",
-      "body": [
-        {
-          "message": "guide.project.keyChanges"
-        }
-      ]
-    },
-    {
-      "anchor": "project-protocol",
-      "body": [
-        {
-          "message": "guide.project.protocol"
-        }
-      ]
-    },
-    {
-      "anchor": "project-details",
-      "body": [
-        {
-          "message": "guide.project.details"
+          "message": "guide.project.about"
         }
       ]
     }

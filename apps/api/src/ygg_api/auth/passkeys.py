@@ -231,6 +231,49 @@ async def register_passkey(
     return PasskeyCredential.of(row, removable=await _may_remove(db, auth, row.id))
 
 
+# --- Confirmation (step-up) -----------------------------------------------------------------------
+
+
+@me_router.post("/confirm/options")
+async def start_passkey_confirmation(
+    auth: CurrentAuth, db: Session, settings: AppSettings
+) -> CeremonyOptions:
+    """Start confirming a sensitive action with one of the caller's own passkeys (a step-up:
+    the person at the keyboard proves it is them now). The assertion goes with the action's
+    request, which checks it with `confirm_with_passkey`."""
+    existing = list(
+        await db.scalars(select(Passkey.credential_id).where(Passkey.user_id == auth.user.id))
+    )
+    if not existing:
+        raise ProblemError(409, "no-passkey", "Register a passkey first.")
+    options = generate_authentication_options(
+        rp_id=settings.webauthn_rp_id,
+        timeout=_timeout_ms(),
+        allow_credentials=[PublicKeyCredentialDescriptor(id=c) for c in existing],
+        user_verification=UserVerificationRequirement.REQUIRED,
+    )
+    challenge_id = await _new_challenge(
+        db, CeremonyKind.AUTHENTICATE, options.challenge, auth.user.id
+    )
+    return CeremonyOptions(challenge_id=challenge_id, options=options_to_json_dict(options))
+
+
+async def confirm_with_passkey(
+    db: AsyncSession, user: User, assertion: PasskeyAssertion | None, settings: Settings
+) -> None:
+    """Check a fresh assertion by one of `user`'s passkeys over a challenge issued to them by
+    `start_passkey_confirmation` (403 `confirmation-required` without one). Commits the used
+    challenge, so an assertion confirms one action."""
+    if assertion is None:
+        raise ProblemError(403, "confirmation-required", "Confirm this action with your passkey.")
+    challenge = await _take_challenge(
+        db, assertion.challenge_id, CeremonyKind.AUTHENTICATE, user.id
+    )
+    owner, _ = await _verify_assertion(db, assertion.credential, challenge, settings)
+    if owner.id != user.id:
+        raise _invalid("This passkey belongs to another account.")
+
+
 async def _named_by_a_slot(db: AsyncSession, credential_id: bytes) -> bool:
     """Whether a `passkey-prf` slot names this credential ID: a slot of any account's key
     bundle, or of the bundles kept for `ygg-admin restore-keys` (review finding R1-L4).
@@ -344,6 +387,30 @@ async def delete_passkey(passkey_id: uuid.UUID, auth: CurrentAuth, db: Session) 
         raise ProblemError(404, "not-found", "No such passkey.")
     await db.commit()
     return Response(status_code=204)
+
+
+PasskeyName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
+
+
+class PasskeyRename(ApiModel):
+    name: PasskeyName
+    """The passkey's new label in the account's list."""
+
+
+@me_router.patch("/{passkey_id}")
+async def rename_passkey(
+    passkey_id: uuid.UUID, body: PasskeyRename, auth: CurrentAuth, db: Session
+) -> PasskeyCredential:
+    """Rename one of the account's passkeys (its label only: nothing about keys changes)."""
+    row = await db.scalar(
+        select(Passkey).where(Passkey.id == passkey_id, Passkey.user_id == auth.user.id)
+    )
+    if row is None:
+        raise ProblemError(404, "not-found", "No such passkey.")
+    row.name = body.name
+    await db.commit()
+    await db.refresh(row)
+    return PasskeyCredential.of(row, removable=await _may_remove(db, auth, row.id))
 
 
 # --- Sign-in ------------------------------------------------------------------------------------

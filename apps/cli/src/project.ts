@@ -50,8 +50,9 @@ export class ProjectError extends Error {
       | "no-secret"
       | "no-wrap",
     message: string,
+    options?: ErrorOptions,
   ) {
-    super(message);
+    super(message, options);
     this.name = "ProjectError";
   }
 }
@@ -172,7 +173,10 @@ export class Project {
       .then(unwrap)
       .catch((error: unknown) => {
         if (error instanceof ApiError && error.status === 404) {
-          throw new ProjectError("no-wrap", "You hold no key of this project yet.");
+          throw new ProjectError(
+            "no-wrap",
+            "You cannot open this project's data yet: ask one of its admins to let you in.",
+          );
         }
         throw error;
       });
@@ -252,7 +256,8 @@ export class Project {
   /** The published manifest, checked against the version and hash the verified log records. */
   async manifest(): Promise<Manifest> {
     const recorded = this.log.manifest;
-    if (!recorded) throw new ProjectError("no-manifest", "The project has no manifest yet.");
+    if (!recorded)
+      throw new ProjectError("no-manifest", "The project's settings are not published yet.");
     const row = unwrap(
       await this.session.api.GET("/v1/projects/{project_id}/manifests/{version}", {
         params: { path: { project_id: this.id, version: recorded.version } },
@@ -260,11 +265,17 @@ export class Project {
     );
     const text = row.manifest;
     if (typeof text !== "string" || (await sha256Hex(text)) !== toHex(recorded.sha256)) {
-      throw new ProjectError("manifest-mismatch", "The manifest does not match the project log.");
+      throw new ProjectError(
+        "manifest-mismatch",
+        "The project's settings could not be checked. Ask the project's admins.",
+      );
     }
     const manifest = JSON.parse(text) as Manifest;
     if (!validate(MANIFEST, manifest).ok) {
-      throw new ProjectError("manifest-mismatch", "The manifest is not valid.");
+      throw new ProjectError(
+        "manifest-mismatch",
+        "The project's settings are not valid. Ask the project's admins.",
+      );
     }
     return manifest;
   }
@@ -292,7 +303,7 @@ export class Project {
     if (!this.summary.membership?.permissions.includes("manifest.edit")) {
       throw new ProjectError(
         "no-secret",
-        "The project has no de-identification secret yet: an admin opens its Upload page once.",
+        "The project is not ready for uploads yet: an admin opens its Upload page once.",
       );
     }
     const value = crypto.getRandomValues(new Uint8Array(32));
@@ -474,7 +485,11 @@ async function verifiedLog(
   try {
     state = await replayLog(projectId, bytes, pin ? { root: hexBytes(pin.root) } : {});
   } catch (error) {
-    throw new ProjectError("log-alert", `The project's log does not verify: ${String(error)}`);
+    throw new ProjectError(
+      "log-alert",
+      "Something is wrong with this project, so nothing was sent. Ask the project's admins.",
+      { cause: error },
+    );
   }
   if (pin) {
     const pinned = bytes[pin.seq - 1];
@@ -485,8 +500,8 @@ async function verifiedLog(
     ) {
       throw new ProjectError(
         "log-alert",
-        "The project's log no longer holds the history this machine verified before " +
-          "(a rollback or a fork). Ask the project's admins.",
+        "This project changed in a way this machine cannot confirm, so nothing was sent. " +
+          "Ask the project's admins.",
       );
     }
   }

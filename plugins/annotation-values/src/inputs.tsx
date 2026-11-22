@@ -6,31 +6,52 @@ import type {
   ValueTextConfig,
 } from "@yggdrasil/specs";
 import { NumberField, TextArea, TextField } from "@yggdrasil/ui";
-import { defineMessage, defineMessages, type IntlShape, useIntl } from "react-intl";
+import { useState } from "react";
+import { defineMessage, type IntlShape, useIntl } from "react-intl";
 
 /** The body schema's limit on free text. */
 export const TEXT_MAX = 20000;
 
-const messages = defineMessages({
-  integer: { id: "values.integer", defaultMessage: "Whole numbers." },
-});
-
 const boundMessages = {
+  left: defineMessage<{ left: number }>({
+    id: "values.charactersLeft",
+    defaultMessage: "{left, plural, one {# character} other {# characters}} left.",
+  }),
+};
+
+/** The range as a placeholder: "0–100", "≥ 0", "≤ 100". */
+const rangeMessages = {
   between: defineMessage<{ min: number; max: number }>({
-    id: "values.between",
-    defaultMessage: "From {min, number} to {max, number}.",
+    id: "values.range",
+    defaultMessage: "{min, number}–{max, number}",
   }),
   atLeast: defineMessage<{ min: number }>({
-    id: "values.atLeast",
-    defaultMessage: "At least {min, number}.",
+    id: "values.rangeAtLeast",
+    defaultMessage: "≥ {min, number}",
   }),
   atMost: defineMessage<{ max: number }>({
-    id: "values.atMost",
-    defaultMessage: "At most {max, number}.",
+    id: "values.rangeAtMost",
+    defaultMessage: "≤ {max, number}",
   }),
-  maxLength: defineMessage<{ max: number }>({
-    id: "values.maxLength",
-    defaultMessage: "Up to {max, number} characters.",
+};
+
+/** Why a typed number is no answer. */
+const invalidMessages = {
+  between: defineMessage<{ min: number; max: number }>({
+    id: "values.invalidBetween",
+    defaultMessage: "Enter a number from {min, number} to {max, number}. Not saved.",
+  }),
+  atLeast: defineMessage<{ min: number }>({
+    id: "values.invalidAtLeast",
+    defaultMessage: "Enter a number of at least {min, number}. Not saved.",
+  }),
+  atMost: defineMessage<{ max: number }>({
+    id: "values.invalidAtMost",
+    defaultMessage: "Enter a number of at most {max, number}. Not saved.",
+  }),
+  integer: defineMessage({
+    id: "values.invalidInteger",
+    defaultMessage: "Enter a whole number. Not saved.",
   }),
 };
 
@@ -46,46 +67,70 @@ function fieldProps<B, C>({ label, required, disabled, errorMessage }: InputProp
   };
 }
 
-function range(intl: IntlShape, { minimum: min, maximum: max, integer }: ValueNumberConfig) {
-  const parts = [];
-  if (min !== undefined && max !== undefined) {
-    parts.push(intl.formatMessage(boundMessages.between, { min, max }));
-  } else if (min !== undefined) parts.push(intl.formatMessage(boundMessages.atLeast, { min }));
-  else if (max !== undefined) parts.push(intl.formatMessage(boundMessages.atMost, { max }));
-  if (integer) parts.push(intl.formatMessage(messages.integer));
-  return parts.length > 0 ? parts.join(" ") : undefined;
+function placeholder(intl: IntlShape, { minimum: min, maximum: max }: ValueNumberConfig) {
+  if (min !== undefined && max !== undefined)
+    return intl.formatMessage(rangeMessages.between, { min, max });
+  if (min !== undefined) return intl.formatMessage(rangeMessages.atLeast, { min });
+  if (max !== undefined) return intl.formatMessage(rangeMessages.atMost, { max });
+  return undefined;
+}
+
+/** Why `n` is no answer of the task, or undefined when it is one. */
+export function invalidNumber(
+  intl: IntlShape,
+  n: number,
+  { minimum: min, maximum: max, integer }: ValueNumberConfig,
+): string | undefined {
+  if ((min !== undefined && n < min) || (max !== undefined && n > max)) {
+    if (min !== undefined && max !== undefined)
+      return intl.formatMessage(invalidMessages.between, { min, max });
+    if (min !== undefined) return intl.formatMessage(invalidMessages.atLeast, { min });
+    if (max !== undefined) return intl.formatMessage(invalidMessages.atMost, { max });
+  }
+  if (integer && !Number.isInteger(n)) return intl.formatMessage(invalidMessages.integer);
+  return undefined;
 }
 
 /**
- * A number in the task's unit. React Aria clamps it to the bounds when the field commits, and
- * with `integer` the input accepts no fraction digits. Clearing the field leaves it unanswered.
- * The typed text's number is the answer as it is typed (it autosaves before the field
- * commits, so a closed tab or a Lock keeps it), within the bounds.
+ * A number in the task's unit, its range as the placeholder. A number outside the bounds (or a
+ * fraction where the task wants whole numbers) stays as typed, marked invalid with the range,
+ * and is never saved: the answer keeps its last valid value until the reader corrects it.
+ * Clearing the field leaves it unanswered. The typed text's number is the answer as it is typed
+ * (it autosaves before the field commits, so a closed tab or a Lock keeps it).
  */
 export function NumberInput(props: InputProps<ValueNumberBody, ValueNumberConfig>) {
   const { config, value, onChange } = props;
   const intl = useIntl();
+  // A typed number that is no answer, shown with its reason until it is corrected.
+  const [rejected, setRejected] = useState<{ value: number; reason: string } | null>(null);
+  const take = (n: number | null) => {
+    if (n === null) {
+      setRejected(null);
+      onChange(undefined);
+      return;
+    }
+    const reason = invalidNumber(intl, n, config);
+    if (reason) {
+      setRejected({ value: n, reason });
+      return;
+    }
+    setRejected(null);
+    onChange({ value: n });
+  };
+  const errorMessage = rejected?.reason ?? props.errorMessage;
   return (
     <NumberField
       {...fieldProps(props)}
-      description={range(intl, config)}
+      isInvalid={errorMessage !== undefined}
+      errorMessage={errorMessage}
+      placeholder={placeholder(intl, config)}
       unit={config.unit}
-      value={value?.value ?? Number.NaN}
-      onChange={(n) => onChange(Number.isNaN(n) ? undefined : { value: n })}
-      onTyping={(n) => onChange(n === null ? undefined : { value: bounded(n, config) })}
-      minValue={config.minimum}
-      maxValue={config.maximum}
-      formatOptions={{ maximumFractionDigits: config.integer ? 0 : 10, useGrouping: false }}
+      value={rejected ? rejected.value : (value?.value ?? Number.NaN)}
+      onChange={(n) => take(Number.isNaN(n) ? null : n)}
+      onTyping={take}
+      formatOptions={{ maximumFractionDigits: 10, useGrouping: false }}
     />
   );
-}
-
-/** A typed number as the field would commit it: within the bounds, whole with `integer`. */
-function bounded(n: number, { minimum, maximum, integer }: ValueNumberConfig): number {
-  let value = integer ? Math.round(n) : n;
-  if (minimum !== undefined) value = Math.max(minimum, value);
-  if (maximum !== undefined) value = Math.min(maximum, value);
-  return value;
 }
 
 /** Free text, on one line or several. Clearing it leaves it unanswered. */
@@ -94,11 +139,15 @@ export function TextInput(props: InputProps<ValueTextBody, ValueTextConfig>) {
   const intl = useIntl();
   const Field = config.multiline ? TextArea : TextField;
   const max = config.maxLength ?? TEXT_MAX;
+  const length = value?.text.length ?? 0;
   return (
     <Field
       {...fieldProps(props)}
+      // The limit shows once it is near (the last tenth), as what is left.
       description={
-        config.maxLength ? intl.formatMessage(boundMessages.maxLength, { max }) : undefined
+        config.maxLength && length >= max * 0.9
+          ? intl.formatMessage(boundMessages.left, { left: Math.max(0, max - length) })
+          : undefined
       }
       value={value?.text ?? ""}
       // Dictation recordings stay with the text as it is edited.

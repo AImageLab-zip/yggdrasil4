@@ -51,9 +51,10 @@ async function texts(project: FreshProject): Promise<(string | undefined)[]> {
   return rows.map(({ payload }) => (payload.body as { text?: string }).text);
 }
 
-/** Presses Pop out and returns the window it opened. */
+/** Picks Pop out the task panel in the top bar's Pop out menu and returns the window it opened. */
 async function popOut(page: Page): Promise<Page> {
   const opened = page.context().waitForEvent("page");
+  await page.locator('[data-guide="pop-out-menu"]').click();
   await popOutButton(page).click();
   const pip = await opened;
   await expect(pip.locator('[data-guide="pop-out-window"]')).toBeVisible();
@@ -89,7 +90,7 @@ test("the task panel and tools pop out, autosave there, and come back", async ({
   // The button travels with the tools: in the window, it puts them back.
   await clickClosing(pip, popOutButton(pip));
   await expect(field(page)).toHaveValue("typed in the pop-out");
-  await expect(popOutButton(page)).toBeVisible();
+  await expect(page.locator('[data-guide="pop-out-menu"]')).toBeVisible();
 
   // Closing the window does too.
   const again = await popOut(page);

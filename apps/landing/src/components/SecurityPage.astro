@@ -7,7 +7,7 @@
 import { createMarkdownProcessor } from "@astrojs/markdown-remark";
 import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
 import policy from "../../../../SECURITY.md?raw";
-import { securityContact, sourceFile } from "../config.ts";
+import { editLinks, securityContact, securityContactLabel, sourceFile } from "../config.ts";
 import { type Lang, t } from "../i18n.ts";
 
 interface Props {
@@ -25,12 +25,12 @@ const { code, metadata } = await processor.render(body);
   frontmatter={{
     title: m.title,
     description: m.description,
-    editUrl: sourceFile("SECURITY.md"),
+    editUrl: editLinks ? sourceFile("SECURITY.md") : false,
   }}
   headings={metadata.headings}
 >
   <p>
-    {m.reportStart} <a href={securityContact}>{securityContact}</a>{m.reportMiddle}{" "}
+    {m.reportStart} <a href={securityContact}>{securityContactLabel}</a>{m.reportMiddle}{" "}
     <a href="/.well-known/security.txt">security.txt</a>.
   </p>
   {m.originalLanguage && <p>{m.originalLanguage}</p>}

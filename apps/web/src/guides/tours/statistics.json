@@ -10,6 +10,14 @@
       ]
     },
     {
+      "anchor": "stats-tabs",
+      "body": [
+        {
+          "message": "guide.stats.tabs"
+        }
+      ]
+    },
+    {
       "anchor": "stats-filters",
       "body": [
         {

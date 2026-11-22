@@ -49,6 +49,11 @@ setting() { # name default
 	echo "${value:-$2}"
 }
 host_of() { local u=${1#*://}; echo "${u%%/*}"; } # host[:port] of a URL
+# The secrets a newer release needs, and the shared group the containers read them in (mode 640;
+# a stack set up before it had them at 644): just before the containers are made again.
+secrets_ready() {
+	deploy/init-env.sh --missing "$(setting YGG_SECRETS_DIR "")" deploy/.env
+}
 
 PROJECT=$(setting COMPOSE_PROJECT_NAME yggdrasil)
 F=()
@@ -237,6 +242,7 @@ YGG_API_IMAGE=$API_REPO:$SHA YGG_WEB_IMAGE=$WEB_REPO:$SHA YGG_EXPORT_WORKER_IMAG
 
 if [ "$FRESH" = 1 ]; then
 	say "Installing (first start)"
+	secrets_ready
 	retag "$SHA" local
 	"${STACK[@]}" up -d --wait --wait-timeout 300 || {
 		"${STACK[@]}" ps -a
@@ -318,6 +324,7 @@ fi
 
 # --- 4. Go live ------------------------------------------------------------------------------
 say "Going live"
+secrets_ready
 window begin
 for repo in "${REPOS[@]}"; do
 	docker image inspect "$repo:local" >/dev/null 2>&1 && docker tag "$repo:local" "$repo:previous"

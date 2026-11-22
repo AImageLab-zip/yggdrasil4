@@ -6,12 +6,12 @@ import type { ShapeLabel, TextLookup } from "@yggdrasil/plugin-api";
 import {
   Button,
   ColorPicker,
-  IconButton,
   Popover,
   PopoverTrigger,
   ToggleButton,
   ToggleButtonGroup,
 } from "@yggdrasil/ui";
+import { ToolAction } from "@yggdrasil/viewer-shell";
 import { Palette } from "lucide-react";
 import { useState } from "react";
 import { Button as AriaButton } from "react-aria-components";
@@ -24,10 +24,6 @@ const messages = defineMessages({
   hex: { id: "labelColours.hex", defaultMessage: "Hexadecimal" },
   palette: { id: "labelColours.palette", defaultMessage: "Palette" },
   reset: { id: "labelColours.reset", defaultMessage: "Project colour" },
-  device: {
-    id: "labelColours.device",
-    defaultMessage: "Only on this device: other members see the project's colours.",
-  },
 });
 
 const colourOf = defineMessage<{ name: string }>({
@@ -90,7 +86,6 @@ function Colours({ projectId, taskId, labels, text, initial }: ColoursProps & { 
       >
         {intl.formatMessage(messages.reset)}
       </Button>
-      <p className="max-w-52 text-xs text-fg-muted">{intl.formatMessage(messages.device)}</p>
     </>
   );
 }
@@ -102,9 +97,10 @@ export function LabelColoursButton(props: ColoursProps) {
   if (!first) return null;
   return (
     <PopoverTrigger>
-      <IconButton
+      <ToolAction
         icon={Palette}
         label={intl.formatMessage(messages.colours)}
+        className="size-6.5 [&_svg]:size-3.5"
         data-guide="label-colours"
       />
       <Popover title={intl.formatMessage(messages.colours)} placement="bottom end">

@@ -1,7 +1,8 @@
 """Independent opinions: an annotator sees the others' annotations of a task on a target
 only once they have submitted their own there, when the task is `independent` (the manifest's
-default). Processors' proposals and the annotator's own work always show. Admins and members who
-do not annotate (viewers) see everything. Annotators never see known answers or other readers'
+default). Processors' proposals and the annotator's own work always show. Admins see everything;
+members who do not annotate (viewers) see every submitted answer, and no one but admins sees
+another reader's drafts. Annotators never see known answers or other readers'
 second readings of hidden repeat items, and on an item
 where a task's AI help is withheld they see no processor's annotation of it before submitting
 their own (`research`).
@@ -38,9 +39,20 @@ def independent(task: tasks.Json) -> bool:
 
 
 def sees_everything(access: ProjectAccess) -> bool:
-    return (
-        Permission.ANNOTATIONS_CONSENSUS in access.permissions
-        or Permission.ANNOTATIONS_WRITE not in access.permissions
+    """Admins: every reader's annotations, drafts included, and every reader's sessions."""
+    return Permission.AUDIT_READ in access.permissions
+
+
+def _annotates(access: ProjectAccess) -> bool:
+    return Permission.ANNOTATIONS_WRITE in access.permissions
+
+
+def own_or_submitted(user_id: uuid.UUID) -> ColumnElement[bool]:
+    """Another reader's draft stays theirs (and the admins'): the caller sees their own
+    annotations, submitted ones and processors' proposals."""
+    return or_(
+        Annotation.status != AnnotationStatus.DRAFT,
+        Annotation.author_user_id == user_id,
     )
 
 
@@ -123,11 +135,15 @@ async def visible_to(
     Of one processor's proposals, annotators are offered those of one run (jobs with the same
     run tag): the one an admin chose, else the processor's first in the project (`offered_run`).
 
+    Nobody but admins sees another reader's drafts (`own_or_submitted`).
+
     A visitor of a demo project sees only what it publishes (`published`)."""
     if access.visitor:
         return published.shown(access.project)
     if sees_everything(access):
         return None
+    if not _annotates(access):
+        return own_or_submitted(user_id)
     project = access.project
     document = await tasks.manifest(db, project.id, project.manifest_version or 0)
     every_task = list(tasks.tasks_of(document).values())
@@ -141,6 +157,7 @@ async def visible_to(
         mine.status == AnnotationStatus.SUBMITTED,
     )
     conditions: list[ColumnElement[bool]] = [
+        own_or_submitted(user_id),
         Annotation.reference.is_(False),
         or_(Annotation.reading == FIRST_READING, Annotation.author_user_id == user_id),
         not_(_other_runs(project.id)),

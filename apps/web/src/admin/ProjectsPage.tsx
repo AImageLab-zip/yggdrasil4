@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { getRouteApi, Link, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   Cell,
   Column,
@@ -12,13 +12,15 @@ import {
   TableHeader,
   TextField,
 } from "@yggdrasil/ui";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { SortDescriptor } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
+import { formatDateTime } from "../i18n/DateTime.tsx";
 import { StatusBadge, statusMessages } from "../projects/ProjectBadges.tsx";
+import { ConsolePage, Panel, STICKY_HEADER, Toolbar } from "./ConsolePage.tsx";
 import {
   type AdminProject,
   adminProjectsQuery,
@@ -27,11 +29,17 @@ import {
 } from "./data.ts";
 import { formatBytes } from "./format.ts";
 import { Pager, usePageSize } from "./Pager.tsx";
-import { TermsNotice } from "./TermsNotice.tsx";
+import { NewProjectButton } from "./RequestPage.tsx";
 import { useSettled } from "./UsersPage.tsx";
+
+const route = getRouteApi("/app/admin/projects");
 
 const messages = defineMessages({
   heading: { id: "admin.projects.heading", defaultMessage: "Projects" },
+  help: {
+    id: "admin.projects.help",
+    defaultMessage: "All projects and their usage.",
+  },
   loading: { id: "admin.projects.loading", defaultMessage: "Loading projects…" },
   filter: { id: "admin.projects.filter", defaultMessage: "Filter by title or slug" },
   status: { id: "admin.projects.status", defaultMessage: "Status" },
@@ -108,12 +116,35 @@ function StorageCell({ project }: { project: AdminProject }) {
 export function AdminProjectsPage() {
   usePageGuide(TOURS["console.projects"], "console");
   const intl = useIntl();
-  const [text, setText] = useState("");
-  const [status, setStatus] = useState<ProjectStatus | "all">("all");
-  const [sort, setSort] = useState<SortDescriptor>({ column: "title", direction: "ascending" });
+  // Filter and order live in the address, so Back from a project keeps them.
+  const search = route.useSearch();
+  const navigate = useNavigate({ from: "/admin/projects" });
+  const [text, setText] = useState(search.q ?? "");
+  const status = (search.status ?? "all") as ProjectStatus | "all";
+  const sort: SortDescriptor = {
+    column: search.sort ?? "title",
+    direction: search.dir === "desc" ? "descending" : "ascending",
+  };
+  const setSearch = (next: Partial<Record<"q" | "status" | "sort" | "dir", string>>) =>
+    void navigate({ search: (prev) => ({ ...prev, ...next }), replace: true });
+  const setStatus = (value: ProjectStatus | "all") =>
+    setSearch({ status: value === "all" ? undefined : value });
+  const setSort = (value: SortDescriptor) =>
+    setSearch({
+      sort: value.column === "title" ? undefined : String(value.column),
+      dir: value.direction === "descending" ? "desc" : undefined,
+    });
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = usePageSize("projects");
   const settled = useSettled(text, SEARCH_DELAY_MS);
+  const shownQuery = search.q ?? "";
+  const router = useRouter();
+  // The settled text goes into the address once it changes, and only while this page is still
+  // the one shown: a row opened before the text settled must not be navigated back here.
+  useEffect(() => {
+    if (router.latestLocation.pathname !== "/admin/projects") return;
+    if (settled !== shownQuery) setSearch({ q: settled || undefined });
+  }, [settled]);
   // A new filter, order or page size starts again from the first page.
   const view = {
     pageSize,
@@ -135,16 +166,12 @@ export function AdminProjectsPage() {
   const number = (value: number) => intl.formatNumber(value);
 
   return (
-    <section className="flex flex-col gap-3" aria-labelledby="admin-projects">
-      <div className="flex flex-wrap items-center gap-3">
-        <h2 id="admin-projects" className="text-lg font-semibold">
-          <FormattedMessage {...messages.heading} />
-        </h2>
-        <div className="ms-auto">
-          <TermsNotice />
-        </div>
-      </div>
-      <div className="flex flex-wrap items-end gap-3">
+    <ConsolePage
+      title={<FormattedMessage {...messages.heading} />}
+      help={<FormattedMessage {...messages.help} />}
+      actions={<NewProjectButton />}
+    >
+      <Toolbar>
         <TextField
           label={intl.formatMessage(messages.filter)}
           value={text}
@@ -168,7 +195,7 @@ export function AdminProjectsPage() {
           ))}
         </Select>
         {projects.data && (
-          <p className="ms-auto text-xs text-fg-muted" aria-live="polite">
+          <p className="ms-auto pb-2 text-xs text-fg-muted" aria-live="polite">
             <FormattedMessage
               {...rangeShown}
               values={{
@@ -179,7 +206,7 @@ export function AdminProjectsPage() {
             />
           </p>
         )}
-      </div>
+      </Toolbar>
       {projects.isPending && (
         <p role="status" className="text-sm text-fg-muted">
           <FormattedMessage {...messages.loading} />
@@ -191,14 +218,14 @@ export function AdminProjectsPage() {
         </p>
       )}
       {projects.data && (
-        <div className="overflow-x-auto">
+        <Panel className="flex-1" bodyClassName="px-3 pb-2">
           <Table
             aria-label={intl.formatMessage(messages.tableLabel)}
             sortDescriptor={sort}
             onSortChange={setSort}
             data-guide="console-projects"
           >
-            <TableHeader>
+            <TableHeader className={STICKY_HEADER}>
               <Column id="title" isRowHeader allowsSorting>
                 {intl.formatMessage(messages.project)}
               </Column>
@@ -271,17 +298,14 @@ export function AdminProjectsPage() {
                   </Cell>
                   <Cell className="whitespace-nowrap">
                     {project.usage.lastActivityAt
-                      ? intl.formatDate(project.usage.lastActivityAt, {
-                          dateStyle: "medium",
-                          timeStyle: "short",
-                        })
+                      ? formatDateTime(intl, project.usage.lastActivityAt)
                       : intl.formatMessage(messages.never)}
                   </Cell>
                 </Row>
               )}
             </TableBody>
           </Table>
-        </div>
+        </Panel>
       )}
       {projects.data && (
         <Pager
@@ -295,6 +319,6 @@ export function AdminProjectsPage() {
           guide="console-projects-pages"
         />
       )}
-    </section>
+    </ConsolePage>
   );
 }

@@ -33,19 +33,16 @@ const messages = defineMessages({
   import: { id: "ontology.import", defaultMessage: "Import terms" },
   importHelp: {
     id: "ontology.importHelp",
-    defaultMessage:
-      "One term per line: system, code, meaning, separated by commas or tabs (SNOMED CT: http://snomed.info/sct; RadLex: http://radlex.org). Imported terms are appended.",
+    defaultMessage: "One per line: system, code, meaning. Appended.",
   },
   importRun: { id: "ontology.importRun", defaultMessage: "Append terms" },
   systemHelp: {
     id: "ontology.systemHelp",
-    defaultMessage:
-      "The code system's URI: http://snomed.info/sct for SNOMED CT, http://radlex.org for RadLex, or the project's own.",
+    defaultMessage: "Code system URI (e.g. http://snomed.info/sct).",
   },
   idInvalid: {
     id: "ontology.idInvalid",
-    defaultMessage:
-      "Start with a letter or digit; then letters, digits, dot, underscore or hyphen.",
+    defaultMessage: "Start with a letter or digit; then letters, digits, . _ -",
   },
   idDuplicate: { id: "ontology.idDuplicate", defaultMessage: "This ID is already used." },
 });
@@ -93,7 +90,7 @@ export function systemName(system: string): string {
 function TermText({ term, text }: { term: OntologyTerm; text: TextLookup }) {
   return (
     <span className="flex min-w-0 items-baseline gap-2">
-      <span className="truncate">{text(term.name)}</span>
+      <span className="wrap-anywhere">{text(term.name)}</span>
       <span className="ms-auto shrink-0 font-mono text-xs text-fg-muted">
         {systemName(term.code.system)} {term.code.code}
       </span>

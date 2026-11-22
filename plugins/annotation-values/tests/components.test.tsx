@@ -7,7 +7,7 @@ import { describe, expect, test } from "vitest";
 import { numberValue, textValue } from "../src/index.ts";
 
 describe("number input", () => {
-  test("types and steps a value in its unit, clamps to the bounds, clears to unanswered", async () => {
+  test("types and steps a value in its unit, refuses one out of bounds, clears to unanswered", async () => {
     const user = userEvent.setup();
     const onChange = renderInput(
       numberValue,
@@ -16,7 +16,7 @@ describe("number input", () => {
     );
     const input = screen.getByRole("textbox", { name: "Field" });
     expect(screen.getByText("a")).toBeTruthy();
-    expect(screen.getByText("From 0 to 120. Whole numbers.")).toBeTruthy();
+    expect(input.getAttribute("placeholder")).toBe("0–120");
     expect(screen.getByText("Enter the age.")).toBeTruthy();
     await user.click(input);
     await user.keyboard("42{Enter}");
@@ -25,7 +25,18 @@ describe("number input", () => {
     expect(onChange).toHaveBeenLastCalledWith({ value: 43 });
     await user.clear(input);
     await user.keyboard("500{Enter}");
-    expect(onChange).toHaveBeenLastCalledWith({ value: 120 });
+    // Out of bounds: kept as typed, marked, never saved (the answer is the last valid one).
+    expect(onChange).toHaveBeenLastCalledWith({ value: 50 });
+    expect((input as HTMLInputElement).value).toBe("500");
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByText("Enter a number from 0 to 120. Not saved.")).toBeTruthy();
+    await user.clear(input);
+    await user.keyboard("60{Enter}");
+    expect(onChange).toHaveBeenLastCalledWith({ value: 60 });
+    expect(screen.queryByText("Enter a number from 0 to 120. Not saved.")).toBeNull();
+    await user.keyboard("{Backspace}{Backspace}4.5{Enter}");
+    expect(screen.getByText("Enter a whole number. Not saved.")).toBeTruthy();
+    expect(onChange).toHaveBeenLastCalledWith({ value: 4 });
     await user.clear(input);
     await user.tab();
     expect(onChange).toHaveBeenLastCalledWith(undefined);
@@ -41,7 +52,7 @@ describe("number input", () => {
 });
 
 describe("number input as it is typed", () => {
-  test("gives each typed number before the field commits, bounded, and keeps the text as typed", async () => {
+  test("gives each valid typed number before the field commits, and keeps the text as typed", async () => {
     const user = userEvent.setup();
     const onChange = renderInput(numberValue, { minimum: 0, maximum: 100 });
     const input = screen.getByRole("textbox", { name: "Field" }) as HTMLInputElement;
@@ -53,8 +64,13 @@ describe("number input as it is typed", () => {
     expect(input.value).toBe("12.5");
     await user.clear(input);
     expect(onChange).toHaveBeenLastCalledWith(undefined);
-    await user.keyboard("250");
-    expect(onChange).toHaveBeenLastCalledWith({ value: 100 });
+    await user.keyboard("25");
+    expect(onChange).toHaveBeenLastCalledWith({ value: 25 });
+    await user.keyboard("0");
+    // 250 is out of bounds: the answer stays 25, the field says why.
+    expect(onChange).toHaveBeenLastCalledWith({ value: 25 });
+    expect(input.value).toBe("250");
+    expect(screen.getByText("Enter a number from 0 to 100. Not saved.")).toBeTruthy();
   });
 });
 
@@ -76,9 +92,10 @@ describe("text input", () => {
     const onChange = renderInput(textValue, { multiline: true, maxLength: 5 }, { required: true });
     const area = screen.getByRole("textbox", { name: "Field" });
     expect(area.tagName).toBe("TEXTAREA");
-    expect(screen.getByText("Up to 5 characters.")).toBeTruthy();
+    expect(screen.queryByText(/characters left/)).toBeNull();
     await user.type(area, "ab{Enter}cdef");
     expect(onChange).toHaveBeenLastCalledWith({ text: "ab\ncd" });
+    expect(screen.getByText("0 characters left.")).toBeTruthy();
     await expectNoAxeViolations();
   });
 });
@@ -147,10 +164,10 @@ describe("text editor", () => {
     expect(
       (screen.getByRole("radio", { name: "Keep the transcript only" }) as HTMLInputElement).checked,
     ).toBe(true);
-    expect(screen.queryByText(/voices are personal data/)).toBeNull();
-    await user.click(screen.getByRole("radio", { name: "Keep the transcript and the recording" }));
+    expect(screen.queryByText(/Voices are personal data/)).toBeNull();
+    await user.click(screen.getByRole("radio", { name: "Keep transcript and audio" }));
     expect(onChange).toHaveBeenLastCalledWith({ voice: "transcript-and-audio" });
-    expect(screen.getByText(/voices are personal data/)).toBeTruthy();
+    expect(screen.getByText(/Voices are personal data/)).toBeTruthy();
     await expectNoAxeViolations();
     await user.click(screen.getByRole("radio", { name: "Keep the transcript only" }));
     expect(onChange).toHaveBeenLastCalledWith({});

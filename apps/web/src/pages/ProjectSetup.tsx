@@ -1,29 +1,42 @@
 /**
- * The project setup wizard (spec §11): a project admin turns a project shell into an active
- * project with a signed first manifest. Each step edits one part of the project or of the
- * manifest draft, which the crypto worker keeps encrypted until it is published
- * (`wizard/draft.ts`). The current step is the `step` search parameter.
+ * The project setup wizard (spec §11) and, once a version is published, the project's Settings.
+ * A project admin turns a new project into an active one with a signed first manifest. Each step
+ * edits one part of the project or of the manifest draft, kept encrypted on the device and, once
+ * the project has a key, on the server for its admins until it is published (`wizard/draft.ts`). The current step is the `step` search parameter.
  *
- * Once a version is published the steps show it read-only, until the admin edits it: the next
+ * Before version 1 the steps are grouped in four parts (protection, data, work, publish) with a
+ * footer leading from one step to the next. Afterwards the same steps are Settings' sections,
+ * shown read-only until the admin edits them (the settings file downloads from the header): the next
  * version's draft starts from the published text (names opened) and is published as version n+1
  * after the orphan checks.
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { Badge, Button, buttonClasses, cn } from "@yggdrasil/ui";
-import { ArrowLeft, ArrowRight, Check, Pencil, Undo2 } from "lucide-react";
-import { useMemo, useReducer, useState } from "react";
-import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
-import { ApiError } from "../api/client.ts";
+import { Badge, Button, buttonClasses, cn, PageHeader, Select, SelectItem } from "@yggdrasil/ui";
+import { ArrowLeft, ArrowRight, Check, Pencil, Send, Undo2, X } from "lucide-react";
+import { useEffect, useMemo, useReducer, useState } from "react";
+import {
+  defineMessage,
+  defineMessages,
+  FormattedMessage,
+  type MessageDescriptor,
+  useIntl,
+} from "react-intl";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
 import { type Project, projectQuery, sitesQuery } from "../projects/data.ts";
 import { EncryptionBadge, StatusBadge } from "../projects/ProjectBadges.tsx";
-import { ProjectForgotten } from "../projects/ProjectForgotten.tsx";
+import {
+  ProjectRestricted,
+  ProjectUnavailable,
+  projectUnavailable,
+} from "../projects/ProjectState.tsx";
+import { StatusNotice } from "../projects/StatusNotice.tsx";
 import { toasts } from "../toasts.ts";
 import { BasicsStep } from "../wizard/BasicsStep.tsx";
-import { deleteDraft, draftQuery, saveDraft } from "../wizard/draft.ts";
+import { manifestDiff } from "../wizard/diff.ts";
+import { deleteDraft, draftQuery, onDraftReplaced, saveDraft } from "../wizard/draft.ts";
 import { GuidesStep } from "../wizard/GuidesStep.tsx";
 import { KeysStep } from "../wizard/KeysStep.tsx";
 import { MembersStep } from "../wizard/MembersStep.tsx";
@@ -33,14 +46,22 @@ import {
   type DraftProblem,
   editManifest,
   emptyManifest,
+  parseManifest,
   stepOf,
 } from "../wizard/manifest.ts";
 import { ProcessorsStep } from "../wizard/ProcessorsStep.tsx";
-import { Failure, stepMessages, type WizardState } from "../wizard/parts.tsx";
+import { Failure, stepLabel, type WizardState } from "../wizard/parts.tsx";
 import { ReviewStep } from "../wizard/ReviewStep.tsx";
+import { RemovalUndo } from "../wizard/removal.tsx";
 import { StructureStep } from "../wizard/StructureStep.tsx";
 import { declarationsQuery, manifestQuery } from "../wizard/setup.ts";
-import { STEPS, type StepId } from "../wizard/steps.ts";
+import {
+  groupIndexOf,
+  STEP_GROUPS,
+  STEPS,
+  type StepGroupId,
+  type StepId,
+} from "../wizard/steps.ts";
 import { TasksStep } from "../wizard/TasksStep.tsx";
 import { TemplateActions } from "../wizard/TemplateActions.tsx";
 import { hasEncryptedText, openedManifestQuery } from "../wizard/text.ts";
@@ -56,49 +77,78 @@ import {
 const route = getRouteApi("/app/keys/projects/$projectId/setup");
 
 const messages = defineMessages({
-  back: { id: "projectSetup.back", defaultMessage: "Back to the project" },
   loading: { id: "projectSetup.loading", defaultMessage: "Loading the project…" },
-  notFound: {
-    id: "projectSetup.notFound",
-    defaultMessage: "No such project, or you are not an active member of it.",
-  },
   notAdmin: {
     id: "projectSetup.notAdmin",
-    defaultMessage: "Only the project's admins set it up.",
+    defaultMessage: "Only admins change the settings",
   },
-  steps: { id: "projectSetup.steps", defaultMessage: "Setup steps" },
+  steps: { id: "projectSetup.steps", defaultMessage: "Settings steps" },
+  sections: { id: "projectSetup.sections", defaultMessage: "Settings sections" },
+  section: { id: "projectSetup.section", defaultMessage: "Section" },
   done: { id: "projectSetup.done", defaultMessage: "Done" },
-  previous: { id: "projectSetup.previous", defaultMessage: "Previous" },
-  next: { id: "projectSetup.next", defaultMessage: "Next" },
+  back: { id: "projectSetup.back", defaultMessage: "Back" },
+  continue: { id: "projectSetup.continue", defaultMessage: "Continue" },
+  close: { id: "projectSetup.close", defaultMessage: "Close" },
   saveFailed: { id: "projectSetup.saveFailed", defaultMessage: "The draft was not saved" },
-  edit: { id: "projectSetup.edit", defaultMessage: "Edit the manifest" },
+  edit: { id: "projectSetup.edit", defaultMessage: "Edit settings" },
   discard: { id: "projectSetup.discard", defaultMessage: "Discard the draft" },
   discardFailed: {
     id: "projectSetup.discardFailed",
     defaultMessage: "The draft was not discarded",
   },
-  intro: {
-    id: "projectSetup.intro",
-    defaultMessage:
-      "Your draft is saved encrypted in this browser as you go. Publishing signs it as version 1 of the project's manifest.",
+  draftChip: { id: "projectSetup.draftChip", defaultMessage: "Draft" },
+  draftReplaced: {
+    id: "projectSetup.draftReplaced",
+    defaultMessage: "Another admin changed the draft. Showing their version.",
   },
+  settings: { id: "projectSetup.settings", defaultMessage: "Settings" },
+  protection: { id: "projectSetup.group.protection", defaultMessage: "Protection" },
+  protectionSub: {
+    id: "projectSetup.group.protectionSub",
+    defaultMessage: "Name, who can read it",
+  },
+  data: { id: "projectSetup.group.data", defaultMessage: "Data" },
+  dataSub: { id: "projectSetup.group.dataSub", defaultMessage: "Structure and modalities" },
+  work: { id: "projectSetup.group.work", defaultMessage: "Work" },
+  workSub: {
+    id: "projectSetup.group.workSub",
+    defaultMessage: "Tasks, processors, guidelines",
+  },
+  publish: { id: "projectSetup.group.publish", defaultMessage: "Publish" },
+  publishSub: { id: "projectSetup.group.publishSub", defaultMessage: "People, check, go live" },
 });
+
+const groupMessages: Record<StepGroupId, { title: MessageDescriptor; sub: MessageDescriptor }> = {
+  protection: { title: messages.protection, sub: messages.protectionSub },
+  data: { title: messages.data, sub: messages.dataSub },
+  work: { title: messages.work, sub: messages.workSub },
+  publish: { title: messages.publish, sub: messages.publishSub },
+};
 
 const titleMessage = defineMessage<{ title: string }>({
   id: "projectSetup.title",
   defaultMessage: "Set up {title}",
 });
 
-const publishedMessage = defineMessage<{ version: number; next: number }>({
-  id: "projectSetup.published",
-  defaultMessage:
-    "Version {version} of the manifest is in force. Editing it prepares version {next}, which replaces it once published.",
+const liveMessage = defineMessage<{ version: number }>({
+  id: "projectSetup.live",
+  defaultMessage: "Version {version} live",
 });
 
-const editingMessage = defineMessage<{ version: number; next: number }>({
-  id: "projectSetup.editing",
-  defaultMessage:
-    "You are editing version {next}, saved encrypted in this browser. Version {version} stays in force until you publish. Annotations and answers that use what you remove are mapped or archived when you publish.",
+// The draft autosaves, so nothing says there is one: only changes waiting to be published show.
+const toPublishMessage = defineMessage<{ changes: number }>({
+  id: "projectSetup.toPublish",
+  defaultMessage: "{changes, plural, one {# change} other {# changes}} to publish",
+});
+
+const sectionProblems = defineMessage<{ name: string; problems: number }>({
+  id: "projectSetup.sectionProblems",
+  defaultMessage: "{name} ({problems, plural, one {# problem} other {# problems}})",
+});
+
+const publishLinkMessage = defineMessage<{ version: number }>({
+  id: "projectSetup.publishLink",
+  defaultMessage: "Publish version {version}",
 });
 
 const toDoMessage = defineMessage<{ count: number }>({
@@ -106,9 +156,9 @@ const toDoMessage = defineMessage<{ count: number }>({
   defaultMessage: "{count, plural, one {# to do} other {# to do}}",
 });
 
-const stepNumberMessage = defineMessage<{ number: number; name: string }>({
-  id: "projectSetup.stepNumber",
-  defaultMessage: "{number}. {name}",
+const partOfMessage = defineMessage<{ number: number; count: number; name: string }>({
+  id: "projectSetup.partOf",
+  defaultMessage: "Part {number} of {count} · {name}",
 });
 
 /** Whether a step's own work is finished. */
@@ -119,53 +169,175 @@ function isDone(step: StepId, wizard: WizardState): boolean {
   return false;
 }
 
-function StepNav({ wizard, current }: { wizard: WizardState; current: StepId }) {
-  const intl = useIntl();
+/** The steps whose list is still empty in the draft: no modality, no task. */
+function emptySteps(text: string): ReadonlySet<StepId> {
+  const manifest = parseManifest(text);
+  const empty = new Set<StepId>();
+  if (!Array.isArray(manifest?.modalities) || manifest.modalities.length === 0)
+    empty.add("modalities");
+  if (!Array.isArray(manifest?.tasks) || manifest.tasks.length === 0) empty.add("tasks");
+  return empty;
+}
+
+/** The number of problems a step's link counts (none in the published version). */
+function useStepProblems(wizard: WizardState): (step: StepId) => number {
   // The first version needs a site (spec §11): Basics counts it until there is one.
   const sites = useQuery({ ...sitesQuery(wizard.project.id), enabled: !wizard.published });
   const siteNeeded = !wizard.published && sites.data?.length === 0;
+  return (step) =>
+    wizard.readOnly || step === "review"
+      ? 0
+      : wizard.problems.filter((p) => stepOf(p.pointer) === step).length +
+        (step === "basics" && siteNeeded ? 1 : 0);
+}
+
+function StepLink({
+  wizard,
+  step,
+  current,
+  problems,
+  className,
+}: {
+  wizard: WizardState;
+  step: StepId;
+  current: StepId;
+  problems: number;
+  className?: string;
+}) {
+  const intl = useIntl();
   return (
-    <nav aria-label={intl.formatMessage(messages.steps)} className="md:w-60 md:shrink-0">
-      <ol className="flex flex-col gap-0.5" data-guide="wizard-steps">
-        {STEPS.map((step, index) => {
-          const problems = wizard.readOnly
-            ? 0
-            : wizard.problems.filter((p) => stepOf(p.pointer) === step).length +
-              (step === "basics" && siteNeeded ? 1 : 0);
+    <Link
+      to="/projects/$projectId/setup"
+      params={{ projectId: wizard.project.id }}
+      search={{ step }}
+      aria-current={step === current ? "step" : undefined}
+      className={cn(
+        "flex min-h-8 items-center gap-2 rounded-control px-2.5 text-sm text-fg-muted outline-none hover:bg-subtle hover:text-fg focus-visible:focus-ring",
+        step === current && "bg-ash-50 font-semibold text-ash-700 hover:bg-ash-50",
+        className,
+      )}
+      data-guide={`wizard-step-${step}`}
+    >
+      <span className="min-w-0 flex-1 break-words">
+        {intl.formatMessage(stepLabel(step, wizard.readOnly))}
+      </span>
+      {isDone(step, wizard) && (
+        <Check aria-label={intl.formatMessage(messages.done)} className="size-4 text-ok-fg" />
+      )}
+      {problems > 0 && (
+        <Badge tone="warn" data-guide={`wizard-step-${step}-todo`}>
+          {intl.formatMessage(toDoMessage, { count: problems })}
+        </Badge>
+      )}
+    </Link>
+  );
+}
+
+/** A new project's four parts, each with its steps under it. */
+function GroupNav({ wizard, current }: { wizard: WizardState; current: StepId }) {
+  const intl = useIntl();
+  const problemsOf = useStepProblems(wizard);
+  const currentGroup = groupIndexOf(current);
+  const empty = emptySteps(wizard.text);
+  return (
+    <nav
+      aria-label={intl.formatMessage(messages.steps)}
+      className="shrink-0 overflow-y-auto border-line bg-surface p-3 max-md:border-b md:w-64 md:border-e"
+    >
+      <ol className="flex flex-col gap-1" data-guide="wizard-steps">
+        {STEP_GROUPS.map((group, index) => {
+          const steps: readonly StepId[] = group.steps;
+          const open = index === currentGroup;
+          const todo = steps.reduce((sum, step) => sum + problemsOf(step), 0);
+          // Ticked once passed with nothing to do and none of its steps left empty.
+          const passed =
+            index < currentGroup && todo === 0 && !steps.some((step) => empty.has(step));
+          const { title, sub } = groupMessages[group.id];
           return (
-            <li key={step}>
-              <Link
-                to="/projects/$projectId/setup"
-                params={{ projectId: wizard.project.id }}
-                search={{ step }}
-                aria-current={step === current ? "step" : undefined}
-                className={cn(
-                  "flex items-center gap-2 rounded-control px-2 py-1.5 text-sm outline-none hover:bg-subtle focus-visible:focus-ring",
-                  step === current && "bg-subtle font-medium",
-                )}
-                data-guide={`wizard-step-${step}`}
-              >
-                <span className="flex-1">
-                  {intl.formatMessage(stepNumberMessage, {
-                    number: index + 1,
-                    name: intl.formatMessage(stepMessages[step]),
-                  })}
+            <li
+              key={group.id}
+              className={cn("rounded-panel p-1", open && "bg-subtle")}
+              data-guide={`wizard-group-${group.id}`}
+            >
+              <div className="flex items-center gap-3 px-1.5 py-1.5">
+                <span
+                  aria-hidden
+                  className={cn(
+                    "flex size-7 shrink-0 items-center justify-center rounded-full border-2 text-xs font-bold",
+                    passed
+                      ? "border-ash-600 bg-ash-600 text-on-fill"
+                      : open
+                        ? "border-ash-600 bg-surface text-ash-700"
+                        : "border-line-strong bg-surface text-fg-muted",
+                  )}
+                >
+                  {passed ? <Check className="size-3.5" /> : index + 1}
                 </span>
-                {isDone(step, wizard) && (
-                  <Check
-                    aria-label={intl.formatMessage(messages.done)}
-                    className="size-4 text-ok-fg"
-                  />
-                )}
-                {problems > 0 && step !== "review" && (
-                  <Badge data-guide={`wizard-step-${step}-todo`}>
-                    {intl.formatMessage(toDoMessage, { count: problems })}
-                  </Badge>
-                )}
-              </Link>
+                <span className="flex min-w-0 flex-col">
+                  <span className="text-sm font-semibold">{intl.formatMessage(title)}</span>
+                  <span className="wrap-break-word text-xs text-fg-muted">
+                    {intl.formatMessage(sub)}
+                  </span>
+                </span>
+              </div>
+              <ol className="flex flex-col gap-0.5 ps-9 pb-1">
+                {steps.map((step) => (
+                  <li key={step}>
+                    <StepLink
+                      wizard={wizard}
+                      step={step}
+                      current={current}
+                      problems={problemsOf(step)}
+                    />
+                  </li>
+                ))}
+              </ol>
             </li>
           );
         })}
+      </ol>
+    </nav>
+  );
+}
+
+/** Settings' sections: one per part of the manifest and of the project. */
+function SectionNav({ wizard, current }: { wizard: WizardState; current: StepId }) {
+  const intl = useIntl();
+  const navigate = route.useNavigate();
+  const problemsOf = useStepProblems(wizard);
+  return (
+    <nav
+      aria-label={intl.formatMessage(messages.sections)}
+      className="shrink-0 overflow-y-auto border-line bg-surface p-3 max-md:border-b md:w-56 md:border-e"
+    >
+      {/* Below md one select, not a list that pushes the section off the screen. */}
+      <Select
+        label={intl.formatMessage(messages.section)}
+        value={current}
+        onChange={(key) => {
+          if (typeof key === "string" && STEPS.includes(key as StepId)) {
+            void navigate({ search: { step: key as StepId } });
+          }
+        }}
+        className="md:hidden"
+        data-guide="wizard-section-select"
+      >
+        {STEPS.map((step) => {
+          const name = intl.formatMessage(stepLabel(step, wizard.readOnly));
+          const problems = problemsOf(step);
+          return (
+            <SelectItem key={step} id={step} textValue={name}>
+              {problems > 0 ? intl.formatMessage(sectionProblems, { name, problems }) : name}
+            </SelectItem>
+          );
+        })}
+      </Select>
+      <ol className="flex flex-col gap-0.5 max-md:hidden" data-guide="wizard-steps">
+        {STEPS.map((step) => (
+          <li key={step}>
+            <StepLink wizard={wizard} step={step} current={current} problems={problemsOf(step)} />
+          </li>
+        ))}
       </ol>
     </nav>
   );
@@ -194,62 +366,93 @@ function StepBody({ wizard, step }: { wizard: WizardState; step: StepId }) {
   }
 }
 
-function StepLinks({ projectId, step }: { projectId: string; step: StepId }) {
+/** A new project's footer: back, where you are, and on to the next step. */
+function StepFooter({ projectId, step }: { projectId: string; step: StepId }) {
+  const intl = useIntl();
   const index = STEPS.indexOf(step);
   const previous = STEPS[index - 1];
   const next = STEPS[index + 1];
+  const group = groupIndexOf(step);
+  const groupId = STEP_GROUPS[group]?.id;
   return (
-    <div className="flex justify-between gap-2">
+    <footer className="flex h-14 shrink-0 items-center gap-3 border-t border-line bg-surface px-4 lg:px-6">
       {previous ? (
         <Link
           to="/projects/$projectId/setup"
           params={{ projectId }}
           search={{ step: previous }}
-          className={buttonClasses("ghost")}
+          className={buttonClasses("secondary")}
+          data-guide="wizard-previous"
         >
-          <ArrowLeft aria-hidden />
-          <FormattedMessage {...messages.previous} />
+          <ArrowLeft aria-hidden className="rtl:rotate-180" />
+          <FormattedMessage {...messages.back} />
         </Link>
       ) : (
         <span />
       )}
+      <span className="hidden wrap-break-word text-sm text-fg-muted sm:inline">
+        {groupId &&
+          intl.formatMessage(partOfMessage, {
+            number: group + 1,
+            count: STEP_GROUPS.length,
+            name: intl.formatMessage(groupMessages[groupId].title),
+          })}
+      </span>
+      <div className="flex-1" />
       {next && (
         <Link
           to="/projects/$projectId/setup"
           params={{ projectId }}
           search={{ step: next }}
-          className={buttonClasses("secondary")}
+          className={buttonClasses("primary")}
           data-guide="wizard-next"
         >
-          <FormattedMessage {...messages.next} />
-          <ArrowRight aria-hidden />
+          <FormattedMessage {...messages.continue} />
+          <ArrowRight aria-hidden className="rtl:rotate-180" />
         </Link>
       )}
-    </div>
+    </footer>
   );
 }
 
-/** The next version's draft over a published manifest: start it, or discard it. */
-function EditBar({ wizard }: { wizard: WizardState }) {
+/** Settings' version state and its actions: edit, discard, publish. */
+function VersionActions({ wizard, frozen }: { wizard: WizardState; frozen: boolean }) {
+  const intl = useIntl();
   const version = wizard.project.manifestVersion ?? 0;
-  if (!wizard.published) return null;
+  const changes = useMemo(() => {
+    if (!wizard.editing || wizard.base === undefined) return 0;
+    const diff = manifestDiff(wizard.base, wizard.text);
+    return diff.modalities.length + diff.tasks.length + diff.other.length + diff.reordered.length;
+  }, [wizard.editing, wizard.base, wizard.text]);
   return (
-    <div
-      className="flex flex-wrap items-center gap-3 rounded-panel border border-line bg-subtle p-3"
-      data-guide="manifest-edit"
-    >
-      <p className="min-w-0 flex-1 text-sm">
-        <FormattedMessage
-          {...(wizard.editing ? editingMessage : publishedMessage)}
-          values={{ version, next: version + 1 }}
-        />
-      </p>
+    <>
+      <span className="flex items-center gap-1.5" data-guide="manifest-edit">
+        <Badge tone="ok">{intl.formatMessage(liveMessage, { version })}</Badge>
+        {changes > 0 && (
+          <Badge tone="warn" data-guide="manifest-to-publish-count">
+            {intl.formatMessage(toPublishMessage, { changes })}
+          </Badge>
+        )}
+      </span>
+      <div className="flex-1" />
       {wizard.editing ? (
-        <Button variant="ghost" onPress={wizard.discardEdits} data-guide="manifest-discard">
-          <Undo2 aria-hidden />
-          <FormattedMessage {...messages.discard} />
-        </Button>
-      ) : (
+        <>
+          <Button variant="ghost" onPress={wizard.discardEdits} data-guide="manifest-discard">
+            <Undo2 aria-hidden />
+            <FormattedMessage {...messages.discard} />
+          </Button>
+          <Link
+            to="/projects/$projectId/setup"
+            params={{ projectId: wizard.project.id }}
+            search={{ step: "review" }}
+            className={buttonClasses("primary")}
+            data-guide="manifest-to-publish"
+          >
+            <Send aria-hidden />
+            {intl.formatMessage(publishLinkMessage, { version: version + 1 })}
+          </Link>
+        </>
+      ) : frozen ? null : (
         <Button
           variant="primary"
           isDisabled={wizard.base === undefined}
@@ -260,7 +463,7 @@ function EditBar({ wizard }: { wizard: WizardState }) {
           <FormattedMessage {...messages.edit} />
         </Button>
       )}
-    </div>
+    </>
   );
 }
 
@@ -269,7 +472,16 @@ function Wizard({ project, step }: { project: Project; step: StepId }) {
   const queryClient = useQueryClient();
   const published = project.manifestVersion !== null && project.manifestVersion > 0;
   const latestVersion = project.manifestVersion ?? 0;
-  const draft = useQuery(draftQuery(project.id));
+  // Once the project has a key, the draft is also kept on the server for its admins.
+  const remote =
+    project.epoch > 0 && project.status !== "archived" && project.status !== "suspended";
+  const draft = useQuery(draftQuery(project.id, remote));
+  useEffect(() => {
+    onDraftReplaced(() =>
+      toasts.add({ title: intl.formatMessage(messages.draftReplaced), tone: "info" }),
+    );
+    return () => onDraftReplaced(undefined);
+  }, [intl]);
   const publishedText = useQuery({
     ...manifestQuery(project.id, latestVersion),
     enabled: published,
@@ -286,7 +498,9 @@ function Wizard({ project, step }: { project: Project; step: StepId }) {
     problems: readonly DraftProblem[];
   } | null>(null);
   const stored = draft.data ?? null;
-  const editing = published && stored !== null;
+  // An archived project allows reads only (architecture §7): its settings open read-only.
+  const frozen = project.status === "archived";
+  const editing = published && stored !== null && !frozen;
   const readOnly = published && !editing;
   const base = published && opened.data ? opened.data.text : undefined;
   const text = stored
@@ -320,8 +534,14 @@ function Wizard({ project, step }: { project: Project; step: StepId }) {
   // re-render with its new text within the keystroke's event, or React puts the old text back and
   // the caret jumps to the end. Rendering again now reads the query's new data at once.
   const [, rerender] = useReducer((n: number) => n + 1, 0);
-  const save = (manifest: string, encrypt: boolean) => {
-    const write = saveDraft(queryClient, project.id, { manifest, encryptText: encrypt });
+  // The note to members autosaves with the draft, so it survives a reload, tab close or Lock.
+  const note = stored?.note ?? "";
+  const save = (manifest: string, encrypt: boolean, nextNote = note) => {
+    const write = saveDraft(queryClient, project.id, remote, {
+      manifest,
+      encryptText: encrypt,
+      ...(nextNote && { note: nextNote }),
+    });
     rerender();
     return write.catch((error: unknown) =>
       toasts.add({
@@ -342,6 +562,8 @@ function Wizard({ project, step }: { project: Project; step: StepId }) {
     },
     encryptText,
     setEncryptText: (on) => save(text, on),
+    note,
+    setNote: (next) => save(text, encryptText, next),
     problems,
     shown,
     touch: (pointers) => setTouched((current) => addTouches(current, pointers)),
@@ -373,56 +595,82 @@ function Wizard({ project, step }: { project: Project; step: StepId }) {
   const loaded =
     draft.data !== undefined && (!published || (exact !== undefined && !opened.isPending));
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-4">
-      <Link
-        to="/projects/$projectId"
-        params={{ projectId: project.id }}
-        className="inline-flex items-center gap-1 self-start rounded-control text-sm text-fg-muted outline-none hover:text-fg focus-visible:focus-ring"
-      >
-        <ArrowLeft aria-hidden />
-        <FormattedMessage {...messages.back} />
-      </Link>
-      <header className="flex flex-wrap items-start gap-3">
-        <div className="flex min-w-0 flex-[1_1_18rem] flex-col gap-1.5">
-          <h1 className="text-2xl font-semibold">
+    <div className="-mx-4 -my-5 flex flex-col bg-canvas md:h-[calc(100%+2.5rem)] lg:-mx-6">
+      <PageHeader
+        className="border-b border-line bg-surface px-4 py-2.5 lg:px-6"
+        title={
+          published ? (
+            <FormattedMessage {...messages.settings} />
+          ) : (
             <FormattedMessage {...titleMessage} values={{ title: project.title }} />
-          </h1>
-          <div className="flex flex-wrap items-center gap-2">
-            <StatusBadge status={project.status} />
-            {/* Open or not is chosen with the key: nothing to show before it exists. */}
-            {project.epoch > 0 && <EncryptionBadge project={project} />}
-          </div>
-          {!published && (
-            <p className="text-sm text-fg-muted">
-              <FormattedMessage {...messages.intro} />
-            </p>
-          )}
-        </div>
-        {loaded && <TemplateActions wizard={wizard} />}
-      </header>
+          )
+        }
+        status={
+          <>
+            {!published && <StatusBadge status={project.status} />}
+            <EncryptionBadge project={project} />
+            {!published && (
+              <span className="flex shrink-0 items-center" data-guide="wizard-draft-here">
+                <Badge tone="neutral">
+                  <FormattedMessage {...messages.draftChip} />
+                </Badge>
+              </span>
+            )}
+          </>
+        }
+        actions={
+          <>
+            {loaded && published && <VersionActions wizard={wizard} frozen={frozen} />}
+            {loaded && <TemplateActions wizard={wizard} />}
+            {!published && (
+              <Link
+                to="/projects/$projectId"
+                params={{ projectId: project.id }}
+                className={buttonClasses("ghost")}
+                data-guide="wizard-close"
+              >
+                <X aria-hidden />
+                <span className="max-xl:sr-only">
+                  <FormattedMessage {...messages.close} />
+                </span>
+              </Link>
+            )}
+          </>
+        }
+      />
+      <StatusNotice project={project} className="rounded-none border-x-0 border-t-0" />
       <Failure error={draft.error ?? publishedText.error ?? opened.error ?? declared.error} />
-      {loaded && <EditBar wizard={wizard} />}
-      <div className="flex flex-col gap-6 md:flex-row">
-        <StepNav wizard={wizard} current={step} />
-        <main
-          className="flex min-w-0 flex-1 flex-col gap-4"
+      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+        {published ? (
+          <SectionNav wizard={wizard} current={step} />
+        ) : (
+          <GroupNav wizard={wizard} current={step} />
+        )}
+        {/* The layout's <main> holds the page: the step is a section of it. */}
+        <section
+          aria-labelledby="wizard-step-title"
+          className="relative flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-4 lg:px-6"
           data-guide={`wizard-${step}`}
           onBlur={(event) => {
             const left = leftPointers(event.target, event.relatedTarget);
             if (left.size > 0) wizard.touch(left);
           }}
         >
-          <h2 className="text-xl font-semibold">{intl.formatMessage(stepMessages[step])}</h2>
+          <h2 id="wizard-step-title" className="text-lg font-semibold">
+            {intl.formatMessage(stepLabel(step, wizard.readOnly))}
+          </h2>
           {loaded ? (
-            <StepBody wizard={wizard} step={step} />
+            <RemovalUndo text={wizard.text} setText={wizard.setText}>
+              <StepBody wizard={wizard} step={step} />
+            </RemovalUndo>
           ) : (
             <p role="status" className="text-sm text-fg-muted">
               <FormattedMessage {...messages.loading} />
             </p>
           )}
-          <StepLinks projectId={project.id} step={step} />
-        </main>
+        </section>
       </div>
+      {!published && <StepFooter projectId={project.id} step={step} />}
     </div>
   );
 }
@@ -433,15 +681,8 @@ export function ProjectSetupPage() {
   const { step = "basics" } = route.useSearch();
   const project = useQuery(projectQuery(projectId));
   usePageGuide(TOURS[`setup.${step}`], "setup");
-  if (project.error instanceof ApiError && project.error.status === 404) {
-    return (
-      <div className="mx-auto flex max-w-4xl flex-col gap-2">
-        <p role="alert" className="mx-auto max-w-4xl text-sm">
-          <FormattedMessage {...messages.notFound} />
-        </p>
-        <ProjectForgotten projectId={projectId} />
-      </div>
-    );
+  if (projectUnavailable(project.error)) {
+    return <ProjectUnavailable projectId={projectId} error={project.error} />;
   }
   if (project.isError) return <Failure error={project.error} />;
   if (!project.data) {
@@ -453,9 +694,11 @@ export function ProjectSetupPage() {
   }
   if (!project.data.membership?.permissions.includes("manifest.edit")) {
     return (
-      <p role="alert" className="mx-auto max-w-4xl text-sm">
-        <FormattedMessage {...messages.notAdmin} />
-      </p>
+      <ProjectRestricted
+        projectId={projectId}
+        title={<FormattedMessage {...messages.notAdmin} />}
+        project={project.data}
+      />
     );
   }
   return <Wizard project={project.data} step={step} />;

@@ -18,6 +18,7 @@ import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
 import { DetailsDisclosure } from "../processors/CatalogDetails.tsx";
 import { toasts } from "../toasts.ts";
+import { ConsolePage, Panel } from "./ConsolePage.tsx";
 import {
   type AdminPluginEntry,
   addPlugin,
@@ -29,6 +30,7 @@ import { formatWhen } from "./format.ts";
 import { ActionDialog, Failure, Footer } from "./ProjectActions.tsx";
 import {
   isPackageProblem,
+  MANIFEST_NAME,
   type PackageProblem,
   type ParsedPackage,
   parsePackage,
@@ -38,26 +40,22 @@ const messages = defineMessages({
   heading: { id: "admin.plugins.heading", defaultMessage: "Plugins" },
   intro: {
     id: "admin.plugins.intro",
-    defaultMessage:
-      "Modality plugins and annotation types from outside this installation. An enabled plugin runs in every member's browser with the app's privileges and sees what the app decrypts there. Enable only code you reviewed and trust.",
+    defaultMessage: "Plugins see decrypted data. Enable only code you trust.",
   },
   add: { id: "admin.plugins.add", defaultMessage: "Add a plugin package" },
   addHelp: {
     id: "admin.plugins.addHelp",
-    defaultMessage:
-      "Pick every file of the package together: yggdrasil-plugin.json, the module (.js) and the message catalogs and images it lists.",
+    defaultMessage: "Select all package files together.",
   },
   loading: { id: "admin.plugins.loading", defaultMessage: "Loading the plugins…" },
   none: { id: "admin.plugins.none", defaultMessage: "No plugins." },
   noneNext: {
     id: "admin.plugins.noneNext",
-    defaultMessage:
-      "Add a plugin package to offer its modalities and annotation types to every project of this installation.",
+    defaultMessage: "Add a package to offer it to all projects.",
   },
   files: {
     id: "admin.plugins.problem.files",
-    defaultMessage:
-      "Pick the package manifest (yggdrasil-plugin.json), exactly one module (.js or .mjs) and the files the manifest lists.",
+    defaultMessage: "Select the manifest, one module (.js/.mjs) and its listed files.",
   },
   json: {
     id: "admin.plugins.problem.json",
@@ -65,39 +63,38 @@ const messages = defineMessages({
   },
   integrity: {
     id: "admin.plugins.problem.integrity",
-    defaultMessage:
-      "The module does not match the manifest's integrity: the files do not belong together.",
+    defaultMessage: "The module fails the manifest's integrity check.",
   },
   addTitle: { id: "admin.plugins.addTitle", defaultMessage: "Add the plugin" },
-  addSubmit: { id: "admin.plugins.addSubmit", defaultMessage: "Add, disabled" },
+  addSubmit: { id: "admin.plugins.addSubmit", defaultMessage: "Add (stays disabled)" },
   added: {
     id: "admin.plugins.added",
-    defaultMessage: "Added. Enable it to load it in members' apps.",
+    defaultMessage: "Added. Enable it to load it.",
   },
   enable: { id: "admin.plugins.enable", defaultMessage: "Enable" },
-  enableTitle: { id: "admin.plugins.enableTitle", defaultMessage: "Enable the plugin" },
+
   enableText: {
     id: "admin.plugins.enableText",
     defaultMessage:
-      "Every member's app loads it from its next start, with the app's privileges: it sees what members open and annotate. Its integrity pins these exact bytes. Other versions of the plugin are disabled.",
+      "It runs in every member's app and sees what they open. Other versions are disabled.",
   },
   enabledToast: {
     id: "admin.plugins.enabledToast",
-    defaultMessage: "Enabled. Members' apps load it from their next start.",
+    defaultMessage: "Enabled. Loads at members' next start.",
   },
   disable: { id: "admin.plugins.disable", defaultMessage: "Disable" },
-  disableTitle: { id: "admin.plugins.disableTitle", defaultMessage: "Disable the plugin" },
+
   disableText: {
     id: "admin.plugins.disableText",
     defaultMessage:
-      "Members' apps stop loading it from their next start. Annotations its types wrote stay, but no app can show or edit them until it is enabled again.",
+      "Apps stop loading it at next start. Its annotations stay but can't be shown until re-enabled.",
   },
   disabledToast: { id: "admin.plugins.disabledToast", defaultMessage: "Disabled." },
   remove: { id: "admin.plugins.remove", defaultMessage: "Remove" },
-  removeTitle: { id: "admin.plugins.removeTitle", defaultMessage: "Remove the plugin" },
+
   removeText: {
     id: "admin.plugins.removeText",
-    defaultMessage: "The package leaves the catalog. Add its files again to bring it back.",
+    defaultMessage: "Removed from the catalog. Add its files to restore it.",
   },
   removedToast: { id: "admin.plugins.removedToast", defaultMessage: "Removed." },
   enabled: { id: "admin.plugins.enabled", defaultMessage: "Enabled" },
@@ -126,11 +123,11 @@ const messages = defineMessages({
 const reasonMessages = defineMessages<PluginFailure>({
   "api-version": {
     id: "admin.plugins.failed.apiVersion",
-    defaultMessage: "Not loaded: built for another plugin API",
+    defaultMessage: "Not loaded: wrong plugin API",
   },
   integrity: {
     id: "admin.plugins.failed.integrity",
-    defaultMessage: "Not loaded: the module failed its integrity check",
+    defaultMessage: "Not loaded: integrity check failed",
   },
   module: {
     id: "admin.plugins.failed.module",
@@ -138,34 +135,53 @@ const reasonMessages = defineMessages<PluginFailure>({
   },
   contract: {
     id: "admin.plugins.failed.contract",
-    defaultMessage: "Not loaded: it registers other plugins than it declares",
+    defaultMessage: "Not loaded: undeclared plugins",
   },
 });
 
+const enableTitle = defineMessage<{ name: string; version: string }>({
+  id: "admin.plugins.enableNamed",
+  defaultMessage: "Enable {name} {version}?",
+});
+const disableTitle = defineMessage<{ name: string; version: string }>({
+  id: "admin.plugins.disableNamed",
+  defaultMessage: "Disable {name} {version}?",
+});
+const removeTitle = defineMessage<{ name: string; version: string }>({
+  id: "admin.plugins.removeNamed",
+  defaultMessage: "Remove {name} {version}?",
+});
+const selectedMessage = defineMessage<{ names: string }>({
+  id: "admin.plugins.problem.selected",
+  defaultMessage: "You selected: {names}.",
+});
+const noManifestMessage = defineMessage<{ name: string }>({
+  id: "admin.plugins.problem.noManifest",
+  defaultMessage: "{name} is missing.",
+});
 const versionMessage = defineMessage<{ name: string; version: string }>({
   id: "admin.plugins.described",
   defaultMessage: "{name} {version}",
 });
 const invalidMessage = defineMessage<{ pointer: string; detail: string }>({
   id: "admin.plugins.problem.invalid",
-  defaultMessage: "Not a plugin package manifest: {pointer} {detail}",
+  defaultMessage: "Invalid plugin manifest: {pointer} {detail}",
 });
 const missingMessage = defineMessage<{ name: string }>({
   id: "admin.plugins.problem.missing",
-  defaultMessage: "The manifest lists {name}: pick it too.",
+  defaultMessage: "Missing {name}: select it too.",
 });
 const extraMessage = defineMessage<{ name: string }>({
   id: "admin.plugins.problem.extra",
-  defaultMessage: "The manifest does not list {name}: leave it out.",
+  defaultMessage: "{name} is not in the manifest: remove it.",
 });
 const fileIntegrityMessage = defineMessage<{ name: string }>({
   id: "admin.plugins.problem.fileIntegrity",
-  defaultMessage:
-    "{name} does not match the manifest's integrity: the files do not belong together.",
+  defaultMessage: "{name} fails the manifest's integrity check.",
 });
 const namespaceMessage = defineMessage<{ ref: string }>({
   id: "admin.plugins.problem.namespace",
-  defaultMessage: "The package provides {ref}, outside its own ID.",
+  defaultMessage: "{ref} is outside the package's ID.",
 });
 const addedByMessage = defineMessage<{ when: string; who: string }>({
   id: "admin.plugins.addedBy",
@@ -334,20 +350,20 @@ type Change = "enable" | "disable" | "remove";
 const CHANGES: Record<
   Change,
   {
-    title: keyof typeof messages;
+    title: typeof enableTitle;
     text: keyof typeof messages;
     action: keyof typeof messages;
     toast: keyof typeof messages;
   }
 > = {
-  enable: { title: "enableTitle", text: "enableText", action: "enable", toast: "enabledToast" },
+  enable: { title: enableTitle, text: "enableText", action: "enable", toast: "enabledToast" },
   disable: {
-    title: "disableTitle",
+    title: disableTitle,
     text: "disableText",
     action: "disable",
     toast: "disabledToast",
   },
-  remove: { title: "removeTitle", text: "removeText", action: "remove", toast: "removedToast" },
+  remove: { title: removeTitle, text: "removeText", action: "remove", toast: "removedToast" },
 };
 
 function ChangeDialog({
@@ -362,6 +378,7 @@ function ChangeDialog({
   const intl = useIntl();
   const queryClient = useQueryClient();
   const texts = CHANGES[change];
+  const manifest = entry.manifest as unknown as PluginPackage;
   const run = useMutation({
     mutationFn: () =>
       change === "remove"
@@ -377,12 +394,18 @@ function ChangeDialog({
   });
   return (
     <ActionDialog
-      title={intl.formatMessage(messages[texts.title])}
+      title={intl.formatMessage(texts.title, { name: manifest.name, version: entry.version })}
       isOpen
       close={close}
       guide={`plugin-${change}-dialog`}
-      alert={change !== "enable"}
+      // Enabling trusts the package's code with what members decrypt (spec §13): an alert
+      // dialog that names exactly what is trusted.
+      alert
+      className={change === "enable" ? "max-h-[90dvh] max-w-2xl overflow-y-auto" : undefined}
     >
+      {change === "enable" && (
+        <PackageDetails manifest={manifest} size={entry.moduleSize} files={entry.files} />
+      )}
       <p className="text-sm">
         <FormattedMessage {...messages[texts.text]} />
       </p>
@@ -452,7 +475,7 @@ function EntryCard({
       data-state={enabled ? "enabled" : "disabled"}
     >
       <Puzzle aria-hidden className="size-5 shrink-0 text-fg-muted" />
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <div className="flex min-w-0 flex-1 basis-56 flex-col gap-0.5">
         <span className="font-medium">
           {intl.formatMessage(versionMessage, { name: manifest.name, version: entry.version })}
         </span>
@@ -476,7 +499,7 @@ function EntryCard({
       <LoadBadge entry={entry} />
       <div className="flex flex-wrap gap-2">
         {enabled ? (
-          <Button variant="danger" onPress={() => onChange("disable")} data-guide="plugin-disable">
+          <Button onPress={() => onChange("disable")} data-guide="plugin-disable">
             <Ban aria-hidden />
             <FormattedMessage {...messages.disable} />
           </Button>
@@ -486,7 +509,7 @@ function EntryCard({
               <Check aria-hidden />
               <FormattedMessage {...messages.enable} />
             </Button>
-            <Button variant="danger" onPress={() => onChange("remove")} data-guide="plugin-remove">
+            <Button onPress={() => onChange("remove")} data-guide="plugin-remove">
               <Trash2 aria-hidden />
               <FormattedMessage {...messages.remove} />
             </Button>
@@ -523,7 +546,19 @@ export function AdminPluginsPage() {
     );
     const parsed = await parsePackage(files);
     if (isPackageProblem(parsed)) {
-      setProblem(problemText(intl, parsed));
+      let text = problemText(intl, parsed);
+      if (parsed.code === "files") {
+        // Name what is missing and what arrived, so the next pick is the right one.
+        if (!files.some((file) => file.name.toLowerCase().endsWith(".json"))) {
+          text = `${intl.formatMessage(noManifestMessage, { name: MANIFEST_NAME })} ${text}`;
+        }
+        const names = intl.formatList(
+          files.map((file) => file.name),
+          { type: "unit" },
+        );
+        text = `${text} ${intl.formatMessage(selectedMessage, { names })}`;
+      }
+      setProblem(text);
       return;
     }
     setProblem(null);
@@ -531,11 +566,14 @@ export function AdminPluginsPage() {
   };
 
   return (
-    <section className="flex flex-col gap-3" aria-labelledby="admin-plugins">
-      <div className="flex flex-wrap items-center gap-3">
-        <h2 id="admin-plugins" className="flex-1 text-lg font-semibold">
-          <FormattedMessage {...messages.heading} />
-        </h2>
+    <ConsolePage
+      title={<FormattedMessage {...messages.heading} />}
+      help={
+        <span data-guide="console-plugins-intro">
+          <FormattedMessage {...messages.intro} />
+        </span>
+      }
+      actions={
         <FileTrigger
           allowsMultiple
           acceptedFileTypes={[
@@ -557,10 +595,8 @@ export function AdminPluginsPage() {
             <FormattedMessage {...messages.add} />
           </Button>
         </FileTrigger>
-      </div>
-      <p className="text-sm text-fg-muted" data-guide="console-plugins-intro">
-        <FormattedMessage {...messages.intro} />
-      </p>
+      }
+    >
       <p className="text-xs text-fg-muted">
         <FormattedMessage {...messages.addHelp} />
       </p>
@@ -581,27 +617,31 @@ export function AdminPluginsPage() {
       )}
       {plugins.isSuccess &&
         (entries.length === 0 ? (
-          <EmptyState
-            size="compact"
-            title={<FormattedMessage {...messages.none} />}
-            description={<FormattedMessage {...messages.noneNext} />}
-            data-guide="console-plugins-empty"
-          />
+          <Panel bodyClassName="p-4">
+            <EmptyState
+              size="compact"
+              title={<FormattedMessage {...messages.none} />}
+              description={<FormattedMessage {...messages.noneNext} />}
+              data-guide="console-plugins-empty"
+            />
+          </Panel>
         ) : (
-          <ul className="flex flex-col gap-2" data-guide="console-plugins">
-            {entries.map((entry) => (
-              <EntryCard
-                key={entry.id}
-                entry={entry}
-                onChange={(change) => setDialog({ kind: "change", change, entry })}
-              />
-            ))}
-          </ul>
+          <div className="-me-2 min-h-0 flex-1 overflow-auto pe-2">
+            <ul className="flex flex-col gap-2" data-guide="console-plugins">
+              {entries.map((entry) => (
+                <EntryCard
+                  key={entry.id}
+                  entry={entry}
+                  onChange={(change) => setDialog({ kind: "change", change, entry })}
+                />
+              ))}
+            </ul>
+          </div>
         ))}
       {dialog?.kind === "add" && <AddDialog parsed={dialog.parsed} close={() => setDialog(null)} />}
       {dialog?.kind === "change" && (
         <ChangeDialog entry={dialog.entry} change={dialog.change} close={() => setDialog(null)} />
       )}
-    </section>
+    </ConsolePage>
   );
 }

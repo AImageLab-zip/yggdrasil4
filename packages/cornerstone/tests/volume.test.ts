@@ -262,6 +262,17 @@ describe("voxelRange", () => {
       Number.NEGATIVE_INFINITY,
     ]);
   });
+
+  it("opens on the 1st to 99th percentile, which a few outliers do not stretch", () => {
+    // 0 to 999 once each, and one voxel at 60 000 (a hot spot).
+    const values = Float32Array.from({ length: 1001 }, (_, i) => (i === 1000 ? 60_000 : i));
+    const { range, window } = voxelRange(values);
+    expect(range).toEqual([0, 60_000]);
+    expect(window[0]).toBe(10);
+    expect(window[1]).toBe(990);
+    // A flat image keeps its range.
+    expect(voxelRange(Float32Array.from([5, 5, 5])).window).toEqual([5, 5]);
+  });
 });
 
 describe("readVolumeFile: NRRD (volume-v1 §5)", () => {

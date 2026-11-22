@@ -23,14 +23,19 @@ import vtkOpenGLRenderWindow from "@kitware/vtk.js/Rendering/OpenGL/RenderWindow
 import { type Mesh, type MeshFormat, readMesh } from "@yggdrasil/deid/mesh";
 import type { ViewerProps } from "@yggdrasil/plugin-api";
 import type { MeshAssetStructure, Selector, Target } from "@yggdrasil/specs";
-import { IconButton, Spinner, ToggleButton } from "@yggdrasil/ui";
+import { cn, ToggleButton } from "@yggdrasil/ui";
 import {
+  LOADING_ONLY,
+  releaseFocus,
   type Shape,
   ShapeLayerContext,
+  SizeObserver,
+  ToolAction,
   ToolbarGroup,
   useShapeLayer,
   useShortcut,
   useViewerCell,
+  ViewerSpinner,
 } from "@yggdrasil/viewer-shell";
 import { Eraser, Maximize, Minus, Plus, ZoomIn, ZoomOut } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -66,7 +71,7 @@ const messages = defineMessages({
   tools: { id: "meshViewer.tools", defaultMessage: "Mesh tools" },
   zoomIn: { id: "meshViewer.zoomIn", defaultMessage: "Zoom in" },
   zoomOut: { id: "meshViewer.zoomOut", defaultMessage: "Zoom out" },
-  fit: { id: "meshViewer.fit", defaultMessage: "Show the whole mesh from the front" },
+  fit: { id: "meshViewer.fit", defaultMessage: "Fit (front view)" },
   left: { id: "meshViewer.left", defaultMessage: "Turn left" },
   right: { id: "meshViewer.right", defaultMessage: "Turn right" },
   up: { id: "meshViewer.up", defaultMessage: "Tip back" },
@@ -76,14 +81,14 @@ const messages = defineMessages({
   larger: { id: "meshViewer.larger", defaultMessage: "Larger brush" },
   erase: { id: "meshViewer.erase", defaultMessage: "Erase" },
   loading: { id: "meshViewer.loading", defaultMessage: "Loading the mesh…" },
-  failed: { id: "meshViewer.failed", defaultMessage: "The mesh could not be shown." },
+  failed: { id: "meshViewer.failed", defaultMessage: "Mesh failed to load." },
   notMesh: {
     id: "meshViewer.notMesh",
-    defaultMessage: "This series holds no mesh this viewer reads.",
+    defaultMessage: "No readable mesh.",
   },
   noWebgl: {
     id: "meshViewer.noWebgl",
-    defaultMessage: "This browser cannot draw in 3D (WebGL is off or unavailable).",
+    defaultMessage: "3D unavailable (WebGL off).",
   },
   shapes: { id: "meshViewer.shapes", defaultMessage: "Shapes on this mesh" },
 });
@@ -529,7 +534,7 @@ export default function MeshViewer({ target, assets, read }: ViewerProps) {
     }
     let closed = false;
     let current: MeshView | null = null;
-    let observer: ResizeObserver | null = null;
+    let observer: SizeObserver | null = null;
     setStatus({ kind: "loading" });
     (async () => {
       const bytes = await read(assetId);
@@ -545,7 +550,7 @@ export default function MeshViewer({ target, assets, read }: ViewerProps) {
       }
       const box = host.getBoundingClientRect();
       meshView.resize(box.width, box.height);
-      observer = new ResizeObserver(() => {
+      observer = new SizeObserver(() => {
         const next = host.getBoundingClientRect();
         meshView.resize(next.width, next.height);
       });
@@ -768,7 +773,7 @@ export default function MeshViewer({ target, assets, read }: ViewerProps) {
     };
     const down = (event: PointerEvent) => {
       if (event.defaultPrevented) return;
-      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      releaseFocus(event.target as Node);
       const at = local(event);
       pointers.set(event.pointerId, at);
       host.setPointerCapture?.(event.pointerId);
@@ -934,22 +939,26 @@ export default function MeshViewer({ target, assets, read }: ViewerProps) {
   const number = (value: number) => intl.formatNumber(value, { maximumFractionDigits: 2 });
   const outer = layer;
   return (
-    <div className="absolute inset-0" data-guide="mesh-viewer" data-state={status.kind}>
+    <div
+      className={cn("absolute inset-0", status.kind === "loading" && LOADING_ONLY)}
+      data-guide="mesh-viewer"
+      data-state={status.kind}
+    >
       {controls && (
         <ToolbarGroup label={intl.formatMessage(messages.tools)} data-guide="mesh-tools">
-          <IconButton
+          <ToolAction
             icon={ZoomIn}
             label={intl.formatMessage(messages.zoomIn)}
             onPress={() => view?.zoomBy(STEP)}
             data-guide="mesh-zoom-in"
           />
-          <IconButton
+          <ToolAction
             icon={ZoomOut}
             label={intl.formatMessage(messages.zoomOut)}
             onPress={() => view?.zoomBy(1 / STEP)}
             data-guide="mesh-zoom-out"
           />
-          <IconButton
+          <ToolAction
             icon={Maximize}
             label={intl.formatMessage(messages.fit)}
             onPress={() => view?.fit()}
@@ -959,7 +968,7 @@ export default function MeshViewer({ target, assets, read }: ViewerProps) {
       )}
       {controls && regionTool && radius !== null && (
         <ToolbarGroup label={intl.formatMessage(messages.brush)} data-guide="mesh-brush">
-          <IconButton
+          <ToolAction
             icon={Minus}
             label={intl.formatMessage(messages.smaller)}
             onPress={resize(0.8)}
@@ -968,7 +977,7 @@ export default function MeshViewer({ target, assets, read }: ViewerProps) {
           <span className="px-1 font-mono text-xs tabular-nums" data-guide="mesh-brush-size">
             {intl.formatMessage(brushMessage, { size: number(radius) })}
           </span>
-          <IconButton
+          <ToolAction
             icon={Plus}
             label={intl.formatMessage(messages.larger)}
             onPress={resize(1.25)}
@@ -1054,7 +1063,7 @@ export default function MeshViewer({ target, assets, read }: ViewerProps) {
         </>
       )}
       {status.kind === "loading" && (
-        <Spinner
+        <ViewerSpinner
           label={intl.formatMessage(messages.loading)}
           className="pointer-events-none absolute inset-0"
         />

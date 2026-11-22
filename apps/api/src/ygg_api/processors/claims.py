@@ -18,12 +18,14 @@ it (``ygg-processor run --claim``).
 
 import time
 import uuid
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter
 from pydantic import Field
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit
 from ygg_api.auth.sessions import AppSettings
@@ -37,7 +39,8 @@ from ygg_api.processors.models import (
 )
 from ygg_api.processors.registration import new_token, token_hash
 from ygg_api.schema import ApiModel, Base64Bytes, byte_length
-from yggdrasil_processor.crypto import Ygg1Error, verify_processor_claim
+from ygg_api.settings import Settings
+from yggdrasil_processor.crypto import ProcessorClaim, Ygg1Error, verify_processor_claim
 
 WINDOW_MS = 5 * 60 * 1000
 """How far a claim's time may be from the server's clock."""
@@ -77,22 +80,24 @@ def _refused(detail: str) -> ProblemError:
     return ProblemError(401, "invalid-claim", detail)
 
 
-@router.post("")
-async def claim_registrations(
-    body: ClaimRequest, settings: AppSettings, db: Session
-) -> ClaimResponse:
-    """Hand a processor the tokens of its registrations, against a claim signed with its key.
-
-    401 `invalid-claim` for a claim that does not verify, names another server, or whose time
-    is too far from the server's clock or not later than the key's last accepted claim."""
+def verified_claim(settings: Settings, data: bytes, signature: bytes) -> ProcessorClaim:
+    """The claim, once it verifies under the key it names, names one of this server's origins
+    and has a time within ``WINDOW_MS`` of the server's clock; 401 `invalid-claim` otherwise.
+    Pairings (``processors.pairings``) take the same claims."""
     try:
-        claim = verify_processor_claim(body.claim, body.signature)
+        claim = verify_processor_claim(data, signature)
     except Ygg1Error:
         raise _refused("The claim does not verify.") from None
     if claim.origin not in {origin.rstrip("/") for origin in settings.web_origins}:
         raise _refused("The claim names another server.")
     if abs(claim.time - time.time_ns() // 1_000_000) > WINDOW_MS:
         raise _refused("The claim's time is too far from the server's clock.")
+    return claim
+
+
+async def accept_claim_time(db: AsyncSession, claim: ProcessorClaim) -> None:
+    """Record the claim's time, refusing one that is not later than the last claim accepted for
+    its key (on any route that takes claims), so that no claim is accepted twice."""
     # One row per key, locked: a claim must be later than the last one accepted.
     await db.execute(
         insert(ProcessorClaimTime)
@@ -110,6 +115,16 @@ async def claim_registrations(
         raise _refused("The claim is not later than the last one accepted for this key.")
     last.last_time = claim.time
 
+
+@router.post("")
+async def claim_registrations(
+    body: ClaimRequest, settings: AppSettings, db: Session
+) -> ClaimResponse:
+    """Hand a processor the tokens of its registrations, against a claim signed with its key.
+
+    401 `invalid-claim` for a claim that does not verify, names another server, or whose time
+    is too far from the server's clock or not later than the key's last accepted claim."""
+    claim = verified_claim(settings, body.claim, body.signature)
     rows = list(
         await db.scalars(
             select(Processor)
@@ -123,9 +138,18 @@ async def claim_registrations(
             .with_for_update()
         )
     )
+    if not rows:
+        # Nothing to hand out: store nothing either, so claims for keys without a registration
+        # (anyone can make a key pair) leave no row behind (audit SEC-09).
+        return ClaimResponse(registrations=[], active=[])
+    await accept_claim_time(db, claim)
+
     known = set(body.known)
     claimed = []
+    now = datetime.now(UTC)
     for row in rows:
+        # The claim is the processor reaching the server: members see it as alive.
+        row.last_seen_at = now
         if row.id in known:
             continue
         token = new_token()

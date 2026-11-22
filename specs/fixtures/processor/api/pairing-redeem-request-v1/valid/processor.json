@@ -1,0 +1,9 @@
+{
+  "code": "ABCD-2345",
+  "kind": "processor",
+  "descriptorBytes": "eyJpZCI6Im9yZy5leGFtcGxlLnRocmVzaG9sZCJ9",
+  "publicKeys": {
+    "x25519": "VoamnVxeTGKxU1gb1gIQ4VvexvpBz9U/oiyWgjnkPno=",
+    "ed25519": "BohBJl8TZrfnY8R7X8DCGxqr9eLhLeaJ1ZJDvQ2260A="
+  }
+}

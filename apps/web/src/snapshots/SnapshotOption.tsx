@@ -1,6 +1,7 @@
 /** A sealed snapshot as a choice in a list: its decrypted name and when it was sealed. */
 import { useQuery } from "@tanstack/react-query";
 import { defineMessage, useIntl } from "react-intl";
+import { formatDateTime } from "../i18n/DateTime.tsx";
 import type { Project } from "../projects/data.ts";
 import { notesQuery, type SnapshotRow } from "./api.ts";
 
@@ -16,7 +17,7 @@ export function SnapshotOption({ project, row }: { project: Project; row: Snapsh
     <>
       {intl.formatMessage(snapshotOption, {
         name: notes.data?.name ?? row.id.slice(0, 8),
-        when: intl.formatDate(row.sealed ?? row.created, { dateStyle: "medium" }),
+        when: formatDateTime(intl, row.sealed ?? row.created, "date"),
       })}
     </>
   );

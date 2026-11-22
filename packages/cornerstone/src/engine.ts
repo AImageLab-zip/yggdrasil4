@@ -30,6 +30,8 @@ import {
   WindowLevelTool,
   ZoomTool,
 } from "@cornerstonejs/tools";
+import { logging } from "@cornerstonejs/utils";
+import { SizeObserver } from "@yggdrasil/viewer-shell";
 import { registerYggLoader, releaseAll } from "./loader.ts";
 import { forgetVolumeFiles } from "./volumes.ts";
 
@@ -42,6 +44,7 @@ let started: Promise<void> | undefined;
 /** Starts Cornerstone once per page; later calls return the same promise. */
 export function startCornerstone(): Promise<void> {
   started ??= (async () => {
+    quietLibraryLogs();
     initCore();
     initDicomLoader({
       maxWebWorkers: Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)),
@@ -72,13 +75,24 @@ export function startCornerstone(): Promise<void> {
   return started;
 }
 
+/**
+ * The libraries' log lines that are noise here, so real errors stay visible: dcmjs reports each
+ * slice's implicit-VR pixel data ("Invalid vr type ox - using OW", per slice), and Cornerstone
+ * each plane of a single-file volume it finds no image ID for ("No imageId found …"); both are
+ * handled as they say, and the images render.
+ */
+function quietLibraryLogs(): void {
+  logging.getRootLogger("validation.dcmjs").setLevel("silent");
+  logging.coreLog.getLogger("utilities", "getClosestImageId").setLevel("error");
+}
+
 export function renderingEngine(): RenderingEngine {
   const engine = getRenderingEngine(ENGINE_ID);
   if (!engine) throw new Error("Cornerstone is not started");
   return engine as RenderingEngine;
 }
 
-let sizes: ResizeObserver | undefined;
+let sizes: SizeObserver | undefined;
 let resizeFrame = 0;
 const followed = new Set<HTMLElement>();
 /** Frames a resize is tried again while Cornerstone keeps skipping it. */
@@ -96,15 +110,53 @@ function stale(element: HTMLElement): boolean {
   );
 }
 
+/** What a viewport's zoom needs: Cornerstone's viewports of slices, stacks and renderings. */
+interface Zoomable {
+  readonly id: string;
+  readonly element: HTMLElement;
+  getZoom(): number;
+  setZoom(zoom: number): void;
+  getDisplayArea?(): unknown;
+  render(): void;
+}
+
+function zoomable(viewport: unknown): viewport is Zoomable {
+  const candidate = viewport as Partial<Zoomable> | undefined;
+  return typeof candidate?.getZoom === "function" && typeof candidate.setZoom === "function";
+}
+
+/**
+ * Each resized viewport's zoom relative to its fit, as it was before the resize: a fitted image
+ * stays fitted (a panel opened or closed re-fits it), a zoomed one keeps its zoom in proportion.
+ */
+const zoomsBefore = new Map<string, number>();
+
 function resizeSoon(tries: number): void {
   if (resizeFrame) return;
   resizeFrame = requestAnimationFrame(() => {
     resizeFrame = 0;
     const engine = getRenderingEngine(ENGINE_ID);
     if (!engine) return;
+    const viewports = engine.getViewports().filter(zoomable);
+    // Read before the first try only: a skipped resize leaves the camera as it was.
+    for (const viewport of viewports) {
+      if (followed.has(viewport.element) && stale(viewport.element) && !viewport.getDisplayArea?.())
+        if (!zoomsBefore.has(viewport.id)) zoomsBefore.set(viewport.id, viewport.getZoom());
+    }
+    // Keeping each camera, then each image's zoom relative to its new fit.
     engine.resize(true, true);
+    for (const viewport of viewports) {
+      const zoom = zoomsBefore.get(viewport.id);
+      if (zoom === undefined || stale(viewport.element)) continue;
+      zoomsBefore.delete(viewport.id);
+      if (Number.isFinite(zoom) && zoom > 0) {
+        viewport.setZoom(zoom);
+        viewport.render();
+      }
+    }
     // Cornerstone skips a resize while a render is pending: try again on the next frame.
     if (tries > 1 && [...followed].some(stale)) resizeSoon(tries - 1);
+    else zoomsBefore.clear();
   });
 }
 
@@ -112,11 +164,12 @@ function resizeSoon(tries: number): void {
  * Keeps a viewport element's canvas at the element's size. Cornerstone sizes a canvas's pixels
  * when the element is enabled and stretches them with CSS afterwards: without this, a panel
  * opened or dragged, focus mode or a resized window distorts the image. One observer serves every
- * element and resizes the engine once per frame, keeping each camera (zoom, pan, slice). Returns
- * the call that stops following the element.
+ * element and resizes the engine once per frame, keeping each camera's slice, pan and zoom
+ * relative to the fit: a fitted image is re-fitted to its new size (a panel opened beside it no
+ * longer crops it). Returns the call that stops following the element.
  */
 export function followSize(element: HTMLElement): () => void {
-  sizes ??= new ResizeObserver(() => resizeSoon(RESIZE_TRIES));
+  sizes ??= new SizeObserver(() => resizeSoon(RESIZE_TRIES));
   followed.add(element);
   sizes.observe(element);
   return () => {

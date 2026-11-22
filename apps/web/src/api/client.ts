@@ -6,13 +6,17 @@ export type Schemas = components["schemas"];
 export type Problem = Schemas["Problem"];
 export type Me = Schemas["Me"];
 
-/** Fired when the session has ended under the app (revoked, expired, or reused refresh token). */
+/**
+ * Fired when the session has ended under the app (revoked, expired, or reused refresh token): an
+ * `ended` event, or `ended-by-operator` when an operator ended it.
+ */
 export const sessionEvents = new EventTarget();
 
 export const api = createClient<paths>({
   baseUrl: globalThis.location?.origin,
   fetch: createAuthFetch({
-    onSessionEnded: () => sessionEvents.dispatchEvent(new Event("ended")),
+    onSessionEnded: (byOperator) =>
+      sessionEvents.dispatchEvent(new Event(byOperator ? "ended-by-operator" : "ended")),
   }),
 });
 
@@ -24,6 +28,8 @@ export class ApiError extends Error {
   readonly retryAfterSeconds: number | undefined;
   /** Per-member problems of a 422, with JSON pointers into the request body. */
   readonly errors: readonly Schemas["InvalidParam"][];
+  /** The server's request ID (`X-Request-ID`), to quote when reporting an unexpected error. */
+  readonly requestId: string | undefined;
 
   constructor(response: Response, problem: unknown) {
     const body = isProblem(problem) ? problem : undefined;
@@ -34,6 +40,7 @@ export class ApiError extends Error {
     const retryAfter = Number(response.headers.get("Retry-After"));
     this.retryAfterSeconds = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : undefined;
     this.errors = body?.errors ?? [];
+    this.requestId = response.headers.get("X-Request-ID") ?? undefined;
   }
 }
 

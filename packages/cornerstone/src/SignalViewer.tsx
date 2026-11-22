@@ -15,14 +15,18 @@
  */
 import { openSignal, type SignalSource, type SignalWindow } from "@yggdrasil/deid/signal";
 import { timecode, type ViewerProps } from "@yggdrasil/plugin-api";
-import { IconButton, Menu, MenuItem, MenuTrigger, Spinner } from "@yggdrasil/ui";
+import { cn, Menu, MenuItem, MenuTrigger } from "@yggdrasil/ui";
 import {
+  LOADING_ONLY,
   type SignalMark,
   type SignalTaskLayer,
+  SizeObserver,
+  ToolAction,
   ToolbarGroup,
   useShortcut,
   useSignalLayer,
   useViewerCell,
+  ViewerSpinner,
 } from "@yggdrasil/viewer-shell";
 import { Filter, Gauge, Grid3x3, MoveHorizontal, Pencil, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -71,15 +75,15 @@ const messages = defineMessages({
   position: { id: "signalViewer.position", defaultMessage: "Position in the recording" },
   cursorLeft: { id: "signalViewer.cursorLeft", defaultMessage: "Move the cursor left" },
   cursorRight: { id: "signalViewer.cursorRight", defaultMessage: "Move the cursor right" },
-  selectLeft: { id: "signalViewer.selectLeft", defaultMessage: "Extend the selection left" },
-  selectRight: { id: "signalViewer.selectRight", defaultMessage: "Extend the selection right" },
+  selectLeft: { id: "signalViewer.selectLeft", defaultMessage: "Extend left" },
+  selectRight: { id: "signalViewer.selectRight", defaultMessage: "Extend right" },
   pageBack: { id: "signalViewer.pageBack", defaultMessage: "Previous page" },
   pageForward: { id: "signalViewer.pageForward", defaultMessage: "Next page" },
   start: { id: "signalViewer.start", defaultMessage: "Go to the start" },
   end: { id: "signalViewer.end", defaultMessage: "Go to the end" },
   markHere: {
     id: "signalViewer.markHere",
-    defaultMessage: "Mark the selection or the cursor with the armed label",
+    defaultMessage: "Mark with armed label",
   },
   clear: { id: "signalViewer.clear", defaultMessage: "Clear the selection" },
   gainUp: { id: "signalViewer.gainUp", defaultMessage: "More gain" },
@@ -87,10 +91,10 @@ const messages = defineMessages({
   faster: { id: "signalViewer.faster", defaultMessage: "Faster paper (zoom in)" },
   slower: { id: "signalViewer.slower", defaultMessage: "Slower paper (zoom out)" },
   loading: { id: "signalViewer.loading", defaultMessage: "Loading the recording…" },
-  failed: { id: "signalViewer.failed", defaultMessage: "The recording could not be shown." },
+  failed: { id: "signalViewer.failed", defaultMessage: "Recording failed to load." },
   notSignal: {
     id: "signalViewer.notSignal",
-    defaultMessage: "This series holds no recording this viewer reads.",
+    defaultMessage: "No readable recording.",
   },
   marks: { id: "signalViewer.marks", defaultMessage: "Marks on this recording" },
 });
@@ -249,7 +253,7 @@ export default function SignalViewer({ target, assets, read }: ViewerProps) {
   useEffect(() => {
     const element = host.current;
     if (!element) return;
-    const observer = new ResizeObserver(() => {
+    const observer = new SizeObserver(() => {
       setSize([element.clientWidth, element.clientHeight]);
     });
     observer.observe(element);
@@ -744,7 +748,7 @@ export default function SignalViewer({ target, assets, read }: ViewerProps) {
   );
   return (
     <div
-      className="absolute inset-0 flex flex-col"
+      className={cn("absolute inset-0 flex flex-col", status.kind === "loading" && LOADING_ONLY)}
       data-guide="signal-viewer"
       data-state={status.kind}
     >
@@ -832,7 +836,7 @@ export default function SignalViewer({ target, assets, read }: ViewerProps) {
               <MenuItem id="notch60">{intl.formatMessage(messages.notch60)}</MenuItem>
             </Menu>
           </MenuTrigger>
-          <IconButton
+          <ToolAction
             icon={Grid3x3}
             label={intl.formatMessage(messages.grid)}
             onPress={() => setGrid((on) => !on)}
@@ -887,7 +891,7 @@ export default function SignalViewer({ target, assets, read }: ViewerProps) {
             </Menu>
           </MenuTrigger>
           {selectedTask?.editable && (
-            <IconButton
+            <ToolAction
               icon={Trash2}
               label={intl.formatMessage(messages.remove)}
               onPress={removeSelected}
@@ -921,12 +925,6 @@ export default function SignalViewer({ target, assets, read }: ViewerProps) {
           onPointerCancel={() => setDrag(null)}
           onWheel={onWheel}
         />
-        {status.kind === "loading" && (
-          <Spinner
-            label={intl.formatMessage(messages.loading)}
-            className="pointer-events-none absolute inset-0"
-          />
-        )}
         {status.kind === "error" && (
           <Note alert>{intl.formatMessage(messages[status.message])}</Note>
         )}
@@ -1007,6 +1005,13 @@ export default function SignalViewer({ target, assets, read }: ViewerProps) {
           </li>
         ))}
       </ul>
+      {/* A child of the root, which shows nothing else until the recording is ready. */}
+      {status.kind === "loading" && (
+        <ViewerSpinner
+          label={intl.formatMessage(messages.loading)}
+          className="pointer-events-none absolute inset-0"
+        />
+      )}
     </div>
   );
 }

@@ -45,7 +45,7 @@ A processor is given the project's **root** (the hash that starts its signed his
 
 ## Exports leave the encryption, on purpose
 
-Only project admins export. An **export worker** the project registered decrypts exactly the data the admin chose and writes a plain zip, kept behind a link until it expires (1 to 30 days) and then deleted. With this server's export worker, the operator can see the data while it is packaged, and the archive is readable on the server until it expires; a worker the institution runs keeps the host out. The admin is told which before confirming, and the audit log records every step. See [Exporting data](/docs/export/).
+Only project admins export. An **export worker** the project registered decrypts exactly the data the admin chose and writes a plain zip, kept behind a link until it expires (1 to 30 days) and then deleted. With this server's export worker, the operator can see the data while it is packaged, and the archive is readable on the server until it expires; a worker the institution runs keeps the host out. The Releases page tells the admin which before the release starts, and the audit log records every step. See [Releases and exports](/docs/export/).
 
 ## Open projects are not end-to-end encrypted
 

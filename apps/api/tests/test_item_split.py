@@ -185,6 +185,10 @@ async def test_a_split_task_offers_each_item_to_its_readers(lab: Lab) -> None:  
     mine = await queued(lab, lab.annotator.http, "finding")
     theirs = await queued(lab, lab.other.http, "finding")
     assert len(mine) == 2 and len(theirs) == 2 and mine | theirs == set(series)
+    # The work status marks the caller's assigned items, and only theirs.
+    work = (await lab.annotator.http.get(f"{lab.url}/annotations/work")).json()["items"]
+    assigned = {item["target"]["id"] for item in work if item.get("assigned")}
+    assert assigned == mine
 
     # Only an item's reader starts an annotation of it.
     [foreign, *_] = sorted(theirs)
@@ -217,6 +221,28 @@ async def test_a_split_task_offers_each_item_to_its_readers(lab: Lab) -> None:  
     final = (await lab.admin.get(f"{lab.url}/splits")).json()["items"][0]
     assert final["items"] == 5
     assert late not in await queued(lab, lab.annotator.http, "finding")
+
+
+async def test_a_site_limited_member_sees_its_sites_share_only(lab: Lab) -> None:  # noqa: F811
+    """Audit SEC-08: the split's item count and readers' loads stay within the caller's site."""
+    await publish_v3(lab, readers=1, assignment="assigned", split={"design": "balanced"})
+    put = await lab.admin.put(
+        f"{lab.url}/assignments/finding",
+        json={"userIds": [str(lab.annotator.id), str(lab.other.id)]},
+    )
+    assert put.status_code == 200, put.text
+    for _ in range(3):
+        await lab.tree()
+    await lab.tree(site=1)
+
+    everything = (await lab.admin.get(f"{lab.url}/splits")).json()["items"][0]
+    assert everything["items"] == 4
+    assert sum(reader["items"] for reader in everything["readers"]) == 4
+    scoped = await lab.scoped.http.get(f"{lab.url}/splits")
+    assert scoped.status_code == 200, scoped.text
+    [mine] = scoped.json()["items"]
+    assert mine["items"] == 1
+    assert sum(reader["items"] for reader in mine["readers"]) == 1
 
 
 async def test_assigned_correctors_alone_correct_an_item(lab: Lab) -> None:  # noqa: F811

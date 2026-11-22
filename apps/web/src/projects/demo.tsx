@@ -9,6 +9,7 @@ import { Presentation, UserPlus } from "lucide-react";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { api, type Schemas, unwrap } from "../api/client.ts";
 import { errorMessage } from "../errors.ts";
+import { toasts } from "../toasts.ts";
 import { nameOf } from "../upload/StudyAssignment.tsx";
 import { isVisitor, type Project, projectQuery, projectsQuery } from "./data.ts";
 import { usePublishedManifest } from "./manifest.ts";
@@ -18,24 +19,27 @@ const messages = defineMessages({
   request: { id: "demo.request", defaultMessage: "Request access" },
   requested: {
     id: "demo.requested",
-    defaultMessage: "Access requested. The project's admins will invite you by email.",
+    defaultMessage: "Requested. Admins will invite you by email.",
   },
   banner: {
     id: "demo.banner",
-    defaultMessage:
-      "Demo project. What you annotate stays in this tab and is lost when you leave or reload it; nothing is sent to the server.",
+    defaultMessage: "Demo: your annotations stay in this tab and are lost on reload.",
   },
   publicTasks: { id: "demo.publicTasks", defaultMessage: "Tasks shown to visitors" },
   publicTasksHelp: {
     id: "demo.publicTasksHelp",
-    defaultMessage:
-      "Visitors see every annotation of these tasks except drafts, without their authors' names. Processors' outputs are always shown.",
+    defaultMessage: "Visitors see these annotations (not drafts), anonymously.",
   },
   encryptedName: { id: "demo.encryptedName", defaultMessage: "Encrypted name" },
+  demoOn: { id: "demo.on", defaultMessage: "Demo on: every demo account can open this project." },
+  demoOff: {
+    id: "demo.off",
+    defaultMessage: "Demo off: demo accounts no longer see this project.",
+  },
   choice: {
     id: "demo.choice",
     defaultMessage:
-      "Demo project: anyone with a demo account can view its images and try the tasks, without being a member. Their annotations are never stored. Members stay hidden; visitors see processors' outputs and the annotations you publish.",
+      "Demo: anyone with a demo account can view and try tasks. Their work isn't stored.",
   },
 });
 
@@ -123,6 +127,13 @@ export function DemoChoice({ project }: { project: Project }) {
       ),
     onSuccess: (updated: Schemas["ProjectOut"]) => {
       queryClient.setQueryData(projectQuery(project.id).queryKey, updated);
+      toasts.add(
+        {
+          title: intl.formatMessage(updated.demo ? messages.demoOn : messages.demoOff),
+          tone: "ok",
+        },
+        { timeout: 5000 },
+      );
       return queryClient.invalidateQueries({ queryKey: projectsQuery.queryKey, exact: true });
     },
   });

@@ -76,6 +76,8 @@ const en = {
       "A looping video of the Yggdrasil viewer on public data: a chest CT in axial, sagittal and coronal views, swept through the lungs with a processor's lung segmentation in green and blue; its volume rendering turning; a glioblastoma MRI in four sequences scrolled through the tumour; and a dermoscopy lesion outlined point by point with the polygon tool.",
     caption:
       "The viewer on public data: a CT with a processor's lung segmentation, its volume rendering, a four-sequence brain MRI, and a lesion outlined by hand.",
+    pause: "Pause video",
+    play: "Play video",
     credits: "Images from public research datasets:",
     datasets: [
       {
@@ -156,8 +158,8 @@ const en = {
         alt: "The Processors page: a registered lung segmentation processor with per-job access, and its job on a CT series, succeeded.",
       },
       export: {
-        name: "Export",
-        text: "An export worker the project trusts decrypts what an admin chooses into open formats such as DICOM SEG, NIfTI, nnU-Net and COCO, with a dataset card, behind a link that expires.",
+        name: "Release",
+        text: "An admin freezes a citable snapshot or releases a chosen part of the data: an export worker the project trusts decrypts it into open formats such as DICOM SEG, NIfTI, nnU-Net and COCO, with a dataset card, behind a link that expires.",
         alt: "The Export page: this server's export worker registered, and the form to choose patients, tasks and labels for a new export.",
       },
     },
@@ -241,7 +243,7 @@ const en = {
   cite: {
     title: "How to cite",
     noPaper: "No paper describes Yggdrasil 4 yet. Until one does, cite the software.",
-    repository: "Source code:",
+    repository: "The source code repository",
   },
   team: {
     title: "Team, partners and sponsors",
@@ -318,6 +320,8 @@ const it: Dictionary = {
       "Un video in loop del visualizzatore di Yggdrasil su dati pubblici: una TC del torace nelle viste assiale, sagittale e coronale, percorsa attraverso i polmoni con la segmentazione dei polmoni di un processore in verde e blu; il suo rendering volumetrico che ruota; una RM cerebrale di un glioblastoma in quattro sequenze, scorsa attraverso il tumore; e una lesione dermatoscopica contornata punto per punto con lo strumento poligono.",
     caption:
       "Il visualizzatore su dati pubblici: una TC con la segmentazione dei polmoni di un processore, il suo rendering volumetrico, una RM cerebrale in quattro sequenze e una lesione contornata a mano.",
+    pause: "Metti in pausa il video",
+    play: "Riproduci il video",
     credits: "Immagini da dataset di ricerca pubblici:",
     datasets: [
       {
@@ -398,8 +402,8 @@ const it: Dictionary = {
         alt: "La pagina Processori: un processore di segmentazione dei polmoni registrato con accesso per singolo job, e il suo job su una serie TC, completato.",
       },
       export: {
-        name: "Esporta",
-        text: "Un worker di esportazione di cui il progetto si fida decifra ciò che un amministratore sceglie in formati aperti come DICOM SEG, NIfTI, nnU-Net e COCO, con una dataset card, dietro un link che scade.",
+        name: "Rilascia",
+        text: "Un amministratore congela uno snapshot citabile o rilascia una parte scelta dei dati: un worker di esportazione di cui il progetto si fida la decifra in formati aperti come DICOM SEG, NIfTI, nnU-Net e COCO, con una dataset card, dietro un link che scade.",
         alt: "La pagina Esportazione: il worker di esportazione di questo server registrato, e il modulo per scegliere pazienti, attività ed etichette per una nuova esportazione.",
       },
     },
@@ -491,7 +495,7 @@ const it: Dictionary = {
     title: "Come citare",
     noPaper:
       "Nessun articolo descrive ancora Yggdrasil 4. Finché non ce n'è uno, cita il software.",
-    repository: "Codice sorgente:",
+    repository: "Il repository del codice sorgente",
   },
   team: {
     title: "Team, partner e sponsor",

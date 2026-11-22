@@ -107,7 +107,7 @@ export async function keyProject(
  * `encryptText`, its names and guidelines are first encrypted under the current epoch. Creates
  * the project's `deid-uid` secret first if it has none. Then registers the processors this
  * installation runs for the entries it adds (`processors/installation.ts`), and returns the
- * entries it could not register.
+ * entries it could not register. `note`, for version 2 or later, is emailed to the members.
  */
 export async function publish(
   queryClient: QueryClient,
@@ -116,6 +116,7 @@ export async function publish(
   version: number,
   encryptText: boolean,
   migration?: Schemas["Migration"],
+  note?: string,
 ): Promise<string[]> {
   // The worker needs the current epoch's key, which a cached read from before keying lacks.
   await queryClient.fetchQuery({ ...projectKeysQuery(projectId), staleTime: 0 });
@@ -133,7 +134,12 @@ export async function publish(
     return unwrap(
       await api.POST("/v1/projects/{project_id}/manifests", {
         ...path(projectId),
-        body: { manifest, record: signed(record), ...(migration && { migration }) },
+        body: {
+          manifest,
+          record: signed(record),
+          ...(migration && { migration }),
+          ...(note?.trim() && { note: note.trim() }),
+        },
       }),
     );
   });

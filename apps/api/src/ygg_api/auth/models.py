@@ -118,6 +118,11 @@ class User(IdMixin, TimestampMixin, Base):
     """Email this superadmin one daily digest of new requests instead of one email each."""
     request_digest_at: Mapped[datetime | None] = _ts(nullable=True)
     """When this superadmin's last digest was sent: it lists the requests that arrived since."""
+    feedback_notices: Mapped[bool] = mapped_column(server_default=true(), default=True)
+    """Email this superadmin when someone sends feedback."""
+
+    maintenance_dismissed: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
+    """The maintenance window whose banner this account dismissed, on any device (spec §4)."""
 
     # In-page guides the account has seen (spec §12): first-run tour keys and roles
     # (`projects`, `project.admin`, …) and the last "what's new" entry, nothing about projects.
@@ -172,6 +177,9 @@ class KeySlot(Base):
     wrapped: Mapped[bytes] = mapped_column(LargeBinary)
     credential_id: Mapped[bytes | None] = mapped_column(LargeBinary)
     """Raw WebAuthn credential ID of a passkey-prf slot."""
+    label: Mapped[str | None] = mapped_column(String(64))
+    """Plaintext browser and system of a device slot ("Chrome · Linux"), display only: not
+    part of the signed bundle (specs/ygg1 §11.5)."""
 
 
 class DeviceApproval(Base):
@@ -307,13 +315,21 @@ class Session(IdMixin, Base):
     previous_refresh_hash: Mapped[bytes | None] = mapped_column(LargeBinary, index=True)
     rotated_at: Mapped[datetime | None] = _ts(nullable=True)
     expires_at: Mapped[datetime] = _ts()
-    """Idle deadline, pushed back by every refresh."""
+    """Idle deadline, pushed back by every refresh, never past ``session_max_ttl_seconds``
+    after ``created_at``."""
     user_agent: Mapped[str | None] = mapped_column(String(512))
     ip_prefix: Mapped[str | None] = mapped_column(String(64))
     """The client network (IPv4 /24, IPv6 /48), never the full address."""
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     last_seen_at: Mapped[datetime] = _ts()
     revoked_at: Mapped[datetime | None] = _ts(nullable=True)
+    revoked_by_operator: Mapped[bool] = mapped_column(server_default=false(), default=False)
+    """An operator ended it (a superadmin or `ygg-admin`): the next refresh says so, and the
+    sign-in page tells the person why."""
+    device_slot_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    """The account's device slot (`key_slots.id`) this session's browser holds, as the browser
+    reported it: "Your devices" lists the browser once. Not a foreign key: a slot removed since
+    is simply not listed."""
 
 
 class ActivityHour(Base):

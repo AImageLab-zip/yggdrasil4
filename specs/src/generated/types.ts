@@ -1259,7 +1259,7 @@ export interface SeriesDerivation {
   job: Uuid;
 }
 /**
- * How a series was de-identified (spec §4, §7). The uploader's client writes it and the server stores it as plaintext with the series; the server cannot check it against the ciphertext.
+ * How a series was de-identified (spec §4, §7). The uploader's client writes it and the server stores it as plaintext with the series; the server cannot check it against the ciphertext. Receipt 1.1 (contracts 1.56.0) adds `pixelCheck`.
  */
 export interface DeidReceipt {
   profile: DeidProfileVersion;
@@ -1277,6 +1277,7 @@ export interface DeidReceipt {
    * @maxItems 32
    */
   riskFlags: string[];
+  pixelCheck?: DeidPixelCheck;
 }
 export interface DeidProfileVersion {
   /**
@@ -1304,6 +1305,15 @@ export interface DeidStandard {
    * The edition, for example `2026c`.
    */
   edition: string;
+}
+/**
+ * Since receipt 1.1: a person confirmed that the pixels of this series, which has risk flags, show no identifying text or face before it was uploaded (spec §7 step 4). Absent on a series without risk flags, and on receipts written before 1.1.
+ */
+export interface DeidPixelCheck {
+  /**
+   * Where the uploader confirmed: `web`, the upload page, after its pixel preview (where text can be found and masked); `cli`, the `ygg` command line's `--include-flagged`, by which the uploader states they checked the pixels in another viewer.
+   */
+  client: "web" | "cli";
 }
 /**
  * `PUT /v1/export-worker/announcement`, with the instance token of the hosting server's export worker: its public keys, the exact bytes of the export-worker descriptor it runs with (destinations `["host"]` only) and its version. Sent on every start. Answered with `urn:ygg:schema:export:api:announcement-response:1`.
@@ -2210,6 +2220,7 @@ export interface DatasetCard {
   riskFlags: {
     [k: string]: number | undefined;
   };
+  pixelCheck?: DatasetCardPixelCheck;
   annotationProtocol: DatasetCardProtocol;
   licence: ExportLicence | null;
   notes?: string;
@@ -2262,6 +2273,13 @@ export interface DatasetCardDeid {
   tool: DeidTool;
   standard?: DeidStandard;
   series: number;
+}
+/**
+ * Since 1.58.0: of the exported series whose receipts list risk flags (`flagged`), how many a person confirmed before upload (`checked`, receipt 1.1's `pixelCheck`), whether on the upload page or with the `ygg` command line, as the web app counts a confirmed series. Absent when no exported series has risk flags. Receipts written before 1.1 record no confirmation.
+ */
+export interface DatasetCardPixelCheck {
+  flagged: number;
+  checked: number;
 }
 export interface DatasetCardProtocol {
   tasks: DatasetCardTask[];
@@ -3310,6 +3328,78 @@ export interface OutputTask {
   plugin?: PluginRef;
 }
 /**
+ * `POST /v1/processors/pairings/{pairingId}/collect` (since 1.57.0): the processor of a pairing collects its registration, against a claim signed with the key it sent with the code (specs/ygg1 §6.6). Answered with a `pairing-collect-response`, 401 `invalid-claim`, 404 or 409 `processor-revoked`.
+ */
+export interface PairingCollectRequest {
+  /**
+   * The encoded claim (specs/ygg1 §6.6), naming the pairing's keys.
+   */
+  claim: Base64;
+  /**
+   * Its Ed25519 signature under the key it names (64 bytes).
+   */
+  signature: Base64;
+}
+/**
+ * Response to `POST /v1/processors/pairings/{pairingId}/collect` (since 1.57.0): `entered` while the admin has not registered the processor, then `connected` with its registration ID, a new token and the project's root.
+ */
+export interface PairingCollectResponse {
+  status: "entered" | "connected";
+  expiresAt: Timestamp;
+  project: Uuid;
+  /**
+   * The registration ID (`connected` only).
+   */
+  processor?: Uuid | null;
+  /**
+   * A new token (`connected` only); any earlier one stopped working.
+   */
+  token?: ProcessorToken | null;
+  /**
+   * The project's root, the genesis record's hash (32 bytes), as the admin's verified log has it (`connected` only): the trust anchor the processor checks the log against.
+   */
+  root?: Base64 | null;
+}
+/**
+ * `POST /v1/processors/pairings/redeem` (since 1.57.0): a processor or export worker run by another institution enters the pairing code a project admin made, with its descriptor file and public keys (`processor/api-v1.md` §4.2). Answered with a `pairing-redeem-response`, 404 `invalid-code`, 409 `wrong-kind`, 422 `descriptor-invalid` or 429 `rate-limited`.
+ */
+export interface PairingRedeemRequest {
+  /**
+   * The code as the admin read it (`ABCD-2345`); case, spaces and dashes do not matter.
+   */
+  code: string;
+  /**
+   * What enters it: a `processor` or an `export-worker`.
+   */
+  kind: "processor" | "export-worker";
+  /**
+   * The exact bytes of the descriptor file the program runs with (at most 64 KiB): a processor descriptor, or an export worker's `ygg-export-worker descriptor`.
+   */
+  descriptorBytes: Base64;
+  publicKeys: ProcessorPublicKeys;
+}
+/**
+ * Generated by the processor operator (`ygg-processor keygen`) and handed to the admin.
+ */
+export interface ProcessorPublicKeys {
+  x25519: PublicKey;
+  ed25519: PublicKey;
+}
+/**
+ * Response to `POST /v1/processors/pairings/redeem` (since 1.57.0).
+ */
+export interface PairingRedeemResponse {
+  /**
+   * The pairing, to collect from.
+   */
+  pairing: Uuid;
+  project: Uuid;
+  /**
+   * When the pairing ends unless registered and collected before.
+   */
+  expiresAt: Timestamp;
+}
+/**
  * `POST /v1/projects/{projectId}/processors`, sent by a project admin.
  */
 export interface RegistrationRequest {
@@ -3462,13 +3552,6 @@ export interface ProcessorInteraction {
    * `transcribe` mode: the processor's statement that it keeps none of the audio it receives (no file, no log, no training set) beyond what transcribing the session needs. Required, and false: whatever a task keeps, only the member's client stores a recording (`ygg.value.text@1` `voice`). The platform cannot check it; members are told what the processor receives.
    */
   retainsAudio?: false;
-}
-/**
- * Generated by the processor operator (`ygg-processor keygen`) and handed to the admin.
- */
-export interface ProcessorPublicKeys {
-  x25519: PublicKey;
-  ed25519: PublicKey;
 }
 /**
  * Response to a registration (201). The token is shown once.
@@ -4114,6 +4197,14 @@ export interface SegmentationLabelmapConfig {
    * Since 1.51.0, optional: the IDs of the labels (of this task's `labels`, manifest rule 2) that must each hold at least one voxel for a reader's mask to be complete (spec §6, "Submission mode"). Absent, every label is required; an empty list makes a mask complete once it is saved, even with nothing painted (nothing found).
    */
   requiredLabels?: LocalId[];
+  /**
+   * Since 1.59.0, optional, default false: whether the workspace's "Paint over other classes" starts on for this task (spec §12). On, every write to a reader's mask (brush, fills, region grow, slice interpolation, AI and processor results applied in the workspace) replaces whatever the voxels hold; off, it changes only empty voxels and those of the class written, and the eraser erases only that class. Absent: off, other classes are kept.
+   */
+  paintOver?: boolean;
+  /**
+   * Since 1.59.0, optional, default false: readers cannot change "Paint over other classes": it stays as `paintOver` sets it.
+   */
+  paintOverLocked?: boolean;
 }
 /**
  * Annotation body of `ygg.signal.event@1` (since 1.17.0), carried in the encrypted payload: the reader's point events of a signal recording (R peaks, spikes, artefacts, stimuli), each a label and a time. One annotation per reader and series holds all their events of the task; a label marks a time (on the same channels) once.

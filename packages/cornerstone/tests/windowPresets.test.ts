@@ -1,7 +1,9 @@
+import { type Types, utilities } from "@cornerstonejs/core";
 import { describe, expect, it } from "vitest";
+import { pixelSpan, wholeByte } from "../src/StackViewer.tsx";
 import { windowPresets } from "../src/stack.ts";
 import { voxelRange } from "../src/volumeFile.ts";
-import { appliedPreset } from "../src/WindowPresets.tsx";
+import { appliedPreset, exactWindow } from "../src/WindowPresets.tsx";
 
 describe("voxelRange", () => {
   /** `count` voxels: a share of them at `air`, the rest spread from `low` to `high`. */
@@ -43,5 +45,45 @@ describe("appliedPreset", () => {
     expect(appliedPreset(presets, { width: 1800, center: 400 }, null)).toBe("bone");
     expect(appliedPreset(presets, { width: 1500, center: -600 }, null)).toBe("lung");
     expect(appliedPreset(presets, undefined, null)).toBeNull();
+  });
+});
+
+describe("exactWindow", () => {
+  it("gives back the same range when opened again (the overlay rounds it)", () => {
+    for (const [lower, upper] of [
+      [0, 3000],
+      [0, 1000],
+      [-1024, 3071],
+      [0, 255],
+    ] as const) {
+      const { width, center } = exactWindow({ lower, upper });
+      expect(utilities.windowLevel.toLowHighRange(width, center)).toEqual({ lower, upper });
+    }
+  });
+});
+
+describe("wholeByte", () => {
+  it("is an 8-bit picture's opening window, not a window someone chose", () => {
+    expect(wholeByte({ lower: 0, upper: 255 })).toBe(true);
+    expect(wholeByte({ lower: 0, upper: 256 })).toBe(true);
+    expect(wholeByte({ lower: 20, upper: 200 })).toBe(false);
+    expect(wholeByte({ lower: -160, upper: 240 })).toBe(false);
+  });
+});
+
+describe("pixelSpan", () => {
+  const image = (fields: Record<string, unknown>) => fields as unknown as Types.IImage;
+  it("is the image's value range in the values the brush reads", () => {
+    expect(pixelSpan(image({ minPixelValue: 0, maxPixelValue: 255 }))).toBe(255);
+    // Stored values with a slope not applied yet; applied ones as they are.
+    expect(pixelSpan(image({ minPixelValue: 0, maxPixelValue: 100, slope: 2 }))).toBe(200);
+    expect(
+      pixelSpan(
+        image({ minPixelValue: 0, maxPixelValue: 100, slope: 2, preScale: { scaled: true } }),
+      ),
+    ).toBe(100);
+    expect(pixelSpan(image({ color: true }))).toBe(255);
+    expect(pixelSpan(image({}))).toBeUndefined();
+    expect(pixelSpan(undefined)).toBeUndefined();
   });
 });

@@ -9,6 +9,7 @@ import {
   GuideHighlight,
   type GuideStep,
   guideElement,
+  PageState,
 } from "../src/index.ts";
 import { expectNoAxeViolations } from "./axe.ts";
 
@@ -50,6 +51,22 @@ describe("EmptyState", () => {
     expect(status.textContent).toContain("No patients yet.");
     expect(status.textContent).toContain("Uploaders add patients");
     expect(screen.getByRole("button", { name: "Upload data" })).toBeDefined();
+    await expectNoAxeViolations();
+  });
+});
+
+describe("PageState", () => {
+  test("is the page's heading, the reason and the way on", async () => {
+    render(
+      <PageState
+        title="No access to this project"
+        description="Ask a project admin."
+        action={<Button>Back to projects</Button>}
+        data-guide="state"
+      />,
+    );
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("No access to this project");
+    expect(screen.getByRole("button", { name: "Back to projects" })).toBeDefined();
     await expectNoAxeViolations();
   });
 });
@@ -178,6 +195,36 @@ describe("GuideHighlight", () => {
       </div>,
     );
     expect(none).toHaveBeenCalledTimes(1);
+  });
+
+  test("starts on Next with no Previous, and gives focus back to the opener", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <div>
+        <button type="button">Help</button>
+        <span data-guide="a">A</span>
+        <span data-guide="b">B</span>
+      </div>,
+    );
+    screen.getByRole("button", { name: "Help" }).focus();
+    const steps: GuideStep[] = [
+      { anchor: "a", body: ["First."] },
+      { anchor: "b", body: ["Second."] },
+    ];
+    rerender(
+      <div>
+        <button type="button">Help</button>
+        <span data-guide="a">A</span>
+        <span data-guide="b">B</span>
+        <GuideHighlight steps={steps} labels={LABELS} onClose={() => undefined} />
+      </div>,
+    );
+    const dialog = await screen.findByRole("dialog");
+    const previous = dialog.querySelector<HTMLElement>(".driver-popover-prev-btn");
+    expect(!previous || previous.style.display === "none").toBe(true);
+    await waitFor(() => expect(document.activeElement?.textContent).toContain("Next"));
+    await user.keyboard("{Escape}");
+    expect(document.activeElement?.textContent).toBe("Help");
   });
 
   test("stops without reporting when it unmounts", async () => {

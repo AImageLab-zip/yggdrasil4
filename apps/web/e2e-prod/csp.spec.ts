@@ -140,7 +140,7 @@ test("the setup wizard of a new project", async ({ page }) => {
   const project = await FreshProject.createShell("wizard");
   await signInWithOtp(page, project.admin.email);
   await unlockWithDeviceKey(page, project.admin.device);
-  const card = page.locator("li").filter({ hasText: project.title });
+  const card = page.locator('[data-guide="project-card"]').filter({ hasText: project.title });
   await card.locator('[data-guide="project-setup"]').click();
   await expect(page.getByRole("heading", { name: `Set up ${project.title}` })).toBeVisible();
   await page.locator('[data-guide="wizard-step-structure"]').click();
@@ -152,15 +152,14 @@ test("a superadmin's passkey and the console", async ({ page }) => {
   const violations = recordCspViolations(page);
   // WebAuthn with the virtual authenticator, for the stack's RP ID (YGG_WEBAUTHN_RP_ID).
   await signInAsSuperadmin(page);
-  await expect(page.getByRole("grid", { name: "Projects of this instance" })).toBeVisible();
-  // The health page: every probe of the production stack answers.
-  await page
-    .getByRole("navigation", { name: "Console sections" })
-    .getByRole("link", {
-      name: "Instance health",
-    })
-    .click();
-  await expect(page.locator('[data-guide="console-health-status"]')).toHaveText("All checks pass");
+  const sections = page.getByRole("region", { name: "Console sections" });
+  await sections.getByRole("link", { name: "All projects" }).click();
+  await expect(page.locator('[data-guide="console-projects"]')).toBeVisible();
+  // The status page: every probe of the production stack answers.
+  await sections.getByRole("link", { name: "Status" }).click();
+  await expect(page.locator('[data-guide="console-health-status"]')).toHaveText(
+    "Services reachable",
+  );
   expect(violations, "CSP violations").toEqual([]);
 });
 

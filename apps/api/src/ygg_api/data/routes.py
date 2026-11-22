@@ -52,6 +52,7 @@ PluginRef = Annotated[
 Completion = Annotated[dict[LocalId, bool], Field(max_length=64)]
 """Completion flags by name."""
 MAX_RECEIPT_BYTES = 16 * 1024
+MAX_EXPECTED_ASSETS = 1_000_000
 
 
 def _receipt(receipt: dict[str, Any]) -> dict[str, Any]:
@@ -130,11 +131,17 @@ class SeriesIn(ApiModel):
     enc_meta: EncMeta
     """Description, acquisition parameters, the de-identified header."""
     deid_receipt: Receipt | None = None
+    expected_assets: Annotated[int, Field(ge=1, le=MAX_EXPECTED_ASSETS)] | None = None
+    """The source assets the upload will write: until that many are complete, the series is
+    an incomplete upload, marked as such and left out of the reader's queue."""
 
 
 class SeriesUpdate(ApiModel):
     enc_meta: EncMeta | None = None
     deid_receipt: Receipt | None = None
+    expected_assets: Annotated[int, Field(ge=1, le=MAX_EXPECTED_ASSETS)] | None = None
+    """Lowers the source assets the upload expects, never raises it: the uploader's client
+    found byte-identical files in the series, which it stores once."""
 
 
 class SeriesOut(RowOut):
@@ -145,6 +152,8 @@ class SeriesOut(RowOut):
     """Complete assets."""
     total_bytes: int
     """Their ciphertext bytes."""
+    expected_assets: Annotated[int | None, Field(exclude_if=is_none)] = None
+    """The source assets its upload stated; more than `assetCount`: an incomplete upload."""
     deid_receipt: dict[str, Any] | None
     derived_from: Annotated[uuid.UUID | None, Field(exclude_if=is_none)] = None
     """For a derived series (architecture §39): its source series, which its signed
@@ -170,6 +179,7 @@ class SeriesOut(RowOut):
             plugin=row.plugin,
             asset_count=row.asset_count,
             total_bytes=row.total_bytes,
+            expected_assets=row.expected_assets,
             deid_receipt=row.deid_receipt,
             derived_from=row.derived_from_series_id,
             job=row.job_id,
@@ -484,6 +494,7 @@ async def create_series(
         modality=body.modality,
         plugin=body.plugin,
         deid_receipt=body.deid_receipt,
+        expected_assets=body.expected_assets,
     )
     body.enc_meta.store(row, access.project)
     return SeriesOut.of(await _created(db, response, row, audit.AuditAction.SERIES_CREATE, auth))
@@ -531,6 +542,14 @@ async def update_series(
         body.enc_meta.store(row, access.project)
     if "deid_receipt" in body.model_fields_set:
         row.deid_receipt = body.deid_receipt
+    if body.expected_assets is not None and body.expected_assets != row.expected_assets:
+        if row.expected_assets is None or body.expected_assets > row.expected_assets:
+            raise ProblemError(
+                422,
+                "expected-assets",
+                "The expected asset count can only be lowered, on a series that states one.",
+            )
+        row.expected_assets = body.expected_assets
     await _record(db, audit.AuditAction.SERIES_UPDATE, auth, row)
     await db.commit()
     await db.refresh(row)

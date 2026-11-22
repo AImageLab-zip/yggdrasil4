@@ -21,6 +21,12 @@ export interface SliderProps<T extends number | number[]>
   thumbLabels?: readonly string[];
   /** Shown after the value (`mm`, `%`): part of the output, not of the number. */
   unit?: string;
+  /**
+   * `row`: label, track and value on one line, the label in a fixed column and the value right
+   * aligned in tabular figures (a tool's settings in a narrow panel). Default: the label and value
+   * above the track.
+   */
+  layout?: "stacked" | "row";
 }
 
 const thumbClasses =
@@ -36,10 +42,57 @@ export function Slider<T extends number | number[]>({
   description,
   thumbLabels,
   unit,
+  layout = "stacked",
   className,
   ...props
 }: SliderProps<T>) {
   const descriptionId = useId();
+  if (layout === "row") {
+    return (
+      <RACSlider
+        {...props}
+        className={withClassName(className, "flex h-8.5 min-w-0 items-center gap-2.5")}
+      >
+        {({ state }) => (
+          <>
+            <Label className="w-18 shrink-0 wrap-break-word text-[0.8125rem] text-fg-muted">
+              {label}
+            </Label>
+            <SliderTrack className="relative h-control min-w-0 flex-1 data-disabled:opacity-50">
+              <div
+                aria-hidden
+                className="absolute top-1/2 h-0.5 w-full -translate-y-1/2 rounded-full bg-bark-200"
+              />
+              <SliderFill
+                style={({ defaultStyle }) => ({ ...defaultStyle, height: undefined })}
+                className="absolute top-1/2 h-0.5 -translate-y-1/2 rounded-full bg-ash-600"
+              />
+              {state.values.map((_, index) => (
+                <SliderThumb
+                  // Thumbs are positional: their index is their identity.
+                  key={index}
+                  index={index}
+                  aria-label={state.values.length > 1 ? thumbLabels?.[index] : undefined}
+                  aria-describedby={description ? descriptionId : undefined}
+                  className={cn(thumbClasses, "size-3.5")}
+                />
+              ))}
+            </SliderTrack>
+            <SliderOutput className="w-14 shrink-0 text-end font-mono text-xs whitespace-nowrap text-fg tabular-nums">
+              {({ state }) =>
+                `${state.values.map((_, i) => state.getThumbValueLabel(i)).join(" – ")}${unit ? ` ${unit}` : ""}`
+              }
+            </SliderOutput>
+            {description && (
+              <p id={descriptionId} className="sr-only">
+                {description}
+              </p>
+            )}
+          </>
+        )}
+      </RACSlider>
+    );
+  }
   return (
     <RACSlider {...props} className={withClassName(className, "flex flex-col gap-1")}>
       {({ state }) => (

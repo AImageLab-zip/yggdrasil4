@@ -19,6 +19,7 @@ import {
   useIntl,
 } from "react-intl";
 import { saveToDevice } from "../data/save.ts";
+import { formatDateTime } from "../i18n/DateTime.tsx";
 import { selectKey } from "../i18n/index.ts";
 import type { Project } from "../projects/data.ts";
 import type { Count, DatasetStats, Figure, Measure, TaskStats } from "./compute.ts";
@@ -91,8 +92,7 @@ const text = defineMessages({
   title: { id: "stats.methods.title", defaultMessage: "Methods and dataset card" },
   note: {
     id: "stats.methods.note",
-    defaultMessage:
-      "Written from the figures on this page by templates, in the interface's language: check it before use.",
+    defaultMessage: "Generated text: check before use.",
   },
   copy: { id: "stats.methods.copy", defaultMessage: "Copy paragraph" },
   copied: { id: "stats.methods.copied", defaultMessage: "Copied." },
@@ -104,11 +104,11 @@ const text = defineMessages({
   independent: {
     id: "stats.methods.independent",
     defaultMessage:
-      "Readings were independent: annotators saw the others' annotations of an item only after submitting their own.",
+      "Readings were independent: readers saw the others' annotations of an item only after submitting their own.",
   },
   notIndependent: {
     id: "stats.methods.notIndependent",
-    defaultMessage: "Annotators could see each other's annotations while annotating.",
+    defaultMessage: "Readers could see each other's annotations while annotating.",
   },
   correction: {
     id: "stats.methods.correction",
@@ -132,7 +132,7 @@ const text = defineMessages({
   },
   cardData: { id: "stats.card.data", defaultMessage: "Data" },
   cardProtocol: { id: "stats.card.protocol", defaultMessage: "Annotation protocol" },
-  cardAgreement: { id: "stats.card.agreement", defaultMessage: "Agreement between annotators" },
+  cardAgreement: { id: "stats.card.agreement", defaultMessage: "Agreement between readers" },
   cardMethods: { id: "stats.card.methods", defaultMessage: "Methods" },
   cardTask: { id: "stats.card.task", defaultMessage: "Task" },
   cardMeasure: { id: "stats.card.measure", defaultMessage: "Measure" },
@@ -143,9 +143,10 @@ const text = defineMessages({
   cardByModality: { id: "stats.card.byModality", defaultMessage: "Series by modality" },
   cardByScanner: { id: "stats.card.byScanner", defaultMessage: "Series by scanner" },
   cardNoFigure: { id: "stats.card.noFigure", defaultMessage: "Not measured" },
+  cardTooFew: { id: "stats.card.tooFew", defaultMessage: "Not estimated (too few items)" },
   cardEffort: { id: "stats.card.effort", defaultMessage: "Annotation effort" },
   cardVisits: { id: "stats.card.visits", defaultMessage: "Item visits" },
-  cardAnnotators: { id: "stats.card.annotators", defaultMessage: "Annotators" },
+  cardAnnotators: { id: "stats.card.annotators", defaultMessage: "Readers" },
   cardMedianVisit: { id: "stats.card.medianVisit", defaultMessage: "Median active time per visit" },
   cardEdits: { id: "stats.card.edits", defaultMessage: "Edits" },
   cardStrokes: { id: "stats.card.strokes", defaultMessage: "Mask strokes" },
@@ -181,7 +182,7 @@ const taskSentence = defineMessage<{
 }>({
   id: "stats.methods.task",
   defaultMessage:
-    "{task} was annotated per {level, select, patient {patient} study {study} series {series} asset {image} other {region}}: {design, select, everyone {every annotator read every item} balanced {each item was assigned to {readers, plural, one {# annotator} other {# annotators}}, with loads balanced} overlap {each item was assigned to one annotator, and {overlap}% of the items to a second} site {each item was assigned to {readers, plural, one {# annotator} other {# annotators}} of its site} other {{readers, plural, one {one annotator read each item} other {the first # annotators to open an item read it}}}}.",
+    "{task} was annotated per {level, select, patient {patient} study {study} series {series} asset {image} other {region}}: {design, select, everyone {every reader read every item} balanced {each item was assigned to {readers, plural, one {# reader} other {# readers}}, with loads balanced} overlap {each item was assigned to one reader, and {overlap}% of the items to a second} site {each item was assigned to {readers, plural, one {# reader} other {# readers}} of its site} other {{readers, plural, one {one reader read each item} other {the first # readers to open an item read it}}}}.",
 });
 const seedSentence = defineMessage<{ seed: number }>({
   id: "stats.methods.seed",
@@ -190,7 +191,7 @@ const seedSentence = defineMessage<{ seed: number }>({
 const annotatorsSentence = defineMessage<{ annotators: number }>({
   id: "stats.methods.annotators",
   defaultMessage:
-    "{annotators, plural, =0 {No annotator has answered yet.} one {# annotator took part.} other {# annotators took part.}}",
+    "{annotators, plural, =0 {No reader has answered yet.} one {# reader took part.} other {# readers took part.}}",
 });
 const consensusSentence = defineMessage<{ rule: string }>({
   id: "stats.methods.consensus",
@@ -231,6 +232,11 @@ const selfAgreementSentence = defineMessage<{
   defaultMessage:
     "Agreement of readers with themselves: {readers, plural, one {{measure} {low} (# reader} other {{measure} from {low} to {high} (# readers}}, {items, plural, one {# item read twice} other {# items read twice}}).",
 });
+const notEstimatedSentence = defineMessage<{ items: number }>({
+  id: "stats.methods.notEstimated",
+  defaultMessage:
+    "Agreement between readers was not estimated ({items, plural, one {# item} other {# items}}).",
+});
 const agreementSentence = defineMessage<{
   measure: string;
   value: string;
@@ -241,7 +247,7 @@ const agreementSentence = defineMessage<{
 }>({
   id: "stats.methods.agreement",
   defaultMessage:
-    "Agreement between annotators: {measure} {value} ({interval, select, yes {95% CI {low} to {high}; } other {}}{items, plural, one {# item} other {# items}}).",
+    "Agreement between readers: {measure} {value} ({interval, select, yes {95% CI {low} to {high}; } other {}}{items, plural, one {# item} other {# items}}).",
 });
 const cardTitle = defineMessage<{ title: string }>({
   id: "stats.card.title",
@@ -266,10 +272,24 @@ const cardFooter = defineMessage<{ date: string }>({
   defaultMessage: "Generated by Yggdrasil by AImageLab on {date}.",
 });
 
-/** The task's main agreement figure, when it has one with a value. */
+/**
+ * Below this many items an agreement figure is not reported as a result: the page shows it muted
+ * as "too few items", and the methods text and the dataset card say it was not estimated.
+ */
+export const MIN_ITEMS = 10;
+
+/** The task's main agreement figure, when it has one with a value on enough items. */
 function mainFigure(stats: TaskStats): Figure | undefined {
   const figure = stats.group[0];
-  return figure && figure.value !== null && figure.items > 0 ? figure : undefined;
+  return figure && figure.value !== null && figure.items >= MIN_ITEMS ? figure : undefined;
+}
+
+/** The items of a main figure computed on too few of them to report, if it is one. */
+function tooFew(stats: TaskStats): number | undefined {
+  const figure = stats.group[0];
+  return figure && figure.value !== null && figure.items > 0 && figure.items < MIN_ITEMS
+    ? figure.items
+    : undefined;
 }
 
 /** Whether several readers read the task's items (so readings can agree, or be independent). */
@@ -344,6 +364,8 @@ export function taskSentences(intl: IntlShape, facts: MethodsFacts, entry: Metho
       );
     }
   }
+  const few = tooFew(stats);
+  if (few !== undefined) out.push(intl.formatMessage(notEstimatedSentence, { items: few }));
   const figure = mainFigure(stats);
   if (figure) {
     const interval = figure.low !== undefined && figure.high !== undefined;
@@ -364,12 +386,12 @@ export function taskSentences(intl: IntlShape, facts: MethodsFacts, entry: Metho
 function sourceSentence(intl: IntlShape, source: MethodsSource): string {
   if (source.kind === "current") {
     return intl.formatMessage(sourceCurrent, {
-      date: intl.formatDate(source.at, { dateStyle: "long" }),
+      date: formatDateTime(intl, source.at, "long"),
     });
   }
   return intl.formatMessage(sourceSnapshot, {
     name: source.name,
-    date: intl.formatDate(source.sealed, { dateStyle: "long" }),
+    date: formatDateTime(intl, source.sealed, "long"),
     consensus: source.consensus ? "yes" : "no",
   });
 }
@@ -392,32 +414,41 @@ function datasetText(intl: IntlShape, facts: MethodsFacts): string {
 const effortMessage = defineMessage<{ visits: number; readers: number; median: string }>({
   id: "stats.methods.effort",
   defaultMessage:
-    "The annotators' browsers recorded how they annotated (the process log): {visits, plural, one {# item visit} other {# item visits}} by {readers, plural, one {# annotator} other {# annotators}}, with a median active time of {median} per visit.",
+    "The readers' browsers recorded how they annotated (the process log): {visits, plural, one {# item visit} other {# item visits}} by {readers, plural, one {# reader} other {# readers}}, with a median active time of {median} per visit.",
 });
 
 /**
- * The methods paragraph: the data, then each task, the effort, then how intervals and software
- * were used.
+ * The methods text, a paragraph per topic: the data; the tasks; the readers' effort; how
+ * intervals and software were used. Topics with nothing to say are left out.
  */
-export function methodsParagraph(intl: IntlShape, facts: MethodsFacts): string {
-  const sentences = [sourceSentence(intl, facts.source)];
-  if (facts.filtered) sentences.push(intl.formatMessage(text.filtered));
-  sentences.push(datasetText(intl, facts));
-  for (const entry of facts.tasks) sentences.push(...taskSentences(intl, facts, entry));
-  if (facts.effort && facts.effort.visits > 0) {
-    sentences.push(
-      intl.formatMessage(effortMessage, {
-        visits: facts.effort.visits,
-        readers: facts.effort.readers,
-        median: durationText(intl, facts.effort.median),
-      }),
-    );
-  }
+export function methodsParagraphs(intl: IntlShape, facts: MethodsFacts): string[] {
+  const data = [sourceSentence(intl, facts.source)];
+  if (facts.filtered) data.push(intl.formatMessage(text.filtered));
+  data.push(datasetText(intl, facts));
+  const tasks = facts.tasks.flatMap((entry) => taskSentences(intl, facts, entry));
+  const effort =
+    facts.effort && facts.effort.visits > 0
+      ? [
+          intl.formatMessage(effortMessage, {
+            visits: facts.effort.visits,
+            readers: facts.effort.readers,
+            median: durationText(intl, facts.effort.median),
+          }),
+        ]
+      : [];
+  const methods: string[] = [];
   if (facts.tasks.some(({ stats }) => mainFigure(stats)?.low !== undefined)) {
-    sentences.push(intl.formatMessage(text.intervals));
+    methods.push(intl.formatMessage(text.intervals));
   }
-  sentences.push(intl.formatMessage(text.software));
-  return sentences.join(" ");
+  methods.push(intl.formatMessage(text.software));
+  return [data, tasks, effort, methods]
+    .filter((sentences) => sentences.length > 0)
+    .map((sentences) => sentences.join(" "));
+}
+
+/** The methods text as one string, its paragraphs apart by a blank line (for copying). */
+export function methodsParagraph(intl: IntlShape, facts: MethodsFacts): string {
+  return methodsParagraphs(intl, facts).join("\n\n");
 }
 
 /** Markdown text, with what would break a line or a table cell escaped. */
@@ -499,7 +530,15 @@ export function datasetCard(intl: IntlShape, facts: MethodsFacts, now: number): 
               : "",
             intl.formatNumber(figure.items),
           ]
-        : [entry.name, intl.formatMessage(text.cardNoFigure), "", "", ""];
+        : tooFew(entry.stats) !== undefined
+          ? [
+              entry.name,
+              intl.formatMessage(text.cardTooFew),
+              "",
+              "",
+              intl.formatNumber(tooFew(entry.stats) ?? 0),
+            ]
+          : [entry.name, intl.formatMessage(text.cardNoFigure), "", "", ""];
       lines.push(`| ${cells.map(md).join(" | ")} |`);
     }
   }
@@ -543,7 +582,7 @@ export function datasetCard(intl: IntlShape, facts: MethodsFacts, now: number): 
     "",
     "---",
     "",
-    md(intl.formatMessage(cardFooter, { date: intl.formatDate(now, { dateStyle: "long" }) })),
+    md(intl.formatMessage(cardFooter, { date: formatDateTime(intl, now, "long") })),
     "",
   );
   return lines.join("\n");
@@ -562,47 +601,53 @@ export function MethodsSection({
 }) {
   const intl = useIntl();
   const [copied, setCopied] = useState(false);
-  const paragraph = methodsParagraph(intl, facts);
+  const paragraphs = methodsParagraphs(intl, facts);
+  const paragraph = paragraphs.join("\n\n");
   const save = () => {
     const bytes = new TextEncoder().encode(datasetCard(intl, facts, Date.now()));
     void saveToDevice(new Uint8Array(bytes), fileName, "text/markdown");
   };
   return (
     <section className="flex flex-col gap-3" data-guide="stats-methods">
-      <h2 className="text-lg font-semibold">
-        <FormattedMessage {...text.title} />
-      </h2>
+      {/* The actions above the text: a long paragraph does not push them below the fold. */}
+      <header className="flex max-w-prose flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-semibold">
+          <FormattedMessage {...text.title} />
+        </h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="secondary"
+            onPress={() =>
+              void navigator.clipboard?.writeText(paragraph).then(
+                () => setCopied(true),
+                () => setCopied(false),
+              )
+            }
+          >
+            <Copy aria-hidden />
+            <FormattedMessage {...text.copy} />
+          </Button>
+          <Button variant="secondary" onPress={save} data-guide="stats-card">
+            <Download aria-hidden />
+            <FormattedMessage {...text.download} />
+          </Button>
+          {copied && (
+            <span role="status" className="text-sm text-fg-muted">
+              <FormattedMessage {...text.copied} />
+            </span>
+          )}
+        </div>
+      </header>
       <p className="text-xs text-fg-muted">
         <FormattedMessage {...text.note} />
       </p>
-      <p
-        className="max-w-prose rounded-control border border-line bg-surface p-3 text-sm"
+      <div
+        className="flex max-w-prose flex-col gap-2 rounded-control border border-line bg-surface p-3 text-sm"
         data-guide="stats-methods-text"
       >
-        {paragraph}
-      </p>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          variant="secondary"
-          onPress={() =>
-            void navigator.clipboard?.writeText(paragraph).then(
-              () => setCopied(true),
-              () => setCopied(false),
-            )
-          }
-        >
-          <Copy aria-hidden />
-          <FormattedMessage {...text.copy} />
-        </Button>
-        <Button variant="secondary" onPress={save} data-guide="stats-card">
-          <Download aria-hidden />
-          <FormattedMessage {...text.download} />
-        </Button>
-        {copied && (
-          <span role="status" className="text-sm text-fg-muted">
-            <FormattedMessage {...text.copied} />
-          </span>
-        )}
+        {paragraphs.map((text) => (
+          <p key={text}>{text}</p>
+        ))}
       </div>
       {project && <PolishParagraph project={project} paragraph={paragraph} />}
     </section>

@@ -1,4 +1,4 @@
-import { type CSSProperties, createContext, useContext, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { cn, type GuideProps } from "../cn.ts";
 
 /** Bytes read of what is being loaded. */
@@ -22,64 +22,125 @@ export interface LoadProgressSource {
 export const LoadProgressContext = createContext<LoadProgressSource | null>(null);
 
 export interface SpinnerProps extends GuideProps {
-  /** What is loading, on screen under the tree and for screen readers. */
+  /** What is loading, for screen readers, and on screen unless `quips` stand in for it there. */
   label: string;
   className?: string;
   /** Shows the bytes of a `LoadProgressContext` above it (default); off where reads are partial. */
   showProgress?: boolean;
+  /** The ring's size: `lg` (64 px, the default: viewers) or `sm` (32 px: smaller places). */
+  size?: "sm" | "lg";
+  /**
+   * Playful status lines shown on screen instead of the label, one at a time (a viewer's, from
+   * the caller's catalog, so this package needs none). Hidden from screen readers, which hear
+   * the label once.
+   */
+  quips?: readonly string[];
 }
 
-/** Wood: roots, trunk and branches, each drawn from where it starts (`pathLength` 1). */
-const WOOD: readonly { d: string; delay: number; width: number }[] = [
-  { d: "M32 50 Q27 54 20 57", delay: 0, width: 2 },
-  { d: "M32 50 Q37 54 44 57", delay: 0, width: 2 },
-  { d: "M32 50 L32 59", delay: 0, width: 2 },
-  { d: "M32 50 L32 16", delay: 0.15, width: 3 },
-  { d: "M32 40 Q26 36 19 31", delay: 0.45, width: 2 },
-  { d: "M32 40 Q38 36 45 31", delay: 0.45, width: 2 },
-  { d: "M32 30 Q27 26 23 20", delay: 0.65, width: 2 },
-  { d: "M32 30 Q37 26 41 20", delay: 0.65, width: 2 },
-];
+/** How long a quip stays on screen, in milliseconds; longer, without a fade, with reduced motion. */
+export const QUIP_MS = 3000;
+export const QUIP_REDUCED_MS = 8000;
 
-/** Leaves at the branches' tips, lighting up from the lowest. */
-const LEAVES: readonly { cx: number; cy: number; r: number; delay: number }[] = [
-  { cx: 19, cy: 31, r: 4, delay: 0.2 },
-  { cx: 45, cy: 31, r: 4, delay: 0.3 },
-  { cx: 23, cy: 20, r: 3.5, delay: 0.4 },
-  { cx: 41, cy: 20, r: 3.5, delay: 0.5 },
-  { cx: 32, cy: 13, r: 4.5, delay: 0.6 },
-];
+/** Draws quip indexes: `next(count)` gives the index to show now. */
+export interface QuipDeck {
+  next(count: number): number;
+}
 
-const delayed = (seconds: number): CSSProperties => ({ animationDelay: `${seconds}s` });
+/**
+ * Deals quips in a random order and repeats none until all have been shown; then reshuffles,
+ * never starting the new round with the line just shown. A new count starts a new deck.
+ */
+export function createQuipDeck(random: () => number = Math.random): QuipDeck {
+  let size = -1;
+  let order: number[] = [];
+  let last = -1;
+  return {
+    next(count) {
+      if (count <= 0) return -1;
+      if (count !== size) {
+        size = count;
+        order = [];
+        last = -1;
+      }
+      if (order.length === 0) {
+        order = Array.from({ length: count }, (_, index) => index);
+        for (let index = count - 1; index > 0; index--) {
+          const other = Math.floor(random() * (index + 1));
+          [order[index], order[other]] = [order[other] as number, order[index] as number];
+        }
+        // `pop` deals from the end: keep the line just shown away from it.
+        if (count > 1 && order[count - 1] === last) {
+          [order[0], order[count - 1]] = [order[count - 1] as number, order[0] as number];
+        }
+      }
+      last = order.pop() as number;
+      return last;
+    },
+  };
+}
 
-/** The loading tree: still, and whole, with reduced motion. */
-function GrowingTree() {
+/** One deck for the session: each viewer's spinner goes on where the last one stopped. */
+const sessionDeck = createQuipDeck();
+
+const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
+
+function subscribeReducedMotion(listener: () => void): () => void {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return () => {};
+  const query = window.matchMedia(REDUCED_MOTION);
+  query.addEventListener("change", listener);
+  return () => query.removeEventListener("change", listener);
+}
+
+function prefersReducedMotion(): boolean {
   return (
-    <svg viewBox="0 0 64 64" aria-hidden className="size-14 shrink-0" data-part="tree">
-      <g fill="none" strokeLinecap="round" className="stroke-bark-500">
-        {WOOD.map((part) => (
-          <path
-            key={part.d}
-            d={part.d}
-            pathLength={1}
-            strokeWidth={part.width}
-            className="animate-grow motion-reduce:animate-none"
-            style={delayed(part.delay)}
-          />
-        ))}
-      </g>
-      <g className="fill-ash-500">
-        {LEAVES.map((leaf) => (
-          <circle
-            key={`${leaf.cx}-${leaf.cy}`}
-            cx={leaf.cx}
-            cy={leaf.cy}
-            r={leaf.r}
-            className="origin-center animate-leaf [transform-box:fill-box] motion-reduce:animate-none"
-            style={delayed(leaf.delay)}
-          />
-        ))}
-      </g>
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia(REDUCED_MOTION).matches
+  );
+}
+
+/** The quip to show now, as an index (`-1` without quips), changing every few seconds. */
+function useQuip(count: number, deck: QuipDeck): { index: number; reduced: boolean } {
+  const reduced = useSyncExternalStore(subscribeReducedMotion, prefersReducedMotion, () => false);
+  const [index, setIndex] = useState(-1);
+  useEffect(() => {
+    if (count <= 0) {
+      setIndex(-1);
+      return;
+    }
+    setIndex((shown) => (shown >= 0 && shown < count ? shown : deck.next(count)));
+    const timer = setInterval(
+      () => setIndex(deck.next(count)),
+      reduced ? QUIP_REDUCED_MS : QUIP_MS,
+    );
+    return () => clearInterval(timer);
+  }, [count, reduced, deck]);
+  return { index, reduced };
+}
+
+/** A rotating arc on a faint track; with reduced motion, a whole ring that gently pulses. */
+function Ring({ size }: { size: "sm" | "lg" }) {
+  return (
+    <svg
+      viewBox="0 0 48 48"
+      aria-hidden
+      className={cn(
+        "shrink-0 animate-spin motion-reduce:animate-pulse",
+        size === "lg" ? "size-16" : "size-8",
+      )}
+      data-part="ring"
+    >
+      <circle cx="24" cy="24" r="20" fill="none" strokeWidth="4" className="stroke-ash-500/20" />
+      <circle
+        cx="24"
+        cy="24"
+        r="20"
+        fill="none"
+        strokeWidth="4"
+        strokeLinecap="round"
+        pathLength={100}
+        className="stroke-ash-500 [stroke-dasharray:28_72] motion-reduce:[stroke-dasharray:100_0]"
+      />
     </svg>
   );
 }
@@ -116,22 +177,47 @@ function Bytes({ source, label }: { source: LoadProgressSource; label: string })
 }
 
 /**
- * Something loading (a series downloading and decrypting into a viewer): a small tree that grows
- * and leafs (still with reduced motion), what is loading in words, and, inside a
- * `LoadProgressContext`, a determinate bar of the bytes read. The words are a polite live region;
- * the bar is a progressbar, so its changes are not read out on every step.
+ * Something loading (a series downloading and decrypting into a viewer): a spinning ring (a
+ * pulsing one with reduced motion), what is loading in words, and, inside a `LoadProgressContext`,
+ * a determinate bar of the bytes read. The words are a polite live region, read once; with
+ * `quips`, they are for screen readers only and a rotating quip, hidden from them, shows instead.
+ * The bar is a progressbar, so its changes are not read out on every step.
  */
-export function Spinner({ label, className, showProgress = true, ...props }: SpinnerProps) {
+export function Spinner({
+  label,
+  className,
+  showProgress = true,
+  size = "lg",
+  quips,
+  ...props
+}: SpinnerProps) {
   const source = useContext(LoadProgressContext);
+  const { index, reduced } = useQuip(quips?.length ?? 0, sessionDeck);
+  const quip = index >= 0 ? quips?.[index] : undefined;
   return (
     <div
-      className={cn("flex flex-col items-center justify-center gap-2 p-2 text-center", className)}
+      className={cn("flex flex-col items-center justify-center gap-3 p-2 text-center", className)}
+      data-part="spinner"
       {...props}
     >
-      <GrowingTree />
-      <p role="status" aria-live="polite" className="max-w-full truncate text-xs text-fg-muted">
+      <Ring size={size} />
+      <p
+        role="status"
+        aria-live="polite"
+        className={cn("max-w-full wrap-break-word text-xs text-fg-muted", quips && "sr-only")}
+      >
         {label}
       </p>
+      {quip !== undefined && (
+        <p
+          key={reduced ? undefined : index}
+          aria-hidden
+          className="max-w-full wrap-break-word text-sm text-fg-muted animate-quip motion-reduce:animate-none"
+          data-part="quip"
+        >
+          {quip}
+        </p>
+      )}
       {showProgress && source && <Bytes source={source} label={label} />}
     </div>
   );

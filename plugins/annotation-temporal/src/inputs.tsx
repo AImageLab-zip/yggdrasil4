@@ -20,7 +20,7 @@ import type {
 } from "@yggdrasil/specs";
 import { Button, IconButton, Select, SelectItem } from "@yggdrasil/ui";
 import { ArrowLeftToLine, ArrowRightToLine, Flag, Play, Plus, Trash2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
 
 const messages = defineMessages({
@@ -29,10 +29,12 @@ const messages = defineMessages({
     id: "temporal.noPlayer",
     defaultMessage: "Open the video to mark frames.",
   },
-  noIntervals: { id: "temporal.noIntervals", defaultMessage: "No intervals yet." },
-  noTags: { id: "temporal.noTags", defaultMessage: "No frames tagged yet." },
   startHere: { id: "temporal.startHere", defaultMessage: "Start an interval here" },
   tagHere: { id: "temporal.tagHere", defaultMessage: "Tag this frame" },
+});
+const alreadyTagged = defineMessage<{ label: string }>({
+  id: "temporal.alreadyTagged",
+  defaultMessage: "This frame is already tagged {label}.",
 });
 const at = defineMessage<{ frame: number; time: string }>({
   id: "temporal.at",
@@ -183,6 +185,14 @@ export function IntervalInput(props: InputProps<TemporalIntervalBody, Labelled>)
       next.length > 0 ? { intervals: sortIntervals(next) as [TemporalInterval] } : undefined,
     );
   const canMark = !disabled && position !== null && chosen !== undefined;
+  // The interval just started, until its end is set: the main button ends it.
+  const [open, setOpen] = useState<{ label: string; start: number } | null>(null);
+  const openIndex = open
+    ? intervals.findIndex(
+        (item) => item.label === open.label && item.start === open.start && item.end === open.start,
+      )
+    : -1;
+  const openInterval = openIndex >= 0 ? intervals[openIndex] : undefined;
 
   return (
     <fieldset
@@ -204,27 +214,45 @@ export function IntervalInput(props: InputProps<TemporalIntervalBody, Labelled>)
             text={text}
           />
           <Where position={position} />
-          <Button
-            variant="secondary"
-            isDisabled={!canMark}
-            onPress={() => {
-              if (!position || !chosen) return;
-              const { frame, time } = position;
-              write([
-                ...intervals,
-                { label: chosen.id, start: frame, end: frame, startTime: time, endTime: time },
-              ]);
-            }}
-            data-guide="temporal-start"
-          >
-            <Plus aria-hidden className="size-4" />
-            {intl.formatMessage(messages.startHere)}
-          </Button>
+          {openInterval && position ? (
+            <Button
+              variant="primary"
+              isDisabled={disabled || position.frame === openInterval.start}
+              onPress={() => {
+                write(
+                  intervals.map((item, i) =>
+                    i === openIndex ? withEnd(item, "end", position) : item,
+                  ),
+                );
+                setOpen(null);
+              }}
+              data-guide="temporal-end"
+            >
+              <ArrowRightToLine aria-hidden className="size-4" />
+              {intl.formatMessage(rowMessages.setEnd, { label: nameOf(openInterval.label) })}
+            </Button>
+          ) : (
+            <Button
+              variant="secondary"
+              isDisabled={!canMark}
+              onPress={() => {
+                if (!position || !chosen) return;
+                const { frame, time } = position;
+                write([
+                  ...intervals,
+                  { label: chosen.id, start: frame, end: frame, startTime: time, endTime: time },
+                ]);
+                setOpen({ label: chosen.id, start: frame });
+              }}
+              data-guide="temporal-start"
+            >
+              <Plus aria-hidden className="size-4" />
+              {intl.formatMessage(messages.startHere)}
+            </Button>
+          )}
         </>
       )}
-      {intervals.length === 0 ? (
-        <p className="text-sm text-fg-muted">{intl.formatMessage(messages.noIntervals)}</p>
-      ) : (
+      {intervals.length > 0 && (
         <ul className="flex flex-col gap-1.5" data-guide="temporal-interval-list">
           {intervals.map((interval, index) => {
             const name = nameOf(interval.label);
@@ -234,12 +262,13 @@ export function IntervalInput(props: InputProps<TemporalIntervalBody, Labelled>)
               <li
                 // Intervals have no ID; their place in the sorted list names them.
                 key={`${interval.label}-${interval.start}-${interval.end}-${index}`}
-                className="flex flex-col gap-1 rounded-control border border-border p-2"
+                className={`flex flex-col gap-1 rounded-control border p-2 ${index === openIndex ? "border-ash-600" : "border-border"}`}
                 data-guide="temporal-interval"
+                data-open={index === openIndex || undefined}
               >
                 <div className="flex min-w-0 items-center gap-2 text-sm">
                   <Dot color={labels.get(interval.label)?.color} />
-                  <span className="truncate font-medium">{name}</span>
+                  <span className="wrap-break-word font-medium">{name}</span>
                 </div>
                 <p className="font-mono text-xs text-fg-muted" data-guide="temporal-interval-span">
                   {intl.formatMessage(span, {
@@ -325,6 +354,7 @@ export function FrameTagInput(props: InputProps<TemporalFrameTagBody, Labelled>)
     chosen !== undefined &&
     tags.some((tag) => tag.frame === position.frame && tag.label === chosen.id);
   const canTag = !disabled && position !== null && chosen !== undefined && !tagged;
+  const taggedId = useId();
 
   return (
     <fieldset
@@ -349,6 +379,7 @@ export function FrameTagInput(props: InputProps<TemporalFrameTagBody, Labelled>)
           <Button
             variant="secondary"
             isDisabled={!canTag}
+            aria-describedby={tagged ? taggedId : undefined}
             onPress={() => {
               if (!position || !chosen) return;
               write([...tags, { label: chosen.id, frame: position.frame, time: position.time }]);
@@ -358,11 +389,14 @@ export function FrameTagInput(props: InputProps<TemporalFrameTagBody, Labelled>)
             <Flag aria-hidden className="size-4" />
             {intl.formatMessage(messages.tagHere)}
           </Button>
+          {tagged && chosen && (
+            <p id={taggedId} className="text-xs text-fg-muted">
+              {intl.formatMessage(alreadyTagged, { label: text(chosen.name) })}
+            </p>
+          )}
         </>
       )}
-      {tags.length === 0 ? (
-        <p className="text-sm text-fg-muted">{intl.formatMessage(messages.noTags)}</p>
-      ) : (
+      {tags.length > 0 && (
         <ul className="flex flex-col gap-1" data-guide="temporal-tag-list">
           {tags.map((tag, index) => {
             const name = nameOf(tag.label);
@@ -373,7 +407,7 @@ export function FrameTagInput(props: InputProps<TemporalFrameTagBody, Labelled>)
                 data-guide="temporal-tag-row"
               >
                 <Dot color={labels.get(tag.label)?.color} />
-                <span className="truncate font-medium">{name}</span>
+                <span className="wrap-break-word font-medium">{name}</span>
                 <span className="ms-auto font-mono text-xs text-fg-muted">
                   {intl.formatMessage(at, { frame: tag.frame + 1, time: timecode(tag.time) })}
                 </span>

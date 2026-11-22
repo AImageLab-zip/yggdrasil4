@@ -3,7 +3,8 @@
  * stands, saved on the server, being saved, kept on this device while offline, or a problem.
  * Pressing it opens the details: the drafts not on the server, each with why and what to do.
  */
-import { IconButton, Popover, PopoverTrigger } from "@yggdrasil/ui";
+import { cn, Popover, PopoverTrigger } from "@yggdrasil/ui";
+import { ToolAction } from "@yggdrasil/viewer-shell";
 import { CloudAlert, CloudCheck, CloudOff, CloudUpload, type LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
@@ -15,36 +16,57 @@ import { UnsavedDrafts, type UnsavedEntry } from "./UnsavedDrafts.tsx";
 
 const messages = defineMessages({
   title: { id: "syncState.title", defaultMessage: "Sync" },
-  synced: { id: "syncState.synced", defaultMessage: "All changes saved." },
+  synced: { id: "syncState.synced", defaultMessage: "All changes synced." },
   syncing: { id: "syncState.syncing", defaultMessage: "Saving…" },
   offline: {
     id: "syncState.offline",
-    defaultMessage:
-      "Offline. Changes are kept on this device and saved when the connection returns.",
+    defaultMessage: "Offline. Changes sync when back online.",
   },
-  problem: { id: "syncState.problem", defaultMessage: "Some changes are not saved." },
+  server: {
+    id: "syncState.server",
+    defaultMessage: "The server is not responding. Changes are kept on this device and retried.",
+  },
+  problem: { id: "syncState.problem", defaultMessage: "Some changes not synced." },
   conflicts: {
     id: "syncState.conflicts",
-    defaultMessage: "An answer changed elsewhere: choose which version to keep in the task panel.",
+    defaultMessage: "Conflict: pick a version in the task panel.",
   },
 });
 
 const retrying = defineMessage<{ code: string }>({
   id: "syncState.retrying",
-  defaultMessage: "Not saved yet ({code}). Retrying.",
+  defaultMessage: "Not synced ({code}). Retrying.",
 });
 
 const icons: Record<SyncKind, LucideIcon> = {
   synced: CloudCheck,
   syncing: CloudUpload,
   offline: CloudOff,
+  server: CloudAlert,
   problem: CloudAlert,
 };
 
+const shortMessages = defineMessages({
+  synced: { id: "syncState.short.synced", defaultMessage: "All changes synced" },
+  syncing: { id: "syncState.short.syncing", defaultMessage: "Saving…" },
+  offline: { id: "syncState.short.offline", defaultMessage: "Offline (local)" },
+  server: { id: "syncState.short.server", defaultMessage: "Server not responding (local)" },
+  problem: { id: "syncState.short.problem", defaultMessage: "Some changes not synced" },
+});
+
+const dots: Record<SyncKind, string> = {
+  synced: "bg-ash-600",
+  syncing: "bg-fg-muted motion-safe:animate-pulse",
+  offline: "bg-warn",
+  server: "bg-warn",
+  problem: "bg-error",
+};
+
 const tones: Record<SyncKind, string> = {
-  synced: "text-fg-muted",
+  synced: "text-ash-600",
   syncing: "text-fg-muted motion-safe:animate-pulse",
   offline: "text-warn-fg",
+  server: "text-warn-fg",
   problem: "text-error-fg",
 };
 
@@ -92,8 +114,8 @@ export interface SyncIndicatorProps {
   unsaved: UnsavedBoard;
 }
 
-export function SyncIndicator({ session, masks, sync, unsaved }: SyncIndicatorProps) {
-  const intl = useIntl();
+/** Where the reader's work stands, kept current. */
+function useSyncSummary({ session, masks, sync, unsaved }: SyncIndicatorProps) {
   const [subscribeSlots, slotsSnapshot] = useMemo(
     () => [session.subscribe.bind(session), session.getSnapshot.bind(session)] as const,
     [session],
@@ -114,12 +136,36 @@ export function SyncIndicator({ session, masks, sync, unsaved }: SyncIndicatorPr
       }),
     [slots, maskVersion, masks, entries, online, syncState.running],
   );
+  return { summary, entries };
+}
+
+/** The same, as one line at the foot of the task panel: a dot and a word. */
+export function SyncLine(props: SyncIndicatorProps) {
+  const intl = useIntl();
+  const { summary } = useSyncSummary(props);
+  const { kind } = summary;
+  return (
+    <span
+      className="flex min-w-0 items-center gap-2"
+      title={intl.formatMessage(messages[kind])}
+      data-guide="sync-line"
+      data-state={kind}
+    >
+      <span aria-hidden className={cn("size-2 shrink-0 rounded-full", dots[kind])} />
+      <span className="wrap-break-word">{intl.formatMessage(shortMessages[kind])}</span>
+    </span>
+  );
+}
+
+export function SyncIndicator(props: SyncIndicatorProps) {
+  const intl = useIntl();
+  const { summary, entries } = useSyncSummary(props);
   const { kind } = summary;
   const label = intl.formatMessage(messages[kind]);
   return (
     <>
       <PopoverTrigger>
-        <IconButton
+        <ToolAction
           icon={icons[kind]}
           label={label}
           className={tones[kind]}

@@ -24,13 +24,11 @@ const messages = defineMessages({
   title: { id: "wizard.split.title", defaultMessage: "How items are split" },
   intro: {
     id: "wizard.split.intro",
-    defaultMessage:
-      "Expected shares once annotators join; items nobody started are rebalanced when annotators come or go.",
+    defaultMessage: "Expected shares; rebalanced as readers come and go.",
   },
   noPool: {
     id: "wizard.split.noPool",
-    defaultMessage:
-      "No annotator yet: invite annotators, or assign them once the task is published.",
+    defaultMessage: "No annotators yet.",
   },
   noStatistics: {
     id: "wizard.split.noStatistics",
@@ -60,7 +58,7 @@ const multiReadMessage = defineMessage<{ share: number }>({
 
 const statisticsMessage = defineMessage<{ list: string }>({
   id: "wizard.split.statistics",
-  defaultMessage: "Agreement between annotators: {list}.",
+  defaultMessage: "Agreement between readers: {list}.",
 });
 
 const statisticMessages: Readonly<Record<SplitStatistic, MessageDescriptor>> = defineMessages({

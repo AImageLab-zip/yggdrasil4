@@ -1,13 +1,13 @@
 /**
  * What a reader corrects, in the task panel (spec §6, §10): processors' proposals for a task on
  * the section's target and, in a task's correction stage, the readers' submitted annotations of
- * it. For answers a form shows, "Use this answer" makes one the start of the reader's own
+ * it. For answers a form shows, "Use" makes one the start of the reader's own
  * annotation (its provenance names it in `derivedFrom`; kept unchanged, it confirms it); for
  * geometry tasks, a new shape of the reader's, while the proposal itself is drawn dashed in the
  * viewer until taken over.
  *
  * Every source is one card, whatever the task's kind: a labelmap field adds its Show toggle,
- * segments and "Start from this" to the same card (`actions`, `details`).
+ * segments and "Use" to the same card (`actions`, `details`).
  *
  * A proposal opens only with its processor's output signature (YGG1 1.1 §6.2), a reader's
  * annotation with its author's signature: one that does not decrypt or verify is shown as such
@@ -15,34 +15,47 @@
  */
 import type { PluginRegistry } from "@yggdrasil/plugin-api";
 import type { Task } from "@yggdrasil/specs";
-import { Button } from "@yggdrasil/ui";
-import { Cpu, Crosshair, PencilLine } from "lucide-react";
-import type { ReactNode } from "react";
+import { IconButton } from "@yggdrasil/ui";
+import { Archive, CopyCheck, Cpu, Crosshair, PencilLine, Sparkles, Undo2, X } from "lucide-react";
+import { type ReactNode, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { FieldRenderer } from "../fields/FieldRenderer.tsx";
 import { useProposerName } from "../processors/names.tsx";
 import { AuthorBadge, PublishedBadge } from "./Authorship.tsx";
 import { authorUnverified, type ItemStage, type OpenedAnnotation } from "./api.ts";
+import { useDismissedProposals } from "./dismissed.ts";
+import { PanelSection } from "./PanelSection.tsx";
 
 const messages = defineMessages({
   title: { id: "proposals.title", defaultMessage: "Processor proposals" },
-  correctTitle: { id: "proposals.correctTitle", defaultMessage: "Readers' annotations to correct" },
+  correctTitle: { id: "proposals.correctTitle", defaultMessage: "To correct" },
   correctHelp: {
     id: "proposals.correctHelp",
-    defaultMessage: "Start from one and correct it; kept unchanged, your annotation confirms it.",
+    defaultMessage: "Start from one and correct it.",
   },
   previewNote: {
     id: "proposals.previewNote",
-    defaultMessage: "Correctors see the readers' annotations here once every reader submitted.",
+    defaultMessage: "Shown once every reader submits.",
   },
-  adopt: { id: "proposals.adopt", defaultMessage: "Use this answer" },
-  show: { id: "proposals.show", defaultMessage: "Show in the view" },
-  taken: { id: "proposals.taken", defaultMessage: "Taken over as one of your shapes." },
+  adopt: { id: "proposals.adopt", defaultMessage: "Use" },
+  show: { id: "proposals.show", defaultMessage: "Show" },
+  taken: { id: "proposals.taken", defaultMessage: "Added to your shapes." },
+  dismiss: { id: "proposals.dismiss", defaultMessage: "Dismiss" },
+  restore: { id: "proposals.restore", defaultMessage: "Bring back" },
   unreadable: {
     id: "proposals.unreadable",
-    defaultMessage:
-      "This annotation cannot be decrypted or verified as its author's, so it cannot be taken over.",
+    defaultMessage: "Cannot be verified: not usable.",
   },
+});
+
+const dismissedMessage = defineMessage<{ count: number }>({
+  id: "proposals.dismissed",
+  defaultMessage: "{count, plural, one {# dismissed} other {# dismissed}}: show",
+});
+
+const hideDismissedMessage = defineMessage<{ count: number }>({
+  id: "proposals.hideDismissed",
+  defaultMessage: "{count, plural, one {Hide the dismissed one} other {Hide the # dismissed}}",
 });
 
 const readerLabel = defineMessage<{ n: number }>({
@@ -51,10 +64,11 @@ const readerLabel = defineMessage<{ n: number }>({
 });
 
 export interface ProposalsProps {
+  projectId: string;
   task: Task;
   proposals: readonly OpenedAnnotation[];
   registry: PluginRegistry;
-  /** Show each source's body, read-only, with "Use this answer". */
+  /** Show each source's body, read-only, with "Use". */
   withBodies: boolean;
   canWrite: boolean;
   onAdopt: (proposal: OpenedAnnotation) => void;
@@ -64,10 +78,12 @@ export interface ProposalsProps {
   taken?: ReadonlySet<string>;
   /** Brings a proposal on screen (geometry: its slice). */
   onShow?: (proposal: OpenedAnnotation) => void;
-  /** More of a source's controls (labelmaps: Show, Start from this), in its card. */
+  /** More of a source's controls (labelmaps: Show, Use), in its card. */
   actions?: (proposal: OpenedAnnotation) => ReactNode;
   /** More of what a source holds (labelmaps: its segments), in its card. */
   details?: (proposal: OpenedAnnotation) => ReactNode;
+  /** Annotation mode's panel: a section of compact cards, edge to edge with the others. */
+  compact?: boolean;
 }
 
 /**
@@ -153,8 +169,9 @@ export function correctable(
 }
 
 export function Proposals({
+  projectId,
   task,
-  proposals,
+  proposals: all,
   registry,
   withBodies,
   canWrite,
@@ -164,10 +181,147 @@ export function Proposals({
   onShow,
   actions,
   details,
+  compact = false,
 }: ProposalsProps) {
   const intl = useIntl();
   const proposer = useProposerName();
-  if (proposals.length === 0) return null;
+  const dismissed = useDismissedProposals(projectId);
+  const [showDismissed, setShowDismissed] = useState(false);
+  // A reader's corrections are never dismissed: only processors' proposals.
+  const hidden = correcting ? [] : all.filter(({ row }) => dismissed.ids.has(row.id));
+  const proposals = showDismissed ? all : all.filter((item) => !hidden.includes(item));
+  if (all.length === 0) return null;
+  // Icons, as every control of the workspace: their names are in their tooltips.
+  /** Dismiss (or bring back) a processor's proposal: kept on the server, for the statistics. */
+  const dismiss = (item: OpenedAnnotation) =>
+    correcting ? null : dismissed.ids.has(item.row.id) ? (
+      <IconButton
+        icon={Undo2}
+        label={intl.formatMessage(messages.restore)}
+        onPress={() => dismissed.set(item.row.id, false)}
+        data-guide="proposal-restore"
+      />
+    ) : (
+      <IconButton
+        icon={X}
+        label={intl.formatMessage(messages.dismiss)}
+        onPress={() => dismissed.set(item.row.id, true)}
+        data-guide="proposal-dismiss"
+      />
+    );
+  const show = (item: OpenedAnnotation) =>
+    onShow &&
+    item.body !== undefined && (
+      <IconButton
+        icon={Crosshair}
+        label={intl.formatMessage(messages.show)}
+        onPress={() => onShow(item)}
+        data-guide="proposal-show"
+      />
+    );
+  const adopt = (item: OpenedAnnotation, unusable: boolean) =>
+    withBodies &&
+    canWrite && (
+      <IconButton
+        variant="primary"
+        icon={CopyCheck}
+        label={intl.formatMessage(messages.adopt)}
+        isDisabled={unusable || taken?.has(item.row.id)}
+        onPress={() => onAdopt(item)}
+        data-guide="proposal-adopt"
+      />
+    );
+  const dismissedLine = hidden.length > 0 && (
+    <IconButton
+      icon={Archive}
+      label={intl.formatMessage(showDismissed ? hideDismissedMessage : dismissedMessage, {
+        count: hidden.length,
+      })}
+      onPress={() => setShowDismissed((shown) => !shown)}
+      aria-expanded={showDismissed}
+      className="self-start"
+      data-guide="proposals-dismissed"
+    />
+  );
+  if (compact) {
+    return (
+      <PanelSection
+        title={intl.formatMessage(correcting ? messages.correctTitle : messages.title)}
+        icon={correcting ? PencilLine : Sparkles}
+        className="pb-3"
+        data-guide={correcting ? "corrections" : "proposals"}
+      >
+        <ul className="flex flex-col gap-2 px-3">
+          {proposals.map((item, index) => {
+            const id = item.row.id;
+            const unreadable = item.body === undefined || (correcting && authorUnverified(item));
+            const author = correcting
+              ? intl.formatMessage(readerLabel, { n: index + 1 })
+              : proposer(item);
+            return (
+              <li
+                key={id}
+                className="flex flex-col gap-2 rounded-panel border border-line-strong/50 bg-bark-950/50 py-2 ps-2.5 pe-2"
+                data-guide="proposal"
+                data-proposal={id}
+              >
+                <div className="flex min-w-0 items-center gap-2 text-[0.8125rem]">
+                  {correcting ? (
+                    <PencilLine aria-hidden className="size-3.5 shrink-0 text-fg-muted" />
+                  ) : (
+                    <Cpu aria-hidden className="size-3.5 shrink-0 text-fg-muted" />
+                  )}
+                  <span
+                    className="min-w-0 flex-1 wrap-break-word font-medium"
+                    title={author}
+                    data-guide="proposal-author"
+                  >
+                    {author}
+                  </span>
+                  {correcting && <AuthorBadge item={item} />}
+                  <PublishedBadge item={item} />
+                </div>
+                {unreadable ? (
+                  <p
+                    className="wrap-break-word text-xs text-error-fg"
+                    data-guide="proposal-unverifiable"
+                  >
+                    <FormattedMessage {...messages.unreadable} />
+                  </p>
+                ) : (
+                  withBodies && (
+                    <FieldRenderer
+                      fields={[{ ...task, showIf: undefined, required: false }]}
+                      values={{ [task.id]: item.body }}
+                      onChange={() => {}}
+                      registry={registry}
+                      // One line: the proposed answer as text, not a second copy of the question.
+                      asText
+                      hiddenLabels
+                      density="compact"
+                    />
+                  )
+                )}
+                {details?.(item)}
+                {taken?.has(id) && (
+                  <p className="wrap-break-word text-xs text-fg-muted" data-guide="proposal-taken">
+                    <FormattedMessage {...messages.taken} />
+                  </p>
+                )}
+                <div className="flex flex-wrap justify-end gap-1.5 empty:hidden">
+                  {show(item)}
+                  {actions?.(item)}
+                  {dismiss(item)}
+                  {adopt(item, unreadable)}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+        {dismissedLine && <div className="flex px-3 pt-2">{dismissedLine}</div>}
+      </PanelSection>
+    );
+  }
   return (
     <section
       className="flex flex-col gap-1.5"
@@ -197,7 +351,7 @@ export function Proposals({
               data-proposal={id}
             >
               <div className="flex flex-wrap items-center gap-2 text-sm">
-                <span className="min-w-0 flex-1 truncate" data-guide="proposal-author">
+                <span className="min-w-0 flex-1 wrap-break-word" data-guide="proposal-author">
                   {correcting ? intl.formatMessage(readerLabel, { n: index + 1 }) : proposer(item)}
                 </span>
                 {correcting && <AuthorBadge item={item} />}
@@ -214,7 +368,8 @@ export function Proposals({
                     values={{ [task.id]: item.body }}
                     onChange={() => {}}
                     registry={registry}
-                    disabled
+                    asText
+                    hiddenLabels
                     density="compact"
                   />
                 )
@@ -226,31 +381,16 @@ export function Proposals({
                 </p>
               )}
               <div className="flex flex-wrap gap-2 empty:hidden">
-                {onShow && item.body !== undefined && (
-                  <Button onPress={() => onShow(item)} data-guide="proposal-show">
-                    <Crosshair aria-hidden />
-                    <FormattedMessage {...messages.show} />
-                  </Button>
-                )}
+                {show(item)}
                 {actions?.(item)}
-                {withBodies && canWrite && (
-                  <Button
-                    isDisabled={
-                      item.body === undefined ||
-                      taken?.has(id) ||
-                      (correcting && authorUnverified(item))
-                    }
-                    onPress={() => onAdopt(item)}
-                    data-guide="proposal-adopt"
-                  >
-                    <FormattedMessage {...messages.adopt} />
-                  </Button>
-                )}
+                {dismiss(item)}
+                {adopt(item, item.body === undefined || (correcting && authorUnverified(item)))}
               </div>
             </li>
           );
         })}
       </ul>
+      {dismissedLine}
     </section>
   );
 }

@@ -29,7 +29,7 @@ from ygg_api.db import Session
 from ygg_api.errors import ProblemError
 from ygg_api.instance import purge
 from ygg_api.instance.usage import AdminProject, admin_project
-from ygg_api.projects import status
+from ygg_api.projects import notices, status
 from ygg_api.projects.models import Project, ProjectStatus
 from ygg_api.projects.notify import INVITATION_TASK
 from ygg_api.schema import ApiModel
@@ -83,8 +83,12 @@ async def update_quotas(
 
 class StatusChange(ApiModel):
     status: ProjectStatus
-    """`read-only`, `archived` or `suspended`; `active` for a read-only project; or, for a
-    suspended one, the status it had before (`resumeStatus`)."""
+    """`read-only`, `archived` or `suspended`; `active` for a read-only project; for a
+    suspended one, the status it had before (`resumeStatus`); for an archive of a project that
+    was never active, the status it had (`restoreStatus`: `shell` or `keyed`)."""
+    reason: Annotated[str | None, Field(max_length=audit.MAX_NOTE)] = None
+    """Why, optional: kept in both audit chains (plaintext) and quoted in the admins' email
+    on a suspension or an archive."""
 
 
 @router.post("/{project_id}/status")
@@ -98,14 +102,41 @@ async def change_status(
     """
     project = await _locked(db, project_id)
     to = body.status
+    reason = " ".join((body.reason or "").split()) or None
     resuming = project.status is S.SUSPENDED and to is project.resume_status
-    if not (resuming or to in SETTABLE or (to is S.ACTIVE and project.status is S.READ_ONLY)):
+    restoring = (
+        project.status is S.ARCHIVED
+        and to in (S.SHELL, S.KEYED)
+        and to is status.restore_status(project)
+        and not await status.ever_active(db, [project.id])
+    )
+    if not (
+        resuming
+        or restoring
+        or to in SETTABLE
+        or (to is S.ACTIVE and project.status is S.READ_ONLY)
+    ):
         raise ProblemError(
             409,
             "status-transition",
             f"A superadmin cannot make a {project.status.value} project {to.value}.",
         )
-    await status.set_status(db, project, to, actor_id=auth.user.id, instance=True)
+    # `shell → keyed → active` stay the keys' (architecture §4): an archive goes back to
+    # read-only, and from there to active, only if the project was active before.
+    if (
+        to is S.READ_ONLY
+        and project.status is S.ARCHIVED
+        and not await status.ever_active(db, [project.id])
+    ):
+        raise ProblemError(
+            409,
+            "status-transition",
+            "This project was never active: it goes back to the status it had before.",
+        )
+    await status.set_status(db, project, to, actor_id=auth.user.id, instance=True, note=reason)
+    if to in (S.SUSPENDED, S.ARCHIVED):
+        kind: notices.Kind = "suspended" if to is S.SUSPENDED else "archived"
+        await notices.notify_admins(db, project, kind, reason=reason)
     await db.commit()
     return await admin_project(db, project_id)
 

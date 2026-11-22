@@ -27,6 +27,7 @@ TASK_MODULES = [
     "ygg_api.auth.housekeeping",
     "ygg_api.auth.notices",
     "ygg_api.projects.notify",
+    "ygg_api.projects.notices",
     "ygg_api.projects.demo",
     "ygg_api.projects.escrow",
     "ygg_api.processors.expiry",
@@ -36,6 +37,9 @@ TASK_MODULES = [
     "ygg_api.instance.purge",
     "ygg_api.instance.requests",
     "ygg_api.instance.notices",
+    "ygg_api.instance.alerts",
+    "ygg_api.instance.maintenance",
+    "ygg_api.plugins.notify",
     "ygg_api.instance.legal",
     "ygg_api.instance.retention",
 ]

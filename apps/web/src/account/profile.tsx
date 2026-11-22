@@ -4,6 +4,7 @@
  */
 import type { QueryClient } from "@tanstack/react-query";
 import { Radio, RadioGroup, TextField } from "@yggdrasil/ui";
+import type { ReactNode } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { api, type Schemas, unwrap } from "../api/client.ts";
 import { meQuery } from "../auth/session.ts";
@@ -22,9 +23,10 @@ const messages = defineMessages({
   institution: { id: "profile.institution", defaultMessage: "Institution" },
   institutionHelp: {
     id: "profile.institutionHelp",
-    defaultMessage: "The university, hospital, institute or company.",
+    defaultMessage: "University, hospital or company.",
   },
   fullTerms: { id: "profile.fullTerms", defaultMessage: "The full terms of use" },
+  required: { id: "profile.required", defaultMessage: "Required." },
 });
 
 export const affiliationNames = defineMessages({
@@ -90,15 +92,24 @@ export async function acceptTerms(queryClient: QueryClient): Promise<void> {
   );
 }
 
-/** The profile's fields. */
+/**
+ * The profile's fields. `showErrors`: mark each missing field "Required." (after a press, or
+ * once a stored field was emptied); a name of spaces counts as missing.
+ */
 export function ProfileFields({
   draft,
   onChange,
+  showErrors = false,
+  autoFocus = false,
 }: {
   draft: ProfileDraft;
   onChange: (draft: ProfileDraft) => void;
+  showErrors?: boolean;
+  autoFocus?: boolean;
 }) {
   const intl = useIntl();
+  const required = intl.formatMessage(messages.required);
+  const missing = (value: string) => showErrors && !value.trim();
   const set =
     <K extends keyof ProfileDraft>(key: K) =>
     (value: ProfileDraft[K]) =>
@@ -113,6 +124,9 @@ export function ProfileFields({
           autoComplete="given-name"
           maxLength={100}
           isRequired
+          autoFocus={autoFocus}
+          isInvalid={missing(draft.givenName)}
+          errorMessage={required}
         />
         <TextField
           label={intl.formatMessage(messages.familyName)}
@@ -121,6 +135,8 @@ export function ProfileFields({
           autoComplete="family-name"
           maxLength={100}
           isRequired
+          isInvalid={missing(draft.familyName)}
+          errorMessage={required}
         />
       </div>
       <RadioGroup
@@ -128,6 +144,8 @@ export function ProfileFields({
         value={draft.affiliation}
         onChange={(value) => set("affiliation")(value as Affiliation)}
         isRequired
+        isInvalid={showErrors && !draft.affiliation}
+        errorMessage={required}
         data-guide="profile-affiliation"
       >
         {AFFILIATIONS.map((id) => (
@@ -144,24 +162,33 @@ export function ProfileFields({
         autoComplete="organization"
         maxLength={200}
         isRequired
+        isInvalid={missing(draft.institution)}
+        errorMessage={required}
       />
     </div>
   );
 }
 
 /** The research-use terms in force, with their version and a link to the full terms of use. */
-export function TermsText({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
+export function TermsText({
+  headingLevel = 2,
+  children,
+}: {
+  headingLevel?: 2 | 3;
+  /** More to say under the version, such as when the account accepted them. */
+  children?: ReactNode;
+}) {
   const intl = useIntl();
   const legal = useLegalLinks();
   const Heading = headingLevel === 2 ? "h2" : "h3";
   return (
     <section
-      className="flex flex-col gap-2 rounded-panel border border-line bg-surface p-4"
+      className="flex min-w-0 flex-col gap-2 rounded-panel border border-line bg-surface p-4"
       aria-labelledby="terms-title"
       data-guide="terms-text"
       data-version={TERMS_VERSION}
     >
-      <Heading id="terms-title" className="text-base font-semibold">
+      <Heading id="terms-title" className="text-sm font-semibold">
         <FormattedMessage {...termsMessages.title} />
       </Heading>
       <ul className="list-disc ps-5 text-sm">
@@ -178,6 +205,7 @@ export function TermsText({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
             <FormattedMessage {...messages.fullTerms} />
           </LegalLink>
         )}
+        {children}
       </p>
     </section>
   );

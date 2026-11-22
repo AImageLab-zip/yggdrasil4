@@ -14,6 +14,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import re
 import zlib
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -506,6 +507,11 @@ def geometry_values(
 # --- Writing ------------------------------------------------------------------------------------
 
 
+_FORMULA_START = re.compile(r"^ *[=+\-@\t\r]")
+"""What a spreadsheet reads as the start of a formula, leading spaces aside (the patient-mapping
+file's rule, packages/upload/src/mapping.ts)."""
+
+
 def _csv_cell(value: Any, kind: Kind) -> str:
     if value is None:
         return ""
@@ -513,7 +519,12 @@ def _csv_cell(value: Any, kind: Kind) -> str:
         return "true" if value else "false"
     if kind == "json":
         return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
-    return str(value)
+    text = str(value)
+    # Members' text must open as text, never run as a formula in the reader's spreadsheet (audit
+    # SEC2-16): a formula-like value, or one already starting with the apostrophe, gets one more.
+    if kind == "string" and (_FORMULA_START.match(text) or text.startswith("'")):
+        return "'" + text
+    return text
 
 
 def _csv(entry: Entry, table: Table) -> Iterator[None]:

@@ -32,7 +32,7 @@ from test_projects import problem_type
 
 from ygg_api import contracts
 from ygg_api.processors.expiry import expire_leases
-from ygg_api.processors.models import Job
+from ygg_api.processors.models import Job, Processor, ProcessorClaimTime
 from ygg_api.projects.models import Project
 from yggdrasil_processor.crypto import (
     ChainEntry,
@@ -1156,6 +1156,34 @@ async def test_the_job_statement_must_name_the_job(bench: Bench, sign_in: SignIn
 # --- Claims: processors collect their registrations' tokens (specs/ygg1 §6.6) ------------------
 
 
+async def test_last_seen(bench: Bench) -> None:
+    """Members see when a processor last reached the server: null before, set by a request with
+    its token, written at most once a minute, and set by a signed claim."""
+    keys = Identity()
+    proc = await bench.register(keys=keys)
+
+    async def seen() -> str | None:
+        row = (await bench.admin.get(f"{bench.url}/processors/{proc.id}")).json()
+        value: str | None = row["lastSeenAt"]
+        return value
+
+    assert await seen() is None
+    assert await proc.claim() is None
+    first = await seen()
+    assert first is not None
+    assert await proc.claim() is None
+    assert await seen() == first  # within a minute: no second write
+
+    async with bench.sessionmaker() as db:
+        await db.execute(
+            update(Processor).where(Processor.id == uuid.UUID(proc.id)).values(last_seen_at=None)
+        )
+        await db.commit()
+    response = await proc.http.post("/v1/processors/claims", json=signed_claim(keys))
+    assert response.status_code == 200, response.text
+    assert await seen() is not None
+
+
 def signed_claim(
     keys: Identity, *, origin: str = WEB_ORIGIN, at: int | None = None
 ) -> dict[str, str]:
@@ -1218,6 +1246,27 @@ async def test_claims_are_checked(bench: Bench) -> None:
     # The same claim, or an earlier one, is not accepted twice.
     await refused(accepted)
     await refused(signed_claim(keys, at=now - 1))
-    # Keys nobody registered get nothing.
-    stranger = await http.post(url, json=signed_claim(Identity()))
+    # Keys nobody registered get nothing, and leave nothing behind (audit SEC-09).
+    nobody = Identity()
+    stranger = await http.post(url, json=signed_claim(nobody))
     assert stranger.json() == {"registrations": [], "active": []}
+    async with bench.sessionmaker() as db:
+        stored = await db.get(ProcessorClaimTime, bytes(nobody.ed25519))
+        assert stored is None
+
+
+async def test_a_catalog_entry_a_project_uses_is_withdrawn_before_it_is_deleted(
+    bench: Bench, superadmin: httpx2.AsyncClient
+) -> None:
+    await bench.register()
+    admin = "/v1/admin/processor-catalog"
+    descriptor = json.dumps(THRESHOLD).encode()
+    added = await superadmin.post(admin, json={"descriptorBytes": b64(descriptor)})
+    assert added.status_code == 201, added.text
+    entry = added.json()
+    assert entry["usedBy"] == 1
+    url = f"{admin}/{entry['id']}"
+    offered = await superadmin.delete(url)
+    assert (offered.status_code, problem_type(offered)) == (409, "catalog-offered")
+    assert (await superadmin.post(f"{url}/withdraw")).status_code == 200
+    assert (await superadmin.delete(url)).status_code == 204

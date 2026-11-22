@@ -58,13 +58,18 @@ test("removing a used option maps the answers, removing a used label archives", 
   // Landmarks: the label "Spine" removed.
   await page.locator('[data-guide="wizard-step-tasks"]').click();
   await page
-    .locator('[data-guide="wizard-task-list"] li[data-guide^="task-"]')
+    .locator('[data-guide^="task-row-"]')
+    .filter({ has: page.getByText("Landmarks", { exact: true }) })
+    .click();
+  await page
+    .locator('[data-guide="wizard-task-list"] section[data-guide^="task-"]')
     .filter({ has: page.getByRole("heading", { name: "Landmarks", exact: true }) })
     .getByRole("button", { name: "Remove Spine" })
     .click();
 
   await page.locator('[data-guide="wizard-step-review"]').click();
   await page.locator('[data-guide="manifest-publish"]').click();
+  await page.locator('[data-guide="manifest-publish-confirm"]').click();
   const dialog = page.getByRole("dialog", { name: "Migrate annotations" });
   const groups = dialog.locator('[data-guide="migration-groups"]');
   await expect(groups).toContainText("Male (male): 2 patients' answers");
@@ -74,7 +79,7 @@ test("removing a used option maps the answers, removing a used label archives", 
   await expectNoViolations(page);
   await dialog.locator('[data-guide="migration-publish"]').click();
   await expect(page.locator('[data-guide="manifest-published"]')).toContainText(
-    "Version 2 of the manifest is published and signed.",
+    "Version 2 is live and published.",
   );
 
   // The answers are migrated: what was "male" is "man"; "female" is untouched.
@@ -102,9 +107,10 @@ test("removing a used option maps the answers, removing a used label archives", 
     [landmark, 2],
   ]);
 
-  // The Archive page shows it, read in this browser under its version.
+  // The Releases page's archive shows it, read in this browser under its version.
   await page.goto(`/projects/${project.id}`);
-  await page.locator('[data-guide="project-archive"]').click();
+  await page.locator('[data-guide="project-releases"]').click();
+  await page.locator('[data-guide="releases-view-archive"]').click();
   const table = page.getByRole("grid", { name: "Archived annotations" });
   await expect(table.getByRole("row").nth(1)).toContainText("MIG-001");
   await expect(table.getByRole("row").nth(1)).toContainText("Landmarks (version 1)");

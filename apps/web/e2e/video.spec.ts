@@ -37,6 +37,7 @@ import { WEB_URL } from "./env.ts";
 import { FreshProject } from "./fresh.ts";
 import {
   annotate,
+  chooseExportSelection,
   expectSynced,
   openPanel,
   showTask,
@@ -54,6 +55,9 @@ import {
   strictCsp,
   viewerHook,
 } from "./viewer.ts";
+
+const NOT_ANNOTATED =
+  "Not an annotation frame: Shift+F goes to the nearest, Page Up or Page Down to the next.";
 
 const MANIFEST = JSON.stringify({
   manifestVersion: 1,
@@ -250,13 +254,13 @@ test("upload a video, step through its frames, draw at one frame per second, mar
     const chooser = page.waitForEvent("filechooser");
     await page.locator('[data-guide="upload-choose-folder"]').click();
     await (await chooser).setFiles(root);
-    await expect(page.locator('[data-guide="upload-scan"]')).toContainText("2 files: 1 series");
+    await expect(page.locator('[data-guide="upload-scan"]')).toContainText(
+      "1 file, 1 left out: 1 series",
+    );
     const refused = page.locator('[data-guide="upload-rejected-reason"]');
     await expect(refused).toHaveCount(1);
     await expect(refused).toHaveAttribute("data-reason", "avi");
-    await expect(refused).toContainText(
-      "1 file is an AVI video, which this app does not take. Convert to MP4 or WebM first",
-    );
+    await expect(refused).toContainText("1 AVI file not supported. Convert to MP4 or WebM");
     await expect(refused).toContainText("old.avi");
     await page.getByRole("textbox", { name: "Pseudonym" }).fill("LAP-001");
     const status = page.locator('[data-guide="upload-status"]');
@@ -264,7 +268,7 @@ test("upload a video, step through its frames, draw at one frame per second, mar
     await expect(status).toHaveAttribute("data-phase", "review");
     const reviewed = page.locator('[data-guide="upload-review-series"]');
     await expect(reviewed).toHaveAttribute("data-state", "unconfirmed", { timeout: 60_000 });
-    await expect(reviewed).toContainText("endoscopy towers often burn names");
+    await expect(reviewed).toContainText("Videos may show faces or burned-in names");
     await expectNoViolations(page);
     await reviewed.locator('[data-guide="upload-review-confirm"]').click();
     await page.locator('[data-guide="upload-start"]').click();
@@ -301,9 +305,9 @@ test("upload a video, step through its frames, draw at one frame per second, mar
 
   await test.step("each frame exactly: one at a time, and at one frame per second", async () => {
     await expect(time).toHaveText("0:00.000 / 0:03.000 · frame 1 of 30");
-    await expect(page.locator('[data-guide="video-rate-note"]')).toHaveText(
-      "Annotating 1 frame per second",
-    );
+    // In View mode nothing is annotated: no rate note. Page Down jumps ten frames (one second
+    // here), as it does through any stack.
+    await expect(page.locator('[data-guide="video-rate-note"]')).toHaveCount(0);
     await expectFrame(page, 0);
     await viewer.hover();
     await page.keyboard.press("PageDown");
@@ -316,8 +320,7 @@ test("upload a video, step through its frames, draw at one frame per second, mar
     await page.keyboard.press("ArrowLeft");
     await expectFrame(page, 11);
     await page.keyboard.press("PageDown");
-    await expectFrame(page, 20);
-    await page.keyboard.press("ArrowDown");
+    await expectFrame(page, 21);
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowDown");
     await expectFrame(page, 23);
@@ -357,10 +360,14 @@ test("upload a video, step through its frames, draw at one frame per second, mar
     await showTask(page, "Instruments");
     await viewer.hover();
     await page.keyboard.press("o");
-    await expect(page.getByText("This task annotates some frames only")).toBeVisible();
+    await expect(page.getByText(NOT_ANNOTATED)).toBeVisible();
+    // The nearest annotation frame is one icon (or Shift+F) away.
+    await expect(
+      page.getByRole("button", { name: "Go to the nearest annotation frame" }),
+    ).toBeVisible();
     await page.keyboard.press("PageDown");
     await expectFrame(page, 10);
-    await expect(page.getByText("This task annotates some frames only")).toHaveCount(0);
+    await expect(page.getByText(NOT_ANNOTATED)).toHaveCount(0);
     await drag(page, [10, 10], [40, 30]);
     await expect
       .poll(async () => (await drawnShapes(page, "stack")).shapes.map((s) => s.selector.frame))
@@ -381,7 +388,7 @@ test("upload a video, step through its frames, draw at one frame per second, mar
     await viewer.hover();
     await page.keyboard.press("PageDown");
     await expectFrame(page, 20);
-    await field.getByRole("button", { name: "End Dissection here" }).click();
+    await field.locator('[data-guide="temporal-end"]').click();
     await expect(field.locator('[data-guide="temporal-interval-span"]')).toHaveText(
       "0:01.000 – 0:02.000 (frames 11–21)",
     );
@@ -443,7 +450,7 @@ test("upload a video, step through its frames, draw at one frame per second, mar
     await page.getByRole("textbox", { name: "Frame or time" }).fill("soon");
     await page.keyboard.press("Enter");
     await expect(page.locator('[data-guide="video-goto-invalid"]')).toHaveText(
-      "Type a frame number (125) or a time (1:02.5).",
+      "Frame (125) or time (1:02.5).",
     );
     await page.keyboard.press("Escape");
     await expect(page.locator('[data-guide="video-goto-field"]')).toHaveCount(0);
@@ -575,7 +582,7 @@ test("upload a video, step through its frames, draw at one frame per second, mar
     await viewerHook(page, series).setIndex(11);
     await expectFrame(page, 11);
     await expect(tissue.locator('[data-guide="labelmap-unavailable"]')).toHaveText(
-      "Masks go on annotated frames only: step to one with Page Up or Page Down.",
+      "Annotated frames only (Page Up/Down).",
     );
     await expect.poll(() => maskAlpha(page, [48, 32])).toBe(0);
     await expect(tissue.locator('[data-guide="labelmap-frame-seek"]')).toHaveText([
@@ -609,8 +616,9 @@ test("upload a video, step through its frames, draw at one frame per second, mar
     await page.reload();
     await unlockHere(page);
     await viewerReady(page);
-    await expectFrame(page, 0);
-    expect((await drawnShapes(page, "stack")).shapes).toEqual([]);
+    // The address kept the frame the player showed (from 1), so the reload opens on it.
+    expect(new URL(page.url()).searchParams.get("frame")).toBe("11");
+    await expectFrame(page, 10);
     await showTask(page, "Questions");
     const field = page.locator('[data-guide="task-phases"]');
     await expect(field.locator('[data-guide="temporal-interval-span"]')).toHaveText(
@@ -695,17 +703,18 @@ test("the export holds the video without its metadata, and the frames in its tab
   await signInWithOtp(page, project.admin.email);
   await unlockWithDeviceKey(page, project.admin.device);
   await page.getByRole("link", { name: project.title }).click();
-  await page.locator('[data-guide="project-export"]').click();
+  await page.locator('[data-guide="project-releases"]').click();
   await expect(page.locator('[data-guide="export-page"]')).toBeVisible();
   await page.locator('[data-guide="export-register-bundled-open"]').click();
   const dialog = page.locator('[data-guide="export-register-bundled"]');
   await dialog.locator('[data-guide="export-register-submit"]').click();
   await expect(dialog.getByRole("status")).toContainText("Registered.");
   await dialog.locator('[data-guide="export-register-done"]').click();
+  await chooseExportSelection(page);
   await expect(page.locator('[data-guide="export-tree-patient"]')).toHaveCount(1, {
     timeout: 30_000,
   });
-  await page.getByRole("button", { name: "Choose every patient shown" }).click();
+  await page.getByRole("button", { name: "Select all shown" }).click();
   const tasks: Locator = page.locator('[data-guide="export-task"]');
   for (const name of ["Instruments", "Phases", "Stages", "Tissue"]) {
     await tasks.getByText(name, { exact: true }).click();
@@ -824,7 +833,7 @@ test("a box followed through the video, and a mask copied from the previous fram
     await viewerHook(page, series).setIndex(15);
     await expectFrame(page, 15);
     const copy = objects.locator('[data-guide="shape-copy-frame"]');
-    await expect(copy).toHaveText("Copy the shape of frame 6 here");
+    await expect(copy).toHaveText("Copy shape from frame 6");
     await copy.click();
     await expect
       .poll(boxes)
@@ -922,7 +931,7 @@ test("a box followed through the video, and a mask copied from the previous fram
     await expect.poll(() => maskAlpha(page, [16, 16])).toBeGreaterThan(50);
     await expect.poll(() => maskAlpha(page, [48, 32])).toBe(0);
     const copy = tissue.locator('[data-guide="labelmap-copy-frame"]');
-    await expect(copy).toHaveText("Copy the mask of frame 11");
+    await expect(copy).toHaveText("Copy mask from frame 11");
     await copy.click();
     await expect.poll(() => maskAlpha(page, [48, 32])).toBeGreaterThan(50);
     await expect.poll(() => maskAlpha(page, [16, 16])).toBe(0);
@@ -1022,7 +1031,7 @@ test("a propagation's masks start the reader's on every frame at once", async ({
     await viewerHook(page, series).setIndex(0);
     await expectFrame(page, 0);
     await expect(organs.locator('[data-guide="labelmap-frame"]')).toHaveText("Mask of frame 1");
-    await expect(startFrames).toHaveText("Start from this job's masks on 2 frames");
+    await expect(startFrames).toHaveText("Start from job masks (2 frames)");
     // The job's masks show by default: hidden, so that undo shows the frames empty again.
     const show = organs.locator('[data-guide="proposal"] [data-guide="labelmap-proposal-show"]');
     await expect(show).toHaveAttribute("aria-pressed", "true");
@@ -1086,7 +1095,8 @@ test("a propagation's masks start the reader's on every frame at once", async ({
 
   await test.step("an address with a frame opens the video on it", async () => {
     // As a hard example of a video's frame links it from the statistics page.
-    await page.goto(`/projects/${project.id}/workspace?item=${series}&asset=${video.id}&frame=10`);
+    // The address counts frames from 1, as the player does: frame 11 is index 10.
+    await page.goto(`/projects/${project.id}/workspace?item=${series}&asset=${video.id}&frame=11`);
     await unlockHere(page);
     await viewerReady(page);
     await expectFrame(page, 10);

@@ -114,7 +114,7 @@ Each annotation revision the export holds is one JSON document shaped as a W3C W
 - the title (the parameters' `card.title`, else the project's title) and summary; the export, its creation time and the project;
 - the `formats` and how folders are named (`names`); for an export of a dataset snapshot, the parameters' `snapshot` (since 1.22.0: its name, when it was sealed, by whom, its manifest version, whether consensus was applied and its statement's SHA-256);
 - the `counts` per level (patients, studies, series, of which derived series since 1.28.0, originals, annotations, derived files), the `sites` (exported patients per site, by the site's display name, which the lease names) and the `modalities` (series by modality plugin);
-- the `deidentification` profiles, one per distinct receipt of the exported series (profile, options, tool and its version, standard edition); their risk flags are counted apart in `riskFlags`;
+- the `deidentification` profiles, one per distinct receipt of the exported series (profile, options, tool and its version, standard edition); their risk flags are counted apart in `riskFlags`, and since 1.58.0 `pixelCheck` says how many of the series with risk flags a person confirmed before upload (receipt 1.1's `pixelCheck`, from either client);
 - the `annotationProtocol`: each exported task with its name, type, level, readers per item, review rule, unit, options or levels, manifest versions, labels (restricted to those selected) and annotation count, the labels and options with their names, ontology codes and, when the worker was given them, guidelines; the statuses exported; the protocol text when the parameters include it;
 - the `licence` (or null) and `notes`;
 - `excluded`, what the selection left out: the manifest's tasks with no exported annotation, the labels of exported tasks that were not selected, and the statuses not selected;
@@ -125,7 +125,7 @@ Each annotation revision the export holds is one JSON document shaped as a W3C W
 
 With `tables-csv`, `tables-jsonl` or `tables-parquet`, part 1 holds a table per exported task of a classification, value, geometry, ontology, attachment or temporal type (`tables/tasks/{task id}`), a row per annotation in annotation ID order, and, when the manifest has a clinical form and patients are exported, `tables/clinical-form`, a row per exported patient. Each table is written once per format asked for, with the same columns in the same order and the same values:
 
-- **CSV** (RFC 4180, UTF-8, `\n` line ends, a header row): booleans are `true`/`false`, absent values empty fields, JSON values (coordinates) compact JSON text.
+- **CSV** (RFC 4180, UTF-8, `\n` line ends, a header row): booleans are `true`/`false`, absent values empty fields, JSON values (coordinates) compact JSON text. A text value that a spreadsheet would read as a formula (its first character after any spaces is `=`, `+`, `-`, `@`, a tab or a carriage return), or that starts with an apostrophe, is written with one more apostrophe in front, as the upload's patient-mapping file does: spreadsheets then show it as text. JSON Lines and Parquet keep the value as it is.
 - **JSON Lines**: one object per row with every column (absent values `null`; coordinates as arrays).
 - **Parquet** (zstd): columns typed `string`, `int64`, `double` or `bool`; JSON values as strings.
 

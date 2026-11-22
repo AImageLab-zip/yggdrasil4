@@ -64,7 +64,7 @@ Each image file is a series of its own. Put one patient's pictures in their fold
 
 - **Extract archives.** ZIP and other archives are not read: extract them and pick the folder.
 - **Convert what is not supported**: MetaImage (`.mha`, `.mhd`) to NIfTI or NRRD, AVI to MP4, NDPI and MIRAX slides to a pyramidal TIFF ([Not supported](/docs/formats/#not-supported)).
-- **Only the project's formats are read.** A project takes the formats its modalities list (the setup wizard's Modalities step); other files are left out, each with the reason.
+- **Only the project's formats are read.** A project takes the formats its modalities list (**Settings** › **Modalities**); other files are left out, each with the reason.
 - **Real patient IDs stay on your computer.** Each patient gets a pseudonym (the project's pattern, or one you type, or one from a mapping file you load). The page offers to save the mapping file, `real_id,pseudonym`, on your computer; the server never receives the real IDs.
 
 ## On the page
