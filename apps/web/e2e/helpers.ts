@@ -672,3 +672,20 @@ export async function expectNoNestedScroll(page: Page): Promise<void> {
   });
   expect(nested).toEqual([]);
 }
+
+/**
+ * Puts a processor's register dialog in a mode: `hand` (descriptor file and keys) or `code` (a
+ * pairing code). It opens on a code (a processor another institution runs) unless this server
+ * runs a processor for the entry, which a catalog entry with keys says (one a test running in
+ * parallel may offer); it decides once the catalog is in.
+ */
+export async function registerMode(dialog: Locator, mode: "hand" | "code"): Promise<void> {
+  const switcher = dialog.locator('[data-guide="pairing-mode"]');
+  await expect(switcher).toBeVisible();
+  await expect(dialog.locator('[data-guide="register-loading"]')).toHaveCount(0);
+  const shown = dialog.locator(
+    mode === "hand" ? '[data-guide="register-descriptor-file"]' : '[data-guide="pairing-start"]',
+  );
+  if ((await shown.count()) === 0) await switcher.click();
+  await expect(shown).toBeVisible();
+}
