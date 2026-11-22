@@ -17,7 +17,7 @@ import { newUid, orientationCt } from "../../../scripts/seed/synthetic.ts";
 import { expectNoViolations } from "./axe.ts";
 import { API_PORT } from "./env.ts";
 import { FreshProject } from "./fresh.ts";
-import { signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
+import { registerMode, signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
 import { LOCAL_SERVICES_ARGS } from "./viewer.ts";
 
 const root = new URL("../../..", import.meta.url).pathname;
@@ -160,8 +160,7 @@ test("derived series: a processor writes a picture series next to a CT", async (
     await expect(entry).toContainText("Entry projection");
     await entry.locator('[data-guide="processor-entry-register"]').click();
     const dialog = page.locator('[data-guide="register-dialog"]');
-    // Run by another institution: the dialog opens on a pairing code.
-    await dialog.locator('[data-guide="pairing-mode"]').click();
+    await registerMode(dialog, "hand");
     const chooser = page.waitForEvent("filechooser");
     await dialog.locator('[data-guide="register-descriptor-file"]').click();
     await (await chooser).setFiles(DESCRIPTOR);

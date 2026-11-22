@@ -167,6 +167,8 @@ test("uploads make thumbnails, and guideline cards show example images", async (
     // The draft autosaves; publishing makes it version 2.
     await goToStep(page, "review", "Review and publish");
     await page.locator('[data-guide="manifest-publish"]').click();
+    // A later version asks first (a38923e9, #64).
+    await page.locator('[data-guide="manifest-publish-confirm"]').click();
     await expect(page.locator('[data-guide="manifest-published"]')).toContainText(
       "Version 2 is live and published.",
     );

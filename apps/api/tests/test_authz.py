@@ -318,6 +318,15 @@ def test_transition_table_shape() -> None:
         assert status not in targets
         if status is not S.SUSPENDED:
             assert S.SUSPENDED in targets
-    # Nothing returns to shell, and only keyed leads to active from before activation.
-    assert all(S.SHELL not in targets for targets in TRANSITIONS.values())
-    assert {s for s, targets in TRANSITIONS.items() if S.KEYED in targets} == {S.SHELL}
+    # Only restoring an archive of a never-active project returns to shell or keyed (spec §13,
+    # owner decisions of 21 Nov 2026: `restore_status`), and only keyed leads to active from
+    # before activation.
+    assert {s for s, targets in TRANSITIONS.items() if S.SHELL in targets} == {S.ARCHIVED}
+    assert {s for s, targets in TRANSITIONS.items() if S.KEYED in targets} == {
+        S.SHELL,
+        S.ARCHIVED,
+    }
+    assert {s for s, targets in TRANSITIONS.items() if S.ACTIVE in targets} == {
+        S.KEYED,
+        S.READ_ONLY,
+    }
