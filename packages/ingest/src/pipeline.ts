@@ -410,17 +410,19 @@ export function createIngest(config: IngestConfig): IngestPipeline {
 
   /**
    * Whether a DICOM file was cut short: its pixel data element runs past the end of the file, or
-   * it names rows of an image but holds no pixel data. Big endian files and encapsulated pixel
-   * data with at least one item are not checked further (the decoder finds those).
+   * it names rows of an image but holds no pixel data. Big endian and deflated files, and
+   * encapsulated pixel data with at least one item, are not checked further (the decoder finds
+   * those): the header's end is not where their pixel data starts in the file's own bytes.
    */
   async function pixelsCutShort(index: number, head?: Uint8Array): Promise<boolean> {
     const { size } = fileAt(index);
     const header = await readHeader(index, head);
     const at = header.length - (headerAdded.get(index) ?? 0);
-    const dict = readPart10(header, true).dict;
+    const { dict, meta } = readPart10(header, true);
+    // The transfer syntax is in the file meta information, not the dataset.
+    const syntax = text(meta, "00020010") ?? "";
+    if (syntax === "1.2.840.10008.1.2.2" || syntax === "1.2.840.10008.1.2.1.99") return false;
     if (at >= size) return text(dict, "00280010") !== undefined;
-    const syntax = text(dict, "00020010") ?? "";
-    if (syntax === "1.2.840.10008.1.2.2") return false;
     // The pixel data element's header: in the head already read, else those bytes alone.
     const end = Math.min(size, at + 12);
     const element =
