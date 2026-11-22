@@ -76,7 +76,7 @@ export {
 export { LOADING_ONLY, quipMessages, ViewerSpinner, type ViewerSpinnerProps } from "./loading.tsx";
 export { measurementText, quantityText } from "./measurements.ts";
 export { COMPACT_QUERY, CROWDED_QUERY, useMediaQuery } from "./media.ts";
-export { canPopOut, closePopOut, usePopOutWindow } from "./popout.tsx";
+export { canPopOut, closePopOut, type PopOutKind, usePopOutWindow } from "./popout.tsx";
 export { ModeSwitch, type RailItem, RailPanel, type RailProps } from "./rail.tsx";
 export {
   type DrawingTool,
@@ -164,3 +164,4 @@ export {
   type VideoPosition,
 } from "./video.ts";
 export { WorkspaceShell, type WorkspaceShellProps } from "./WorkspaceShell.tsx";
+export { relayAnimationFrames, releaseFocus, SizeObserver, windowShown } from "./windows.ts";

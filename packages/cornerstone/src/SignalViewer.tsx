@@ -20,6 +20,7 @@ import {
   LOADING_ONLY,
   type SignalMark,
   type SignalTaskLayer,
+  SizeObserver,
   ToolAction,
   ToolbarGroup,
   useShortcut,
@@ -252,7 +253,7 @@ export default function SignalViewer({ target, assets, read }: ViewerProps) {
   useEffect(() => {
     const element = host.current;
     if (!element) return;
-    const observer = new ResizeObserver(() => {
+    const observer = new SizeObserver(() => {
       setSize([element.clientWidth, element.clientHeight]);
     });
     observer.observe(element);

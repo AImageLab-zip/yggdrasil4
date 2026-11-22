@@ -25,6 +25,7 @@ import {
   annotationFrames,
   LOADING_ONLY,
   type PictureTransform,
+  releaseFocus,
   ToolAction,
   ToolButton,
   ToolbarGroup,
@@ -546,7 +547,7 @@ function StackView({
       // The tools cancel mousedown, which would leave the focus where it was (say, in the
       // worklist, which keeps the arrow keys): pressing the image releases it, as a click would.
       listen(host, "pointerdown", () => {
-        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        releaseFocus(host);
       });
       listen(host, Enums.Events.CAMERA_MODIFIED, update);
       listen(host, Enums.Events.VOI_MODIFIED, update);

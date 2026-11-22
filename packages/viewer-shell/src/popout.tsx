@@ -1,19 +1,27 @@
 /**
- * The pop-out window (spec §12): the task panel and the tool palette move to a Document
+ * The pop-out windows (spec §12). The task panel and the tool palette move to a Document
  * Picture-in-Picture window that floats above the page, so the viewer keeps the whole browser
- * window (a second screen, a tablet beside the scanner console); or the viewer and the tool palette
- * do, like a video's picture-in-picture, and the page keeps the worklist and the task panel. Where
- * the API is missing the Pop out buttons are hidden.
+ * window (a second screen, a tablet beside the scanner console). The viewer and the tool palette
+ * move to an ordinary browser window instead (`window.open`), which the user can resize, maximise
+ * and put full screen, while the page keeps the worklist and the task panel. Where Document
+ * Picture-in-Picture is missing only the viewer's window is offered.
  *
  * The zones stay in this page's React tree: each renders through a portal into a container node
  * the shell made once, and only that node moves between the page and the window. Nothing is
  * remounted (answers being typed, open sections, scroll position stay), nothing is serialized, and
- * the window holds what the page holds: DOM in memory, never a Blob or a URL. Lock and sign-out
- * close it (`closePopOut`), and so does leaving the workspace.
+ * the window holds what the page holds: DOM in memory, never a Blob or a URL (the viewer's window
+ * is the opener's blank document, with no address of its own). Lock and sign-out close it
+ * (`closePopOut`), and so do leaving the workspace and leaving or reloading the page.
  */
 import { type ReactNode, useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { UNSAFE_PortalProvider } from "react-aria";
 import { createPortal } from "react-dom";
+import {
+  currentPopOutWindow,
+  relayAnimationFrames,
+  setPopOutWindow,
+  watchPopOutWindow,
+} from "./windows.ts";
 
 /** The Document Picture-in-Picture API (Chromium 116+), absent from TypeScript's DOM library. */
 interface DocumentPictureInPicture extends EventTarget {
@@ -27,13 +35,23 @@ function api(): DocumentPictureInPicture | undefined {
     .documentPictureInPicture;
 }
 
-/** Whether this browser can open a pop-out window. */
-export function canPopOut(): boolean {
-  return api() !== undefined;
+/** What goes to the window with the tool palette. */
+export type PopOutKind = "tasks" | "viewer";
+
+/** Whether this browser can open the pop-out window for `kind`. */
+export function canPopOut(kind?: PopOutKind): boolean {
+  const viewer = typeof window !== "undefined" && typeof window.open === "function";
+  if (kind === "viewer") return viewer;
+  if (kind === "tasks") return api() !== undefined;
+  return viewer || api() !== undefined;
 }
+
+/** The open shells' ways to close their windows. */
+const closers = new Set<() => void>();
 
 /** Closes the pop-out window, if one is open (Lock, sign-out). */
 export function closePopOut(): void {
+  for (const close of [...closers]) close();
   api()?.window?.close();
 }
 
@@ -71,28 +89,12 @@ function mirrorStyles(source: Document, target: Document): () => void {
   };
 }
 
-const watchers = new Set<() => void>();
-let openWindow: Window | null = null;
-
-function setOpenWindow(next: Window | null): void {
-  if (openWindow === next) return;
-  openWindow = next;
-  for (const watcher of watchers) watcher();
-}
-
 /**
  * The open pop-out window, or null, kept current: what listens on the page's window for the
  * user's input (the process log, the session's active time) listens on this one too.
  */
 export function usePopOutWindow(): Window | null {
-  return useSyncExternalStore(
-    (watcher) => {
-      watchers.add(watcher);
-      return () => watchers.delete(watcher);
-    },
-    () => openWindow,
-    () => null,
-  );
+  return useSyncExternalStore(watchPopOutWindow, currentPopOutWindow, () => null);
 }
 
 /**
@@ -145,38 +147,99 @@ export function forwardFollowedEvents(from: Document, to: Document): () => void 
 export interface PopOut {
   /** The open window, or null. */
   readonly window: Window | null;
-  /** Opens the window (it needs the user's gesture: call it from a press). */
-  readonly open: (size: { width: number; height: number }, title: string) => Promise<void>;
+  /** What went there with the tools. */
+  readonly kind: PopOutKind;
+  /**
+   * Opens the window for `kind`. Call it from a press, synchronously: browsers open a window
+   * only on the user's gesture. `blocked` runs when the browser refused (a popup blocker).
+   */
+  readonly open: (
+    kind: PopOutKind,
+    size: { width: number; height: number; left?: number; top?: number },
+    title: string,
+    blocked: () => void,
+  ) => void;
   readonly close: () => void;
+}
+
+/** How often the page checks whether the user closed the viewer's window. */
+const CLOSED_CHECK_MS = 500;
+
+/** The viewer window's features: an ordinary popup window, resizable, at `size`. */
+export function windowFeatures(size: {
+  width: number;
+  height: number;
+  left?: number;
+  top?: number;
+}): string {
+  const features = [
+    "popup=yes",
+    `width=${Math.round(size.width)}`,
+    `height=${Math.round(size.height)}`,
+    ...(size.left === undefined ? [] : [`left=${Math.round(size.left)}`]),
+    ...(size.top === undefined ? [] : [`top=${Math.round(size.top)}`]),
+  ];
+  return features.join(",");
 }
 
 /** The shell's pop-out window: one at a time, closed when the shell unmounts. */
 export function usePopOut(): PopOut {
-  const [popOut, setPopOut] = useState<Window | null>(null);
-  const close = useCallback(() => setPopOut(null), []);
+  const [state, setState] = useState<{ window: Window; kind: PopOutKind } | null>(null);
+  const close = useCallback(() => setState(null), []);
   useEffect(() => {
-    if (!popOut) return;
-    const stop = mirrorStyles(document, popOut.document);
-    setOpenWindow(popOut);
-    // The user closed it (or a Lock did): the zones go back to the page.
-    const closed = () => setPopOut(null);
-    popOut.addEventListener("pagehide", closed);
+    if (!state) return;
+    const { window: child, kind } = state;
+    const stop = mirrorStyles(document, child.document);
+    setPopOutWindow(child);
+    closers.add(close);
+    // The user closed it (or reloaded it, or a Lock did): the zones go back to the page.
+    child.addEventListener("pagehide", close);
+    // The page goes (another address, a reload): the window goes with it.
+    const leave = () => child.close();
+    window.addEventListener("pagehide", leave);
+    // The viewer's window may cover the page: its frames keep the viewer drawing.
+    const relay = kind === "viewer" ? relayAnimationFrames(window, child) : undefined;
+    // An ordinary window closed by the user does not always say so before it goes.
+    const check =
+      kind === "viewer"
+        ? setInterval(() => {
+            if (child.closed) close();
+          }, CLOSED_CHECK_MS)
+        : undefined;
     return () => {
       stop();
-      setOpenWindow(null);
-      popOut.removeEventListener("pagehide", closed);
-      popOut.close();
+      relay?.();
+      clearInterval(check);
+      closers.delete(close);
+      setPopOutWindow(null);
+      window.removeEventListener("pagehide", leave);
+      try {
+        child.removeEventListener("pagehide", close);
+      } catch {
+        // Gone already.
+      }
+      child.close();
     };
-  }, [popOut]);
+  }, [state, close]);
   return {
-    window: popOut,
-    open: async ({ width, height }, title) => {
+    window: state?.window ?? null,
+    kind: state?.kind ?? "tasks",
+    open: (kind, size, title, blocked) => {
+      const ready = (opened: Window) => {
+        opened.document.title = title;
+        opened.document.body.className = "bg-surface text-fg";
+        setState({ window: opened, kind });
+      };
+      if (kind === "viewer") {
+        // Opened here, in the press, or the popup blocker refuses it.
+        const opened = window.open("", "_blank", windowFeatures(size));
+        if (opened) ready(opened);
+        else blocked();
+        return;
+      }
       const pip = api();
-      if (!pip) return;
-      const opened = await pip.requestWindow({ width, height });
-      opened.document.title = title;
-      opened.document.body.className = "bg-surface text-fg";
-      setPopOut(opened);
+      if (!pip) return blocked();
+      pip.requestWindow({ width: size.width, height: size.height }).then(ready, blocked);
     },
     close,
   };

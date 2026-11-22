@@ -23,7 +23,7 @@ import type {
   ManifestSettings,
 } from "@yggdrasil/specs";
 import { validate } from "@yggdrasil/specs";
-import { usePopOutWindow } from "@yggdrasil/viewer-shell";
+import { usePopOutWindow, windowShown } from "@yggdrasil/viewer-shell";
 import { useEffect, useState } from "react";
 import { ApiError, api, unwrap } from "../api/client.ts";
 import { errorCode } from "../crypto/data.ts";
@@ -718,14 +718,14 @@ export function useProcessLog({
     );
   }, [log, patient, study, series, reading]);
   // Work done in the pop-out window (the viewer's events bubble to its window) counts too, and
-  // the page counts as shown while the window, always on top, is open.
+  // the page counts as shown while the window is (it may cover the page).
   const away = usePopOutWindow();
   useEffect(() => {
     if (!annotating) return;
     const input = () => log.input();
     const down = () => log.input("pointerdown");
     const up = () => log.input("pointerup");
-    const shown = () => document.visibilityState === "visible" || away !== null;
+    const shown = () => document.visibilityState === "visible" || windowShown(away);
     const visibility = () => {
       log.tick(0, shown());
       if (!shown()) void log.flush();
@@ -749,6 +749,7 @@ export function useProcessLog({
       target.addEventListener(STACK_IMAGE, image, { capture: true });
     }
     document.addEventListener("visibilitychange", visibility);
+    away?.document.addEventListener("visibilitychange", visibility);
     const tick = setInterval(() => log.tick(TICK_MS, shown()), TICK_MS);
     const flush = setInterval(() => void log.flush(), FLUSH_MS);
     return () => {
@@ -761,6 +762,11 @@ export function useProcessLog({
         target.removeEventListener(STACK_IMAGE, image, { capture: true });
       }
       document.removeEventListener("visibilitychange", visibility);
+      try {
+        away?.document.removeEventListener("visibilitychange", visibility);
+      } catch {
+        // The window is gone, its listeners with it.
+      }
       clearInterval(tick);
       clearInterval(flush);
     };

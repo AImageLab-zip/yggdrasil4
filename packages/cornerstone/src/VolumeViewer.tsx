@@ -33,6 +33,8 @@ import type { VolumeGeometry, VolumeKey } from "@yggdrasil/specs";
 import { Button, cn, ToggleButton } from "@yggdrasil/ui";
 import {
   LOADING_ONLY,
+  releaseFocus,
+  SizeObserver,
   ToolAction,
   ToolButton,
   ToolbarGroup,
@@ -924,7 +926,7 @@ function VolumeViews({
         // The tools cancel mousedown, which would leave the focus where it was (say, in the
         // worklist, which keeps the arrow keys): pressing the image releases it.
         listen(element, "pointerdown", () => {
-          if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+          releaseFocus(element);
           if (session.current) session.current.current = key;
         });
         listen(element, "pointerenter", () => {
@@ -1696,7 +1698,7 @@ function useTallPlanes(element: RefObject<HTMLElement | null>, enabled: boolean)
       setTall(false);
       return;
     }
-    const observer = new ResizeObserver(([entry]) => {
+    const observer = new SizeObserver(([entry]) => {
       if (!entry) return;
       const { width, height } = entry.contentRect;
       setTall(width > 0 && height > width * TALL_RATIO);

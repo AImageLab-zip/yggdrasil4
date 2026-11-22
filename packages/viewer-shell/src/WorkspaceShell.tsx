@@ -6,8 +6,8 @@
  * open, the guidelines, the history. Annotation mode (the header's View | Annotate, `Shift+A`;
  * `Esc` leaves) puts the task panel where the worklist was and hides the worklist. Pop out moves
  * the task panel and the tool palette, or the viewer and the tool palette, to a window of their
- * own (`popout.tsx`). The shell never assumes a rendering library: viewers come from modality
- * plugins (`ViewerSlot`).
+ * own (`popout.tsx`): the task panel's floats above the page, the viewer's is an ordinary window.
+ * The shell never assumes a rendering library: viewers come from modality plugins (`ViewerSlot`).
  */
 import { Button, cn, Dialog, IconButton, Menu, MenuItem, MenuTrigger, Sheet } from "@yggdrasil/ui";
 import {
@@ -94,6 +94,10 @@ const messages = defineMessages({
     id: "viewerShell.viewerAway",
     defaultMessage: "Viewer is in the pop-out window.",
   },
+  popOutBlocked: {
+    id: "viewerShell.popOutBlocked",
+    defaultMessage: "The browser blocked the window. Allow pop-ups for this site and try again.",
+  },
 });
 
 const undoThis = defineMessage<{ label: string }>({
@@ -131,6 +135,11 @@ export interface WorkspaceShellProps {
   onGuide?: () => void;
   /** The page's tour is still to be taken: the Guide button shows a dot. */
   guideUntaken?: boolean;
+  /**
+   * Shows a short message to the user (the app's toasts): a pop-out window the browser blocked.
+   * Without it, the message shows under the top bar.
+   */
+  onNotice?: (notice: { title: string; tone: "error" }) => void;
   /** The undo stack is cleared whenever this changes (for example, the item on screen). */
   undoScope?: string;
   /** The page's own undo stack, when code outside the shell pushes to it too; else the shell's. */
@@ -280,8 +289,10 @@ function ShellShortcuts({
 
 type SheetId = "worklist" | "tasks";
 
-/** The viewer pop-out window's width in CSS pixels (the browser may cap it). */
-const VIEWER_POP_OUT_WIDTH = 640;
+/** The viewer window's smallest opening size in CSS pixels (the user resizes it at will). */
+const VIEWER_POP_OUT_MIN = { width: 480, height: 360 };
+/** The height of the tool palette above the viewer in its window. */
+const POP_OUT_TOOLBAR_HEIGHT = 44;
 
 /**
  * Scrolls a control that takes focus wholly into view in a scrolling bar: browsers leave a partly
@@ -312,6 +323,7 @@ export function WorkspaceShell({
   annotate,
   rail,
   focusStatus,
+  onNotice,
 }: WorkspaceShellProps) {
   const intl = useIntl();
   const compact = useMediaQuery(COMPACT_QUERY);
@@ -356,10 +368,14 @@ export function WorkspaceShell({
   const tasksId = useId();
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   const [portalHost, setPortalHost] = useState<HTMLDivElement | null>(null);
-  const [poppable] = useState(canPopOut);
+  const [poppable] = useState(() => ({
+    tasks: canPopOut("tasks"),
+    viewer: canPopOut("viewer"),
+  }));
   const popOut = usePopOut();
   // What went to the pop-out window with the tools: the task panel, or the viewer.
-  const [poppedKind, setPoppedKind] = useState<"tasks" | "viewer">("tasks");
+  const poppedKind = popOut.kind;
+  const [blocked, setBlocked] = useState(false);
   const popped = popOut.window !== null;
   const tasksAway = popped && poppedKind === "tasks";
   const viewerAway = popped && poppedKind === "viewer";
@@ -479,26 +495,44 @@ export function WorkspaceShell({
     </div>
   );
 
-  /** Moves the task panel and the tools to a window of their own. */
+  /** The browser refused the window: the app's toast, else the page's own line. */
+  const onBlocked = () => {
+    const title = intl.formatMessage(messages.popOutBlocked);
+    if (onNotice) onNotice({ title, tone: "error" });
+    else setBlocked(true);
+  };
+  /** Moves the task panel and the tools to a floating window of their own. */
   const popOutTasks = () => {
-    setPoppedKind("tasks");
-    void popOut.open(
+    setBlocked(false);
+    popOut.open(
+      "tasks",
       { width: annotateWidth, height: Math.min(window.innerHeight, 900) },
       intl.formatMessage(messages.popOutTitle),
+      onBlocked,
     );
   };
-  /** Moves the viewer and the tools to a small window, like a video's picture-in-picture. */
+  /**
+   * Moves the viewer and the tools to an ordinary window, opened over the viewer at its size:
+   * the user then moves it, resizes it, maximises it or puts it full screen.
+   */
   const popOutViewer = () => {
+    setBlocked(false);
     const box = viewerNode.getBoundingClientRect();
-    const width = VIEWER_POP_OUT_WIDTH;
-    const ratio = box.width > 0 ? box.height / box.width : 0.75;
-    setPoppedKind("viewer");
-    void popOut.open(
-      { width, height: Math.round(width * Math.min(1.5, Math.max(0.5, ratio))) + 44 },
+    // The page's chrome above its content (the address bar, the tabs), to place it over the viewer.
+    const chrome = Math.max(0, window.outerHeight - window.innerHeight);
+    popOut.open(
+      "viewer",
+      {
+        width: Math.max(VIEWER_POP_OUT_MIN.width, box.width),
+        height: Math.max(VIEWER_POP_OUT_MIN.height, box.height) + POP_OUT_TOOLBAR_HEIGHT,
+        left: window.screenX + box.left,
+        top: window.screenY + chrome + box.top - POP_OUT_TOOLBAR_HEIGHT,
+      },
       intl.formatMessage(messages.viewer),
+      onBlocked,
     );
   };
-  const offersPopOut = poppable && !compact && !embedded;
+  const offersPopOut = (poppable.viewer || poppable.tasks) && !compact && !embedded;
   // The top bar's way to put back what went to the window (the window's toolbar has one too).
   const popIn = popped && (
     <ToolAction
@@ -520,16 +554,18 @@ export function WorkspaceShell({
         placement="bottom end"
         onAction={(key) => (key === "tasks" ? popOutTasks() : popOutViewer())}
       >
-        {annotating && (
+        {annotating && poppable.tasks && (
           <MenuItem id="tasks" data-guide="pop-out">
             <PictureInPicture2 aria-hidden />
             {intl.formatMessage(messages.popOut)}
           </MenuItem>
         )}
-        <MenuItem id="viewer" data-guide="pop-out-viewer">
-          <PictureInPicture aria-hidden />
-          {intl.formatMessage(messages.popOutViewer)}
-        </MenuItem>
+        {poppable.viewer && (
+          <MenuItem id="viewer" data-guide="pop-out-viewer">
+            <PictureInPicture aria-hidden />
+            {intl.formatMessage(messages.popOutViewer)}
+          </MenuItem>
+        )}
       </Menu>
     </MenuTrigger>
   );
@@ -683,6 +719,15 @@ export function WorkspaceShell({
             )}
           </header>
           {notice && !focusMode && <div className="shrink-0">{notice}</div>}
+          {blocked && (
+            <p
+              role="alert"
+              className="shrink-0 border-b border-line bg-surface px-3 py-1.5 text-sm text-error-fg"
+              data-guide="pop-out-blocked"
+            >
+              <FormattedMessage {...messages.popOutBlocked} />
+            </p>
+          )}
           <div className="flex min-h-0 flex-1">
             {!compact && (
               <div

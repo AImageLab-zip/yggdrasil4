@@ -118,6 +118,7 @@ import { usePublishedManifest } from "../projects/manifest.ts";
 import { StatusNotice } from "../projects/StatusNotice.tsx";
 import { AccountMenu } from "../shell/Layout.tsx";
 import { usePhone } from "../shell/phone.tsx";
+import { toasts } from "../toasts.ts";
 import { AdjudicateButton } from "../workspace/AdjudicateButton.tsx";
 import { DerivedFrom, useDerivedNames } from "../workspace/DerivedFrom.tsx";
 import { fieldTypes, formFilterControls, type UrlFormFilters } from "../workspace/formFilters.ts";
@@ -1949,6 +1950,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                       }
                       worklist={worklist}
                       rail={{ items: railItems, open: railShown, onOpenChange: setRailOpen }}
+                      onNotice={(notice) => toasts.add(notice, { timeout: 10_000 })}
                       taskPanel={
                         <TaskPanel
                           project={project}

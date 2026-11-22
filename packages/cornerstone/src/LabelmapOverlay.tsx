@@ -33,9 +33,11 @@ import {
   LabelmapEdit,
   type LabelmapLayer,
   regionGrow,
+  releaseFocus,
   ruleOf,
   type SegmentationTool,
   type ShownLabelmap,
+  SizeObserver,
   useLabelmapLayer,
   type ValueRange,
 } from "@yggdrasil/viewer-shell";
@@ -439,7 +441,7 @@ function useMaskCanvas(
     const redraw = () => schedule.current();
     element.addEventListener(Enums.Events.CAMERA_MODIFIED, redraw);
     element.addEventListener(Enums.Events.IMAGE_RENDERED, redraw);
-    const resize = new ResizeObserver(redraw);
+    const resize = new SizeObserver(redraw);
     resize.observe(element);
     return () => {
       element.removeEventListener(Enums.Events.CAMERA_MODIFIED, redraw);
@@ -727,7 +729,7 @@ function useBrush(
       if (event.button !== 0 || event.isPrimary === false || !now || gesture) return;
       event.preventDefault();
       event.stopPropagation();
-      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      releaseFocus(event.target as Node);
       const { mode, picking } = now.tool;
       if (picking) {
         // The value under the press sets the bound; outside the image, nothing happens.

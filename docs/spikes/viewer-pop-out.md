@@ -6,7 +6,7 @@ Cornerstone3D 5.11.4, React 19, Chromium 1243 (Playwright 1.63, headless shell).
 
 **Verdict.** Neither. Moving the viewer's DOM node into the window is enough: the page's one engine keeps drawing into the viewport's 2D canvas, which is now in the window's document. The viewer can pop out with the mechanism the task panel uses, after the three changes listed under "Before offering it".
 
-**Outcome.** The owner chose to offer it (28 October 2026), and the app now does: Pop out the viewer, with the three changes below (`docs/architecture.md` §12). The spike's test became the feature's (`apps/web/e2e/viewer-pop-out.spec.ts`), which also covers the slide, mesh, signal and video viewers. The open points below were settled as noted.
+**Outcome.** The owner chose to offer it (28 October 2026), and the app now does: Pop out the viewer, with the three changes below (`docs/architecture.md` §12). The spike's test became the feature's (`apps/web/e2e/viewer-pop-out.spec.ts`), which also covers the slide, mesh, signal and video viewers. The open points below were settled as noted. Since 22 November 2026 the viewer's window is an ordinary browser window rather than a Document Picture-in-Picture one, so it can be maximised and resized at will (`docs/architecture.md` §12); the findings below hold for it too, and the page's frames and size observers follow the window when it hides the page.
 
 ## What the test proves
 

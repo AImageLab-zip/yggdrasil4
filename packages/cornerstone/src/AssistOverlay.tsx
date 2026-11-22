@@ -14,7 +14,7 @@
  * drawn.
  */
 import { Enums, type Types } from "@cornerstonejs/core";
-import { type AssistLayer, useAssistLayer } from "@yggdrasil/viewer-shell";
+import { type AssistLayer, releaseFocus, useAssistLayer } from "@yggdrasil/viewer-shell";
 import { useEffect, useReducer, useRef, useState } from "react";
 import { dot, indexToWorld, type Vec3, worldToIndex } from "./geometry.ts";
 import type { ShapeView } from "./ShapeOverlay.tsx";
@@ -152,7 +152,7 @@ function Assist({
       // Before Cornerstone's tools, the brush and the shape tools see it.
       event.preventDefault();
       event.stopImmediatePropagation();
-      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      releaseFocus(event.target as Node);
       const index = voxelAt(event, null);
       if (!index) return;
       const inside =

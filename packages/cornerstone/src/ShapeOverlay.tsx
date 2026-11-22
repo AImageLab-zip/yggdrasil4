@@ -31,6 +31,7 @@ import { DEFAULT_KINDS, type ShapeKind, type ViewerAsset } from "@yggdrasil/plug
 import type { Measurements, Selector, Target, VolumeGeometry } from "@yggdrasil/specs";
 import {
   measurementText,
+  releaseFocus,
   type Shape,
   type ShapeLayer,
   type ShapeSketch,
@@ -1148,7 +1149,7 @@ function Overlay({
       }
       event.preventDefault();
       event.stopPropagation();
-      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      releaseFocus(event.target as Node);
       element.setPointerCapture?.(event.pointerId);
       const world = current.current.worldAt(event);
       const start = canvasPoint(event);
@@ -1301,7 +1302,7 @@ function Overlay({
   const press = (item: Visible, target: HandleRef | undefined) => (event: React.PointerEvent) => {
     if (event.button !== 0) return;
     event.stopPropagation();
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    releaseFocus(event.target as Node);
     const world = worldAt(event);
     const onPicked =
       pick !== null &&
