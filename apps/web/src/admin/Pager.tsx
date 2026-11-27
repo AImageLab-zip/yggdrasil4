@@ -1,6 +1,6 @@
 /**
- * Paging for the console's long tables (projects, the instance audit chain): a rows-per-page
- * select and Previous/Next. The chosen size is a convenience of this browser, kept in
+ * Paging for long lists (the console's projects and instance audit chain, the upload's patients):
+ * a rows-per-page select and Previous/Next. The chosen size is a convenience of this browser, kept in
  * localStorage by table; without storage the default applies.
  */
 import { Button, Select, SelectItem } from "@yggdrasil/ui";
@@ -121,4 +121,45 @@ export function Pager({
       </div>
     </nav>
   );
+}
+
+/** What `usePaged` hands the `Pager`, besides its label and guide. */
+export interface Paging {
+  readonly page: number;
+  readonly pages: number;
+  readonly hasNext: boolean;
+  readonly onPage: (page: number) => void;
+  readonly size: PageSize;
+  readonly onSize: (size: PageSize) => void;
+}
+
+/**
+ * `items` a page at a time, for a list held whole in memory: the page's items and, when they
+ * fill more than the smallest page, the pager's props. The page stays in range as the list
+ * shrinks (a filter, a removal).
+ */
+export function usePaged<T>(
+  items: readonly T[],
+  table: string,
+): { shown: readonly T[]; paging: Paging | undefined } {
+  const [size, setSize] = usePageSize(table);
+  const [page, setPage] = useState(0);
+  const pages = Math.max(1, Math.ceil(items.length / size));
+  const current = Math.min(page, pages - 1);
+  const shown = items.slice(current * size, (current + 1) * size);
+  if (items.length <= PAGE_SIZES[0]) return { shown: items, paging: undefined };
+  return {
+    shown,
+    paging: {
+      page: current,
+      pages,
+      hasNext: current < pages - 1,
+      onPage: setPage,
+      size,
+      onSize: (next) => {
+        setSize(next);
+        setPage(0);
+      },
+    },
+  };
 }

@@ -17,6 +17,7 @@ import {
   type MessageDescriptor,
   useIntl,
 } from "react-intl";
+import { Pager, usePaged } from "../admin/Pager.tsx";
 import { errorMessage } from "../errors.ts";
 import type { Duplicate } from "./duplicates.ts";
 import { PixelTools } from "./PixelTools.tsx";
@@ -519,6 +520,11 @@ export interface ReviewViewProps {
   readonly onChange: (patient: string, update: (patient: PlanPatient) => PlanPatient) => void;
 }
 
+const pagesMessage = defineMessage({
+  id: "upload.review.pages",
+  defaultMessage: "Pages of reviewed patients",
+});
+
 export function ReviewView({
   patients,
   reviews,
@@ -555,44 +561,51 @@ export function ReviewView({
     }).length,
     failed: all.filter((series) => reviews.get(series.key)?.state === "failed").length,
   };
+  // A page of patients at a time (owner, 27 Nov 2026): every series card of a thousand-patient
+  // folder at once is too heavy for the browser.
+  const { shown, paging } = usePaged(
+    patients.filter((patient) => patient.studies.length > 0),
+    "upload-review",
+  );
   return (
     <div className="flex flex-col gap-4" data-guide="upload-review">
       <p className="text-sm font-medium" data-guide="upload-review-verdict">
         {intl.formatMessage(verdictMessage, verdict)}
       </p>
-      {patients
-        .filter((patient) => patient.studies.length > 0)
-        .map((patient) => (
-          <section
-            key={patient.key}
-            className="flex flex-col gap-3 rounded-panel border border-line bg-surface p-4"
-            aria-label={patient.pseudonym}
-            data-guide="upload-review-patient"
-          >
-            <h3 className="font-mono text-sm font-semibold">{patient.pseudonym}</h3>
-            {patient.studies.map((study, i) => (
-              <div key={study.key} className="flex flex-col gap-2">
-                <h4 className="text-sm font-medium">
-                  {intl.formatMessage(studyMessage, { n: i + 1, timepoint: timepointName(study) })}
-                </h4>
-                <ul className="flex flex-col gap-2">
-                  {study.series.map((series) => (
-                    <SeriesCard
-                      key={series.key}
-                      series={series}
-                      duplicate={duplicates?.get(series.key)}
-                      review={reviews.get(series.key)}
-                      entries={entries}
-                      pixels={pixels}
-                      onChange={setSeries(patient.key, study.key, series.key)}
-                    />
-                  ))}
-                </ul>
-                <MissingSeries structure={structure} study={study} entries={entries} />
-              </div>
-            ))}
-          </section>
-        ))}
+      {shown.map((patient) => (
+        <section
+          key={patient.key}
+          className="flex flex-col gap-3 rounded-panel border border-line bg-surface p-4"
+          aria-label={patient.pseudonym}
+          data-guide="upload-review-patient"
+        >
+          <h3 className="font-mono text-sm font-semibold">{patient.pseudonym}</h3>
+          {patient.studies.map((study, i) => (
+            <div key={study.key} className="flex flex-col gap-2">
+              <h4 className="text-sm font-medium">
+                {intl.formatMessage(studyMessage, { n: i + 1, timepoint: timepointName(study) })}
+              </h4>
+              <ul className="flex flex-col gap-2">
+                {study.series.map((series) => (
+                  <SeriesCard
+                    key={series.key}
+                    series={series}
+                    duplicate={duplicates?.get(series.key)}
+                    review={reviews.get(series.key)}
+                    entries={entries}
+                    pixels={pixels}
+                    onChange={setSeries(patient.key, study.key, series.key)}
+                  />
+                ))}
+              </ul>
+              <MissingSeries structure={structure} study={study} entries={entries} />
+            </div>
+          ))}
+        </section>
+      ))}
+      {paging && (
+        <Pager label={intl.formatMessage(pagesMessage)} guide="upload-review-pager" {...paging} />
+      )}
     </div>
   );
 }

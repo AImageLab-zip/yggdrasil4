@@ -22,6 +22,7 @@ import {
 import { type Remote, transfer } from "@yggdrasil/plugin-api/rpc";
 import type { ManifestModality } from "@yggdrasil/specs";
 import type { DroppedFile } from "@yggdrasil/ui";
+import { Limit } from "@yggdrasil/upload/transfer";
 import { type PlanSeries, planSeries } from "./plan.ts";
 
 /** A file to upload, with its path from the picked or dropped folder (or its bare name). */
@@ -88,15 +89,24 @@ interface PoolWorker {
   busy: number;
 }
 
-/** The workers of one plugin, all holding the files routed to it. */
+/** Calls a worker runs at once: one reading a file while another hands its result back. */
+const CALLS_PER_WORKER = 2;
+
+/**
+ * The workers of one plugin, all holding the files routed to it. Calls wait their turn: sent at
+ * once, a review of a thousand-patient folder read every file together and the tab ran out of
+ * memory (owner, 27 Nov 2026).
+ */
 class Pool {
   private readonly workers: PoolWorker[];
+  private readonly limit: Limit;
 
   constructor(plugin: ModalityPlugin & { ingest: () => Worker }, size: number) {
     this.workers = Array.from({ length: size }, () => {
       const worker = plugin.ingest();
       return { worker, pipeline: ingestClient(worker), busy: 0 };
     });
+    this.limit = new Limit(size * CALLS_PER_WORKER);
   }
 
   open(files: readonly UploadFile[]): Promise<unknown> {
@@ -105,15 +115,17 @@ class Pool {
     return Promise.all(this.workers.map(({ pipeline }) => pipeline.open(handles, paths)));
   }
 
-  /** Runs `call` on the least busy worker. */
-  async run<T>(call: (pipeline: Remote<IngestPipeline>) => Promise<T>): Promise<T> {
-    const target = this.workers.reduce((a, b) => (b.busy < a.busy ? b : a));
-    target.busy++;
-    try {
-      return await call(target.pipeline);
-    } finally {
-      target.busy--;
-    }
+  /** Runs `call` on the least busy worker, in turn; `urgent` (a preview on screen) goes first. */
+  run<T>(call: (pipeline: Remote<IngestPipeline>) => Promise<T>, urgent = false): Promise<T> {
+    return this.limit.run(async () => {
+      const target = this.workers.reduce((a, b) => (b.busy < a.busy ? b : a));
+      target.busy++;
+      try {
+        return await call(target.pipeline);
+      } finally {
+        target.busy--;
+      }
+    }, urgent);
   }
 
   terminate(): void {
@@ -327,7 +339,7 @@ export class IngestHost {
 
   /** A picture of asset `index`'s pixels for the review's pixel tools. */
   preview(series: PlanSeries, index: number): Promise<PixelPreview> {
-    return this.pool(series).run((pipeline) => pipeline.preview(series.scanned, index));
+    return this.pool(series).run((pipeline) => pipeline.preview(series.scanned, index), true);
   }
 
   /**

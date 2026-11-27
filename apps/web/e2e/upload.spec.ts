@@ -215,10 +215,11 @@ test("uploads stub files through the ingest seam, resumes, and keeps real IDs lo
   await expect(status).toHaveAttribute("data-phase", "running");
   await expect(status).toHaveAttribute("data-phase", "stopped", { timeout: 60_000 });
   await expect(status).toHaveText("Some items failed. Resume to retry.");
+  // The progress is a summary: only the failed series are listed.
   const series = page.locator('[data-guide="upload-progress-series"]');
+  await expect(series).toHaveCount(1);
   await expect(series.filter({ hasText: "Chest CT" })).toHaveAttribute("data-state", "failed");
-  await expect(series.filter({ hasText: "CT-B" })).toHaveAttribute("data-state", "done");
-  await expect(series.filter({ hasText: "PH" })).toHaveAttribute("data-state", "done");
+  await expect(page.locator('[data-guide="upload-progress-counts"]')).toContainText("1 failed");
   await expectNoViolations(page);
 
   // Resume, then cancel while part 3 is in flight: the upload stops cleanly.
@@ -233,8 +234,10 @@ test("uploads stub files through the ingest seam, resumes, and keeps real IDs lo
   partThree = "pass";
   await page.locator('[data-guide="upload-resume"]').click();
   await expect(status).toHaveText("Upload complete.", { timeout: 60_000 });
-  await expect(series.filter({ hasText: "Chest CT" })).toHaveAttribute("data-state", "done");
-  await expect(page.locator('[data-guide="upload-progress-form"]')).toContainText("Done");
+  await expect(series).toHaveCount(0);
+  await expect(page.locator('[data-guide="upload-progress-counts"]')).toHaveText(
+    "No files left · 3 of 3 patients done",
+  );
   const puts = sent.filter((r) => r.method === "PUT" && new URL(r.url).pathname.includes("/a/"));
   const partPuts = (n: string) =>
     puts.filter((r) => new URL(r.url).searchParams.get("partNumber") === n);
