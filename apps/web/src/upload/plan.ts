@@ -27,6 +27,11 @@ export interface PlanSeries {
   readonly excluded: boolean;
   /** The uploader checked the pixels of a series with risk flags (spec §7 step 4). */
   readonly confirmed: boolean;
+  /**
+   * Confirmed with the upload's other flagged series ("Confirm the rest"), without this series'
+   * pixel preview: the uploader states they checked it elsewhere (receipt 1.2's `attested`).
+   */
+  readonly attested?: boolean;
   /** Made by the uploader merging or splitting series (`grouping.ts`), not by the ingest. */
   readonly regrouped?: boolean;
   /**

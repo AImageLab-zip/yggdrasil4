@@ -54,7 +54,7 @@ A modality is a plugin: it says which formats it takes and, for DICOM, which Mod
 
 **Settings** › **Modalities** groups them by category: projection radiography (2D images), volumetric radiology (volumes), ultrasound, video, digital pathology (whole-slide images), surface mesh, signals and forms.
 
-When two modalities of a project take the same format (an ultrasound and a video modality both take MP4), the first one in the manifest that takes the file gets it. Each DICOM waveform instance is a series of its own. The label, overview and thumbnail pictures of a DICOM whole-slide image are left out, since they show the glass slide's label.
+When two modalities of a project take the same format (an ultrasound and a video modality both take MP4), the first one in the manifest that takes the file gets it. Among several modalities of one plugin that take a format (panoramic radiographs, cephalograms and photos, all PNG or JPEG), the file's folder or file name picks one ([Several modalities of one format](/docs/upload/#several-modalities-of-one-format)). Each DICOM waveform instance is a series of its own. The label, overview and thumbnail pictures of a DICOM whole-slide image are left out, since they show the glass slide's label.
 
 Catalog plugins can add modalities and formats of their own: see [Writing a modality plugin](/docs/modality-plugin/).
 

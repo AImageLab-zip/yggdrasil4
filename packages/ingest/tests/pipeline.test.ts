@@ -365,6 +365,44 @@ describe("image ingest", () => {
       image: { width: 16, height: 12 },
     });
   });
+
+  it("routes images to the entry their folder or file name names, the patient above", async () => {
+    // A dental project: panoramics, cephalograms and intraoral photos are all PNG or JPEG.
+    const dental: ManifestModality[] = [
+      { id: "panoramic", plugin: "ygg.image2d@1", name: "Panoramic" },
+      { id: "teleradiography", plugin: "ygg.image2d@1", name: "Teleradiography (cephalogram)" },
+      { id: "intraoral-photo", plugin: "ygg.image2d@1", name: "Intraoral photographs" },
+    ];
+    const pipeline = createIngest({ formats: ["png", "jpeg"], dicomModalities: [] });
+    const { series, rejected } = await opened(pipeline, dental, [
+      // One folder per modality inside the patient's folder.
+      file("DF0001/panoramic/panoramic_DF0001.png", photoPng(16, 8)),
+      file("DF0001/teleradiography/teleradiography_DF0001.png", photoPng(12, 12)),
+      file("DF0001/intraoral-photo/intraoral_1_DF0001.png", photoPng(8, 6)),
+      file("DF0001/intraoral-photo/intraoral_2_DF0001.png", photoPng(8, 6)),
+      // Every file in the patient's folder, the file name naming the modality.
+      file("DF0002/teleradiography_DF0002.png", photoPng(12, 12)),
+      file("DF0002/intraoral_1_DF0002.png", photoPng(8, 6)),
+      file("DF0002/scan.png", photoPng(16, 8)),
+    ]);
+    expect(rejected).toEqual([]);
+    const assigned = Object.fromEntries(
+      series.map((item) => [item.label, [item.patient, item.study, item.modality]]),
+    );
+    expect(assigned).toEqual({
+      "panoramic_DF0001.png": ["DF0001", "DF0001", "panoramic"],
+      "teleradiography_DF0001.png": ["DF0001", "DF0001", "teleradiography"],
+      "intraoral_1_DF0001.png": ["DF0001", "DF0001", "intraoral-photo"],
+      "intraoral_2_DF0001.png": ["DF0001", "DF0001", "intraoral-photo"],
+      "teleradiography_DF0002.png": ["DF0002", "DF0002", "teleradiography"],
+      "intraoral_1_DF0002.png": ["DF0002", "DF0002", "intraoral-photo"],
+      // A name naming no entry: the first, which the uploader can change.
+      "scan.png": ["DF0002", "DF0002", "panoramic"],
+    });
+    for (const item of series) {
+      expect(item.entries).toEqual(["panoramic", "teleradiography", "intraoral-photo"]);
+    }
+  });
 });
 
 describe("enhanced multi-frame DICOM (volume-v1 §3)", () => {

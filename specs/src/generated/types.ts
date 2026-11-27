@@ -1259,7 +1259,7 @@ export interface SeriesDerivation {
   job: Uuid;
 }
 /**
- * How a series was de-identified (spec §4, §7). The uploader's client writes it and the server stores it as plaintext with the series; the server cannot check it against the ciphertext. Receipt 1.1 (contracts 1.56.0) adds `pixelCheck`.
+ * How a series was de-identified (spec §4, §7). The uploader's client writes it and the server stores it as plaintext with the series; the server cannot check it against the ciphertext. Receipt 1.1 (contracts 1.56.0) adds `pixelCheck`; receipt 1.2 (contracts 1.60.0) adds its `attested`.
  */
 export interface DeidReceipt {
   profile: DeidProfileVersion;
@@ -1314,6 +1314,10 @@ export interface DeidPixelCheck {
    * Where the uploader confirmed: `web`, the upload page, after its pixel preview (where text can be found and masked); `cli`, the `ygg` command line's `--include-flagged`, by which the uploader states they checked the pixels in another viewer.
    */
   client: "web" | "cli";
+  /**
+   * Since receipt 1.2: the uploader confirmed this series together with the upload's other flagged series, without the pixel preview of each (the upload page's "Confirm the rest"), stating, as the `ygg` command line's `--include-flagged` does, that they checked the pixels in another viewer or that identifying pixels will be handled after upload. Absent on a series confirmed after its own preview; never false. Only with `client` `web`: every `cli` confirmation is one already.
+   */
+  attested?: true;
 }
 /**
  * `PUT /v1/export-worker/announcement`, with the instance token of the hosting server's export worker: its public keys, the exact bytes of the export-worker descriptor it runs with (destinations `["host"]` only) and its version. Sent on every start. Answered with `urn:ygg:schema:export:api:announcement-response:1`.

@@ -50,21 +50,117 @@ const MODALITY_WORDS: Readonly<Record<string, readonly string[]>> = {
 };
 
 /**
- * The entry a series of this DICOM Modality most likely belongs to: the first candidate whose
- * ID or name names the modality, else the first candidate.
+ * The entry whose ID or name a folder's whole name is (letters and digits only, so
+ * `intraoral-photo`, `Intraoral photo` and `INTRAORAL_PHOTO` all name the entry so called).
+ */
+export function folderEntry(
+  entries: readonly ManifestModality[],
+  folder: string,
+): ManifestModality | undefined {
+  const key = compact(folder);
+  if (!key) return undefined;
+  return entries.find((entry) => compact(entry.id) === key || compact(plain(entry.name)) === key);
+}
+
+/**
+ * How strongly `text` names `entry`: the length of the longest key matched, where a word of the
+ * text starts with a word of the entry's ID or name of at least 3 letters (`panoramica` names
+ * Panoramic), or of at least 4 letters is the start of one (`ceph` names Teleradiography
+ * (cephalogram), `photo` Intraoral photographs); 0 if none.
+ */
+function nameScore(text: string, entry: ManifestModality): number {
+  const keys = [
+    ...words(entry.id),
+    ...words(plain(entry.name)),
+    compact(entry.id),
+    compact(plain(entry.name)),
+  ].filter((key) => key.length >= 3);
+  let best = 0;
+  for (const word of words(text)) {
+    for (const key of keys) {
+      const length = word.startsWith(key)
+        ? key.length
+        : word.length >= 4 && key.startsWith(word)
+          ? word.length
+          : 0;
+      if (length > best) best = length;
+    }
+  }
+  return best;
+}
+
+/** The entry `text` names most strongly; the first in manifest order on a tie. */
+function bestNamed(
+  entries: readonly ManifestModality[],
+  text: string,
+): ManifestModality | undefined {
+  let best: { entry: ManifestModality; score: number } | undefined;
+  for (const entry of entries) {
+    const score = nameScore(text, entry);
+    if (score > (best?.score ?? 0)) best = { entry, score };
+  }
+  return best?.entry;
+}
+
+/**
+ * The entry a file's path names, among `entries` (several entries of one plugin take the same
+ * formats, for example panoramic radiographs, cephalograms and intraoral photos, all PNG or
+ * JPEG): the nearest folder whose whole name is an entry (`P001/panoramic/scan.png`), else the
+ * entry the file name names (`P001/P001_teleradiography.jpg`), else the one the nearest folder's
+ * words name; undefined when the path names none.
+ */
+export function entryFromPath(
+  entries: readonly ManifestModality[],
+  path: string,
+): ManifestModality | undefined {
+  const parts = path.split("/").filter(Boolean);
+  const name = parts.pop() ?? "";
+  const folders = parts.reverse();
+  for (const folder of folders) {
+    const entry = folderEntry(entries, folder);
+    if (entry) return entry;
+  }
+  for (const text of [name, ...folders]) {
+    const entry = bestNamed(entries, text);
+    if (entry) return entry;
+  }
+  return undefined;
+}
+
+/**
+ * The folder standing for a non-DICOM file's patient and study (spec §7): its containing folder,
+ * or, when that folder (and any above it) is named after a modality entry of the manifest
+ * (`folderEntry`), the folder above, so that `P001/panoramic/scan.png` and `P001/cbct/scan.nii.gz`
+ * are both patient P001's, in one study. A modality folder with nothing above it stays the
+ * patient, as before.
+ */
+export function sourceFolder(entries: readonly ManifestModality[], path: string): string {
+  let folder = path.slice(0, Math.max(0, path.lastIndexOf("/")));
+  for (;;) {
+    const cut = folder.lastIndexOf("/");
+    if (cut < 0 || !folderEntry(entries, folder.slice(cut + 1))) return folder;
+    folder = folder.slice(0, cut);
+  }
+}
+
+/**
+ * The entry a series most likely belongs to: among the candidates whose ID or name names its
+ * DICOM Modality (all of them when none does, and for other formats), the one its first file's
+ * `path` names (`entryFromPath`), else the first of them.
  */
 export function matchEntry(
   candidates: readonly ManifestModality[],
   dicomModality?: string,
+  path = "",
 ): ManifestModality | undefined {
   const wanted = MODALITY_WORDS[dicomModality ?? ""] ?? [];
-  return (
-    candidates.find((entry) =>
-      [...words(entry.id), ...words(plain(entry.name)), compact(entry.id)].some((word) =>
-        wanted.includes(word),
-      ),
-    ) ?? candidates[0]
+  const named = candidates.filter((entry) =>
+    [...words(entry.id), ...words(plain(entry.name)), compact(entry.id)].some((word) =>
+      wanted.includes(word),
+    ),
   );
+  const pool = named.length > 0 ? named : candidates;
+  return entryFromPath(pool, path) ?? pool[0];
 }
 
 /** The DICOM profile; the descriptors list it first, so it is also the default. */

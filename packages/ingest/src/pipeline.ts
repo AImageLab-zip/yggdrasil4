@@ -105,7 +105,7 @@ import {
   studyOf,
   text,
 } from "./dicom.ts";
-import { candidateEntries, deidOf, matchEntry, matchSequence } from "./match.ts";
+import { candidateEntries, deidOf, matchEntry, matchSequence, sourceFolder } from "./match.ts";
 import { decodeHeic, decodePicture, dicomPicture, NoPreview } from "./preview.ts";
 
 /** Why a file the plugin was given is not ingested (`ScanResult.rejected`). */
@@ -963,7 +963,8 @@ export function createIngest(config: IngestConfig): IngestPipeline {
         groupFiles: readonly number[],
       ) => {
         const candidates = candidateEntries(entries, format);
-        const entry = matchEntry(candidates, dicomModality);
+        // Several entries may take the format (three of 2D images, all PNG): the path chooses.
+        const entry = matchEntry(candidates, dicomModality, paths[groupFiles[0] ?? -1] ?? "");
         if (!entry) {
           for (const file of groupFiles) rejected.push({ file, code: "no-entry" });
           return undefined;
@@ -1007,7 +1008,8 @@ export function createIngest(config: IngestConfig): IngestPipeline {
         let key = `file ${path}`;
         if (singleKeys.has(key)) key = `${key}#${single.file}`;
         singleKeys.add(key);
-        const folder = folderOf(path);
+        // A folder named after a modality entry stands for the modality, not the patient.
+        const folder = sourceFolder(entries, path);
         const label = baseName(path);
         const assigned = assign(single.format, label, undefined, single.files);
         if (!assigned) continue;

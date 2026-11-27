@@ -54,7 +54,7 @@ Una modalità è un plugin: dice quali formati accetta e, per DICOM, quali valor
 
 **Impostazioni** › **Modalità** le raggruppa per categoria: radiografia proiettiva (immagini 2D), radiologia volumetrica (volumi), ecografia, video, patologia digitale (vetrini digitali), mesh di superficie, segnali e moduli.
 
-Quando due modalità di un progetto accettano lo stesso formato (una modalità ecografica e una video accettano entrambe MP4), il file va alla prima del manifest che lo accetta. Ogni istanza DICOM di forma d'onda è una serie a sé. Le immagini etichetta, panoramica e miniatura di un vetrino digitale DICOM sono escluse, perché mostrano l'etichetta del vetrino.
+Quando due modalità di un progetto accettano lo stesso formato (una modalità ecografica e una video accettano entrambe MP4), il file va alla prima del manifest che lo accetta. Tra più modalità dello stesso plugin che accettano un formato (panoramiche, teleradiografie e foto, tutte PNG o JPEG), la cartella o il nome del file ne sceglie una ([Più modalità dello stesso formato](/it/docs/upload/#più-modalità-dello-stesso-formato)). Ogni istanza DICOM di forma d'onda è una serie a sé. Le immagini etichetta, panoramica e miniatura di un vetrino digitale DICOM sono escluse, perché mostrano l'etichetta del vetrino.
 
 I plugin del catalogo possono aggiungere modalità e formati propri: vedi [Scrivere un plugin di modalità](/it/docs/modality-plugin/).
 

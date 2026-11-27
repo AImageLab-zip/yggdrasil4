@@ -38,7 +38,33 @@ dataset/
 
 Scegli `dataset`: due pazienti, P001 e P002, uno studio ciascuno, quattro serie ciascuno.
 
-Conta solo l'ultima cartella come paziente: in `dataset/P001/baseline/scan.nii.gz` il paziente sarebbe `baseline`. Tieni un solo livello di cartelle dei pazienti, oppure usa la struttura qui sotto per le visite.
+Conta solo l'ultima cartella come paziente: in `dataset/P001/baseline/scan.nii.gz` il paziente sarebbe `baseline`. Tieni un solo livello di cartelle dei pazienti, oppure usa la struttura qui sotto per le visite. L'unica eccezione è una cartella con il nome di una delle modalità del progetto (sotto): rappresenta la modalità, e il paziente è la cartella che la contiene.
+
+### Più modalità dello stesso formato
+
+Un progetto può avere più modalità che accettano gli stessi file: panoramiche, teleradiografie e foto intraorali sono tutte PNG o JPEG. Allora è il percorso a scegliere la modalità, in quest'ordine:
+
+1. **Una cartella con il nome di una modalità**, per ID o per nome (contano solo lettere e cifre, quindi `intraoral-photo`, `Intraoral photo` e `INTRAORAL_PHOTO` si equivalgono): `P001/panoramic/scan.png` è una panoramica del paziente P001.
+2. **Una parola del nome del file** che inizia con una parola dell'ID o del nome di una modalità, o ne è un'abbreviazione: `P001_teleradiography.jpg`, `P001_ceph.jpg` e `P001_pano.jpg` trovano Teleradiography (cephalogram) e Panoramic.
+3. **Una parola della cartella** che contiene il file, allo stesso modo.
+
+Un file il cui percorso non nomina alcuna modalità va alla prima che accetta il suo formato, come prima. Controlla le scelte nella pagina e correggi quelle sbagliate.
+
+```text
+dataset/
+├── P001/
+│   ├── panoramic/P001.png
+│   ├── teleradiography/P001.png
+│   └── intraoral-photo/
+│       ├── frontal.jpg
+│       └── left.jpg
+└── P002/
+    ├── P002_panoramic.png
+    ├── P002_teleradiography.png
+    └── P002_intraoral_1.jpg
+```
+
+Entrambe le strutture danno due pazienti, P001 e P002, uno studio ciascuno.
 
 ### Più visite (timepoint)
 
@@ -72,8 +98,9 @@ Ogni file immagine è una serie a sé. Metti le foto di un paziente nella sua ca
 Dopo la scansione, ogni paziente è una scheda con i suoi studi e le sue serie. Prima di caricare puoi:
 
 - dare o cambiare lo pseudonimo, e compilare il modulo clinico del paziente quando il progetto ne ha uno;
+- spuntare **Dai alle serie il nome dei loro file** per tenere il nome di ogni file (senza estensione) come descrizione della sua serie, cifrata come il resto, come `--name-series` del comando: le serie si distinguono poi tra loro, per esempio un'arcata inferiore e una superiore, come richiedono i processori delle scansioni intraorali. Solo se i nomi dei file non identificano nessuno;
 - impostare il timepoint di ogni studio, e la modalità e la sequenza di ogni serie;
 - unire o dividere le serie, ed escludere una serie;
-- controllare le immagini che la pagina segnala (testo impresso nei pixel).
+- controllare le immagini che la pagina segnala (testo impresso nei pixel): **Prossimo da controllare** le porta una alla volta, e **Conferma le altre…** conferma tutte le restanti insieme, dopo che dichiari di averle controllate in un altro visualizzatore o che i pixel identificativi verranno gestiti dopo il caricamento (il caricamento registra quali serie sono state confermate così).
 
-La pagina avvisa quando a uno studio manca una serie che il progetto richiede. Migliaia di file o caricamenti che durano ore vanno meglio con il [comando `ygg`](/it/docs/cli/), che legge le cartelle allo stesso modo.
+La pagina avvisa quando a uno studio manca una serie che il progetto richiede. La pagina gestisce anche caricamenti grandi, con migliaia di pazienti; il [comando `ygg`](/it/docs/cli/), che legge le cartelle allo stesso modo, è adatto ai caricamenti automatizzati o eseguiti su un server.

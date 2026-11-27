@@ -38,7 +38,33 @@ dataset/
 
 Pick `dataset`: two patients, P001 and P002, one study each, four series each.
 
-Only the last folder counts as the patient: in `dataset/P001/baseline/scan.nii.gz` the patient would be `baseline`. Keep one level of patient folders, or use the layout below for visits.
+Only the last folder counts as the patient: in `dataset/P001/baseline/scan.nii.gz` the patient would be `baseline`. Keep one level of patient folders, or use the layout below for visits. The one exception is a folder named after one of the project's modalities (below): it stands for the modality, and the folder above it is the patient.
+
+### Several modalities of one format
+
+A project may have several modalities that take the same files: panoramic radiographs, cephalograms and intraoral photos are all PNG or JPEG. The path then picks the modality, in this order:
+
+1. **A folder named after a modality**, by its ID or its name (letters and digits only, so `intraoral-photo`, `Intraoral photo` and `INTRAORAL_PHOTO` are the same): `P001/panoramic/scan.png` is a panoramic of patient P001.
+2. **A word of the file name** that starts with a word of a modality's ID or name, or a short form of one: `P001_teleradiography.jpg`, `P001_ceph.jpg` and `P001_pano.jpg` find Teleradiography (cephalogram) and Panoramic.
+3. **A word of the folder** holding the file, in the same way.
+
+A file whose path names no modality goes to the first one that takes its format, as before. Check the guesses on the page, and change any that are wrong.
+
+```text
+dataset/
+├── P001/
+│   ├── panoramic/P001.png
+│   ├── teleradiography/P001.png
+│   └── intraoral-photo/
+│       ├── frontal.jpg
+│       └── left.jpg
+└── P002/
+    ├── P002_panoramic.png
+    ├── P002_teleradiography.png
+    └── P002_intraoral_1.jpg
+```
+
+Both layouts give two patients, P001 and P002, one study each.
 
 ### Several visits (timepoints)
 
@@ -73,7 +99,8 @@ After the scan, each patient is a card with its studies and series. Before uploa
 
 - give or change the pseudonym, and fill the patient's clinical form when the project has one;
 - set each study's timepoint, and each series' modality and sequence;
+- tick **Name series after their files** to keep each file's name (without its extension) as its series' description, encrypted like the rest, as the command line's `--name-series`: series can then be told apart afterwards, for example a lower and an upper arch scan, which the intraoral scan processors need. Only when the file names identify no one;
 - merge or split series, and leave a series out;
-- check the pictures the page flags (text burnt into the pixels).
+- check the pictures the page flags (text burnt into the pixels): **Next to check** brings each one up in turn, and **Confirm the rest…** confirms the remaining ones at once, after you state that you checked them in another viewer or that identifying pixels will be handled after upload (the upload records which series were confirmed this way).
 
-The page says when a study lacks a series the project requires. Thousands of files or uploads that take hours go better with the [`ygg` command line](/docs/cli/), which reads folders the same way.
+The page says when a study lacks a series the project requires. The page handles large uploads, thousands of patients included; the [`ygg` command line](/docs/cli/), which reads folders the same way, suits uploads you script or run on a server.
