@@ -3,9 +3,9 @@
  * thickness of the volume (maximum, minimum or mean intensity) instead of one slice, the reading
  * tool for small bright structures such as lung nodules. A view state only: nothing is stored.
  */
-import { Menu, MenuItem, MenuSection, MenuTrigger, Tooltip } from "@yggdrasil/ui";
-import { ChevronDown, Layers } from "lucide-react";
-import { Button as RACButton } from "react-aria-components";
+import { Menu, MenuItem, MenuSection, MenuTrigger } from "@yggdrasil/ui";
+import { ToolAction } from "@yggdrasil/viewer-shell";
+import { Layers } from "lucide-react";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
 
 export type SlabMode = "mip" | "minip" | "mean";
@@ -52,7 +52,10 @@ export function slabOf(key: string): Slab | null {
     : null;
 }
 
-/** The slab dropdown: its button says what is shown ("One slice", "MIP 10 mm"). */
+/**
+ * The slab dropdown: an icon in the toolbar (owner, 27 Nov 2026: no text beside it), tinted
+ * while a projection shows; its name and tooltip say what is shown ("One slice", "MIP 10 mm").
+ */
 export function SlabButton({
   slab,
   onChange,
@@ -70,17 +73,16 @@ export function SlabButton({
     : intl.formatMessage(messages.off);
   return (
     <MenuTrigger>
-      <Tooltip content={label} placement="bottom" delay={300}>
-        <RACButton
-          aria-label={`${label}: ${shown}`}
-          className="inline-flex h-7.5 shrink-0 cursor-default items-center gap-1.5 rounded-control border border-line-strong/50 bg-bark-950/50 ps-2 pe-1.5 text-fg outline-none data-focus-visible:focus-ring data-hovered:border-line-strong data-pressed:bg-bark-200"
-          data-guide="volume-slab"
-        >
-          <Layers aria-hidden className="size-3.75 shrink-0 text-fg-muted" />
-          <span className="font-mono text-xs whitespace-nowrap">{shown}</span>
-          <ChevronDown aria-hidden className="size-3.5 shrink-0 text-fg-muted" />
-        </RACButton>
-      </Tooltip>
+      <ToolAction
+        icon={Layers}
+        label={`${label}: ${shown}`}
+        className={
+          slab
+            ? "border-ash-600/60 bg-ash-600/15 text-ash-600 data-hovered:bg-ash-600/25"
+            : undefined
+        }
+        data-guide="volume-slab"
+      />
       <Menu
         aria-label={label}
         placement="bottom end"

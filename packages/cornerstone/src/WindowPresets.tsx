@@ -1,22 +1,12 @@
 /**
- * Window presets of the viewer's Image group (spec §12): one dropdown, the image's own window
- * first, the one applied ticked, and Invert beside it.
+ * Window presets of the viewer's Image group (spec §12): a row of icons, the image's own window
+ * first, the one applied pressed, and Invert beside it. Their names only, no window values: the
+ * numbers tell a reader nothing (owner, 27 Nov 2026).
  */
 import { utilities } from "@cornerstonejs/core";
-import { Menu, MenuItem, MenuTrigger, Tooltip } from "@yggdrasil/ui";
 import { ToolButton, useShortcut } from "@yggdrasil/viewer-shell";
-import {
-  Bone,
-  Brain,
-  ChevronDown,
-  HeartPulse,
-  type LucideIcon,
-  SunMedium,
-  SunMoon,
-  Wind,
-} from "lucide-react";
-import { Button as RACButton } from "react-aria-components";
-import { defineMessage, defineMessages, type IntlShape, useIntl } from "react-intl";
+import { Bone, Brain, HeartPulse, type LucideIcon, SunMedium, SunMoon, Wind } from "lucide-react";
+import { defineMessages, type IntlShape, useIntl } from "react-intl";
 import type { WindowPreset } from "./stack.ts";
 
 const names = defineMessages({
@@ -27,10 +17,6 @@ const names = defineMessages({
   bone: { id: "windowPresets.bone", defaultMessage: "Bone" },
   brain: { id: "windowPresets.brain", defaultMessage: "Brain" },
   invert: { id: "windowPresets.invert", defaultMessage: "Invert" },
-});
-const windowValues = defineMessage<{ width: number; center: number }>({
-  id: "windowPresets.values",
-  defaultMessage: "W {width} L {center}",
 });
 
 const ICONS: Record<string, LucideIcon> = {
@@ -87,9 +73,9 @@ export function appliedPreset(
 }
 
 /**
- * The window presets as one dropdown of the Image group: its button shows the window on screen
- * (`W 400 L 40`), its menu the image's own window and the presets with their values, the one
- * applied ticked. With no presets for the modality, the image's own window is the one entry.
+ * The window presets as icons of the Image group, each named by its tooltip and with its key
+ * (1 the image's own window, 2 to 5 the presets), the one applied pressed. With no presets for the
+ * modality, the image's own window is the one icon: it undoes a window dragged by hand.
  */
 export function WindowPresetButtons({
   presets,
@@ -109,64 +95,31 @@ export function WindowPresetButtons({
   readonly guide: string;
 }) {
   const intl = useIntl();
-  // Without presets (an MR, a radiograph) the dropdown still shows the window and goes back to
-  // the image's own; with neither (a colour picture) there is nothing to show.
+  // Without presets (an MR, a radiograph) the image's own window is still offered; with neither
+  // presets nor a window (a colour picture) there is nothing to choose.
   if (presets.length === 0 && !shown) return null;
-  const label = intl.formatMessage(names.group);
-  const values = (window: ShownWindow) =>
-    intl.formatMessage(windowValues, { width: window.width, center: window.center });
+  const entries = [null, ...presets];
   return (
-    <MenuTrigger>
-      <Tooltip content={label} placement="bottom" delay={300}>
-        <RACButton
-          aria-label={shown ? `${label}: ${values(shown)}` : label}
-          className="inline-flex h-7.5 shrink-0 cursor-default items-center gap-1.5 rounded-control border border-line-strong/50 bg-bark-950/50 ps-2 pe-1.5 text-fg outline-none data-focus-visible:focus-ring data-hovered:border-line-strong data-pressed:bg-bark-200"
-          data-guide={`${guide}-window`}
-        >
-          <SunMedium aria-hidden className="size-3.75 shrink-0 text-fg-muted" />
-          <span className="font-mono text-xs whitespace-nowrap tabular-nums">
-            {shown ? values(shown) : presetName(intl, selected ?? IMAGE_WINDOW)}
-          </span>
-          <ChevronDown aria-hidden className="size-3.5 shrink-0 text-fg-muted" />
-        </RACButton>
-      </Tooltip>
-      <Menu
-        aria-label={label}
-        placement="bottom end"
-        selectionMode="single"
-        selectedKeys={selected === null ? [] : [selected]}
-        onAction={(key) => {
-          if (typeof key !== "string") return;
-          onApply(presets.find(({ id }) => id === key) ?? null);
-        }}
-      >
-        <MenuItem
-          id={IMAGE_WINDOW}
-          textValue={presetName(intl, IMAGE_WINDOW)}
-          data-guide={`${guide}-window-${IMAGE_WINDOW}`}
-        >
-          <SunMedium aria-hidden className="text-fg-muted" />
-          <span className="flex-1 whitespace-nowrap">{presetName(intl, IMAGE_WINDOW)}</span>
-        </MenuItem>
-        {presets.map((preset) => {
-          const Icon = ICONS[preset.id] ?? SunMedium;
-          return (
-            <MenuItem
-              key={preset.id}
-              id={preset.id}
-              textValue={presetName(intl, preset.id)}
-              data-guide={`${guide}-window-${preset.id}`}
-            >
-              <Icon aria-hidden className="text-fg-muted" />
-              <span className="flex-1 whitespace-nowrap">{presetName(intl, preset.id)}</span>
-              <span className="ms-4 font-mono text-xs whitespace-nowrap text-fg-muted tabular-nums">
-                {values({ width: preset.width, center: preset.center })}
-              </span>
-            </MenuItem>
-          );
-        })}
-      </Menu>
-    </MenuTrigger>
+    <fieldset
+      aria-label={intl.formatMessage(names.group)}
+      className="m-0 flex min-w-0 shrink-0 items-center border-0 p-0"
+      data-guide={`${guide}-window`}
+    >
+      {entries.map((preset, index) => {
+        const id = preset?.id ?? IMAGE_WINDOW;
+        return (
+          <ToolButton
+            key={id}
+            icon={ICONS[id] ?? SunMedium}
+            label={presetName(intl, id)}
+            shortcut={`window.preset-${index + 1}`}
+            isSelected={selected === id}
+            onChange={() => onApply(preset)}
+            data-guide={`${guide}-window-${id}`}
+          />
+        );
+      })}
+    </fieldset>
   );
 }
 

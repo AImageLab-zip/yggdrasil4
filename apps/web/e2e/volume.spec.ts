@@ -245,7 +245,6 @@ test("volumes in MPR with crosshairs, and a brain MRI study in its hanging proto
       "mpr",
     );
     // The Bone preset applies to the three views (and the window is synchronized anyway).
-    await page.locator('[data-guide="volume-window"]').click();
     await page.locator('[data-guide="volume-window-bone"]').click();
     for (const plane of Object.keys(PLANES)) {
       await expect(

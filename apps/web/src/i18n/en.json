@@ -4325,7 +4325,6 @@
   "windowPresets.invert": "Invert",
   "windowPresets.lung": "Lung",
   "windowPresets.softTissue": "Soft tissue",
-  "windowPresets.values": "W {width} L {center}",
   "wizard.assistant.changes": "What it changes in your draft",
   "wizard.assistant.close": "Close",
   "wizard.assistant.draftGuidelines": "Draft guidelines",
