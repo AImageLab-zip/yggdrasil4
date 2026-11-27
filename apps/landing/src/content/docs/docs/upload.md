@@ -103,4 +103,4 @@ After the scan, each patient is a card with its studies and series. Before uploa
 - merge or split series, and leave a series out;
 - look at the pictures the page flags (text burnt into the pixels), mask what should not be uploaded, or leave the series out. Nothing has to be confirmed: by uploading you state the data is anonymous, and flagged series are uploaded with their flags recorded.
 
-The page says when a study lacks a series the project requires. The page handles large uploads, thousands of patients included; the [`ygg` command line](/docs/cli/), which reads folders the same way, suits uploads you script or run on a server.
+The page says when a study lacks a series the project requires. The page handles large uploads, thousands of patients included: it lists the patients and the review a page at a time, and while uploading it shows a summary (the files and patients left, the time left, a bar per modality and the series that failed) rather than a row per file; the [`ygg` command line](/docs/cli/), which reads folders the same way, suits uploads you script or run on a server.

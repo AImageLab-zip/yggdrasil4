@@ -45,6 +45,7 @@ import {
   type IntlShape,
   useIntl,
 } from "react-intl";
+import { Pager, usePaged } from "../admin/Pager.tsx";
 import { ApiError, api, unwrap } from "../api/client.ts";
 import { useDocsLink } from "../api/instance.ts";
 import { KEYED, type LockReason, onLock } from "../crypto/keys.ts";
@@ -63,6 +64,7 @@ import { type Project, projectKeysQuery, projectQuery, sitesQuery } from "../pro
 import { deidSecret, ensureDeidSecret } from "../projects/deidSecret.ts";
 import { statusMessages } from "../projects/ProjectBadges.tsx";
 import { ProjectForgotten } from "../projects/ProjectForgotten.tsx";
+import { batchedMap } from "../upload/batch.ts";
 import { type Duplicate, findDuplicates, leaveOutCopies } from "../upload/duplicates.ts";
 import { ExamplePatient } from "../upload/ExamplePatient.tsx";
 import { type HostScan, IngestHost, type UploadFile } from "../upload/ingest.ts";
@@ -262,6 +264,7 @@ const messages = defineMessages({
   },
   addPatient: { id: "upload.addPatient", defaultMessage: "Add patient (no files)" },
   onlyProblems: { id: "upload.onlyProblems", defaultMessage: "Only to check" },
+  patientPages: { id: "upload.patientPages", defaultMessage: "Pages of patients" },
   nameSeries: { id: "upload.nameSeries", defaultMessage: "Name series after their files" },
   nameSeriesHint: {
     id: "upload.nameSeriesHint",
@@ -1249,6 +1252,9 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
   const shownPatients = onlyProblems
     ? patients.filter((patient) => needsLook(patient) || problemsOf(patient.key).length > 0)
     : patients;
+  // A page of rows at a time: a row per patient of a thousand-patient folder is too heavy for
+  // the browser (owner, 27 Nov 2026).
+  const plan = usePaged(shownPatients, "upload-plan");
 
   /** The project's `deid-uid` secret; an admin's first upload creates it. */
   async function loadSecret(): Promise<Uint8Array | undefined> {
@@ -1283,8 +1289,8 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
       patient.studies.flatMap((study) => study.series.map((series) => ({ patient, series }))),
     );
     setReviews(new Map(all.map(({ series }) => [series.key, { state: "running" }])));
-    const set = (key: string, value: SeriesReview) =>
-      setReviews((previous) => new Map(previous).set(key, value));
+    const results = batchedMap<string, SeriesReview>(setReviews);
+    const set = results.set;
     const contextOf = async (patient: PlanPatient, series: PlanSeries) => {
       const entry = entries.get(series.modality);
       if (!entry) throw new Error(`no modality entry ${series.modality}`);
@@ -1307,6 +1313,7 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
       }),
       checkDuplicates(contextOf),
     ]);
+    results.flush();
   }
 
   /**
@@ -1387,6 +1394,8 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
           !!existingPatient(index, patient.pseudonym),
       )
       .map((patient) => ({ ...patient, form: effectiveForm(patient, index) }));
+    const seriesUpdates = batchedMap(setSeries);
+    const patientUpdates = batchedMap(setPatientStates);
     try {
       const result = await runUpload(
         plan,
@@ -1417,18 +1426,20 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
           nameSeries,
         },
         {
-          onSeries: (key, progress) =>
-            setSeries((previous) => new Map(previous).set(key, progress)),
-          onPatient: (key, state, error) =>
-            setPatientStates((previous) => new Map(previous).set(key, { state, error })),
+          onSeries: seriesUpdates.set,
+          onPatient: (key, state, error) => patientUpdates.set(key, { state, error }),
         },
         abort.signal,
       );
+      seriesUpdates.flush();
+      patientUpdates.flush();
       setFailed(result.failed);
       setPhase(result.failed > 0 ? "stopped" : "done");
       if (result.failed === 0) await forgetKept();
       else await keep();
     } catch (error) {
+      seriesUpdates.flush();
+      patientUpdates.flush();
       setPhase("stopped");
       if (!isAbort(error) && !abort.signal.aborted) {
         setNotice({ text: uploadError(intl, error), alert: true });
@@ -1910,7 +1921,7 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
                   <FormattedMessage {...messages.nothingToCheck} />
                 </p>
               )}
-              {shownPatients.map((patient) => (
+              {plan.shown.map((patient) => (
                 <PatientCard
                   key={patient.key}
                   patient={patient}
@@ -1936,6 +1947,13 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
                   }
                 />
               ))}
+              {plan.paging && (
+                <Pager
+                  label={intl.formatMessage(messages.patientPages)}
+                  guide="upload-plan-pager"
+                  {...plan.paging}
+                />
+              )}
               <Button
                 className="mt-2 self-start"
                 onPress={() => setPatients((previous) => [...previous, addedPatient(previous)])}
@@ -1969,6 +1987,7 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
               patients={patients}
               series={series}
               patientStates={patientStates}
+              entries={entries}
               completed={(key) => completedOf(run.current, key)}
               running={phase === "running"}
             />
