@@ -1,0 +1,8 @@
+{
+  "profile": { "id": "ps3.15-basic", "version": 8 },
+  "options": [],
+  "tool": { "name": "@yggdrasil/deid", "version": "1.0.0" },
+  "standard": { "name": "DICOM", "edition": "2026c" },
+  "riskFlags": ["burned-in-annotation"],
+  "pixelCheck": { "client": "cli", "attested": true }
+}

@@ -572,7 +572,14 @@ export async function runUpload(
               modality: series.modality,
               plugin: series.plugin,
               encMeta: await sealMeta(projectId, seriesId, meta, studyId),
-              deidReceipt: { ...withPixelCheck(described.receipt, "web", series.confirmed) },
+              deidReceipt: {
+                ...withPixelCheck(
+                  described.receipt,
+                  "web",
+                  series.confirmed,
+                  series.attested === true,
+                ),
+              },
               ...(scanned.assets.length > 0 && { expectedAssets: scanned.assets.length }),
             },
           }),
