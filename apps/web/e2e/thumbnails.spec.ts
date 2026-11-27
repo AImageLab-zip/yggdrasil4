@@ -109,8 +109,7 @@ test("uploads make thumbnails, and guideline cards show example images", async (
     const status = page.locator('[data-guide="upload-status"]');
     await expect(status).toHaveAttribute("data-phase", "review");
     const card = page.locator('[data-guide="upload-review-series"]');
-    await expect(card).toHaveAttribute("data-state", "unconfirmed", { timeout: 60_000 });
-    await card.locator('[data-guide="upload-review-confirm"]').click();
+    await expect(card).toHaveAttribute("data-state", "done", { timeout: 60_000 });
     await page.locator('[data-guide="upload-start"]').click();
     await expect(status).toHaveText("Upload complete.", { timeout: 120_000 });
 

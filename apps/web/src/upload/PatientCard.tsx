@@ -65,10 +65,6 @@ const contentsMessage = defineMessage<{ series: number; files: number }>({
   defaultMessage:
     "{series, plural, one {# series} other {# series}} · {files, plural, one {# file} other {# files}}",
 });
-const checkMessage = defineMessage<{ count: number }>({
-  id: "upload.patient.toCheck",
-  defaultMessage: "{count, plural, one {# to check} other {# to check}}",
-});
 const detailsMessage = defineMessage<{ patient: string }>({
   id: "upload.patient.details",
   defaultMessage: "Studies and form of {patient}",
@@ -91,13 +87,6 @@ const pseudonymErrors: Partial<Record<PlanProblemCode, keyof typeof messages>> =
  */
 export const PLAN_COLUMNS =
   "lg:grid lg:grid-cols-[2rem_minmax(9rem,1fr)_minmax(11rem,16rem)_8.5rem_9rem_minmax(7rem,1fr)_2rem] lg:items-center lg:gap-x-3";
-
-/** Series of the patient whose pixels still need a look (flagged, neither confirmed nor left out). */
-export function flaggedCount(patient: PlanPatient): number {
-  return patient.studies
-    .flatMap(included)
-    .filter((series) => series.scanned.riskFlags.length > 0 && !series.confirmed).length;
-}
 
 /** Whether a study of the patient lacks a series the project's structure requires. */
 export function lacksSeries(patient: PlanPatient, structure: Structure | undefined): boolean {
@@ -148,7 +137,6 @@ export function PatientCard({
   const fileCount = patient.studies
     .flatMap(included)
     .reduce((sum, series) => sum + series.scanned.assets.length, 0);
-  const flagged = flaggedCount(patient);
   const lacking = lacksSeries(patient, structure);
   const name = patient.pseudonym || intl.formatMessage(unnamedMessage);
   const detailsId = `upload-details-${patient.key}`;
@@ -233,9 +221,6 @@ export function PatientCard({
           )}
         </span>
         <span className="flex flex-wrap gap-1" data-guide="upload-patient-flags">
-          {flagged > 0 && (
-            <Badge tone="warn">{intl.formatMessage(checkMessage, { count: flagged })}</Badge>
-          )}
           {lacking && (
             <Badge tone="warn">
               <FormattedMessage {...messages.missingSeries} />

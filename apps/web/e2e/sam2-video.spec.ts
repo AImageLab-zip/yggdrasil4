@@ -106,8 +106,7 @@ test("SAM 2 carries a reader's mask through a real video", async ({ page }, test
     const status = page.locator('[data-guide="upload-status"]');
     await page.locator('[data-guide="upload-review"]').click();
     const reviewed = page.locator('[data-guide="upload-review-series"]');
-    await expect(reviewed).toHaveAttribute("data-state", "unconfirmed", { timeout: 600_000 });
-    await reviewed.locator('[data-guide="upload-review-confirm"]').click();
+    await expect(reviewed).toHaveAttribute("data-state", "done", { timeout: 600_000 });
     await page.locator('[data-guide="upload-start"]').click();
     await expect(status).toHaveText("Upload complete.", { timeout: 1_800_000 });
   });

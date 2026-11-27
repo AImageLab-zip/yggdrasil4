@@ -18,7 +18,6 @@ import {
   splitLoose,
   takenPseudonyms,
   takesDicom,
-  unconfirmedSeries,
   withGeneratedPseudonyms,
   withTimepoints,
 } from "./plan.ts";
@@ -175,9 +174,7 @@ describe("upload plan", () => {
       modality: "ct",
       sequence: "t1",
       excluded: false,
-      confirmed: false,
     });
-    expect(unconfirmedSeries(first)).toEqual(["ygg.volume@1 b"]);
 
     const edited = [
       {
@@ -185,11 +182,10 @@ describe("upload plan", () => {
         studies: patient.studies.map((study) => ({
           ...study,
           timepoint: study.key === "S1" ? "follow-up" : undefined,
-          series: study.series.map((item) => ({ ...item, modality: "mri", confirmed: true })),
+          series: study.series.map((item) => ({ ...item, modality: "mri" })),
         })),
       },
     ];
-    expect(unconfirmedSeries(edited)).toEqual([]);
     const rescanned = planFromScan(
       [
         series("a", "MRN-1", "S1"),
@@ -206,11 +202,6 @@ describe("upload plan", () => {
       "mri",
       "ct",
     ]);
-    const excluded = studies.map((study) => ({
-      ...study,
-      series: study.series.map((item) => ({ ...item, confirmed: false, excluded: true })),
-    }));
-    expect(unconfirmedSeries([{ ...at(rescanned, 0), studies: excluded }])).toEqual([]);
   });
 });
 
@@ -485,19 +476,5 @@ describe("resuming a stopped upload", () => {
     expect(matchResume(kept, planFromScan([bigger, series("b", "P2", "s1")], kept)).foreign).toBe(
       1,
     );
-  });
-
-  it("keeps a confirmed series confirmed when its files come back", () => {
-    const flagged = planFromScan([series("a", "P1", "s1", ["photo"])]);
-    const confirmed = flagged.map((patient) => ({
-      ...patient,
-      studies: patient.studies.map((study) => ({
-        ...study,
-        series: study.series.map((item) => ({ ...item, confirmed: true })),
-      })),
-    }));
-    expect(
-      unconfirmedSeries(planFromScan([series("a", "P1", "s1", ["photo"])], confirmed)),
-    ).toEqual([]);
   });
 });

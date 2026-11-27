@@ -1259,7 +1259,7 @@ export interface SeriesDerivation {
   job: Uuid;
 }
 /**
- * How a series was de-identified (spec §4, §7). The uploader's client writes it and the server stores it as plaintext with the series; the server cannot check it against the ciphertext. Receipt 1.1 (contracts 1.56.0) adds `pixelCheck`; receipt 1.2 (contracts 1.60.0) adds its `attested`.
+ * How a series was de-identified (spec §4, §7). The uploader's client writes it and the server stores it as plaintext with the series; the server cannot check it against the ciphertext. Receipt 1.1 (contracts 1.56.0) adds `pixelCheck`; receipt 1.2 (contracts 1.60.0) adds its `attested`. Since contracts 1.61.0 clients no longer write `pixelCheck` (no pixel confirmation is asked); readers keep accepting it on stored receipts.
  */
 export interface DeidReceipt {
   profile: DeidProfileVersion;
@@ -1307,7 +1307,7 @@ export interface DeidStandard {
   edition: string;
 }
 /**
- * Since receipt 1.1: a person confirmed that the pixels of this series, which has risk flags, show no identifying text or face before it was uploaded (spec §7 step 4). Absent on a series without risk flags, and on receipts written before 1.1.
+ * Receipts 1.1 and 1.2 only, written from contracts 1.56.0 to 1.60.0: a person confirmed that the pixels of this series, which has risk flags, show no identifying text or face before it was uploaded. No longer written since contracts 1.61.0 (owner decision of 27 November 2026: uploaders have agreed that what they upload is anonymous, and no confirmation is asked); absent on a series without risk flags, on receipts written before 1.1 and on those written since 1.61.0.
  */
 export interface DeidPixelCheck {
   /**
@@ -2279,7 +2279,7 @@ export interface DatasetCardDeid {
   series: number;
 }
 /**
- * Since 1.58.0: of the exported series whose receipts list risk flags (`flagged`), how many a person confirmed before upload (`checked`, receipt 1.1's `pixelCheck`), whether on the upload page or with the `ygg` command line, as the web app counts a confirmed series. Absent when no exported series has risk flags. Receipts written before 1.1 record no confirmation.
+ * Since 1.58.0: of the exported series whose receipts list risk flags (`flagged`), how many a person confirmed before upload (`checked`, receipt 1.1's `pixelCheck`), whether on the upload page or with the `ygg` command line, as the web app counts a confirmed series. Absent when no exported series has risk flags. Receipts written before 1.1, and since contracts 1.61.0 (no confirmation is asked), record none.
  */
 export interface DatasetCardPixelCheck {
   flagged: number;

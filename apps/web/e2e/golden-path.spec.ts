@@ -335,12 +335,6 @@ test("golden path: request, approve, set up, invite, upload, annotate, process",
     await expect(reviewed.and(requester.locator('[data-state="running"]'))).toHaveCount(0, {
       timeout: 60_000,
     });
-    const unconfirmed = requester.locator(
-      '[data-guide="upload-review-series"][data-state="unconfirmed"]',
-    );
-    while ((await unconfirmed.count()) > 0) {
-      await unconfirmed.first().locator('[data-guide="upload-review-confirm"]').click();
-    }
     await requester.locator('[data-guide="upload-start"]').click();
     await expect(status).toHaveText("Upload complete.", { timeout: 120_000 });
   });

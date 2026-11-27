@@ -1436,7 +1436,7 @@ const generated = defineMessages({
   "guide.upload.scanRegions": {
     id: "guide.upload.scanRegions",
     defaultMessage:
-      "The scanner's calibrated regions, shaded outside: burned-in names and dates usually lie there. Check those pixels before confirming.",
+      "The scanner's calibrated regions, shaded outside: burned-in names and dates usually lie there. Mask them before uploading.",
   },
   "guide.upload.pixels": {
     id: "guide.upload.pixels",

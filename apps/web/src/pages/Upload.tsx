@@ -76,7 +76,7 @@ import {
   savesThroughDialog,
 } from "../upload/mapping.ts";
 import { findText, stopOcr } from "../upload/ocr.ts";
-import { flaggedCount, lacksSeries, PatientCard, PLAN_COLUMNS } from "../upload/PatientCard.tsx";
+import { lacksSeries, PatientCard, PLAN_COLUMNS } from "../upload/PatientCard.tsx";
 import { ProgressView, uploadError } from "../upload/ProgressView.tsx";
 import {
   addedPatient,
@@ -98,7 +98,6 @@ import {
   splitLoose,
   takenPseudonyms,
   takesDicom,
-  unconfirmedSeries,
   withGeneratedPseudonyms,
   withTimepoints,
 } from "../upload/plan.ts";
@@ -284,7 +283,7 @@ const messages = defineMessages({
   reviewIntro: {
     id: "upload.reviewIntro",
     defaultMessage:
-      "Check what de-identification removes. Pixels are not checked for you: look at each flagged series.",
+      "Check what de-identification removes. Pixels are not checked for you: a flagged series may still show text or a face, which you can mask or leave out.",
   },
   backToEdit: { id: "upload.backToEdit", defaultMessage: "Back" },
   upload: { id: "upload.upload", defaultMessage: "Upload" },
@@ -298,7 +297,7 @@ const messages = defineMessages({
   },
   reviewProblems: {
     id: "upload.reviewProblems",
-    defaultMessage: "Confirm or exclude each flagged series.",
+    defaultMessage: "Leave out each series that cannot be de-identified.",
   },
   noSecret: {
     id: "upload.noSecret",
@@ -336,7 +335,7 @@ const messages = defineMessages({
   leavePrepared: {
     id: "upload.leavePrepared",
     defaultMessage:
-      "The pseudonyms, forms and pixel checks stay on this device; the files have to be chosen again.",
+      "The pseudonyms, forms and pixel masks stay on this device; the files have to be chosen again.",
   },
 });
 
@@ -404,10 +403,10 @@ const doneSummaryMessage = defineMessage<{
   defaultMessage:
     "{patients, plural, one {# patient} other {# patients}} · {series, plural, one {# series} other {# series}} · {files, plural, one {# file} other {# files}} sent to {site}.",
 });
-const planCountsMessage = defineMessage<{ patients: number; series: number; check: number }>({
+const planCountsMessage = defineMessage<{ patients: number; series: number }>({
   id: "upload.planCounts",
   defaultMessage:
-    "{patients, plural, one {# patient} other {# patients}} · {series, plural, one {# series} other {# series}}{check, plural, =0 {} other { · # to check}}",
+    "{patients, plural, one {# patient} other {# patients}} · {series, plural, one {# series} other {# series}}",
 });
 const notActiveMessage = defineMessage<{ status: string }>({
   id: "upload.notActive",
@@ -1134,7 +1133,7 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
     const before = files;
     const all = [...before, ...added];
     // A stopped upload resumes only with its own files: other files would take its plan, its
-    // site and its pixel confirmations, skip the review, and once uploaded forget it.
+    // site and its pixel masks, skip the review, and once uploaded forget it.
     const resuming = phase === "stopped";
     setFiles(all);
     setScanning(true);
@@ -1241,10 +1240,9 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
       )
       .map((p) => p.code);
 
-  // A short plan shows every row open; a long one opens the rows that need a look (flagged
-  // pixels, a missing series), and any row with a problem shown after an attempt.
-  const needsLook = (patient: PlanPatient) =>
-    flaggedCount(patient) > 0 || lacksSeries(patient, structure);
+  // A short plan shows every row open; a long one opens the rows that need a look (a missing
+  // series), and any row with a problem shown after an attempt.
+  const needsLook = (patient: PlanPatient) => lacksSeries(patient, structure);
   const isOpen = (patient: PlanPatient) =>
     problemsOf(patient.key).length > 0 ||
     (openRows.get(patient.key) ?? (patients.length <= OPEN_ROWS || needsLook(patient)));
@@ -1336,20 +1334,12 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
   }
 
   const toUpload = patients.flatMap((patient) => patient.studies.flatMap(included));
-  const reviewProblems =
-    unconfirmedSeries(patients).length > 0 ||
-    toUpload.some(({ key }) => reviews.get(key)?.state === "failed");
+  const reviewProblems = toUpload.some(({ key }) => reviews.get(key)?.state === "failed");
   const reviewRunning = toUpload.some(({ key }) => reviews.get(key)?.state !== "done");
 
   async function start() {
     setShowProblems(true);
     if (!siteId || problems.length > 0) return;
-    // Flagged pixels upload only once confirmed (spec §7, review screen), whatever the phase: a
-    // resumed upload whose flagged series lack a confirmation goes back to the review.
-    if (phase !== "review" && unconfirmedSeries(patients).length > 0) {
-      await review();
-      return;
-    }
     if (phase === "review" && (reviewProblems || reviewRunning)) {
       focusFirstInvalid();
       return;
@@ -1809,7 +1799,6 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
                   {intl.formatMessage(planCountsMessage, {
                     patients: patients.length,
                     series: uploadedSeries.length,
-                    check: unconfirmedSeries(patients).length,
                   })}
                 </span>
               )}
@@ -1968,7 +1957,6 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
                 reviews={reviews}
                 entries={entries}
                 structure={structure}
-                showProblems={showProblems}
                 duplicates={duplicates}
                 pixels={pixelServices}
                 onChange={(key, update) =>

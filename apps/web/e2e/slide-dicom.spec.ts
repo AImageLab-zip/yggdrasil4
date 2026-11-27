@@ -153,17 +153,16 @@ async function choose(
   await expect(page.locator('[data-guide="upload-scan"]')).toContainText(scanned);
 }
 
-/** Reviews the chosen files under `pseudonym`: the series' review, still to confirm. */
+/** Reviews the chosen files under `pseudonym`: the series' review, done. */
 async function review(page: Page, pseudonym: string): Promise<Locator> {
   await page.getByRole("textbox", { name: "Pseudonym" }).fill(pseudonym);
   await page.locator('[data-guide="upload-review"]').click();
   const reviewed = page.locator('[data-guide="upload-review-series"]');
-  await expect(reviewed).toHaveAttribute("data-state", "unconfirmed", { timeout: 60_000 });
+  await expect(reviewed).toHaveAttribute("data-state", "done", { timeout: 60_000 });
   return reviewed;
 }
 
 async function finishUpload(page: Page, reviewed: Locator): Promise<void> {
-  await reviewed.locator('[data-guide="upload-review-confirm"]').click();
   await page.locator('[data-guide="upload-start"]').click();
   await expect(page.locator('[data-guide="upload-status"]')).toHaveText("Upload complete.", {
     timeout: 120_000,

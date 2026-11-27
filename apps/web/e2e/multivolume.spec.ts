@@ -185,12 +185,6 @@ test("multi-volume series: a dual-echo MR and a 4D NIfTI, one volume at a time",
     await expect(reviewed.and(page.locator('[data-state="running"]'))).toHaveCount(0, {
       timeout: 60_000,
     });
-    const unconfirmed = page.locator(
-      '[data-guide="upload-review-series"][data-state="unconfirmed"]',
-    );
-    while ((await unconfirmed.count()) > 0) {
-      await unconfirmed.first().locator('[data-guide="upload-review-confirm"]').click();
-    }
     await page.locator('[data-guide="upload-start"]').click();
     await expect(status).toHaveText("Upload complete.", { timeout: 90_000 });
   });
@@ -405,10 +399,6 @@ test("multi-volume series: a cine series by Trigger Time and a 4D NRRD", async (
   await expect(reviewed.and(page.locator('[data-state="running"]'))).toHaveCount(0, {
     timeout: 60_000,
   });
-  const unconfirmed = page.locator('[data-guide="upload-review-series"][data-state="unconfirmed"]');
-  while ((await unconfirmed.count()) > 0) {
-    await unconfirmed.first().locator('[data-guide="upload-review-confirm"]').click();
-  }
   await page.locator('[data-guide="upload-start"]').click();
   await expect(status).toHaveText("Upload complete.", { timeout: 90_000 });
 
