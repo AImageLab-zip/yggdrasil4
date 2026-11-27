@@ -3952,6 +3952,7 @@
   "upload.keptMissing": "{found} of {total, plural, one {# series} other {# series}} found. Add the rest of the files.",
   "upload.layout.check": "Nothing is sent until Upload. Check each patient.",
   "upload.layout.dicom": "DICOM: any layout; tags define patients, studies and series.",
+  "upload.layout.entries": "Several modalities take the same files: a folder named after one (P001/{entry}/scan.png), else a word of the file name (P001_{entry}.png), picks it.",
   "upload.layout.link": "Preparing data for upload",
   "upload.layout.other": "Other formats: one folder per patient ID, files inside. Each file is a series; a word in its name picks the sequence (P001_t1ce.nii.gz → T1c).",
   "upload.layout.title": "How to arrange a folder",

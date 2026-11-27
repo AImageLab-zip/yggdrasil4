@@ -4,5 +4,12 @@ export {
   type FileFormat,
   type IngestConfig,
 } from "./accept.ts";
-export { candidateEntries, matchEntry, matchSequence } from "./match.ts";
+export {
+  candidateEntries,
+  entryFromPath,
+  folderEntry,
+  matchEntry,
+  matchSequence,
+  sourceFolder,
+} from "./match.ts";
 export { createIngest, type RejectCode } from "./pipeline.ts";
