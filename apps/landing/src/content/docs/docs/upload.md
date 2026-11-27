@@ -100,6 +100,6 @@ After the scan, each patient is a card with its studies and series. Before uploa
 - give or change the pseudonym, and fill the patient's clinical form when the project has one;
 - set each study's timepoint, and each series' modality and sequence;
 - merge or split series, and leave a series out;
-- check the pictures the page flags (text burnt into the pixels).
+- check the pictures the page flags (text burnt into the pixels): **Next to check** brings each one up in turn, and **Confirm the rest…** confirms the remaining ones at once, after you state that you checked them in another viewer or that identifying pixels will be handled after upload (the upload records which series were confirmed this way).
 
-The page says when a study lacks a series the project requires. Thousands of files or uploads that take hours go better with the [`ygg` command line](/docs/cli/), which reads folders the same way.
+The page says when a study lacks a series the project requires. The page handles large uploads, thousands of patients included; the [`ygg` command line](/docs/cli/), which reads folders the same way, suits uploads you script or run on a server.

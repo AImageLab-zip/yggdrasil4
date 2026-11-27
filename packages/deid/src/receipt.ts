@@ -66,13 +66,20 @@ export type PixelCheckClient = DeidPixelCheck["client"];
 /**
  * `receipt` as uploaded (receipt 1.1): with the uploader's pixel confirmation when the series has
  * risk flags and `confirmed`, without one otherwise. A series with risk flags is uploaded only once
- * confirmed (spec §7 step 4), so a flagged receipt without it predates 1.1.
+ * confirmed (spec §7 step 4), so a flagged receipt without it predates 1.1. `attested` (receipt
+ * 1.2, the upload page only): confirmed with the upload's other flagged series, without its own
+ * pixel preview.
  */
 export function withPixelCheck(
   receipt: DeidReceipt,
   client: PixelCheckClient,
   confirmed: boolean,
+  attested = false,
 ): DeidReceipt {
   const { pixelCheck: _, ...rest } = receipt;
-  return confirmed && rest.riskFlags.length > 0 ? { ...rest, pixelCheck: { client } } : rest;
+  if (!confirmed || rest.riskFlags.length === 0) return rest;
+  return {
+    ...rest,
+    pixelCheck: attested && client === "web" ? { client, attested: true } : { client },
+  };
 }

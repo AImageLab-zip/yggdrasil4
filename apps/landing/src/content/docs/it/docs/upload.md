@@ -100,6 +100,6 @@ Dopo la scansione, ogni paziente è una scheda con i suoi studi e le sue serie. 
 - dare o cambiare lo pseudonimo, e compilare il modulo clinico del paziente quando il progetto ne ha uno;
 - impostare il timepoint di ogni studio, e la modalità e la sequenza di ogni serie;
 - unire o dividere le serie, ed escludere una serie;
-- controllare le immagini che la pagina segnala (testo impresso nei pixel).
+- controllare le immagini che la pagina segnala (testo impresso nei pixel): **Prossimo da controllare** le porta una alla volta, e **Conferma le altre…** conferma tutte le restanti insieme, dopo che dichiari di averle controllate in un altro visualizzatore o che i pixel identificativi verranno gestiti dopo il caricamento (il caricamento registra quali serie sono state confermate così).
 
-La pagina avvisa quando a uno studio manca una serie che il progetto richiede. Migliaia di file o caricamenti che durano ore vanno meglio con il [comando `ygg`](/it/docs/cli/), che legge le cartelle allo stesso modo.
+La pagina avvisa quando a uno studio manca una serie che il progetto richiede. La pagina gestisce anche caricamenti grandi, con migliaia di pazienti; il [comando `ygg`](/it/docs/cli/), che legge le cartelle allo stesso modo, è adatto ai caricamenti automatizzati o eseguiti su un server.

@@ -5,7 +5,7 @@
  */
 import type { AssetChange, AssetReview, PixelPreview } from "@yggdrasil/plugin-api";
 import type { ManifestModality, Structure } from "@yggdrasil/specs";
-import { Button, Checkbox, cn } from "@yggdrasil/ui";
+import { Button, Checkbox, cn, Dialog, Modal } from "@yggdrasil/ui";
 import { TriangleAlert } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import {
@@ -44,6 +44,16 @@ const messages = defineMessages({
   files: { id: "upload.review.files", defaultMessage: "Changes per file" },
   details: { id: "upload.review.details", defaultMessage: "Details" },
   nextCheck: { id: "upload.review.nextCheck", defaultMessage: "Next to check" },
+  confirmRest: { id: "upload.review.confirmRest", defaultMessage: "Confirm the rest…" },
+  confirmRestTitle: {
+    id: "upload.review.confirmRestTitle",
+    defaultMessage: "Confirm the rest without checking them here?",
+  },
+  confirmRestCancel: { id: "upload.review.confirmRestCancel", defaultMessage: "Keep checking" },
+  attested: {
+    id: "upload.review.attested",
+    defaultMessage: "Confirmed with the rest, not checked here. Untick to check it yourself.",
+  },
   failed: { id: "upload.review.failed", defaultMessage: "Cannot be de-identified:" },
   cleaned: {
     id: "upload.review.cleaned",
@@ -254,6 +264,15 @@ const groupMessage = defineMessage<{ group: FieldGroup; count: number }>({
     "{group, select, names {Names and IDs} dates {Dates and times} places {Device and institution} uids {Image identifiers} private {Private tags} other {Other fields}} ({count, number})",
 });
 
+const confirmRestBodyMessage = defineMessage<{ count: number }>({
+  id: "upload.review.confirmRestBody",
+  defaultMessage:
+    "{count, plural, one {# series} other {# series}} may show identifying text or a face in its pixels. Confirm only if you checked them in another viewer, or if identifying pixels will be handled after upload. Your upload records that they were confirmed together, without a check on this page.",
+});
+const confirmRestActionMessage = defineMessage<{ count: number }>({
+  id: "upload.review.confirmRestAction",
+  defaultMessage: "Confirm {count, plural, one {# series} other {# series}}",
+});
 const queueMessage = defineMessage<{ checked: number; total: number }>({
   id: "upload.review.queue",
   defaultMessage: "Pixels checked: {checked, number} of {total, number}",
@@ -515,12 +534,20 @@ function SeriesCard({
           {review?.state === "done" && <ScanHints assets={review.assets} />}
           <Checkbox
             isSelected={series.confirmed}
-            onChange={(confirmed) => onChange((current) => ({ ...current, confirmed }))}
+            // Ticked by hand: a check on this page, no longer one given with the rest.
+            onChange={(confirmed) =>
+              onChange((current) => ({ ...current, confirmed, attested: false }))
+            }
             isInvalid={showProblems && needsConfirmation}
             data-guide="upload-review-confirm"
           >
             <FormattedMessage {...messages.confirm} />
           </Checkbox>
+          {series.confirmed && series.attested && (
+            <p className="text-sm text-fg-muted" data-guide="upload-review-attested">
+              <FormattedMessage {...messages.attested} />
+            </p>
+          )}
           {showProblems && needsConfirmation && (
             <p className="text-sm text-error-fg">
               <FormattedMessage {...messages.confirmNeeded} />
@@ -604,6 +631,27 @@ export function ReviewView({
   const flagged = all.filter((series) => series.scanned.riskFlags.length > 0 && !series.excluded);
   const checked = flagged.filter((series) => series.confirmed).length;
   const [at, setAt] = useState(-1);
+  // "Confirm the rest": the flagged series still unconfirmed, confirmed at once after the
+  // uploader's statement (receipt 1.2's `attested`), as the command line's --include-flagged.
+  const [confirmingRest, setConfirmingRest] = useState(false);
+  const rest = flagged.length - checked;
+  const confirmRest = () => {
+    for (const patient of patients) {
+      const open = (series: PlanSeries) =>
+        series.scanned.riskFlags.length > 0 && !series.excluded && !series.confirmed;
+      if (!patient.studies.some((study) => study.series.some(open))) continue;
+      onChange(patient.key, (current) => ({
+        ...current,
+        studies: current.studies.map((study) => ({
+          ...study,
+          series: study.series.map((series) =>
+            open(series) ? { ...series, confirmed: true, attested: true } : series,
+          ),
+        })),
+      }));
+    }
+    setConfirmingRest(false);
+  };
   const next = () => {
     const order = flagged.map((_, i) => (at + 1 + i) % flagged.length);
     const index = order.find((i) => !flagged[i]?.confirmed) ?? -1;
@@ -637,7 +685,35 @@ export function ReviewView({
               <FormattedMessage {...messages.nextCheck} />
             </Button>
           )}
+          {rest > 0 && (
+            <Button
+              variant="ghost"
+              onPress={() => setConfirmingRest(true)}
+              data-guide="upload-review-confirm-rest"
+            >
+              <FormattedMessage {...messages.confirmRest} />
+            </Button>
+          )}
         </div>
+      )}
+      {confirmingRest && (
+        <Modal
+          isOpen
+          onOpenChange={(open) => !open && setConfirmingRest(false)}
+          data-guide="upload-review-confirm-rest-dialog"
+        >
+          <Dialog title={intl.formatMessage(messages.confirmRestTitle)} role="alertdialog">
+            <p className="text-sm">{intl.formatMessage(confirmRestBodyMessage, { count: rest })}</p>
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" onPress={() => setConfirmingRest(false)}>
+                <FormattedMessage {...messages.confirmRestCancel} />
+              </Button>
+              <Button onPress={confirmRest} data-guide="upload-review-confirm-rest-action">
+                {intl.formatMessage(confirmRestActionMessage, { count: rest })}
+              </Button>
+            </div>
+          </Dialog>
+        </Modal>
       )}
       {patients
         .filter((patient) => patient.studies.length > 0)

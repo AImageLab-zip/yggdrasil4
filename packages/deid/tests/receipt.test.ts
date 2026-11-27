@@ -97,4 +97,14 @@ describe("withPixelCheck", () => {
     expect(withPixelCheck(flagged, "web", false)).not.toHaveProperty("pixelCheck");
     expect(withPixelCheck(withPixelCheck(flagged, "web", true), "web", false)).toEqual(flagged);
   });
+
+  it("records a confirmation given with the rest as receipt 1.2, on the upload page only", () => {
+    const receipt = withPixelCheck(flagged, "web", true, true);
+    expect(receipt.pixelCheck).toEqual({ client: "web", attested: true });
+    expect(validate("urn:ygg:schema:deid:receipt:1", receipt).ok).toBe(true);
+    // The command line's confirmation is one already; an unconfirmed series has none.
+    expect(withPixelCheck(flagged, "cli", true, true).pixelCheck).toEqual({ client: "cli" });
+    expect(withPixelCheck(flagged, "web", false, true)).not.toHaveProperty("pixelCheck");
+    expect(withPixelCheck(receipt, "web", true).pixelCheck).toEqual({ client: "web" });
+  });
 });
