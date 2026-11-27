@@ -177,6 +177,15 @@ test("every decode path, with and without ImageDecoder, under the strict CSP and
     await (await chooser).setFiles(root);
     await expect(page.locator('[data-guide="upload-scan"]')).toContainText(`${files.length} files`);
     await expect(page.locator('[data-guide="upload-rejected"]')).toHaveCount(0);
+    // More patients than a page holds: show them all, in the plan and again in the review.
+    const showAll = async (pager: string) => {
+      await page
+        .locator(`[data-guide="${pager}"]`)
+        .getByRole("button", { name: /Rows per page/ })
+        .click();
+      await page.getByRole("option", { name: "100" }).click();
+    };
+    await showAll("upload-plan-pager");
     const cards = page.locator('[data-guide="upload-patient"]');
     await expect(cards).toHaveCount(keys.length);
     for (const card of await cards.all()) {
@@ -188,6 +197,7 @@ test("every decode path, with and without ImageDecoder, under the strict CSP and
     const status = page.locator('[data-guide="upload-status"]');
     await page.locator('[data-guide="upload-review"]').click();
     await expect(status).toHaveAttribute("data-phase", "review");
+    await showAll("upload-review-pager");
     const reviewed = page.locator('[data-guide="upload-review-series"]');
     await expect(reviewed).toHaveCount(keys.length);
     await expect(reviewed.and(page.locator('[data-state="running"]'))).toHaveCount(0, {
