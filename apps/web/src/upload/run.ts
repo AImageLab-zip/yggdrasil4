@@ -30,6 +30,7 @@ import {
   type SealedMeta,
   seriesLayout,
 } from "@yggdrasil/upload/layout";
+import { namedAfterFile } from "@yggdrasil/upload/naming";
 import { isAbort, withRetry } from "@yggdrasil/upload/retry";
 import { completionFlags, type StudyShape } from "@yggdrasil/upload/structure";
 import { ApiError, api, unwrap } from "../api/client.ts";
@@ -105,6 +106,12 @@ export interface RunDeps {
    * Without it, such a re-upload makes new series.
    */
   readonly storedAssets?: (seriesId: string) => Promise<readonly SealedMeta[]>;
+  /**
+   * Keep each non-DICOM file's name, without its extension, as its series' description (inside
+   * the sealed metadata), as the command line's `--name-series`: the upload page's "Name series
+   * after their files". DICOM series keep their own.
+   */
+  readonly nameSeries?: boolean;
 }
 
 /** A series whose assets are all uploaded, with the rows it lies in. */
@@ -546,7 +553,11 @@ export async function runUpload(
     }
     const seriesKey = `series:${series.key}`;
     if (!run.written.has(seriesKey)) await adoptStored(series, owner.id, context);
-    const described = await host.describe(series, context);
+    const described = namedAfterFile(
+      await host.describe(series, context),
+      series.scanned.label,
+      deps.nameSeries === true,
+    );
     const seriesId = run.id(seriesKey);
     const adopted = run.adopted.has(series.key);
     const studyId =

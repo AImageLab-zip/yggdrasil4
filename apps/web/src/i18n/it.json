@@ -3972,6 +3972,8 @@
   "upload.mappingHelp": "CSV: real_id, pseudonym. Mai caricato.",
   "upload.mappingLoaded": "Mappatura letta: {count, plural, one {# paziente} other {# pazienti}}.",
   "upload.more": "Carica altro",
+  "upload.nameSeries": "Dai alle serie il nome dei loro file",
+  "upload.nameSeriesHint": "Il nome di ogni file, senza estensione, diventa la descrizione della sua serie (cifrata), così le serie si distinguono dopo il caricamento, per esempio un'arcata inferiore e una superiore. Solo se i nomi dei file non identificano nessuno.",
   "upload.newTab": "(si apre in una nuova scheda)",
   "upload.noFilesPicked": "Nessun file in questa selezione.",
   "upload.noIngest": "Impossibile leggere i tipi di file del progetto. Solo moduli.",

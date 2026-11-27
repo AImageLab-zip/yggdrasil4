@@ -263,6 +263,12 @@ const messages = defineMessages({
   },
   addPatient: { id: "upload.addPatient", defaultMessage: "Add patient (no files)" },
   onlyProblems: { id: "upload.onlyProblems", defaultMessage: "Only to check" },
+  nameSeries: { id: "upload.nameSeries", defaultMessage: "Name series after their files" },
+  nameSeriesHint: {
+    id: "upload.nameSeriesHint",
+    defaultMessage:
+      "Each file's name, without its extension, becomes its series' description (encrypted), so series can be told apart afterwards, for example a lower and an upper arch. Only if the file names identify no one.",
+  },
   nothingToCheck: { id: "upload.nothingToCheck", defaultMessage: "Nothing to check." },
   columnRealId: { id: "upload.column.realId", defaultMessage: "Real ID" },
   columnPseudonym: { id: "upload.column.pseudonym", defaultMessage: "Pseudonym" },
@@ -989,6 +995,8 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
   // Rows the uploader opened or closed; the rest follow `openByDefault` (SETUP-27).
   const [openRows, setOpenRows] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [onlyProblems, setOnlyProblems] = useState(false);
+  // Opt-in, as the command line's --name-series: a file name may name the patient.
+  const [nameSeries, setNameSeries] = useState(false);
   // Patients whose pseudonym field the uploader left: checked from then on, before Review.
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
   const [phase, setPhase] = useState<Phase>(
@@ -1416,6 +1424,7 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
             });
             return assets.map(({ row, meta }) => ({ id: row.id, meta }));
           },
+          nameSeries,
         },
         {
           onSeries: (key, progress) =>
@@ -1812,6 +1821,17 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
                 data-guide="upload-only-problems"
               >
                 <FormattedMessage {...messages.onlyProblems} />
+              </Checkbox>
+            )}
+            {editing && patients.length > 0 && (
+              <Checkbox
+                isSelected={nameSeries}
+                onChange={setNameSeries}
+                data-guide="upload-name-series"
+              >
+                <span title={intl.formatMessage(messages.nameSeriesHint)}>
+                  <FormattedMessage {...messages.nameSeries} />
+                </span>
               </Checkbox>
             )}
             {editing && (
