@@ -184,7 +184,7 @@ export function MaintenanceBanner() {
     : tabDismissed;
   const onDismiss = (id: string) => {
     setDismissed(dismiss(id));
-    if (me && !me.passkeyRequired) {
+    if (me) {
       const next: Me = { ...me, maintenanceDismissed: id };
       queryClient.setQueryData(meQuery.queryKey, next);
       dismissForAccount(id).catch(() => undefined);

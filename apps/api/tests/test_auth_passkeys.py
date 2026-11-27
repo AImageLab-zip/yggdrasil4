@@ -9,7 +9,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from webauthn_soft import SoftAuthenticator, b64url
 
-from ygg_api.auth.models import KeyBundleVersion, Passkey, User, UserStatus
+from ygg_api.auth.models import KeyBundleVersion, User, UserStatus
 
 
 def problem_type(response: httpx2.Response) -> str:
@@ -291,46 +291,31 @@ async def test_suspended_account_cannot_sign_in_with_a_passkey(
     assert problem_type(refused) == "account-suspended"
 
 
-async def test_superadmin_must_register_and_then_use_a_passkey(
+async def test_superadmin_signs_in_by_email_code_with_or_without_a_passkey(
     sign_in: SignIn,
     make_client: ClientFactory,
     queued_code: CodeReader,
-    sessionmaker: async_sessionmaker[AsyncSession],
 ) -> None:
+    """Owner decision of 27 Nov 2026: a passkey is optional for superadmins too, since the
+    command line cannot use one."""
     http, body = await sign_in(is_superadmin=True)
     email = body["user"]["email"]
-    assert body["user"]["passkeyRequired"] is True
     assert body["user"]["isSuperadmin"] is True
-
-    # Without a passkey the session can see itself and register one, nothing else.
-    assert (await http.get("/v1/me")).json()["passkeyRequired"] is True
-    blocked = await http.get("/v1/me/sessions")
-    assert blocked.status_code == 403
-    assert problem_type(blocked) == "passkey-required"
-    assert (await http.get("/v1/me/keys")).status_code == 403
+    assert "passkeyRequired" not in body["user"]
+    assert (await http.get("/v1/me/sessions")).status_code == 200
+    assert (await http.get("/v1/admin/users")).status_code == 200
     authenticator = SoftAuthenticator(WEB_ORIGIN)
     assert (await register(http, authenticator)).status_code == 201
-    assert (await http.get("/v1/me/sessions")).status_code == 403  # still an OTP session
 
-    # From now on an email code no longer signs the superadmin in.
+    # A passkey does not take the email code away.
     async with make_client() as other:
         await other.post("/v1/auth/otp", json={"email": email, "purpose": "sign-in"})
-        refused = await other.post(
+        signed_in = await other.post(
             "/v1/auth/otp/verify",
             json={"email": email, "purpose": "sign-in", "code": await queued_code(email)},
         )
-        assert refused.status_code == 403
-        assert problem_type(refused) == "passkey-required"
-        assert (await other.get("/v1/me")).status_code == 401
-
-        signed_in = await passkey_sign_in(other, authenticator)
         assert signed_in.status_code == 200
-        assert signed_in.json()["passkeyRequired"] is False
-        assert (await other.get("/v1/me/sessions")).status_code == 200
-
-    async with sessionmaker() as db:
-        count = len(list(await db.scalars(select(Passkey.id))))
-    assert count == 1
+        assert (await other.get("/v1/admin/users")).status_code == 200
 
 
 async def test_a_passkey_is_renamed_by_its_owner_only(sign_in: SignIn) -> None:

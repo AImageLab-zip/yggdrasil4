@@ -33,10 +33,6 @@ const messages = defineMessages({
     defaultMessage: "Too many attempts. Try again later.",
   },
   accountSuspended: { id: "errors.accountSuspended", defaultMessage: "This account is suspended." },
-  passkeyRequired: {
-    id: "errors.passkeyRequired",
-    defaultMessage: "Superadmins sign in with a passkey.",
-  },
   passkeyInvalid: {
     id: "errors.passkeyInvalid",
     defaultMessage: "Passkey not accepted. Try again.",
@@ -252,8 +248,6 @@ export function errorMessage(intl: IntlShape, error: unknown): string {
           : intl.formatMessage(messages.rateLimitedNoDelay);
       case "account-suspended":
         return intl.formatMessage(messages.accountSuspended);
-      case "passkey-required":
-        return intl.formatMessage(messages.passkeyRequired);
       case "passkey-invalid":
         return intl.formatMessage(messages.passkeyInvalid);
       case "passkey-exists":

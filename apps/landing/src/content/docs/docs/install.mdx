@@ -145,7 +145,7 @@ docker compose -f deploy/compose.yml exec api ygg-admin create-project \
   --slug chest-ct --title "Chest CT" --admin-email admin@example.org
 ```
 
-The account signs in with an email code, must register a passkey, and from then on signs in with the passkey. Prefer a hardware security key, and register a second one as a spare. The console's **Status** page then checks the database, the object storage, email (SMTP), the job queue and the database migrations; its **Overview** sums them up.
+The account signs in with an email code, on the web app and on the command line. A passkey is optional, but recommended on the web: register one, preferably a hardware security key, and a second one as a spare. Making another account a superadmin asks for your passkey. The console's **Status** page then checks the database, the object storage, email (SMTP), the job queue and the database migrations; its **Overview** sums them up.
 
 ## Processor catalog
 

@@ -262,11 +262,10 @@ export async function completeWelcome(page: Page, { sharedComputer = false } = {
     const response = await fetch("/v1/me", { credentials: "same-origin" });
     if (!response.ok) return false;
     const me = (await response.json()) as {
-      passkeyRequired: boolean;
       profile: unknown;
       termsAcceptedAt: string | null;
     };
-    return !me.passkeyRequired && (!me.profile || !me.termsAcceptedAt);
+    return !me.profile || !me.termsAcceptedAt;
   });
   if (!needed) return;
   const form = page.locator('[data-guide="welcome"]');
@@ -438,17 +437,21 @@ export async function accountMenu(page: Page, email: string, item: string): Prom
   await page.getByRole("menuitem", { name: item }).click();
 }
 
-/** A new superadmin with a passkey session, on the console's overview. Returns the email. */
+/**
+ * A new superadmin signed in with a passkey (which the console's step-ups, such as making
+ * another superadmin, ask for), on the console's overview. Returns the email.
+ */
 export async function signInAsSuperadmin(page: Page): Promise<string> {
   await addVirtualAuthenticator(page);
   const email = createUser(uniqueEmail("root"), { superadmin: true });
   await signInWithOtp(page, email);
-  await expect(page).toHaveURL("/account/passkeys");
+  await expect(page).toHaveURL("/admin");
+  await page.goto("/account/passkeys");
   await page.getByRole("button", { name: "Add passkey" }).click();
   await expect(page.locator('[data-guide="passkey"]')).toHaveCount(1);
-  await page.getByRole("button", { name: "Sign in with the new passkey" }).click();
+  await accountMenu(page, email, "Sign out");
+  await page.getByRole("button", { name: "Sign in with passkey" }).click();
   await expect(page).toHaveURL("/admin");
-  await completeWelcome(page);
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
   return email;
 }

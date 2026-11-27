@@ -127,8 +127,8 @@ const downloadRoute = createRoute({
 });
 
 /**
- * Everything behind sign-in. A superadmin without a passkey may only register one; an account
- * without a profile or the terms in force accepted gets the layout's welcome form first.
+ * Everything behind sign-in. An account without a profile or the terms in force accepted gets
+ * the layout's welcome form first.
  */
 const appRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -137,9 +137,6 @@ const appRoute = createRoute({
     const me = await context.queryClient.ensureQueryData(meQuery);
     if (!me) {
       throw redirect({ to: "/sign-in", search: { redirect: location.href } });
-    }
-    if (me.passkeyRequired && location.pathname !== "/account/passkeys") {
-      throw redirect({ to: "/account/passkeys" });
     }
     // The installation's catalog plugins join the registry before any signed-in page reads it.
     await pluginsReady();

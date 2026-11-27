@@ -37,7 +37,6 @@ from ygg_api.auth.models import (
     AccessToken,
     ActivityHour,
     KeySlot,
-    Passkey,
     SignInMethod,
     SlotKind,
     User,
@@ -186,11 +185,6 @@ def _set_refresh_cookie(
     _set_cookie(response, REFRESH_COOKIE, token, max_age=max_age)
 
 
-def passkey_required(user: User, method: SignInMethod) -> bool:
-    """A superadmin's session is restricted unless it was opened with a passkey."""
-    return user.is_superadmin and method is not SignInMethod.PASSKEY
-
-
 async def start_session(
     db: AsyncSession,
     request: Request,
@@ -224,12 +218,7 @@ async def start_session(
     _set_refresh_cookie(response, refresh, row.expires_at, timestamp)
     user.last_sign_in_at = timestamp
     await record_activity(db, user.id, timestamp)
-    return Me.of(user, passkey_required=passkey_required(user, method))
-
-
-async def user_has_passkey(db: AsyncSession, user_id: uuid.UUID) -> bool:
-    found = await db.scalar(select(Passkey.id).where(Passkey.user_id == user_id).limit(1))
-    return found is not None
+    return Me.of(user)
 
 
 def ensure_active(user: User) -> None:
@@ -244,10 +233,6 @@ def ensure_active(user: User) -> None:
 class Auth:
     user: User
     session: SessionRow
-
-    @property
-    def passkey_required(self) -> bool:
-        return passkey_required(self.user, self.session.method)
 
 
 async def _signed_in(request: Request, db: Session) -> Auth:
@@ -280,28 +265,18 @@ async def authenticate(db: AsyncSession, token: str | None) -> Auth:
     return Auth(user=user, session=session)
 
 
-async def _full_access(auth: Annotated[Auth, Depends(_signed_in)]) -> Auth:
-    if auth.passkey_required:
-        raise ProblemError(
-            403, "passkey-required", "Superadmins must register a passkey and sign in with it."
-        )
-    return auth
+CurrentAuth = Annotated[Auth, Depends(_signed_in)]
+"""A valid session, allowed to do everything its user may do. The default for routes."""
 
 
-SignedIn = Annotated[Auth, Depends(_signed_in)]
-"""Any valid session, including a superadmin's that may only register a passkey."""
-CurrentAuth = Annotated[Auth, Depends(_full_access)]
-"""A session allowed to do everything its user may do. The default for routes."""
-
-
-async def _superadmin(auth: Annotated[Auth, Depends(_full_access)]) -> Auth:
+async def _superadmin(auth: CurrentAuth) -> Auth:
     if not auth.user.is_superadmin:
         raise ProblemError(403, "forbidden", "Only superadmins may do this.")
     return auth
 
 
 Superadmin = Annotated[Auth, Depends(_superadmin)]
-"""A superadmin's passkey session, for instance administration."""
+"""A superadmin's session, for instance administration."""
 
 
 # --- Routes -----------------------------------------------------------------------------------
@@ -438,11 +413,10 @@ async def _revoke(db: AsyncSession, condition: object, by_operator: bool = False
 
 
 @me_router.get("")
-async def get_me(auth: SignedIn) -> Me:
-    """The signed-in account. Open to a superadmin's passkey-less session."""
+async def get_me(auth: CurrentAuth) -> Me:
+    """The signed-in account."""
     return Me.of(
         auth.user,
-        passkey_required=auth.passkey_required,
         session_id=auth.session.id,
         session_started=auth.session.created_at,
     )

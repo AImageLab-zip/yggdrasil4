@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { Badge, Button, Dialog, DialogTrigger, EmptyState, Modal, TextField } from "@yggdrasil/ui";
 import { KeyRound, Plus } from "lucide-react";
 import { type FormEvent, useRef, useState } from "react";
@@ -7,7 +7,7 @@ import { Form } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { Card } from "../account/Card.tsx";
 import { api, unwrap } from "../api/client.ts";
-import { meQuery, passkeysQuery, signInWithPasskey } from "../auth/session.ts";
+import { meQuery, passkeysQuery } from "../auth/session.ts";
 import { fromBase64, keyStatusQuery, keysQuery, saveBundle, toBase64 } from "../crypto/keys.ts";
 import {
   addPasskey,
@@ -27,15 +27,6 @@ const messages = defineMessages({
   intro: {
     id: "passkeys.intro",
     defaultMessage: "Sign in without a code; most also open your data.",
-  },
-  requiredTitle: { id: "passkeys.requiredTitle", defaultMessage: "Register a passkey" },
-  requiredText: {
-    id: "passkeys.requiredText",
-    defaultMessage: "Superadmins need a passkey. Register one, then sign in with it.",
-  },
-  continueWithPasskey: {
-    id: "passkeys.continueWithPasskey",
-    defaultMessage: "Sign in with the new passkey",
   },
   nameLabel: { id: "passkeys.nameLabel", defaultMessage: "Name (optional)" },
   nameDescription: {
@@ -121,13 +112,11 @@ const deleteTextMessage = defineMessage<{ name: string }>({
 export function PasskeysPage() {
   usePageGuide(TOURS.passkeys);
   const intl = useIntl();
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { data: me } = useQuery(meQuery);
   const passkeys = useQuery(passkeysQuery);
   const [name, setName] = useState("");
-  const required = me?.passkeyRequired ?? false;
-  const bundle = useQuery({ ...keysQuery(me?.id ?? ""), enabled: !!me && !required });
+  const bundle = useQuery({ ...keysQuery(me?.id ?? ""), enabled: !!me });
   const keyStatus = useQuery(keyStatusQuery);
   const locked = !!bundle.data && keyStatus.data?.unlocked === false;
   const warning = useRef<string | undefined>(undefined);
@@ -213,28 +202,6 @@ export function PasskeysPage() {
     },
     onError: (error) => toasts.add({ title: errorMessage(intl, error), tone: "error" }),
   });
-  // The restricted session ends; a new one starts from the passkey just registered.
-  const upgrade = useMutation({
-    mutationFn: async () => {
-      await api.POST("/v1/auth/logout");
-      return signInWithPasskey();
-    },
-    onSuccess: async (next) => {
-      // Drop the old session's data but keep the `me` query itself, so the shell's observers
-      // (header, account menu) see the new session instead of the removed query's data.
-      queryClient.removeQueries({
-        predicate: (query) => query.queryKey.length !== 1 || query.queryKey[0] !== "me",
-      });
-      queryClient.setQueryData(meQuery.queryKey, next);
-      await navigate({ to: next.isSuperadmin ? "/admin" : "/" });
-    },
-    onError: async () => {
-      queryClient.clear();
-      queryClient.setQueryData(meQuery.queryKey, null);
-      await navigate({ to: "/sign-in" });
-    },
-  });
-
   const onAdd = (event: FormEvent) => {
     event.preventDefault();
     register.mutate(name);
@@ -246,33 +213,6 @@ export function PasskeysPage() {
 
   return (
     <div className="grid min-h-0 gap-4 lg:grid-cols-[minmax(0,1fr)_24rem] lg:items-start">
-      {required && (
-        <section
-          className="flex flex-wrap items-center gap-3 rounded-panel border border-warn/40 bg-warn/10 px-4 py-3 lg:col-span-2"
-          data-guide="passkey-required"
-        >
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <h2 className="text-sm font-semibold">
-              <FormattedMessage {...messages.requiredTitle} />
-            </h2>
-            <p className="text-xs">
-              <FormattedMessage {...messages.requiredText} />
-            </p>
-          </div>
-          {(passkeys.data?.length ?? 0) > 0 && (
-            <Button
-              variant="primary"
-              onPress={() => upgrade.mutate()}
-              isPending={upgrade.isPending}
-              data-guide="passkey-continue"
-            >
-              <KeyRound aria-hidden />
-              <FormattedMessage {...messages.continueWithPasskey} />
-            </Button>
-          )}
-        </section>
-      )}
-
       {locked && (
         <p
           className="rounded-panel border border-line bg-subtle px-4 py-3 text-sm lg:col-span-2"
@@ -314,7 +254,7 @@ export function PasskeysPage() {
             data-guide="passkeys-empty"
           />
         )}
-        {!required && passkeys.data?.some((passkey) => !passkey.removable) && (
+        {passkeys.data?.some((passkey) => !passkey.removable) && (
           <div className="flex flex-col gap-1">
             <p className="text-sm text-fg-muted">
               <FormattedMessage {...messages.notRemovable} />
@@ -366,21 +306,17 @@ export function PasskeysPage() {
                     />
                   </span>
                 </div>
-                {!required &&
-                  passkey.prf &&
-                  bundle.data &&
-                  !locked &&
-                  !slotted.has(passkey.credentialId) && (
-                    <Button
-                      variant="secondary"
-                      className="h-7 px-2 text-xs"
-                      onPress={() => addSlot.mutate(passkey)}
-                      isPending={addSlot.isPending}
-                      data-guide="passkey-add-slot"
-                    >
-                      <FormattedMessage {...messages.addSlot} />
-                    </Button>
-                  )}
+                {passkey.prf && bundle.data && !locked && !slotted.has(passkey.credentialId) && (
+                  <Button
+                    variant="secondary"
+                    className="h-7 px-2 text-xs"
+                    onPress={() => addSlot.mutate(passkey)}
+                    isPending={addSlot.isPending}
+                    data-guide="passkey-add-slot"
+                  >
+                    <FormattedMessage {...messages.addSlot} />
+                  </Button>
+                )}
                 <RenamePasskey
                   current={passkey.name ?? ""}
                   pending={rename.isPending}
@@ -388,7 +324,7 @@ export function PasskeysPage() {
                     rename.mutate({ passkey, name: next }, { onSuccess: close })
                   }
                 />
-                {!required && passkey.removable && (
+                {passkey.removable && (
                   <DialogTrigger>
                     <Button
                       variant="secondary"

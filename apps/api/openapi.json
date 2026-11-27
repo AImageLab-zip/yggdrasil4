@@ -9235,11 +9235,6 @@
             "description": "The maintenance window whose banner the account dismissed (on any device).",
             "title": "Maintenancedismissed"
           },
-          "passkeyRequired": {
-            "description": "The session may only register a passkey: a superadmin signed in without one.",
-            "title": "Passkeyrequired",
-            "type": "boolean"
-          },
           "profile": {
             "anyOf": [
               {
@@ -9280,7 +9275,6 @@
           "id",
           "email",
           "isSuperadmin",
-          "passkeyRequired",
           "hasKeys",
           "keyGeneration"
         ],
@@ -21084,7 +21078,7 @@
     },
     "/v1/me": {
       "get": {
-        "description": "The signed-in account. Open to a superadmin's passkey-less session.",
+        "description": "The signed-in account.",
         "operationId": "me_get_me",
         "responses": {
           "200": {
@@ -21932,7 +21926,7 @@
     },
     "/v1/me/locale": {
       "put": {
-        "description": "Choose the account's language (an account setting: not audited). A superadmin's\npasskey-less session may choose it too: it is the page it reads.",
+        "description": "Choose the account's language (an account setting: not audited).",
         "operationId": "me_set_locale",
         "requestBody": {
           "content": {
@@ -22140,7 +22134,7 @@
         ]
       },
       "post": {
-        "description": "Finish registering a passkey. Open to a superadmin's passkey-less session.",
+        "description": "Finish registering a passkey.",
         "operationId": "me_register_passkey",
         "requestBody": {
           "content": {
@@ -22234,7 +22228,7 @@
     },
     "/v1/me/passkeys/options": {
       "post": {
-        "description": "Start registering a passkey. Open to a superadmin's passkey-less session.",
+        "description": "Start registering a passkey.",
         "operationId": "me_start_passkey_registration",
         "responses": {
           "200": {

@@ -67,7 +67,7 @@ export function useAutoUnlock(): void {
   const queryClient = useQueryClient();
   const { data: me } = useQuery(meQuery);
   const userId = me?.id ?? "";
-  const keys = useQuery({ ...keysQuery(userId), enabled: !!me && !me.passkeyRequired });
+  const keys = useQuery({ ...keysQuery(userId), enabled: !!me });
   const status = useQuery(keyStatusQuery);
   const started = useRef(false);
   useEffect(() => {

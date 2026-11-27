@@ -83,7 +83,7 @@ export function KeyGate({ nested = false }: { nested?: boolean } = {}) {
       </p>
     );
   }
-  const wayOut = !!me?.isSuperadmin && !me.passkeyRequired && <ConsoleWayOut />;
+  const wayOut = !!me?.isSuperadmin && <ConsoleWayOut />;
   if (keys.data === null) {
     return (
       <>

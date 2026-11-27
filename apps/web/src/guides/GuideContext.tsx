@@ -93,7 +93,7 @@ export function GuideProvider({
 
   // Offers wait for the server's state, so a tour seen on another device is not offered here;
   // without an answer this device's copy decides.
-  const signedIn = me != null && !me.passkeyRequired;
+  const signedIn = me != null;
   useEffect(() => {
     if (!userId) {
       setState(null);

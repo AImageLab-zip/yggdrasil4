@@ -155,28 +155,22 @@ export function AccountMenu({
           aria-label={intl.formatMessage(messages.account)}
           onAction={(key) => void onAction(key)}
         >
-          {!me.passkeyRequired && (
-            <MenuItem id="profile" data-guide="menu-profile">
-              <IdCard aria-hidden />
-              <FormattedMessage {...messages.profile} />
-            </MenuItem>
-          )}
-          {!me.passkeyRequired && (
-            <MenuItem id="security" data-guide="menu-security">
-              <ShieldCheck aria-hidden />
-              <FormattedMessage {...messages.security} />
-            </MenuItem>
-          )}
+          <MenuItem id="profile" data-guide="menu-profile">
+            <IdCard aria-hidden />
+            <FormattedMessage {...messages.profile} />
+          </MenuItem>
+          <MenuItem id="security" data-guide="menu-security">
+            <ShieldCheck aria-hidden />
+            <FormattedMessage {...messages.security} />
+          </MenuItem>
           <MenuItem id="passkeys" data-guide="menu-passkeys">
             <KeyRound aria-hidden />
             <FormattedMessage {...messages.passkeys} />
           </MenuItem>
-          {!me.passkeyRequired && (
-            <MenuItem id="devices" data-guide="menu-devices">
-              <MonitorSmartphone aria-hidden />
-              <FormattedMessage {...messages.devices} />
-            </MenuItem>
-          )}
+          <MenuItem id="devices" data-guide="menu-devices">
+            <MonitorSmartphone aria-hidden />
+            <FormattedMessage {...messages.devices} />
+          </MenuItem>
           {keyStatus?.unlocked && (
             <MenuItem id="lock" data-guide="menu-lock">
               <Lock aria-hidden />

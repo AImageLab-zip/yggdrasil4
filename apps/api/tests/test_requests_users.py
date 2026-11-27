@@ -311,15 +311,12 @@ async def test_inbox_and_users_are_for_superadmins_with_a_passkey_session(
         ("POST", f"/v1/admin/users/{user_id}/reset-identity", None),
         ("POST", f"/v1/admin/users/{user_id}/status", {"status": "suspended"}),
     ]
-    otp_superadmin, _ = await sign_in(is_superadmin=True)
     async with make_client() as anonymous:
         for method, path, body in routes:
             refused = await anonymous.request(method, path, json=body)
             assert (refused.status_code, problem_type(refused)) == (401, "unauthenticated"), path
             other = await member.request(method, path, json=body)
             assert (other.status_code, problem_type(other)) == (403, "forbidden"), path
-            otp = await otp_superadmin.request(method, path, json=body)
-            assert (otp.status_code, problem_type(otp)) == (403, "passkey-required"), path
 
     for method, path, body in routes:
         allowed = await superadmin.request(method, path, json=body)
@@ -752,16 +749,16 @@ async def test_a_superadmin_makes_another_one_and_stops_it(
         told = await mail_to(recipient)
         assert [m["Subject"] for m in told] == [f"New superadmin: {email}"]
         assert f"{acting} made {email} a superadmin" in told[0]["Text"]
-    # Superadmin at once; an email-code session may only register a passkey.
-    refused = await http.get("/v1/admin/users")
-    assert (refused.status_code, problem_type(refused)) == (403, "passkey-required")
-    assert (await http.get("/v1/me")).json()["passkeyRequired"] is True
+    # Superadmin at once, in the email-code session it already has.
+    assert (await http.get("/v1/admin/users")).status_code == 200
+    assert (await http.get("/v1/me")).json()["isSuperadmin"] is True
 
     # Granting twice changes nothing and audits nothing.
     assert (await superadmin.post(f"{url}/superadmin", json={"superadmin": True})).is_success
     revoked = await superadmin.post(f"{url}/superadmin", json={"superadmin": False})
     assert revoked.json()["isSuperadmin"] is False
-    assert (await http.get("/v1/me")).json()["passkeyRequired"] is False
+    refused = await http.get("/v1/admin/users")
+    assert (refused.status_code, problem_type(refused)) == (403, "forbidden")
     events = await instance_actions(superadmin)
     mine = [action for action, object_id in events if object_id == user_id]
     assert mine == ["user.superadmin-grant", "user.superadmin-revoke"]

@@ -9,7 +9,7 @@ from fastapi import APIRouter
 from sqlalchemy import update
 
 from ygg_api.auth.models import User
-from ygg_api.auth.sessions import SignedIn
+from ygg_api.auth.sessions import CurrentAuth
 from ygg_api.db import Session
 from ygg_api.i18n import Locale
 from ygg_api.schema import ApiModel
@@ -27,9 +27,8 @@ class LocaleState(ApiModel):
 
 
 @router.put("")
-async def set_locale(body: LocaleChange, auth: SignedIn, db: Session) -> LocaleState:
-    """Choose the account's language (an account setting: not audited). A superadmin's
-    passkey-less session may choose it too: it is the page it reads."""
+async def set_locale(body: LocaleChange, auth: CurrentAuth, db: Session) -> LocaleState:
+    """Choose the account's language (an account setting: not audited)."""
     await db.execute(update(User).where(User.id == auth.user.id).values(locale=body.locale))
     await db.commit()
     return LocaleState(locale=body.locale)

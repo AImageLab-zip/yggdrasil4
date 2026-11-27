@@ -2,7 +2,6 @@ import { expect, type Page, test } from "@playwright/test";
 import {
   accountMenu,
   addVirtualAuthenticator,
-  completeWelcome,
   createUser,
   setUpKeys,
   signInWithOtp,
@@ -72,27 +71,17 @@ test("delete a passkey", async ({ page }) => {
   await expect(page.getByText("No passkeys yet.")).toBeVisible();
 });
 
-test("a superadmin must register a passkey before anything else", async ({ page }) => {
-  await addVirtualAuthenticator(page);
+// Owner decision, 27 November 2026: a passkey is optional for superadmins too (the command line
+// cannot use one).
+test("a superadmin signs in with an email code and reaches the console", async ({ page }) => {
   const email = createUser(uniqueEmail("root"), { superadmin: true });
   await signInWithOtp(page, email);
 
-  await expect(page).toHaveURL("/account/passkeys");
-  await expect(page.getByRole("heading", { name: "Register a passkey" })).toBeVisible();
-  await page.goto("/devices");
-  await expect(page).toHaveURL("/account/passkeys");
-
-  await page.getByRole("button", { name: "Add passkey" }).click();
-  await expect(page.locator('[data-guide="passkey"]')).toHaveCount(1);
-  await page.getByRole("button", { name: "Sign in with the new passkey" }).click();
-
   // A superadmin's start page is the console.
   await expect(page).toHaveURL("/admin");
-  // Then the welcome form, as for every account (spec §9).
-  await completeWelcome(page);
   await page.goto("/devices");
   await expect(page.getByRole("heading", { name: "Devices" })).toBeVisible();
-  await expect(page.locator('[data-guide="device"][data-current]')).toContainText("Passkey");
+  await expect(page.locator('[data-guide="device"][data-current]')).toBeVisible();
 });
 
 // The Passkeys page used to register sign-in credentials only, while users believed the

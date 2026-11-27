@@ -456,7 +456,7 @@ export function Rail({
     select: (router) => /^\/admin(\/|$)/.test(router.location.pathname),
   });
   const project = useCurrentProject(inConsole);
-  const showConsole = inConsole && !!me?.isSuperadmin && !me.passkeyRequired;
+  const showConsole = inConsole && !!me?.isSuperadmin;
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 px-2 py-3">
       <div className={cn("flex min-w-0 flex-col gap-0.5 px-1.5", collapsed && "items-center px-0")}>
@@ -483,7 +483,7 @@ export function Rail({
             guide="nav-projects"
             collapsed={collapsed}
           />
-          {me?.isSuperadmin && !me.passkeyRequired && (
+          {me?.isSuperadmin && (
             <Item
               to="/admin"
               icon={SlidersHorizontal}
