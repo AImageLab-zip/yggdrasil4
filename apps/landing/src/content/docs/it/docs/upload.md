@@ -38,7 +38,33 @@ dataset/
 
 Scegli `dataset`: due pazienti, P001 e P002, uno studio ciascuno, quattro serie ciascuno.
 
-Conta solo l'ultima cartella come paziente: in `dataset/P001/baseline/scan.nii.gz` il paziente sarebbe `baseline`. Tieni un solo livello di cartelle dei pazienti, oppure usa la struttura qui sotto per le visite.
+Conta solo l'ultima cartella come paziente: in `dataset/P001/baseline/scan.nii.gz` il paziente sarebbe `baseline`. Tieni un solo livello di cartelle dei pazienti, oppure usa la struttura qui sotto per le visite. L'unica eccezione è una cartella con il nome di una delle modalità del progetto (sotto): rappresenta la modalità, e il paziente è la cartella che la contiene.
+
+### Più modalità dello stesso formato
+
+Un progetto può avere più modalità che accettano gli stessi file: panoramiche, teleradiografie e foto intraorali sono tutte PNG o JPEG. Allora è il percorso a scegliere la modalità, in quest'ordine:
+
+1. **Una cartella con il nome di una modalità**, per ID o per nome (contano solo lettere e cifre, quindi `intraoral-photo`, `Intraoral photo` e `INTRAORAL_PHOTO` si equivalgono): `P001/panoramic/scan.png` è una panoramica del paziente P001.
+2. **Una parola del nome del file** che inizia con una parola dell'ID o del nome di una modalità, o ne è un'abbreviazione: `P001_teleradiography.jpg`, `P001_ceph.jpg` e `P001_pano.jpg` trovano Teleradiography (cephalogram) e Panoramic.
+3. **Una parola della cartella** che contiene il file, allo stesso modo.
+
+Un file il cui percorso non nomina alcuna modalità va alla prima che accetta il suo formato, come prima. Controlla le scelte nella pagina e correggi quelle sbagliate.
+
+```text
+dataset/
+├── P001/
+│   ├── panoramic/P001.png
+│   ├── teleradiography/P001.png
+│   └── intraoral-photo/
+│       ├── frontal.jpg
+│       └── left.jpg
+└── P002/
+    ├── P002_panoramic.png
+    ├── P002_teleradiography.png
+    └── P002_intraoral_1.jpg
+```
+
+Entrambe le strutture danno due pazienti, P001 e P002, uno studio ciascuno.
 
 ### Più visite (timepoint)
 

@@ -42,7 +42,7 @@ ygg projects                                  # your projects; "upload" where yo
 ygg upload ./dataset --project my-study --mapping mapping.csv
 ```
 
-- **Patients.** DICOM files are grouped by their Patient ID, study and series. Other files name no patient: the folder that holds a file stands for its patient and study (`dataset/BraTS_001/BraTS_001_t1.nii.gz`).
+- **Patients.** DICOM files are grouped by their Patient ID, study and series. Other files name no patient: the folder that holds a file stands for its patient and study (`dataset/BraTS_001/BraTS_001_t1.nii.gz`), or the folder above it when that folder is named after one of the project's modalities (`dataset/P001/panoramic/scan.png`). When several modalities take a file's format, its folder or file name picks one, as on the upload page ([Several modalities of one format](/docs/upload/#several-modalities-of-one-format)).
 - **Pseudonyms** come from your **mapping file**, the same CSV the upload page reads and saves (`real_id,pseudonym`). It stays on your machine; it is never sent. A patient the mapping file lacks stops the upload. With `--assign <prefix>`, such patients get new pseudonyms (`<prefix>0001`, `<prefix>0002`, …), which are written into the mapping file before anything is sent. (The upload page instead pre-fills such patients' pseudonyms from the project's pattern; `ygg` does not read it.)
 - **Site.** You upload to your own site; admins name one with `--site <name>` when the project has several.
 - **Timepoints.** Each new study gets the patient's next timepoint in the manifest's order.

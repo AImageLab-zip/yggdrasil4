@@ -355,6 +355,11 @@ const jobsUnlisted = defineMessage<{ error: string }>({
   defaultMessage: "Upload processors not started. {error}",
 });
 
+const layoutEntriesMessage = defineMessage<{ entry: string }>({
+  id: "upload.layout.entries",
+  defaultMessage:
+    "Several modalities take the same files: a folder named after one (P001/{entry}/scan.png), else a word of the file name (P001_{entry}.png), picks it.",
+});
 const keptDetailMessage = defineMessage<{ date: Date; done: number; total: number }>({
   id: "upload.keptDetail",
   defaultMessage:
@@ -902,6 +907,15 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
   );
   const form = manifest.structure?.clinicalForm ?? [];
   const structure = manifest.structure;
+  // An entry of a plugin with several entries (panoramic, cephalograms and photos all take PNG):
+  // its ID shows how a folder picks the entry.
+  const sharedEntry = useMemo(
+    () =>
+      manifest.modalities.find(
+        (entry) => manifest.modalities.filter((other) => other.plugin === entry.plugin).length > 1,
+      )?.id,
+    [manifest],
+  );
   const timepoints = useMemo(
     () => (manifest.structure?.timepoints ?? []).map(({ id }) => id),
     [manifest],
@@ -1637,6 +1651,11 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
                     <li>
                       <FormattedMessage {...messages.layoutOther} />
                     </li>
+                    {sharedEntry && (
+                      <li data-guide="upload-layout-entries">
+                        {intl.formatMessage(layoutEntriesMessage, { entry: sharedEntry })}
+                      </li>
+                    )}
                     {(structure?.timepoints?.length ?? 0) > 1 && (
                       <li>
                         <FormattedMessage {...messages.layoutVisits} />

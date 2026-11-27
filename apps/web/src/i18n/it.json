@@ -3952,6 +3952,7 @@
   "upload.keptMissing": "{found} di {total, plural, one {# serie} other {# serie}} trovate. Aggiungi gli altri file.",
   "upload.layout.check": "Nulla viene inviato prima di Carica. Controlla ogni paziente.",
   "upload.layout.dicom": "DICOM: qualsiasi struttura; i tag definiscono pazienti, studi e serie.",
+  "upload.layout.entries": "Più modalità accettano gli stessi file: una cartella con il nome di una (P001/{entry}/scan.png), altrimenti una parola del nome del file (P001_{entry}.png), la sceglie.",
   "upload.layout.link": "Preparare i dati da caricare",
   "upload.layout.other": "Altri formati: una cartella per ID paziente, con i file dentro. Ogni file è una serie; una parola nel nome sceglie la sequenza (P001_t1ce.nii.gz → T1c).",
   "upload.layout.title": "Come organizzare una cartella",
