@@ -161,14 +161,9 @@ test("uploaded JPEG-LS DICOM and EXIF-oriented PNGs display under a strict CSP, 
     const status = page.locator('[data-guide="upload-status"]');
     await page.locator('[data-guide="upload-review"]').click();
     await expect(status).toHaveAttribute("data-phase", "review");
-    // Pictures are flagged: the uploader checked their pixels.
-    const unconfirmed = page.locator(
-      '[data-guide="upload-review-series"][data-state="unconfirmed"]',
-    );
-    await expect(unconfirmed).toHaveCount(2);
-    while ((await unconfirmed.count()) > 0) {
-      await unconfirmed.first().locator('[data-guide="upload-review-confirm"]').click();
-    }
+    await expect(
+      page.locator('[data-guide="upload-review-series"][data-state="running"]'),
+    ).toHaveCount(0, { timeout: 60_000 });
     await page.locator('[data-guide="upload-start"]').click();
     await expect(status).toHaveText("Upload complete.", { timeout: 60_000 });
   });
@@ -303,12 +298,9 @@ test("a colour JPEG Baseline DICOM displays under the CSP without a Blob or a da
     const status = page.locator('[data-guide="upload-status"]');
     await page.locator('[data-guide="upload-review"]').click();
     await expect(status).toHaveAttribute("data-phase", "review");
-    const unconfirmed = page.locator(
-      '[data-guide="upload-review-series"][data-state="unconfirmed"]',
-    );
-    while ((await unconfirmed.count()) > 0) {
-      await unconfirmed.first().locator('[data-guide="upload-review-confirm"]').click();
-    }
+    await expect(
+      page.locator('[data-guide="upload-review-series"][data-state="running"]'),
+    ).toHaveCount(0, { timeout: 60_000 });
     await page.locator('[data-guide="upload-start"]').click();
     await expect(status).toHaveText("Upload complete.", { timeout: 60_000 });
   });

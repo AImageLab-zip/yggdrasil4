@@ -443,7 +443,7 @@ export function PixelTools(props: PixelToolsProps) {
       data-guide="upload-review-pixels"
       data-masks={props.masks.length}
     >
-      <summary className="cursor-pointer rounded-control font-medium outline-none focus-visible:focus-ring">
+      <summary className="min-h-6 cursor-pointer rounded-control py-0.5 font-medium outline-none focus-visible:focus-ring">
         <FormattedMessage {...messages.title} />
       </summary>
       {open && <Tools {...props} />}

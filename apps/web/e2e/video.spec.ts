@@ -246,7 +246,7 @@ test("upload a video, step through its frames, draw at one frame per second, mar
   const avi = Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(4), Buffer.from("AVI LIST")]);
   writeFileSync(`${root}/LAP-001/old.avi`, avi);
 
-  await test.step("upload through the real ingest: flagged, then confirmed", async () => {
+  await test.step("upload through the real ingest: flagged, then uploaded", async () => {
     await signInWithOtp(page, project.admin.email);
     await unlockWithDeviceKey(page, project.admin.device);
     await page.getByRole("link", { name: project.title }).click();
@@ -267,10 +267,9 @@ test("upload a video, step through its frames, draw at one frame per second, mar
     await page.locator('[data-guide="upload-review"]').click();
     await expect(status).toHaveAttribute("data-phase", "review");
     const reviewed = page.locator('[data-guide="upload-review-series"]');
-    await expect(reviewed).toHaveAttribute("data-state", "unconfirmed", { timeout: 60_000 });
+    await expect(reviewed).toHaveAttribute("data-state", "done", { timeout: 60_000 });
     await expect(reviewed).toContainText("Videos may show faces or burned-in names");
     await expectNoViolations(page);
-    await reviewed.locator('[data-guide="upload-review-confirm"]').click();
     await page.locator('[data-guide="upload-start"]').click();
     await expect(status).toHaveText("Upload complete.", { timeout: 120_000 });
   });

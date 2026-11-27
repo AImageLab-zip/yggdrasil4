@@ -209,11 +209,10 @@ test("upload a mesh, place landmarks, paint a region, reload", async ({ page }, 
     await page.locator('[data-guide="upload-review"]').click();
     await expect(status).toHaveAttribute("data-phase", "review");
     const reviewed = page.locator('[data-guide="upload-review-series"]');
-    await expect(reviewed).toHaveAttribute("data-state", "unconfirmed", { timeout: 60_000 });
+    await expect(reviewed).toHaveAttribute("data-state", "done", { timeout: 60_000 });
     await expect(reviewed).toContainText("Surface scans may show a face");
     await expect(reviewed).toContainText("header");
     await expectNoViolations(page);
-    await reviewed.locator('[data-guide="upload-review-confirm"]').click();
     await page.locator('[data-guide="upload-start"]').click();
     await expect(status).toHaveText("Upload complete.", { timeout: 120_000 });
   });

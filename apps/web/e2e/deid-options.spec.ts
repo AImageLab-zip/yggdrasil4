@@ -125,14 +125,11 @@ test("keeps safe private values, cleaned structured content and cleaned graphics
   await page.locator('[data-guide="upload-review"]').click();
   await expect(status).toHaveAttribute("data-phase", "review");
   const reviewed = page.locator('[data-guide="upload-review-series"]');
-  // A radiograph is flagged for burned-in text: its review waits for a look at its pixels.
-  await expect(reviewed).toHaveAttribute("data-state", "unconfirmed");
+  // A radiograph is flagged for burned-in text: the review says so, and nothing waits on it.
+  await expect(reviewed).toHaveAttribute("data-state", "done", { timeout: 60_000 });
   const cleaned = reviewed.locator('[data-guide="upload-review-cleaned"]');
   await expect(cleaned).toContainText("Nodule reported to X X");
   await expect(cleaned).toContainText("Nodule of X");
-  // The uploader confirms its pixels.
-  await reviewed.locator('[data-guide="upload-review-confirm"]').click();
-  await expect(reviewed).toHaveAttribute("data-state", "done");
   await page.locator('[data-guide="upload-start"]').click();
   await expect(status).toHaveText("Upload complete.", { timeout: 60_000 });
 

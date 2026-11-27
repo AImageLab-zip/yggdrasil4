@@ -70,7 +70,6 @@ from ygg_api.auth.sessions import (
     now,
     start_session,
     token_hash,
-    user_has_passkey,
 )
 from ygg_api.auth.users import Email, Me, mailbox_key
 from ygg_api.db import Session
@@ -370,7 +369,7 @@ async def verify_code(
     if user is None and body.purpose is OtpPurpose.SIGN_UP:
         user = await signup.create_demo_account(db, request, settings, body.email)
         created = True
-    refusal = await _sign_in_refusal(db, user)
+    refusal = _sign_in_refusal(user)
     if refusal is not None or user is None:
         await db.commit()  # the code is spent either way
         raise refusal or _invalid_code()
@@ -431,13 +430,11 @@ def _invalid_code() -> ProblemError:
     return ProblemError(400, "otp-invalid", "The code is wrong, expired or already used.")
 
 
-async def _sign_in_refusal(db: AsyncSession, user: User | None) -> ProblemError | None:
+def _sign_in_refusal(user: User | None) -> ProblemError | None:
     if user is None:
         return _invalid_code()
     if user.status is UserStatus.SUSPENDED:
         return ProblemError(403, "account-suspended", "This account is suspended.")
-    if user.is_superadmin and await user_has_passkey(db, user.id):
-        return ProblemError(403, "passkey-required", "Superadmins sign in with their passkey.")
     return None
 
 

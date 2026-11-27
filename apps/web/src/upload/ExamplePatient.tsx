@@ -54,7 +54,6 @@ export function examplePatient(
       modality: entry.id,
       ...(entry.sequences?.[0] && { sequence: entry.sequences[0].id }),
       excluded: false,
-      confirmed: false,
     }),
   );
   const timepoint = structure?.timepoints?.[0]?.id;

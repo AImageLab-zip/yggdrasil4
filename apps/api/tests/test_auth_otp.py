@@ -71,7 +71,6 @@ async def test_sign_in_happy_path_sets_session_cookies(
     body = response.json()
     assert body["purpose"] == "sign-in"
     assert body["user"]["email"] == email
-    assert body["user"]["passkeyRequired"] is False
     assert body["user"]["hasKeys"] is False
     cookies = {c.split("=", 1)[0]: c for c in response.headers.get_list("set-cookie")}
     # `__Host-` names: browsers accept them only from this host, Secure, with Path=/ and

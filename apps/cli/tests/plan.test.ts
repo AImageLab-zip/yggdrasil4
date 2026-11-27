@@ -31,7 +31,7 @@ function series(
 
 const options = (extra: Partial<PlanOptions> = {}): PlanOptions => ({
   mapping: new Map([["MRN-1", "P-001"]]),
-  flagged: "stop",
+  skipFlagged: false,
   timepoints: ["baseline", "follow-up"],
   dicom: true,
   siteId: "site-a",
@@ -124,17 +124,15 @@ describe("buildPlan", () => {
     ]);
   });
 
-  it("stops on series with pixel risk flags unless told to include or skip them", () => {
+  it("uploads series with pixel risk flags unless told to skip them", () => {
     const found = [
       series("MRN-1", "S1", "plain"),
       series("MRN-1", "S1", "burned", { riskFlags: ["burned-in-annotation"] }),
     ];
-    const stopped = buildPlan(found, new ProjectIndex(), options());
-    expect(stopped.problems.map((p) => p.code)).toEqual(["flagged"]);
-    const included = buildPlan(found, new ProjectIndex(), options({ flagged: "include" }));
+    const included = buildPlan(found, new ProjectIndex(), options());
     expect(included.problems).toEqual([]);
     expect(included.patients[0]?.studies[0]?.series).toHaveLength(2);
-    const skipped = buildPlan(found, new ProjectIndex(), options({ flagged: "skip" }));
+    const skipped = buildPlan(found, new ProjectIndex(), options({ skipFlagged: true }));
     expect(skipped.problems).toEqual([]);
     expect(skipped.skipped.map((s) => s.scanned.key)).toEqual(["burned"]);
     expect(skipped.patients[0]?.studies[0]?.series.map((s) => s.scanned.key)).toEqual(["plain"]);

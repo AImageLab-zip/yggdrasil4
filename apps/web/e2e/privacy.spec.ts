@@ -121,7 +121,7 @@ test("burned-in text is found, masked before upload, and HEIC photos are taken a
     await expect(status).toHaveAttribute("data-phase", "review");
 
     const thyroid = card(page, "Thyroid");
-    await expect(thyroid).toHaveAttribute("data-state", "unconfirmed", { timeout: 60_000 });
+    await expect(thyroid).toHaveAttribute("data-state", "done", { timeout: 60_000 });
     const tools = thyroid.locator('[data-guide="upload-review-pixels"]');
     await tools.locator("summary").click();
     await expect(tools.locator('[data-guide="pixels-picture"]')).toBeVisible({ timeout: 30_000 });
@@ -174,9 +174,6 @@ test("burned-in text is found, masked before upload, and HEIC photos are taken a
     await expect(photo.locator('[data-guide="upload-review-summary"]')).toContainText("Exif");
     await expectNoViolations(page);
 
-    for (const reviewed of [thyroid, photo]) {
-      await reviewed.locator('[data-guide="upload-review-confirm"]').click();
-    }
     await page.locator('[data-guide="upload-start"]').click();
     await expect(status).toHaveText("Upload complete.", { timeout: 120_000 });
   });

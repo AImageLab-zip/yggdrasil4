@@ -31,15 +31,16 @@ export interface PlanPatient {
   readonly studies: readonly PlanStudy[];
 }
 
-export type FlaggedPolicy = "stop" | "include" | "skip";
-
 export interface PlanOptions {
   /** Pseudonyms by real ID, from the mapping file. */
   readonly mapping: Mapping;
   /** A prefix to assign pseudonyms (`<prefix>0001`, …) to patients the mapping lacks. */
   readonly assign?: string;
-  /** Series with pixel risk flags (spec §7 step 4): stop, upload them anyway, or leave them out. */
-  readonly flagged: FlaggedPolicy;
+  /**
+   * Leave out series with pixel risk flags (spec §7 step 4, `--skip-flagged`); otherwise they are
+   * uploaded like the rest, their flags recorded in their receipts.
+   */
+  readonly skipFlagged: boolean;
   /** The manifest's timepoints, in order. */
   readonly timepoints: readonly string[];
   /** Whether the manifest takes DICOM, whose pseudonyms must then be DICOM values. */
@@ -52,8 +53,7 @@ export type PlanProblem =
   | { readonly code: "pseudonym-missing"; readonly sourceId: string }
   | { readonly code: "pseudonym-dicom"; readonly pseudonym: string }
   | { readonly code: "pseudonym-duplicate"; readonly pseudonym: string }
-  | { readonly code: "pseudonym-other-site"; readonly pseudonym: string }
-  | { readonly code: "flagged"; readonly series: PlanSeries };
+  | { readonly code: "pseudonym-other-site"; readonly pseudonym: string };
 
 export interface Plan {
   readonly patients: readonly PlanPatient[];
@@ -86,12 +86,9 @@ export function buildPlan(
       modality: found.scanned.modality,
       ...(found.scanned.sequence ? { sequence: found.scanned.sequence } : {}),
     };
-    if (item.scanned.riskFlags.length > 0) {
-      if (options.flagged === "skip") {
-        skipped.push(item);
-        continue;
-      }
-      if (options.flagged === "stop") problems.push({ code: "flagged", series: item });
+    if (options.skipFlagged && item.scanned.riskFlags.length > 0) {
+      skipped.push(item);
+      continue;
     }
     const sourceId = (item.scanned.patient ?? "").trim();
     const studies = byPatient.get(sourceId) ?? new Map<string, PlanSeries[]>();

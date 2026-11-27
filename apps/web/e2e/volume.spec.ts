@@ -217,12 +217,6 @@ test("volumes in MPR with crosshairs, and a brain MRI study in its hanging proto
     await expect(reviewed.and(page.locator('[data-state="running"]'))).toHaveCount(0, {
       timeout: 60_000,
     });
-    const unconfirmed = page.locator(
-      '[data-guide="upload-review-series"][data-state="unconfirmed"]',
-    );
-    while ((await unconfirmed.count()) > 0) {
-      await unconfirmed.first().locator('[data-guide="upload-review-confirm"]').click();
-    }
     await page.locator('[data-guide="upload-start"]').click();
     await expect(status).toHaveText("Upload complete.", { timeout: 90_000 });
   });
@@ -251,7 +245,6 @@ test("volumes in MPR with crosshairs, and a brain MRI study in its hanging proto
       "mpr",
     );
     // The Bone preset applies to the three views (and the window is synchronized anyway).
-    await page.locator('[data-guide="volume-window"]').click();
     await page.locator('[data-guide="volume-window-bone"]').click();
     for (const plane of Object.keys(PLANES)) {
       await expect(

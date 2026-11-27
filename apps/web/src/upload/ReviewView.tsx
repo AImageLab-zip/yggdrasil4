@@ -1,11 +1,12 @@
 /**
  * The review screen (spec §7 steps 4–5): per series, what de-identification removes from each
- * file and the pixel risk flags. A flagged series is uploaded only once the uploader confirms
- * they checked its pixels; any series can be left out.
+ * file and the pixel risk flags, for information (owner decision, 27 November 2026: uploaders
+ * agreed in the project's terms that uploads are anonymous, so no pixel confirmation is asked);
+ * any series can be left out.
  */
 import type { AssetChange, AssetReview, PixelPreview } from "@yggdrasil/plugin-api";
 import type { ManifestModality, Structure } from "@yggdrasil/specs";
-import { Button, Checkbox, cn, Dialog, Modal } from "@yggdrasil/ui";
+import { Checkbox, cn } from "@yggdrasil/ui";
 import { TriangleAlert } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import {
@@ -16,6 +17,7 @@ import {
   type MessageDescriptor,
   useIntl,
 } from "react-intl";
+import { Pager, usePaged } from "../admin/Pager.tsx";
 import { errorMessage } from "../errors.ts";
 import type { Duplicate } from "./duplicates.ts";
 import { PixelTools } from "./PixelTools.tsx";
@@ -32,28 +34,9 @@ export type SeriesReview =
 const messages = defineMessages({
   running: { id: "upload.review.running", defaultMessage: "De-identifying…" },
   nothing: { id: "upload.review.nothing", defaultMessage: "Nothing to remove." },
-  confirm: {
-    id: "upload.review.confirm",
-    defaultMessage: "I looked at the pixels: no name, date or face.",
-  },
-  confirmNeeded: {
-    id: "upload.review.confirmNeeded",
-    defaultMessage: "Confirm or exclude.",
-  },
   exclude: { id: "upload.review.exclude", defaultMessage: "Leave this series out" },
   files: { id: "upload.review.files", defaultMessage: "Changes per file" },
   details: { id: "upload.review.details", defaultMessage: "Details" },
-  nextCheck: { id: "upload.review.nextCheck", defaultMessage: "Next to check" },
-  confirmRest: { id: "upload.review.confirmRest", defaultMessage: "Confirm the rest…" },
-  confirmRestTitle: {
-    id: "upload.review.confirmRestTitle",
-    defaultMessage: "Confirm the rest without checking them here?",
-  },
-  confirmRestCancel: { id: "upload.review.confirmRestCancel", defaultMessage: "Keep checking" },
-  attested: {
-    id: "upload.review.attested",
-    defaultMessage: "Confirmed with the rest, not checked here. Untick to check it yourself.",
-  },
   failed: { id: "upload.review.failed", defaultMessage: "Cannot be de-identified:" },
   cleaned: {
     id: "upload.review.cleaned",
@@ -136,7 +119,7 @@ const verdictMessage = defineMessage<{
 }>({
   id: "upload.review.verdict",
   defaultMessage:
-    "{files, plural, one {# file} other {# files}} in {series, plural, one {# series} other {# series}} · {pixels, plural, =0 {no pixel check needed} one {# series needs a pixel check} other {# series need a pixel check}} · {text, plural, =0 {no text left} one {# series with text left} other {# series with text left}}{failed, plural, =0 {} one { · # failed} other { · # failed}}",
+    "{files, plural, one {# file} other {# files}} in {series, plural, one {# series} other {# series}} · {pixels, plural, =0 {no pixel flags} one {# series with pixel flags} other {# series with pixel flags}} · {text, plural, =0 {no text left} one {# series with text left} other {# series with text left}}{failed, plural, =0 {} one { · # failed} other { · # failed}}",
 });
 
 const unknownFlagMessage = defineMessage<{ flag: string }>({
@@ -264,20 +247,6 @@ const groupMessage = defineMessage<{ group: FieldGroup; count: number }>({
     "{group, select, names {Names and IDs} dates {Dates and times} places {Device and institution} uids {Image identifiers} private {Private tags} other {Other fields}} ({count, number})",
 });
 
-const confirmRestBodyMessage = defineMessage<{ count: number }>({
-  id: "upload.review.confirmRestBody",
-  defaultMessage:
-    "{count, plural, one {# series} other {# series}} may show identifying text or a face in its pixels. Confirm only if you checked them in another viewer, or if identifying pixels will be handled after upload. Your upload records that they were confirmed together, without a check on this page.",
-});
-const confirmRestActionMessage = defineMessage<{ count: number }>({
-  id: "upload.review.confirmRestAction",
-  defaultMessage: "Confirm {count, plural, one {# series} other {# series}}",
-});
-const queueMessage = defineMessage<{ checked: number; total: number }>({
-  id: "upload.review.queue",
-  defaultMessage: "Pixels checked: {checked, number} of {total, number}",
-});
-
 const groupsMessage = defineMessage<{ groups: string }>({
   id: "upload.review.groups",
   defaultMessage: "Removed or replaced: {groups}.",
@@ -390,24 +359,14 @@ interface SeriesCardProps {
   readonly duplicate: Duplicate | undefined;
   readonly review: SeriesReview | undefined;
   readonly entries: ReadonlyMap<string, ManifestModality>;
-  readonly showProblems: boolean;
   readonly pixels: PixelServices | undefined;
   readonly onChange: (update: (series: PlanSeries) => PlanSeries) => void;
 }
 
-function SeriesCard({
-  series,
-  duplicate,
-  review,
-  entries,
-  showProblems,
-  pixels,
-  onChange,
-}: SeriesCardProps) {
+function SeriesCard({ series, duplicate, review, entries, pixels, onChange }: SeriesCardProps) {
   const intl = useIntl();
   const { scanned } = series;
   const flagged = scanned.riskFlags.length > 0;
-  const needsConfirmation = flagged && !series.excluded && !series.confirmed;
   let body: ReactNode;
   if (series.excluded) body = null;
   else if (!review || review.state === "running") {
@@ -487,13 +446,7 @@ function SeriesCard({
       className="flex flex-col gap-2 rounded-control border border-line p-3"
       data-guide="upload-review-series"
       data-key={series.key}
-      data-state={
-        series.excluded
-          ? "excluded"
-          : needsConfirmation
-            ? "unconfirmed"
-            : (review?.state ?? "running")
-      }
+      data-state={series.excluded ? "excluded" : (review?.state ?? "running")}
     >
       <p className="text-sm font-medium">
         {intl.formatMessage(titleMessage, {
@@ -532,27 +485,6 @@ function SeriesCard({
             ))}
           </ul>
           {review?.state === "done" && <ScanHints assets={review.assets} />}
-          <Checkbox
-            isSelected={series.confirmed}
-            // Ticked by hand: a check on this page, no longer one given with the rest.
-            onChange={(confirmed) =>
-              onChange((current) => ({ ...current, confirmed, attested: false }))
-            }
-            isInvalid={showProblems && needsConfirmation}
-            data-guide="upload-review-confirm"
-          >
-            <FormattedMessage {...messages.confirm} />
-          </Checkbox>
-          {series.confirmed && series.attested && (
-            <p className="text-sm text-fg-muted" data-guide="upload-review-attested">
-              <FormattedMessage {...messages.attested} />
-            </p>
-          )}
-          {showProblems && needsConfirmation && (
-            <p className="text-sm text-error-fg">
-              <FormattedMessage {...messages.confirmNeeded} />
-            </p>
-          )}
         </div>
       )}
       {body}
@@ -581,7 +513,6 @@ export interface ReviewViewProps {
   readonly reviews: ReadonlyMap<string, SeriesReview>;
   readonly entries: ReadonlyMap<string, ManifestModality>;
   readonly structure: Structure | undefined;
-  readonly showProblems: boolean;
   /** Series the project may already hold, by plan key (`duplicates.ts`). */
   readonly duplicates?: ReadonlyMap<string, Duplicate>;
   /** The pixel tools' services; without them, no series shows the tools. */
@@ -589,12 +520,16 @@ export interface ReviewViewProps {
   readonly onChange: (patient: string, update: (patient: PlanPatient) => PlanPatient) => void;
 }
 
+const pagesMessage = defineMessage({
+  id: "upload.review.pages",
+  defaultMessage: "Pages of reviewed patients",
+});
+
 export function ReviewView({
   patients,
   reviews,
   entries,
   structure,
-  showProblems,
   duplicates,
   pixels,
   onChange,
@@ -619,136 +554,58 @@ export function ReviewView({
   const verdict = {
     files: all.reduce((sum, { scanned }) => sum + scanned.assets.length, 0),
     series: all.length,
-    pixels: all.filter((series) => series.scanned.riskFlags.length > 0 && !series.confirmed).length,
+    pixels: all.filter((series) => series.scanned.riskFlags.length > 0).length,
     text: all.filter((series) => {
       const review = reviews.get(series.key);
       return review?.state === "done" && cleanedValues(review.assets).length > 0;
     }).length,
     failed: all.filter((series) => reviews.get(series.key)?.state === "failed").length,
   };
-  // The pixel checks as a queue: the flagged series in page order, the next unconfirmed one
-  // brought to the keyboard (its pixels opened, its confirmation focused).
-  const flagged = all.filter((series) => series.scanned.riskFlags.length > 0 && !series.excluded);
-  const checked = flagged.filter((series) => series.confirmed).length;
-  const [at, setAt] = useState(-1);
-  // "Confirm the rest": the flagged series still unconfirmed, confirmed at once after the
-  // uploader's statement (receipt 1.2's `attested`), as the command line's --include-flagged.
-  const [confirmingRest, setConfirmingRest] = useState(false);
-  const rest = flagged.length - checked;
-  const confirmRest = () => {
-    for (const patient of patients) {
-      const open = (series: PlanSeries) =>
-        series.scanned.riskFlags.length > 0 && !series.excluded && !series.confirmed;
-      if (!patient.studies.some((study) => study.series.some(open))) continue;
-      onChange(patient.key, (current) => ({
-        ...current,
-        studies: current.studies.map((study) => ({
-          ...study,
-          series: study.series.map((series) =>
-            open(series) ? { ...series, confirmed: true, attested: true } : series,
-          ),
-        })),
-      }));
-    }
-    setConfirmingRest(false);
-  };
-  const next = () => {
-    const order = flagged.map((_, i) => (at + 1 + i) % flagged.length);
-    const index = order.find((i) => !flagged[i]?.confirmed) ?? -1;
-    const series = flagged[index];
-    if (!series) return;
-    setAt(index);
-    const item = [
-      ...document.querySelectorAll<HTMLElement>('[data-guide="upload-review-series"]'),
-    ].find((element) => element.dataset.key === series.key);
-    if (!item) return;
-    const tools = item.querySelector<HTMLDetailsElement>('[data-guide="upload-review-pixels"]');
-    if (tools) tools.open = true;
-    item.scrollIntoView({ block: "start" });
-    item.querySelector<HTMLElement>('[data-guide="upload-review-confirm"] input')?.focus();
-  };
+  // A page of patients at a time (owner, 27 Nov 2026): every series card of a thousand-patient
+  // folder at once is too heavy for the browser.
+  const { shown, paging } = usePaged(
+    patients.filter((patient) => patient.studies.length > 0),
+    "upload-review",
+  );
   return (
     <div className="flex flex-col gap-4" data-guide="upload-review">
       <p className="text-sm font-medium" data-guide="upload-review-verdict">
         {intl.formatMessage(verdictMessage, verdict)}
       </p>
-      {flagged.length > 0 && (
-        <div
-          className="flex flex-wrap items-center gap-3 rounded-control border border-line bg-subtle px-3 py-2 text-sm"
-          data-guide="upload-review-queue"
+      {shown.map((patient) => (
+        <section
+          key={patient.key}
+          className="flex flex-col gap-3 rounded-panel border border-line bg-surface p-4"
+          aria-label={patient.pseudonym}
+          data-guide="upload-review-patient"
         >
-          <span role="status" className="tabular-nums">
-            {intl.formatMessage(queueMessage, { checked, total: flagged.length })}
-          </span>
-          {checked < flagged.length && (
-            <Button onPress={next} data-guide="upload-review-next">
-              <FormattedMessage {...messages.nextCheck} />
-            </Button>
-          )}
-          {rest > 0 && (
-            <Button
-              variant="ghost"
-              onPress={() => setConfirmingRest(true)}
-              data-guide="upload-review-confirm-rest"
-            >
-              <FormattedMessage {...messages.confirmRest} />
-            </Button>
-          )}
-        </div>
-      )}
-      {confirmingRest && (
-        <Modal
-          isOpen
-          onOpenChange={(open) => !open && setConfirmingRest(false)}
-          data-guide="upload-review-confirm-rest-dialog"
-        >
-          <Dialog title={intl.formatMessage(messages.confirmRestTitle)} role="alertdialog">
-            <p className="text-sm">{intl.formatMessage(confirmRestBodyMessage, { count: rest })}</p>
-            <div className="flex justify-end gap-2">
-              <Button variant="ghost" onPress={() => setConfirmingRest(false)}>
-                <FormattedMessage {...messages.confirmRestCancel} />
-              </Button>
-              <Button onPress={confirmRest} data-guide="upload-review-confirm-rest-action">
-                {intl.formatMessage(confirmRestActionMessage, { count: rest })}
-              </Button>
+          <h3 className="font-mono text-sm font-semibold">{patient.pseudonym}</h3>
+          {patient.studies.map((study, i) => (
+            <div key={study.key} className="flex flex-col gap-2">
+              <h4 className="text-sm font-medium">
+                {intl.formatMessage(studyMessage, { n: i + 1, timepoint: timepointName(study) })}
+              </h4>
+              <ul className="flex flex-col gap-2">
+                {study.series.map((series) => (
+                  <SeriesCard
+                    key={series.key}
+                    series={series}
+                    duplicate={duplicates?.get(series.key)}
+                    review={reviews.get(series.key)}
+                    entries={entries}
+                    pixels={pixels}
+                    onChange={setSeries(patient.key, study.key, series.key)}
+                  />
+                ))}
+              </ul>
+              <MissingSeries structure={structure} study={study} entries={entries} />
             </div>
-          </Dialog>
-        </Modal>
+          ))}
+        </section>
+      ))}
+      {paging && (
+        <Pager label={intl.formatMessage(pagesMessage)} guide="upload-review-pager" {...paging} />
       )}
-      {patients
-        .filter((patient) => patient.studies.length > 0)
-        .map((patient) => (
-          <section
-            key={patient.key}
-            className="flex flex-col gap-3 rounded-panel border border-line bg-surface p-4"
-            aria-label={patient.pseudonym}
-            data-guide="upload-review-patient"
-          >
-            <h3 className="font-mono text-sm font-semibold">{patient.pseudonym}</h3>
-            {patient.studies.map((study, i) => (
-              <div key={study.key} className="flex flex-col gap-2">
-                <h4 className="text-sm font-medium">
-                  {intl.formatMessage(studyMessage, { n: i + 1, timepoint: timepointName(study) })}
-                </h4>
-                <ul className="flex flex-col gap-2">
-                  {study.series.map((series) => (
-                    <SeriesCard
-                      key={series.key}
-                      series={series}
-                      duplicate={duplicates?.get(series.key)}
-                      review={reviews.get(series.key)}
-                      entries={entries}
-                      showProblems={showProblems}
-                      pixels={pixels}
-                      onChange={setSeries(patient.key, study.key, series.key)}
-                    />
-                  ))}
-                </ul>
-                <MissingSeries structure={structure} study={study} entries={entries} />
-              </div>
-            ))}
-          </section>
-        ))}
     </div>
   );
 }

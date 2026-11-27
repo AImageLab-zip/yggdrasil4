@@ -48,10 +48,10 @@ test("a member signs in, uploads a photo and views it, under the production CSP"
   const status = page.locator('[data-guide="upload-status"]');
   await page.locator('[data-guide="upload-review"]').click();
   await expect(status).toHaveAttribute("data-phase", "review");
-  // Photos are flagged: the uploader confirms they checked the pixels.
+  // Photos are flagged; nothing waits on a confirmation, only on the review itself.
   const reviewed = page.locator('[data-guide="upload-review-series"]');
   await expect(reviewed).toHaveCount(1);
-  await reviewed.locator('[data-guide="upload-review-confirm"]').click();
+  await expect(reviewed).toHaveAttribute("data-state", "done", { timeout: 60_000 });
   await page.locator('[data-guide="upload-start"]').click();
   await expect(status).toHaveText("Upload complete.", { timeout: 60_000 });
   expect(storage).toContain("PUT");

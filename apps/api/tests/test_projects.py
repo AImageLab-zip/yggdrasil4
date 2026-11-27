@@ -76,14 +76,6 @@ async def test_superadmin_creates_a_shell_for_its_first_admin(
     assert bad_slug.status_code == 422
 
 
-async def test_superadmin_without_passkey_session_cannot_create(sign_in: SignIn) -> None:
-    http, _ = await sign_in(is_superadmin=True)
-    refused = await http.post(
-        "/v1/admin/projects", json={"slug": "ab", "title": "T", "adminEmail": "x@example.org"}
-    )
-    assert refused.status_code == 403 and problem_type(refused) == "passkey-required"
-
-
 async def test_non_members_see_nothing(new_project: NewProject, sign_in: SignIn) -> None:
     setup = await new_project()
     stranger, _ = await sign_in()

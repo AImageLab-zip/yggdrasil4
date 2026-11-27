@@ -78,10 +78,6 @@ export async function uploadPhantom(
   await expect(reviewed.first().locator('[data-guide="upload-review-cleaned"]')).toContainText(
     "SeriesDescription: PHANTOM X",
   );
-  const unconfirmed = page.locator('[data-guide="upload-review-series"][data-state="unconfirmed"]');
-  while ((await unconfirmed.count()) > 0) {
-    await unconfirmed.first().locator('[data-guide="upload-review-confirm"]').click();
-  }
   await page.locator('[data-guide="upload-start"]').click();
   await expect(status).toHaveText("Upload complete.", { timeout: 90_000 });
 }

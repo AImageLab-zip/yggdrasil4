@@ -197,12 +197,6 @@ test("derived series: a processor writes a picture series next to a CT", async (
     await expect(reviewed.and(page.locator('[data-state="running"]'))).toHaveCount(0, {
       timeout: 60_000,
     });
-    const unconfirmed = page.locator(
-      '[data-guide="upload-review-series"][data-state="unconfirmed"]',
-    );
-    while ((await unconfirmed.count()) > 0) {
-      await unconfirmed.first().locator('[data-guide="upload-review-confirm"]').click();
-    }
     await page.locator('[data-guide="upload-start"]').click();
     await expect(status).toHaveText("Upload complete.", { timeout: 90_000 });
     await expect(page.locator('[data-guide="upload-jobs"]')).toHaveText(

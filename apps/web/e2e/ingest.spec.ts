@@ -117,14 +117,14 @@ test("ingests a multi-sequence MRI study: grouped, assigned, reviewed, uploaded"
   await card(page, 1).getByRole("textbox", { name: "Pseudonym" }).fill("ING-002");
   await expectNoViolations(page);
 
-  // Review: what each file loses; the flagged FLAIR series needs a confirmation.
+  // Review: what each file loses; the flagged FLAIR series shows its flag, nothing to confirm.
   const status = page.locator('[data-guide="upload-status"]');
   await page.locator('[data-guide="upload-review"]').click();
   await expect(status).toHaveAttribute("data-phase", "review");
   const reviewed = page.locator('[data-guide="upload-review-series"]');
   await expect(reviewed).toHaveCount(7);
   const flair = reviewed.filter({ hasText: "T2 FLAIR" });
-  await expect(flair).toHaveAttribute("data-state", "unconfirmed");
+  await expect(flair).toHaveAttribute("data-state", "done", { timeout: 60_000 });
   await expect(flair.locator('[data-guide="upload-review-flags"]')).toContainText(
     "Burned-in text reported.",
   );
@@ -143,12 +143,6 @@ test("ingests a multi-sequence MRI study: grouped, assigned, reviewed, uploaded"
   await expect(flair.locator('[data-guide="upload-review-files"]')).toContainText("image-");
   await expectNoViolations(page);
 
-  // Not without the confirmation.
-  await page.locator('[data-guide="upload-start"]').click();
-  await expect(status).toHaveAttribute("data-phase", "review");
-  await expect(status).toContainText("Confirm or exclude each flagged series.");
-  await expect(flair.getByText("Confirm or exclude.")).toBeVisible();
-  await flair.locator('[data-guide="upload-review-confirm"]').click();
   await page.locator('[data-guide="upload-start"]').click();
   await expect(status).toHaveText("Upload complete.", { timeout: 60_000 });
 

@@ -230,8 +230,8 @@ test("a superadmin suspends, reinstates and resets an account", async ({ page })
     .click();
   await expect(status).toHaveText("Active");
 
-  // Another superadmin, then not: the account's email-code session may only register a passkey
-  // meanwhile, and the console names both changes.
+  // Another superadmin, then not: the account's email-code session is one at once, and the
+  // console names both changes.
   await session.signIn(email); // the suspension ended its session
   const role = page.locator('[data-guide="console-user-superadmin"]');
   await role.click();
@@ -243,7 +243,7 @@ test("a superadmin suspends, reinstates and resets an account", async ({ page })
   await grant.getByRole("button", { name: "Make superadmin" }).click();
   await expect(grant).toBeHidden();
   await expect(role).toHaveText("Remove superadmin");
-  expect((await session.api.GET("/v1/me")).data?.passkeyRequired).toBe(true);
+  expect((await session.api.GET("/v1/me")).data?.isSuperadmin).toBe(true);
   await role.click();
   await page
     .getByRole("alertdialog", { name: "Remove superadmin?" })

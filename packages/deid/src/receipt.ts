@@ -1,4 +1,4 @@
-import type { DeidPixelCheck, DeidReceipt } from "@yggdrasil/specs";
+import type { DeidReceipt } from "@yggdrasil/specs";
 import { type DeidOption, PROFILE, SUPPORTED_OPTIONS } from "./dicom.ts";
 import { DeidError } from "./errors.ts";
 import { STANDARD } from "./generated/rules.ts";
@@ -57,29 +57,5 @@ export function fileReceipt(profile: string, riskFlags: Iterable<string>): DeidR
     options: [],
     tool: { ...TOOL },
     riskFlags: [...new Set(riskFlags)].sort(),
-  };
-}
-
-/** Where an uploader confirmed a flagged series' pixels (receipt 1.1's `pixelCheck.client`). */
-export type PixelCheckClient = DeidPixelCheck["client"];
-
-/**
- * `receipt` as uploaded (receipt 1.1): with the uploader's pixel confirmation when the series has
- * risk flags and `confirmed`, without one otherwise. A series with risk flags is uploaded only once
- * confirmed (spec §7 step 4), so a flagged receipt without it predates 1.1. `attested` (receipt
- * 1.2, the upload page only): confirmed with the upload's other flagged series, without its own
- * pixel preview.
- */
-export function withPixelCheck(
-  receipt: DeidReceipt,
-  client: PixelCheckClient,
-  confirmed: boolean,
-  attested = false,
-): DeidReceipt {
-  const { pixelCheck: _, ...rest } = receipt;
-  if (!confirmed || rest.riskFlags.length === 0) return rest;
-  return {
-    ...rest,
-    pixelCheck: attested && client === "web" ? { client, attested: true } : { client },
   };
 }

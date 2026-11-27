@@ -8,7 +8,6 @@ import {
   randomFileName,
   STANDARD,
   TOOL,
-  withPixelCheck,
 } from "../src/index.ts";
 
 describe("dicomReceipt", () => {
@@ -83,28 +82,10 @@ describe("randomFileName", () => {
   });
 });
 
-describe("withPixelCheck", () => {
-  const flagged = dicomReceipt([], ["burned-in-annotation"]);
-
-  it("records a confirmed flagged series as receipt 1.1", () => {
-    const receipt = withPixelCheck(flagged, "cli", true);
-    expect(receipt.pixelCheck).toEqual({ client: "cli" });
+describe("a flagged receipt", () => {
+  it("is uploaded as written, without a pixel confirmation (owner decision, 27 Nov 2026)", () => {
+    const receipt = dicomReceipt([], ["burned-in-annotation"]);
+    expect(receipt).not.toHaveProperty("pixelCheck");
     expect(validate("urn:ygg:schema:deid:receipt:1", receipt).ok).toBe(true);
-  });
-
-  it("adds nothing to an unflagged or unconfirmed series", () => {
-    expect(withPixelCheck(dicomReceipt([], []), "web", true)).not.toHaveProperty("pixelCheck");
-    expect(withPixelCheck(flagged, "web", false)).not.toHaveProperty("pixelCheck");
-    expect(withPixelCheck(withPixelCheck(flagged, "web", true), "web", false)).toEqual(flagged);
-  });
-
-  it("records a confirmation given with the rest as receipt 1.2, on the upload page only", () => {
-    const receipt = withPixelCheck(flagged, "web", true, true);
-    expect(receipt.pixelCheck).toEqual({ client: "web", attested: true });
-    expect(validate("urn:ygg:schema:deid:receipt:1", receipt).ok).toBe(true);
-    // The command line's confirmation is one already; an unconfirmed series has none.
-    expect(withPixelCheck(flagged, "cli", true, true).pixelCheck).toEqual({ client: "cli" });
-    expect(withPixelCheck(flagged, "web", false, true)).not.toHaveProperty("pixelCheck");
-    expect(withPixelCheck(receipt, "web", true).pixelCheck).toEqual({ client: "web" });
   });
 });

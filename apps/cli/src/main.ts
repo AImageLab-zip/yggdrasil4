@@ -28,7 +28,7 @@ import { listFiles } from "./files.ts";
 import { BUILT_IN, IngestHost } from "./ingest.ts";
 import { approveThisDevice, KeysError, signIn, unlockWithDevice } from "./keys.ts";
 import { Terminal } from "./output.ts";
-import { buildPlan, type FlaggedPolicy, mergeMapping, type PlanPatient } from "./plan.ts";
+import { buildPlan, mergeMapping, type PlanPatient } from "./plan.ts";
 import { Project, ProjectError } from "./project.ts";
 import { runUpload, UploadRun } from "./run.ts";
 import { UploadState } from "./state.ts";
@@ -49,8 +49,8 @@ Upload options:
   --mapping <file>     the mapping file: real patient IDs and their pseudonyms (real_id,pseudonym)
   --assign <prefix>    give patients the mapping file lacks new pseudonyms (<prefix>0001, …)
                        and add them to the mapping file before uploading
-  --include-flagged    upload series whose pixels may hold identifying text (checked by you)
-  --skip-flagged       leave such series out
+  --skip-flagged       leave out series whose pixels may hold identifying text (they are
+                       uploaded by default, their risk flags recorded)
   --dry-run            scan and plan only; nothing is sent
   --restart            forget what earlier uploads of this folder stored and start over
                        (DICOM instances the project holds are still not sent again)
@@ -75,6 +75,7 @@ const OPTIONS = {
   site: { type: "string" },
   mapping: { type: "string" },
   assign: { type: "string" },
+  // Accepted and ignored: flagged series upload by default since 27 Nov 2026 (scripts keep it).
   "include-flagged": { type: "boolean" },
   "skip-flagged": { type: "boolean" },
   "dry-run": { type: "boolean" },
@@ -288,9 +289,6 @@ async function upload(folder: string | undefined, values: Values, out: Terminal)
         "not exist yet.",
     );
   }
-  if (values["include-flagged"] && values["skip-flagged"]) {
-    throw new UsageError("Pick one of --include-flagged and --skip-flagged.");
-  }
   const batch = values.batch === undefined ? undefined : Number(values.batch);
   if (batch !== undefined && !(Number.isInteger(batch) && batch >= 1 && batch <= 1000)) {
     throw new UsageError("--batch takes a number from 1 to 1000.");
@@ -344,16 +342,11 @@ async function upload(folder: string | undefined, values: Values, out: Terminal)
   if (index.unreadable > 0) {
     out.info(`${plural(index.unreadable, "stored item")} could not be opened.`);
   }
-  const flagged: FlaggedPolicy = values["include-flagged"]
-    ? "include"
-    : values["skip-flagged"]
-      ? "skip"
-      : "stop";
   const timepoints = (manifest.structure?.timepoints ?? []).map(({ id }) => id);
   const plan = buildPlan(scan.series, index, {
     mapping,
     ...(values.assign ? { assign: values.assign } : {}),
-    flagged,
+    skipFlagged: values["skip-flagged"] === true,
     timepoints,
     dicom: takesDicom(manifest),
     siteId: site.id,
@@ -403,13 +396,6 @@ async function upload(folder: string | undefined, values: Values, out: Terminal)
           break;
         case "pseudonym-other-site":
           out.info(`  pseudonym "${problem.pseudonym}" belongs to a patient of another site`);
-          break;
-        case "flagged":
-          out.info(
-            `  ${problem.series.scanned.label}: its pixels may hold identifying text ` +
-              `(${problem.series.scanned.riskFlags.join(", ")}); check them, then use ` +
-              "--include-flagged, or leave such series out with --skip-flagged",
-          );
           break;
       }
     }

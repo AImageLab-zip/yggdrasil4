@@ -45,6 +45,7 @@ import {
   type IntlShape,
   useIntl,
 } from "react-intl";
+import { Pager, usePaged } from "../admin/Pager.tsx";
 import { ApiError, api, unwrap } from "../api/client.ts";
 import { useDocsLink } from "../api/instance.ts";
 import { KEYED, type LockReason, onLock } from "../crypto/keys.ts";
@@ -63,6 +64,7 @@ import { type Project, projectKeysQuery, projectQuery, sitesQuery } from "../pro
 import { deidSecret, ensureDeidSecret } from "../projects/deidSecret.ts";
 import { statusMessages } from "../projects/ProjectBadges.tsx";
 import { ProjectForgotten } from "../projects/ProjectForgotten.tsx";
+import { batchedMap } from "../upload/batch.ts";
 import { type Duplicate, findDuplicates, leaveOutCopies } from "../upload/duplicates.ts";
 import { ExamplePatient } from "../upload/ExamplePatient.tsx";
 import { type HostScan, IngestHost, type UploadFile } from "../upload/ingest.ts";
@@ -76,7 +78,7 @@ import {
   savesThroughDialog,
 } from "../upload/mapping.ts";
 import { findText, stopOcr } from "../upload/ocr.ts";
-import { flaggedCount, lacksSeries, PatientCard, PLAN_COLUMNS } from "../upload/PatientCard.tsx";
+import { lacksSeries, PatientCard, PLAN_COLUMNS } from "../upload/PatientCard.tsx";
 import { ProgressView, uploadError } from "../upload/ProgressView.tsx";
 import {
   addedPatient,
@@ -98,7 +100,6 @@ import {
   splitLoose,
   takenPseudonyms,
   takesDicom,
-  unconfirmedSeries,
   withGeneratedPseudonyms,
   withTimepoints,
 } from "../upload/plan.ts";
@@ -263,6 +264,7 @@ const messages = defineMessages({
   },
   addPatient: { id: "upload.addPatient", defaultMessage: "Add patient (no files)" },
   onlyProblems: { id: "upload.onlyProblems", defaultMessage: "Only to check" },
+  patientPages: { id: "upload.patientPages", defaultMessage: "Pages of patients" },
   nameSeries: { id: "upload.nameSeries", defaultMessage: "Name series after their files" },
   nameSeriesHint: {
     id: "upload.nameSeriesHint",
@@ -284,7 +286,7 @@ const messages = defineMessages({
   reviewIntro: {
     id: "upload.reviewIntro",
     defaultMessage:
-      "Check what de-identification removes. Pixels are not checked for you: look at each flagged series.",
+      "Check what de-identification removes. Pixels are not checked for you: a flagged series may still show text or a face, which you can mask or leave out.",
   },
   backToEdit: { id: "upload.backToEdit", defaultMessage: "Back" },
   upload: { id: "upload.upload", defaultMessage: "Upload" },
@@ -298,7 +300,7 @@ const messages = defineMessages({
   },
   reviewProblems: {
     id: "upload.reviewProblems",
-    defaultMessage: "Confirm or exclude each flagged series.",
+    defaultMessage: "Leave out each series that cannot be de-identified.",
   },
   noSecret: {
     id: "upload.noSecret",
@@ -336,7 +338,7 @@ const messages = defineMessages({
   leavePrepared: {
     id: "upload.leavePrepared",
     defaultMessage:
-      "The pseudonyms, forms and pixel checks stay on this device; the files have to be chosen again.",
+      "The pseudonyms, forms and pixel masks stay on this device; the files have to be chosen again.",
   },
 });
 
@@ -404,10 +406,10 @@ const doneSummaryMessage = defineMessage<{
   defaultMessage:
     "{patients, plural, one {# patient} other {# patients}} · {series, plural, one {# series} other {# series}} · {files, plural, one {# file} other {# files}} sent to {site}.",
 });
-const planCountsMessage = defineMessage<{ patients: number; series: number; check: number }>({
+const planCountsMessage = defineMessage<{ patients: number; series: number }>({
   id: "upload.planCounts",
   defaultMessage:
-    "{patients, plural, one {# patient} other {# patients}} · {series, plural, one {# series} other {# series}}{check, plural, =0 {} other { · # to check}}",
+    "{patients, plural, one {# patient} other {# patients}} · {series, plural, one {# series} other {# series}}",
 });
 const notActiveMessage = defineMessage<{ status: string }>({
   id: "upload.notActive",
@@ -1134,7 +1136,7 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
     const before = files;
     const all = [...before, ...added];
     // A stopped upload resumes only with its own files: other files would take its plan, its
-    // site and its pixel confirmations, skip the review, and once uploaded forget it.
+    // site and its pixel masks, skip the review, and once uploaded forget it.
     const resuming = phase === "stopped";
     setFiles(all);
     setScanning(true);
@@ -1241,16 +1243,18 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
       )
       .map((p) => p.code);
 
-  // A short plan shows every row open; a long one opens the rows that need a look (flagged
-  // pixels, a missing series), and any row with a problem shown after an attempt.
-  const needsLook = (patient: PlanPatient) =>
-    flaggedCount(patient) > 0 || lacksSeries(patient, structure);
+  // A short plan shows every row open; a long one opens the rows that need a look (a missing
+  // series), and any row with a problem shown after an attempt.
+  const needsLook = (patient: PlanPatient) => lacksSeries(patient, structure);
   const isOpen = (patient: PlanPatient) =>
     problemsOf(patient.key).length > 0 ||
     (openRows.get(patient.key) ?? (patients.length <= OPEN_ROWS || needsLook(patient)));
   const shownPatients = onlyProblems
     ? patients.filter((patient) => needsLook(patient) || problemsOf(patient.key).length > 0)
     : patients;
+  // A page of rows at a time: a row per patient of a thousand-patient folder is too heavy for
+  // the browser (owner, 27 Nov 2026).
+  const plan = usePaged(shownPatients, "upload-plan");
 
   /** The project's `deid-uid` secret; an admin's first upload creates it. */
   async function loadSecret(): Promise<Uint8Array | undefined> {
@@ -1285,8 +1289,8 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
       patient.studies.flatMap((study) => study.series.map((series) => ({ patient, series }))),
     );
     setReviews(new Map(all.map(({ series }) => [series.key, { state: "running" }])));
-    const set = (key: string, value: SeriesReview) =>
-      setReviews((previous) => new Map(previous).set(key, value));
+    const results = batchedMap<string, SeriesReview>(setReviews);
+    const set = results.set;
     const contextOf = async (patient: PlanPatient, series: PlanSeries) => {
       const entry = entries.get(series.modality);
       if (!entry) throw new Error(`no modality entry ${series.modality}`);
@@ -1309,6 +1313,7 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
       }),
       checkDuplicates(contextOf),
     ]);
+    results.flush();
   }
 
   /**
@@ -1336,20 +1341,12 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
   }
 
   const toUpload = patients.flatMap((patient) => patient.studies.flatMap(included));
-  const reviewProblems =
-    unconfirmedSeries(patients).length > 0 ||
-    toUpload.some(({ key }) => reviews.get(key)?.state === "failed");
+  const reviewProblems = toUpload.some(({ key }) => reviews.get(key)?.state === "failed");
   const reviewRunning = toUpload.some(({ key }) => reviews.get(key)?.state !== "done");
 
   async function start() {
     setShowProblems(true);
     if (!siteId || problems.length > 0) return;
-    // Flagged pixels upload only once confirmed (spec §7, review screen), whatever the phase: a
-    // resumed upload whose flagged series lack a confirmation goes back to the review.
-    if (phase !== "review" && unconfirmedSeries(patients).length > 0) {
-      await review();
-      return;
-    }
     if (phase === "review" && (reviewProblems || reviewRunning)) {
       focusFirstInvalid();
       return;
@@ -1397,6 +1394,8 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
           !!existingPatient(index, patient.pseudonym),
       )
       .map((patient) => ({ ...patient, form: effectiveForm(patient, index) }));
+    const seriesUpdates = batchedMap(setSeries);
+    const patientUpdates = batchedMap(setPatientStates);
     try {
       const result = await runUpload(
         plan,
@@ -1427,18 +1426,20 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
           nameSeries,
         },
         {
-          onSeries: (key, progress) =>
-            setSeries((previous) => new Map(previous).set(key, progress)),
-          onPatient: (key, state, error) =>
-            setPatientStates((previous) => new Map(previous).set(key, { state, error })),
+          onSeries: seriesUpdates.set,
+          onPatient: (key, state, error) => patientUpdates.set(key, { state, error }),
         },
         abort.signal,
       );
+      seriesUpdates.flush();
+      patientUpdates.flush();
       setFailed(result.failed);
       setPhase(result.failed > 0 ? "stopped" : "done");
       if (result.failed === 0) await forgetKept();
       else await keep();
     } catch (error) {
+      seriesUpdates.flush();
+      patientUpdates.flush();
       setPhase("stopped");
       if (!isAbort(error) && !abort.signal.aborted) {
         setNotice({ text: uploadError(intl, error), alert: true });
@@ -1809,7 +1810,6 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
                   {intl.formatMessage(planCountsMessage, {
                     patients: patients.length,
                     series: uploadedSeries.length,
-                    check: unconfirmedSeries(patients).length,
                   })}
                 </span>
               )}
@@ -1921,7 +1921,7 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
                   <FormattedMessage {...messages.nothingToCheck} />
                 </p>
               )}
-              {shownPatients.map((patient) => (
+              {plan.shown.map((patient) => (
                 <PatientCard
                   key={patient.key}
                   patient={patient}
@@ -1947,6 +1947,13 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
                   }
                 />
               ))}
+              {plan.paging && (
+                <Pager
+                  label={intl.formatMessage(messages.patientPages)}
+                  guide="upload-plan-pager"
+                  {...plan.paging}
+                />
+              )}
               <Button
                 className="mt-2 self-start"
                 onPress={() => setPatients((previous) => [...previous, addedPatient(previous)])}
@@ -1968,7 +1975,6 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
                 reviews={reviews}
                 entries={entries}
                 structure={structure}
-                showProblems={showProblems}
                 duplicates={duplicates}
                 pixels={pixelServices}
                 onChange={(key, update) =>
@@ -1981,6 +1987,7 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
               patients={patients}
               series={series}
               patientStates={patientStates}
+              entries={entries}
               completed={(key) => completedOf(run.current, key)}
               running={phase === "running"}
             />

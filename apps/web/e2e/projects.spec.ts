@@ -475,7 +475,6 @@ test("Ada browses the seed project in the workspace: worklist, viewer, focus mod
   await viewer.locator('[data-guide="stack-canvas"]').click();
   await page.keyboard.press("ArrowDown");
   await expect(viewer.locator('[data-guide="stack-position"]')).toHaveText("Image 9 of 16");
-  await page.locator('[data-guide="stack-window"]').click();
   await page.locator('[data-guide="stack-window-lung"]').click();
   await expect(viewer.locator('[data-guide="stack-voi"]')).toHaveText("W 1500 L -600");
   await expect(page.locator('[data-guide="undo"]')).toBeEnabled();

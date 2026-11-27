@@ -70,21 +70,19 @@ class Gate(Enum):
     """No session needed (sign-in, health, the request form)."""
     REFRESH = "refresh"
     """The refresh cookie, nothing else."""
-    SIGNED_IN = "signed-in"
-    """Any session, including a superadmin's before their passkey (`SignedIn`)."""
     USER = "user"
-    """A full session (`CurrentAuth`): any active account."""
+    """Any session (`CurrentAuth`) of an active account."""
     PASSKEY_SESSION = "passkey-session"
-    """A full session opened with a passkey (deleting passkeys, review finding G2-L5); an
+    """A session opened with a passkey (deleting passkeys, review finding G2-L5); an
     emailed code's gets 403 `passkey-session-required`."""
     CO_MEMBER = "co-member"
-    """A full session that shares a project with the user named in the path, where one of the
+    """A session that shares a project with the user named in the path, where one of the
     two is active: invitees and members awaiting their key see the members (architecture §7)."""
     INVITEE = "invitee"
-    """A full session whose membership of the project in the path waits on keys (`invited` or
+    """A session whose membership of the project in the path waits on keys (`invited` or
     `awaiting_key`); everyone else gets 404 (the invitation log, review finding G2-H1)."""
     SUPERADMIN = "superadmin"
-    """A superadmin with a passkey session (`Superadmin`)."""
+    """A superadmin's session, by passkey or email code (`Superadmin`)."""
     PROCESSOR = "processor"
     """A processor's bearer token for the processor named in the path; cookies never count."""
     PROCESSOR_CLAIM = "processor-claim"
@@ -182,14 +180,14 @@ GATES: dict[str, GateSpec] = {
     "requests_maintenance_status": Gate.PUBLIC,
     "requests_submit_request": Gate.PUBLIC,
     # The account itself.
-    "me_get_me": Gate.SIGNED_IN,
+    "me_get_me": Gate.USER,
     # Home's "Needs you" across the caller's own memberships, each figure by role.
     "me_list_needs": Gate.USER,
     # Who waits for the project key where the caller manages members (filtered inside).
     "me_list_admissions": Gate.USER,
-    "me_list_passkeys": Gate.SIGNED_IN,
-    "me_start_passkey_registration": Gate.SIGNED_IN,
-    "me_register_passkey": Gate.SIGNED_IN,
+    "me_list_passkeys": Gate.USER,
+    "me_start_passkey_registration": Gate.USER,
+    "me_register_passkey": Gate.USER,
     "me_start_passkey_confirmation": Gate.USER,
     "me_delete_passkey": Gate.PASSKEY_SESSION,
     "me_rename_passkey": Gate.USER,
@@ -213,7 +211,7 @@ GATES: dict[str, GateSpec] = {
     "me_sign_out_others": Gate.USER,
     "me_get_guides": Gate.USER,
     "me_change_guides": Gate.USER,
-    "me_set_locale": Gate.SIGNED_IN,
+    "me_set_locale": Gate.USER,
     "me_dismiss_maintenance": Gate.USER,
     "me_set_profile": Gate.USER,
     "me_accept_terms": Gate.USER,
@@ -469,11 +467,9 @@ class Actor:
     """Invited, or waiting for the key."""
     session: bool = True
     """Signed in (any session)."""
-    full: bool = True
-    """A full session (not a superadmin before their passkey)."""
     superadmin: bool = False
     passkey: bool = False
-    """Signed in with a passkey (the superadmin's session)."""
+    """Signed in with a passkey."""
     visitor: bool = False
     """A demo account, not a member, visiting the swept (demo) project."""
 
@@ -555,10 +551,6 @@ def refusal(
         return 401
     if gate is Gate.REFRESH:
         return None
-    if gate is Gate.SIGNED_IN:
-        return None
-    if not actor.full:
-        return 403  # passkey-required
     if gate is Gate.USER:
         return None
     if gate is Gate.PASSKEY_SESSION:
@@ -614,7 +606,6 @@ def check(
             return f"refused a signed-in caller: {label}"
         if code in (403, 409) and problem(response) in {
             "urn:ygg:problem:forbidden",
-            "urn:ygg:problem:passkey-required",
             PROJECT_STATUS,
         }:
             return f"refused an allowed caller: {label}"
@@ -713,7 +704,7 @@ async def bench(
         bench.actors.append(Actor("demo-visitor", http, visitor=True))
 
         bench.actors.append(Actor("superadmin", superadmin, superadmin=True, passkey=True))
-        # A superadmin who signed in by email only: may only register a passkey.
+        # A superadmin who signed in by email only (owner, 27 Nov 2026: no passkey needed).
         email = f"root-otp-{uuid.uuid4().hex[:8]}@example.org"
         user = await create_user(sessionmaker, email, is_superadmin=True)
         http = await _session(make_client, stack, queued_code, email, "10.37.1.1")
@@ -726,7 +717,7 @@ async def bench(
             )
             assert rows.all()
             await db.commit()
-        bench.actors.append(Actor("superadmin-otp", http, full=False, superadmin=True))
+        bench.actors.append(Actor("superadmin-otp", http, superadmin=True))
         bench.actors.append(
             Actor("anonymous", await stack.enter_async_context(make_client()), session=False)
         )

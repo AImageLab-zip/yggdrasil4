@@ -137,8 +137,6 @@ class Me(ApiModel):
     is_superadmin: bool
     tier: AccountTier = AccountTier.STANDARD
     """``demo``: the account signed up on its own (spec §9)."""
-    passkey_required: bool
-    """The session may only register a passkey: a superadmin signed in without one."""
     has_keys: bool
     """The identity keys and key bundle are set."""
     key_generation: int
@@ -164,7 +162,6 @@ class Me(ApiModel):
         cls,
         user: User,
         *,
-        passkey_required: bool,
         session_id: uuid.UUID | None = None,
         session_started: datetime | None = None,
     ) -> Me:
@@ -181,7 +178,6 @@ class Me(ApiModel):
             email=user.email,
             is_superadmin=user.is_superadmin,
             tier=user.tier,
-            passkey_required=passkey_required,
             has_keys=user.x25519_public is not None,
             key_generation=user.key_generation,
             keys_replaced_at=replaced,
