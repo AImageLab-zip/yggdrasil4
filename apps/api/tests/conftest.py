@@ -7,7 +7,7 @@
   client calling it in-process over "https" (so Secure cookies flow) from the web origin;
   ``make_client`` builds more, from other client IPs or origins.
 - ``sign_in``: an account and a signed-in client for it, through the real OTP endpoints.
-- ``superadmin``: a signed-in superadmin client with a full (passkey) session.
+- ``superadmin``: a signed-in superadmin client whose session was opened with a passkey.
 - ``new_project``: a project shell created by a superadmin, with its first admin signed in,
   holding identity keys and (by default) the project's genesis record posted.
 - ``s3_prefix``: a key prefix unique to the test; objects under it are deleted afterwards.
@@ -214,7 +214,8 @@ async def sign_in(
 async def superadmin(
     sign_in: SignIn, sessionmaker: async_sessionmaker[AsyncSession]
 ) -> httpx2.AsyncClient:
-    """A superadmin whose session counts as a passkey sign-in."""
+    """A superadmin whose session counts as a passkey sign-in (for step-ups and deleting
+    passkeys)."""
     http, body = await sign_in()
     user_id = uuid.UUID(body["user"]["id"])
     async with sessionmaker() as db:

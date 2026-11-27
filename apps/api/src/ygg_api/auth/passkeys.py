@@ -46,7 +46,6 @@ from ygg_api.auth.sessions import (
     AppSettings,
     Auth,
     CurrentAuth,
-    SignedIn,
     client_network,
     ensure_active,
     now,
@@ -169,9 +168,9 @@ def _timeout_ms() -> int:
 
 @me_router.post("/options")
 async def start_passkey_registration(
-    auth: SignedIn, db: Session, settings: AppSettings
+    auth: CurrentAuth, db: Session, settings: AppSettings
 ) -> CeremonyOptions:
-    """Start registering a passkey. Open to a superadmin's passkey-less session."""
+    """Start registering a passkey."""
     existing = await db.scalars(
         select(Passkey.credential_id).where(Passkey.user_id == auth.user.id)
     )
@@ -193,9 +192,9 @@ async def start_passkey_registration(
 
 @me_router.post("", status_code=201)
 async def register_passkey(
-    body: PasskeyRegistration, auth: SignedIn, db: Session, settings: AppSettings
+    body: PasskeyRegistration, auth: CurrentAuth, db: Session, settings: AppSettings
 ) -> PasskeyCredential:
-    """Finish registering a passkey. Open to a superadmin's passkey-less session."""
+    """Finish registering a passkey."""
     challenge = await _take_challenge(db, body.challenge_id, CeremonyKind.REGISTER, auth.user.id)
     try:
         verified = verify_registration_response(
@@ -313,7 +312,7 @@ def _prf_enabled(credential: dict[str, Any]) -> bool:
 
 
 @me_router.get("")
-async def list_passkeys(auth: SignedIn, db: Session) -> list[PasskeyCredential]:
+async def list_passkeys(auth: CurrentAuth, db: Session) -> list[PasskeyCredential]:
     """The account's passkeys, oldest first."""
     rows = list(
         await db.scalars(

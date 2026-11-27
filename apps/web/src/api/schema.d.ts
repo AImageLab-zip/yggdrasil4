@@ -1250,7 +1250,7 @@ export interface paths {
         };
         /**
          * Get Me
-         * @description The signed-in account. Open to a superadmin's passkey-less session.
+         * @description The signed-in account.
          */
         get: operations["me_get_me"];
         put?: never;
@@ -1536,8 +1536,7 @@ export interface paths {
         get?: never;
         /**
          * Set Locale
-         * @description Choose the account's language (an account setting: not audited). A superadmin's
-         *     passkey-less session may choose it too: it is the page it reads.
+         * @description Choose the account's language (an account setting: not audited).
          */
         put: operations["me_set_locale"];
         post?: never;
@@ -1604,7 +1603,7 @@ export interface paths {
         put?: never;
         /**
          * Register Passkey
-         * @description Finish registering a passkey. Open to a superadmin's passkey-less session.
+         * @description Finish registering a passkey.
          */
         post: operations["me_register_passkey"];
         delete?: never;
@@ -1646,7 +1645,7 @@ export interface paths {
         put?: never;
         /**
          * Start Passkey Registration
-         * @description Start registering a passkey. Open to a superadmin's passkey-less session.
+         * @description Start registering a passkey.
          */
         post: operations["me_start_passkey_registration"];
         delete?: never;
@@ -9248,11 +9247,6 @@ export interface components {
              * @description The maintenance window whose banner the account dismissed (on any device).
              */
             maintenanceDismissed?: string | null;
-            /**
-             * Passkeyrequired
-             * @description The session may only register a passkey: a superadmin signed in without one.
-             */
-            passkeyRequired: boolean;
             /** @description Who the person is; null until given (the web app asks before anything else). */
             profile?: components["schemas"]["AccountProfile"] | null;
             /**

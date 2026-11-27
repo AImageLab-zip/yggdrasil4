@@ -131,7 +131,6 @@ async def test_console_is_for_superadmins_with_a_passkey_session(
         ("GET", "/v1/admin/audit/export", None),
         ("GET", f"/v1/admin/audit/export?project={setup.id}", None),
     ]
-    otp_superadmin, _ = await sign_in(is_superadmin=True)
     async with make_client() as anonymous:
         for method, path, body in routes:
             refused = await anonymous.request(method, path, json=body)
@@ -139,8 +138,6 @@ async def test_console_is_for_superadmins_with_a_passkey_session(
             # The project's own admin is not a superadmin.
             member = await setup.admin.request(method, path, json=body)
             assert (member.status_code, problem_type(member)) == (403, "forbidden"), path
-            otp = await otp_superadmin.request(method, path, json=body)
-            assert (otp.status_code, problem_type(otp)) == (403, "passkey-required"), path
 
     for method, path, body in routes:
         allowed = await superadmin.request(method, path, json=body)

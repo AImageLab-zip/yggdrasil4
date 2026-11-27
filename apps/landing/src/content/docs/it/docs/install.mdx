@@ -145,7 +145,7 @@ docker compose -f deploy/compose.yml exec api ygg-admin create-project \
   --slug chest-ct --title "Chest CT" --admin-email admin@example.org
 ```
 
-L'account accede con un codice via email, deve registrare una passkey, e da quel momento accede con la passkey. Preferisci una chiave di sicurezza hardware, e registrane una seconda come scorta. La pagina **Stato** della console controlla poi il database, lo storage degli oggetti, l'email (SMTP), la coda dei job e le migrazioni del database; la sua **Panoramica** li riassume.
+L'account accede con un codice via email, dall'app web e dalla riga di comando. La passkey è facoltativa, ma consigliata sul web: registrane una, preferibilmente una chiave di sicurezza hardware, e una seconda come scorta. Rendere superamministratore un altro account richiede la tua passkey. La pagina **Stato** della console controlla poi il database, lo storage degli oggetti, l'email (SMTP), la coda dei job e le migrazioni del database; la sua **Panoramica** li riassume.
 
 ## Catalogo dei processori
 

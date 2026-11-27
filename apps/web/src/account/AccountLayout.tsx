@@ -39,8 +39,6 @@ const TABS: readonly {
   icon: LucideIcon;
   label: MessageDescriptor;
   guide: string;
-  /** Shown to a superadmin who must register a passkey before anything else. */
-  restricted?: boolean;
 }[] = [
   { to: "/account/profile", icon: IdCard, label: messages.profile, guide: "account-tab-profile" },
   {
@@ -54,7 +52,6 @@ const TABS: readonly {
     icon: KeyRound,
     label: messages.passkeys,
     guide: "account-tab-passkeys",
-    restricted: true,
   },
   {
     to: "/account/devices",
@@ -75,7 +72,6 @@ export function AccountLayout() {
   const { signOut, dialog: signOutDialog } = useSignOut();
   if (!me) return null;
   const name = displayName(me);
-  const tabs = me.passkeyRequired ? TABS.filter((tab) => tab.restricted) : TABS;
   return (
     <div className="mx-auto grid w-full frame:h-full max-w-[110rem] grid-rows-[auto_minmax(0,1fr)] gap-4">
       <PageHeader
@@ -104,7 +100,7 @@ export function AccountLayout() {
         }
       />
       <RouteTabs
-        tabs={tabs.map(({ label, ...tab }) => ({ ...tab, label: <FormattedMessage {...label} /> }))}
+        tabs={TABS.map(({ label, ...tab }) => ({ ...tab, label: <FormattedMessage {...label} /> }))}
         label={intl.formatMessage(messages.sections)}
         guide="account-tabs"
         className="min-h-0"

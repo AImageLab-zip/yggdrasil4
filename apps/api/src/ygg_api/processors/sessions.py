@@ -337,8 +337,6 @@ async def member_session(websocket: WebSocket, project_id: uuid.UUID, job_id: uu
         async with sessionmaker() as db:
             try:
                 auth = await authenticate_member(db, websocket.cookies.get(ACCESS_COOKIE))
-                if auth.passkey_required:
-                    raise ProblemError(403, "passkey-required", "Register a passkey first.")
                 access = await require(db, auth.user, Permission.JOBS_RUN, project_id)
             except ProblemError as error:
                 raise _refused(error) from None

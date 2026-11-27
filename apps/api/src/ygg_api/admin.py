@@ -520,7 +520,7 @@ def parser() -> argparse.ArgumentParser:
     superadmin = commands.add_parser(
         "create-superadmin",
         help="Create an account (or take an existing one) and make it a superadmin. It signs "
-        "in with an email code, must register a passkey, and from then on signs in with it.",
+        "in with an email code, or with a passkey once it registers one.",
     )
     superadmin.add_argument("email", type=_email)
     superadmin.set_defaults(run=_create_superadmin)
