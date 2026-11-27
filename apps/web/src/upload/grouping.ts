@@ -64,7 +64,7 @@ export function canMerge(a: PlanSeries, b: PlanSeries): boolean {
 
 /**
  * `a` and `b` as one series: `a`'s assets then `b`'s, the entries both fit, `a`'s assignment when
- * it fits both, and the risk flags of either (to be confirmed again).
+ * it fits both, and the risk flags of either.
  */
 export function mergeSeries(a: PlanSeries, b: PlanSeries): PlanSeries {
   if (!canMerge(a, b)) throw new Error(`${a.key} and ${b.key} cannot be merged`);
@@ -102,7 +102,6 @@ export function mergeSeries(a: PlanSeries, b: PlanSeries): PlanSeries {
     modality,
     ...(sequence ? { sequence } : {}),
     excluded: false,
-    confirmed: false,
     regrouped: true,
   };
 }
@@ -137,7 +136,6 @@ export function splitSeries(series: PlanSeries, by: SplitBy): PlanSeries[] {
       key: `${series.key}/${suffix}`,
       scanned: partOf(scanned, picked, `${scanned.key}/${suffix}`, label.trim()),
       excluded: false,
-      confirmed: false,
       regrouped: true,
     };
   });

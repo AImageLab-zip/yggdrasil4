@@ -49,8 +49,8 @@ describe("merging series", () => {
     expect(canMerge(a, { ...series("b", [2]), plugin: "ygg.image2d@1" })).toBe(false);
   });
 
-  it("joins the assets, entries, flags and attributes, to be confirmed again", () => {
-    const a = { ...series("a", [0, 1], { sequence: "t1" }), sequence: "t1", confirmed: true };
+  it("joins the assets, entries, flags and attributes", () => {
+    const a = { ...series("a", [0, 1], { sequence: "t1" }), sequence: "t1" };
     const b = series("b", [2], {
       entries: ["mri"],
       riskFlags: ["burned-in-annotation"],
@@ -61,7 +61,6 @@ describe("merging series", () => {
       key: `${a.key}+${b.key}`,
       modality: "mri",
       sequence: "t1",
-      confirmed: false,
       excluded: false,
       regrouped: true,
     });

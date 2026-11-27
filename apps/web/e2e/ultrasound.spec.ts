@@ -178,7 +178,7 @@ test("upload ultrasound stills and cine loops, play them, measure in the region,
   );
   writeFileSync(`${root}/US-001/loop.mp4`, MP4);
 
-  await test.step("upload through the real ingest: the scan region shown, then confirmed", async () => {
+  await test.step("upload through the real ingest: the scan region shown, then uploaded", async () => {
     await signInWithOtp(page, project.admin.email);
     await unlockWithDeviceKey(page, project.admin.device);
     await page.getByRole("link", { name: project.title }).click();
@@ -194,7 +194,7 @@ test("upload ultrasound stills and cine loops, play them, measure in the region,
     const reviewed = page.locator('[data-guide="upload-review-series"]');
     await expect(reviewed).toHaveCount(3);
     for (const card of await reviewed.all()) {
-      await expect(card).toHaveAttribute("data-state", "unconfirmed", { timeout: 60_000 });
+      await expect(card).toHaveAttribute("data-state", "done", { timeout: 60_000 });
       await expect(card).toContainText("Ultrasound often has burned-in name and date.");
     }
     const hints = page.locator('[data-guide="upload-review-scan"]');
@@ -203,9 +203,6 @@ test("upload ultrasound stills and cine loops, play them, measure in the region,
       "Scan region: columns 0–63, rows 8–47 of 64 × 48. Burned-in text is usually outside it. Check the 8 rows above the scan region.",
     );
     await expectNoViolations(page);
-    for (const card of await reviewed.all()) {
-      await card.locator('[data-guide="upload-review-confirm"]').click();
-    }
     await page.locator('[data-guide="upload-start"]').click();
     await expect(status).toHaveText("Upload complete.", { timeout: 120_000 });
   });

@@ -13,7 +13,7 @@
  * again, map to the rows and assets already written and only the others are uploaded.
  */
 import { uuidv7 } from "@yggdrasil/crypto";
-import { importUidKey, patientDateShift, withPixelCheck } from "@yggdrasil/deid";
+import { importUidKey, patientDateShift } from "@yggdrasil/deid";
 import { encodePng, thumbnailOf } from "@yggdrasil/ingest/thumbnail";
 import type { IngestContext } from "@yggdrasil/plugin-api";
 import type {
@@ -583,14 +583,7 @@ export async function runUpload(
               modality: series.modality,
               plugin: series.plugin,
               encMeta: await sealMeta(projectId, seriesId, meta, studyId),
-              deidReceipt: {
-                ...withPixelCheck(
-                  described.receipt,
-                  "web",
-                  series.confirmed,
-                  series.attested === true,
-                ),
-              },
+              deidReceipt: { ...described.receipt },
               ...(scanned.assets.length > 0 && { expectedAssets: scanned.assets.length }),
             },
           }),

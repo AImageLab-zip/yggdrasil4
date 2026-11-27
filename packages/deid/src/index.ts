@@ -63,9 +63,7 @@ export {
   dicomReceipt,
   FILE_PROFILES,
   fileReceipt,
-  type PixelCheckClient,
   PROFILE_VERSION,
-  withPixelCheck,
 } from "./receipt.ts";
 export { deidentifySlide, UnsupportedSlide } from "./slide/index.ts";
 export { TOOL } from "./tool.ts";

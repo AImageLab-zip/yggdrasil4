@@ -334,10 +334,6 @@ async function upload(
   await expect(reviewed.and(page.locator('[data-state="running"]'))).toHaveCount(0, {
     timeout: 120_000,
   });
-  const unconfirmed = page.locator('[data-guide="upload-review-series"][data-state="unconfirmed"]');
-  while ((await unconfirmed.count()) > 0) {
-    await unconfirmed.first().locator('[data-guide="upload-review-confirm"]').click();
-  }
   await beforeStart?.();
   await page.locator('[data-guide="upload-start"]').click();
   await expect(status).toHaveAttribute("data-phase", /done|stopped/, { timeout: 300_000 });

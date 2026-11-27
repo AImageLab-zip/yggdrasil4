@@ -61,7 +61,8 @@ it("shows a patient as one row that opens to its series", async () => {
   expect(screen.getByText("Real ID from files: MRN-1")).toBeTruthy();
   expect(screen.getByRole("textbox", { name: "Pseudonym" })).toBeTruthy();
   expect(screen.getByText("2 series · 5 files")).toBeTruthy();
-  expect(screen.getByText("1 to check")).toBeTruthy();
+  // A flagged series asks for nothing on the row (owner decision, 27 November 2026).
+  expect(screen.queryByText(/to check/)).toBeNull();
   expect(screen.queryByText(/3 files/)).toBeNull();
 
   await userEvent.setup().click(screen.getByRole("button", { name: "Studies and form of P-1" }));

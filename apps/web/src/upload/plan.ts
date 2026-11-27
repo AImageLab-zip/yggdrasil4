@@ -25,13 +25,6 @@ export interface PlanSeries {
   readonly sequence?: string;
   /** Left out of the upload. */
   readonly excluded: boolean;
-  /** The uploader checked the pixels of a series with risk flags (spec §7 step 4). */
-  readonly confirmed: boolean;
-  /**
-   * Confirmed with the upload's other flagged series ("Confirm the rest"), without this series'
-   * pixel preview: the uploader states they checked it elsewhere (receipt 1.2's `attested`).
-   */
-  readonly attested?: boolean;
   /** Made by the uploader merging or splitting series (`grouping.ts`), not by the ingest. */
   readonly regrouped?: boolean;
   /**
@@ -51,7 +44,7 @@ export interface PlanStudy {
   readonly timepointEdited?: boolean;
 }
 
-/** A scanned series as the plan first holds it: the plugin's assignment, nothing confirmed. */
+/** A scanned series as the plan first holds it: the plugin's assignment. */
 export function planSeries(plugin: string, scanned: ScannedSeries): PlanSeries {
   return {
     key: `${plugin} ${scanned.key}`,
@@ -60,7 +53,6 @@ export function planSeries(plugin: string, scanned: ScannedSeries): PlanSeries {
     modality: scanned.modality,
     ...(scanned.sequence ? { sequence: scanned.sequence } : {}),
     excluded: false,
-    confirmed: false,
   };
 }
 
@@ -72,17 +64,6 @@ export function included(study: PlanStudy): PlanSeries[] {
 /** Whether a patient has series to upload, rather than a clinical form only. */
 export function hasSeries(patient: PlanPatient): boolean {
   return patient.studies.some((study) => included(study).length > 0);
-}
-
-/** Series with pixel risk flags that are neither confirmed nor excluded, by plan key. */
-export function unconfirmedSeries(patients: readonly PlanPatient[]): string[] {
-  return patients.flatMap((patient) =>
-    patient.studies.flatMap((study) =>
-      included(study)
-        .filter((series) => series.scanned.riskFlags.length > 0 && !series.confirmed)
-        .map((series) => series.key),
-    ),
-  );
 }
 
 export interface PlanPatient {
@@ -241,8 +222,8 @@ export interface ResumeMatch {
 /**
  * Compares the plan a scan rebuilt (`planFromScan` over the kept plan) with the kept plan of a
  * stopped upload. A resume takes only that upload's own files: a series must have the same key,
- * number of assets and bytes, so other files never inherit its review, its pixel confirmations
- * or its site.
+ * number of assets and bytes, so other files never inherit its review, its pixel masks or its
+ * site.
  */
 export function matchResume(
   kept: readonly PlanPatient[],
