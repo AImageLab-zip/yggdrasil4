@@ -3972,6 +3972,8 @@
   "upload.mappingHelp": "CSV: real_id, pseudonym. Never uploaded.",
   "upload.mappingLoaded": "Mapping read: {count, plural, one {# patient} other {# patients}}.",
   "upload.more": "Upload more",
+  "upload.nameSeries": "Name series after their files",
+  "upload.nameSeriesHint": "Each file's name, without its extension, becomes its series' description (encrypted), so series can be told apart afterwards, for example a lower and an upper arch. Only if the file names identify no one.",
   "upload.newTab": "(opens in a new tab)",
   "upload.noFilesPicked": "No files in this selection.",
   "upload.noIngest": "Can't read this project's file types. Forms only.",

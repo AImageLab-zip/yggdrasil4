@@ -98,6 +98,7 @@ Ogni file immagine è una serie a sé. Metti le foto di un paziente nella sua ca
 Dopo la scansione, ogni paziente è una scheda con i suoi studi e le sue serie. Prima di caricare puoi:
 
 - dare o cambiare lo pseudonimo, e compilare il modulo clinico del paziente quando il progetto ne ha uno;
+- spuntare **Dai alle serie il nome dei loro file** per tenere il nome di ogni file (senza estensione) come descrizione della sua serie, cifrata come il resto, come `--name-series` del comando: le serie si distinguono poi tra loro, per esempio un'arcata inferiore e una superiore, come richiedono i processori delle scansioni intraorali. Solo se i nomi dei file non identificano nessuno;
 - impostare il timepoint di ogni studio, e la modalità e la sequenza di ogni serie;
 - unire o dividere le serie, ed escludere una serie;
 - controllare le immagini che la pagina segnala (testo impresso nei pixel): **Prossimo da controllare** le porta una alla volta, e **Conferma le altre…** conferma tutte le restanti insieme, dopo che dichiari di averle controllate in un altro visualizzatore o che i pixel identificativi verranno gestiti dopo il caricamento (il caricamento registra quali serie sono state confermate così).

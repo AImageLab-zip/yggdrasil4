@@ -41,6 +41,7 @@ import {
   type SealedMeta,
   seriesLayout,
 } from "@yggdrasil/upload/layout";
+import { namedAfterFile } from "@yggdrasil/upload/naming";
 import { isAbort, withRetry } from "@yggdrasil/upload/retry";
 import { completionFlags, type StudyShape } from "@yggdrasil/upload/structure";
 import { type TransferApi, transferAssets, type UploadSource } from "@yggdrasil/upload/transfer";
@@ -248,12 +249,7 @@ export interface RunDeps {
   readonly nameSeries?: boolean;
 }
 
-/** A file's name without its extension (`.nii.gz` counts as one), as a series description. */
-export function seriesName(label: string): string | undefined {
-  const name = label.replace(/\.(nii|tar|img|hdr)\.gz$/i, "").replace(/\.[^.]*$/, "");
-  const trimmed = (name || label).trim().slice(0, 2000);
-  return trimmed || undefined;
-}
+export { seriesName } from "@yggdrasil/upload/naming";
 
 function isSlug(error: unknown, ...slugs: string[]): error is ApiError {
   return error instanceof ApiError && slugs.includes(error.slug);
@@ -506,14 +502,11 @@ export async function runUpload(
     }
     const seriesKey = `series:${series.key}`;
     if (!run.written.has(seriesKey)) await adoptStored(series, owner.id, context);
-    const found = await host.describe(series, context);
-    const described =
-      deps.nameSeries && !found.meta.description
-        ? {
-            ...found,
-            meta: { ...found.meta, description: seriesName(series.scanned.label) },
-          }
-        : found;
+    const described = namedAfterFile(
+      await host.describe(series, context),
+      series.scanned.label,
+      deps.nameSeries === true,
+    );
     const seriesId = run.id(seriesKey);
     const adopted = run.adopted.has(series.key);
     const studyId =
