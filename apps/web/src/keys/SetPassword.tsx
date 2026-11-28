@@ -119,7 +119,6 @@ export function SetPassword({
         autoComplete="new-password"
         value={password}
         onChange={setPassword}
-        isRequired
         isInvalid={submitted && tooShort}
         errorMessage={intl.formatMessage(messages.tooShort)}
         description={intl.formatMessage(lengthMessage, { count: PASSWORD_MIN_LENGTH })}
@@ -131,7 +130,6 @@ export function SetPassword({
         autoComplete="new-password"
         value={repeat}
         onChange={setRepeat}
-        isRequired
         isInvalid={submitted && !tooShort && mismatch}
         errorMessage={intl.formatMessage(messages.mismatch)}
         data-guide="password-repeat"

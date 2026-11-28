@@ -290,7 +290,7 @@ describe("key service", () => {
       ).toMatchObject({ unlocked: true });
       await keys.lock();
       expect((await rejection(keys.setPassword(bundle, "locked out"))).code).toBe("locked");
-    });
+    }, 30_000); // Five Argon2id stretches (64 MiB each): slow on purpose, slower on a busy runner.
 
     it("refuses key operations after lock", async () => {
       const keys = worker();

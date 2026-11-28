@@ -409,8 +409,12 @@ export async function approveDevice(trusted: Page, fresh: Page): Promise<void> {
  * password is chosen (`SEED_PASSWORD`, as every seeded account's). Waits for the start page.
  */
 export async function setUpKeys(page: Page, password = SEED_PASSWORD): Promise<void> {
-  await choosePassword(page, password);
-  await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
+  const form = page.locator('[data-guide="password-first"]');
+  const projects = page.getByRole("heading", { name: "Projects" });
+  // Demo accounts skip the password step.
+  await expect(form.or(projects).first()).toBeVisible();
+  if (await form.isVisible()) await choosePassword(page, password);
+  await expect(projects).toBeVisible();
 }
 
 /** Fills and saves the data password form shown by `SetPassword` (`first` or `change`). */

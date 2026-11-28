@@ -237,7 +237,7 @@ describe("key bundle API", () => {
     expect(
       await errorCode(() => passwordSalt({ ...slot, wrapped: slot.wrapped.subarray(1) })),
     ).toBe("malformed");
-  });
+  }, 30_000); // Argon2id is slow on purpose.
 
   test("argument errors", async () => {
     const identity = generateIdentity();

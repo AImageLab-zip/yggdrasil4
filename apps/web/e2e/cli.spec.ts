@@ -1,16 +1,17 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { decryptAsset, deriveObjectKey, epochSecret, ready } from "@yggdrasil/crypto";
 import { readPart10 } from "@yggdrasil/deid";
+import { SEED_PASSWORD } from "../../../scripts/seed/project.ts";
 import { ctSeries, newUid } from "../../../scripts/seed/synthetic.ts";
 import { WEB_URL } from "./env.ts";
 import { FreshProject, openRowMeta } from "./fresh.ts";
 import { readOtp, signInWithDevice } from "./helpers.ts";
 import { openSeries } from "./phantom.ts";
 
-// The `ygg` command line: signed in by email code and approved from a trusted browser,
+// The `ygg` command line: signed in by email code and the data password,
 // it de-identifies, encrypts and uploads a folder of DICOM files; an interrupted upload resumes
 // without duplicates, and the result opens in the web app like a browser's upload. Running it
 // again sends only files it has not stored, with its kept state or without (re-upload matching).
@@ -98,24 +99,19 @@ class Ygg {
   }
 }
 
-/** `ygg login` on `trusted`'s account: the email code, then the approval on the Security page. */
-async function login(trusted: Page, email: string, configDir: string): Promise<void> {
+/** `ygg login`: the email code, then the data password (specs/ygg1 §11.3), with no approval. */
+async function login(email: string, configDir: string): Promise<void> {
   const asked = new Date(Date.now() - 1000);
   const ygg = new Ygg(["login", "--server", WEB_URL, "--email", email], configDir);
   await ygg.waitFor(/Code from the email: /);
   ygg.write(await readOtp(email, asked));
-  const [, link] = await ygg.waitFor(/open (\S+\/security\?approve=[0-9A-Z]{8})/);
-  await trusted.goto(link ?? "");
-  const panel = trusted.locator('[data-guide="approve-device"]');
-  await panel.getByRole("button", { name: "Continue" }).click();
-  const [, verification] = await ygg.waitFor(/other device shows (\d{6})/);
-  await expect(panel.locator('[data-guide="approve-device-verification"]')).toHaveText(
-    verification ?? "",
-  );
-  await panel.getByRole("button", { name: "The codes match" }).click();
-  await expect(trusted.getByText("Device approved")).toBeVisible();
+  await ygg.waitFor(/Data password: /);
+  ygg.write("not the data password");
+  await ygg.waitFor(/Wrong password\. Try again\./);
+  ygg.write(SEED_PASSWORD);
   expect(await ygg.code()).toBe(0);
   expect(ygg.text).toContain("This machine can now open your data.");
+  expect(ygg.text).not.toContain("/security?approve=");
 }
 
 test("the ygg command line uploads a folder that opens in the web app, resuming after a stop", async ({
@@ -145,7 +141,7 @@ test("the ygg command line uploads a folder that opens in the web app, resuming 
   const mapping = testInfo.outputPath("mapping.csv");
 
   await signInWithDevice(page, project.admin.email, project.admin.device);
-  await login(page, project.admin.email, configDir);
+  await login(project.admin.email, configDir);
 
   // The mapping file lacks the patient: nothing is sent.
   writeFileSync(mapping, "real_id,pseudonym\r\nSOMEONE-ELSE,CLI-999\r\n");
