@@ -16,23 +16,24 @@ import { toasts } from "../toasts.ts";
 import { useSoleAdminOf } from "./soleAdmin.ts";
 
 const messages = defineMessages({
-  title: { id: "startOver.title", defaultMessage: "Lost all your devices?" },
+  title: { id: "startOver.title", defaultMessage: "Forgot your password?" },
   text: {
     id: "startOver.text",
-    defaultMessage: "No device or passkey left? Start over: admins let you back in.",
+    defaultMessage:
+      "No password, remembered browser or passkey left? Start over with a new password: admins let you back in.",
   },
   button: { id: "startOver.button", defaultMessage: "I lost them: start over" },
   confirmTitle: { id: "startOver.confirmTitle", defaultMessage: "Start over?" },
   confirmText: {
     id: "startOver.confirmText",
     defaultMessage:
-      "You lose access to every project until one of its admins lets you back in; they will call you to confirm it's you. Your passkeys and other browsers stop opening your data, and we email you a notice. This cannot be undone.",
+      "You lose access to every project until one of its admins lets you back in; they will call you to confirm it's you. Your old password, passkeys and other browsers stop opening your data, and we email you a notice. You then choose a new password. This cannot be undone.",
   },
   done: { id: "startOver.done", defaultMessage: "Started over" },
   doneNext: {
     id: "startOver.doneNext",
     defaultMessage:
-      "Projects show “Waiting for access” until an admin lets you back in. Add a passkey so this does not happen again.",
+      "Projects show “Waiting for access” until an admin lets you back in. Keep your new password in a password manager so this does not happen again.",
   },
   addWay: { id: "startOver.addWay", defaultMessage: "Add a passkey" },
   confirm: { id: "startOver.confirm", defaultMessage: "Start over" },

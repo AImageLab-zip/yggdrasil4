@@ -1,10 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RpcError } from "@yggdrasil/plugin-api/rpc";
-import { Button } from "@yggdrasil/ui";
-import { KeyRound, MonitorSmartphone, QrCode } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { Button, TextField } from "@yggdrasil/ui";
+import { KeyRound, LockKeyhole, MonitorSmartphone, QrCode } from "lucide-react";
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { meQuery } from "../auth/session.ts";
 import {
+  hasPassword,
   isSharedBrowser,
   type KeyStatus,
   keyWorker,
@@ -31,6 +33,16 @@ const messages = defineMessages({
   introNew: {
     id: "unlock.introNew",
     defaultMessage: "New browser: confirm from one where you're already signed in.",
+  },
+  introPassword: {
+    id: "unlock.introPassword",
+    defaultMessage: "New browser: enter your data password.",
+  },
+  password: { id: "unlock.password", defaultMessage: "Data password" },
+  withPassword: { id: "unlock.withPassword", defaultMessage: "Continue" },
+  wrongPassword: {
+    id: "unlock.wrongPassword",
+    defaultMessage: "Wrong password. Try again, or use another way below.",
   },
   unlocking: { id: "unlock.unlocking", defaultMessage: "Opening…" },
   withDevice: { id: "unlock.withDevice", defaultMessage: "Continue on this browser" },
@@ -71,12 +83,13 @@ const messages = defineMessages({
 });
 
 /**
- * Unlocks the key bundle: this device's key, a passkey, or another device's approval
- * (specs/ygg1 §11.6); a person who has none of them starts over.
+ * Unlocks the key bundle: this device's key, the data password, a passkey, or another device's
+ * approval (specs/ygg1 §11.6); a person who has none of them starts over.
  */
 export function Unlock({ bundle, nested = false }: { bundle: StoredBundle; nested?: boolean }) {
   usePageGuide(TOURS.unlock);
   const intl = useIntl();
+  const email = useQuery(meQuery).data?.email;
   const queryClient = useQueryClient();
   const { userId } = bundle;
   const [asking, setAsking] = useState(false);
@@ -94,6 +107,8 @@ export function Unlock({ bundle, nested = false }: { bundle: StoredBundle; neste
   const passkeySlots = bundle.slots.flatMap((slot) =>
     slot.kind === "passkey-prf" && slot.credentialId ? [slot.credentialId] : [],
   );
+  const withPassword = hasPassword(bundle);
+  const [password, setPassword] = useState("");
 
   const unlocked = (status: KeyStatus, method: UnlockMethod["kind"]) => {
     // After a passkey, offer to remember this browser, unless the person said it is shared.
@@ -101,17 +116,26 @@ export function Unlock({ bundle, nested = false }: { bundle: StoredBundle; neste
     else setKeyStatus(queryClient, status);
   };
   const unlock = useMutation({
-    mutationFn: async (kind: UnlockMethod["kind"]) => {
-      if (kind === "passkey" && !(await evaluatePasskey(passkeySlots))) {
+    mutationFn: async (method: UnlockMethod) => {
+      if (method.kind === "passkey" && !(await evaluatePasskey(passkeySlots))) {
         throw new RpcError("no-matching-slot", "the passkey gave no PRF output");
       }
-      return keyWorker().unlock(bundle, { kind });
+      return keyWorker().unlock(bundle, method);
     },
-    onSuccess: (status, kind) => unlocked(status, kind),
-    onError: (_, kind) => {
-      if (kind === "device") void deviceSlot.refetch();
+    onSuccess: (status, method) => {
+      setPassword("");
+      unlocked(status, method.kind);
+    },
+    onError: (_, method) => {
+      if (method.kind === "device") void deviceSlot.refetch();
     },
   });
+  const unlockWithPassword = (event: FormEvent) => {
+    event.preventDefault();
+    if (password) unlock.mutate({ kind: "password", password });
+  };
+  const pending = (kind: UnlockMethod["kind"]) =>
+    unlock.isPending && unlock.variables?.kind === kind;
   const forget = useMutation({
     mutationFn: () => keyWorker().forgetDevice(userId),
     onSuccess: () => {
@@ -140,12 +164,13 @@ export function Unlock({ bundle, nested = false }: { bundle: StoredBundle; neste
     })();
   });
 
-  const deviceFailed = unlock.isError && unlock.variables === "device";
+  const deviceFailed = unlock.isError && unlock.variables?.kind === "device";
   const failure = (() => {
     if (!unlock.isError) return null;
     const error = unlock.error;
-    const method = unlock.variables;
+    const method = unlock.variables?.kind;
     if (error instanceof RpcError) {
+      if (method === "password") return intl.formatMessage(messages.wrongPassword);
       if (method === "passkey") return intl.formatMessage(messages.passkeyCannotUnlock);
       if (method === "device") return intl.formatMessage(messages.deviceFailed);
     }
@@ -194,15 +219,58 @@ export function Unlock({ bundle, nested = false }: { bundle: StoredBundle; neste
     <Panel title={intl.formatMessage(messages.title)} guide="unlock" nested={nested}>
       <p className="text-sm text-fg-muted">
         <FormattedMessage
-          {...(hasDevice || passkeySlots.length > 0 ? messages.intro : messages.introNew)}
+          {...(hasDevice
+            ? messages.intro
+            : withPassword
+              ? messages.introPassword
+              : passkeySlots.length > 0
+                ? messages.intro
+                : messages.introNew)}
         />
       </p>
+      {withPassword && (
+        <form
+          className="flex flex-wrap items-end gap-2"
+          onSubmit={unlockWithPassword}
+          data-guide="unlock-password"
+        >
+          {/* Lets a password manager offer the password filed under this account. */}
+          <input
+            type="text"
+            autoComplete="username"
+            value={email ?? ""}
+            readOnly
+            hidden
+            aria-hidden
+          />
+          <TextField
+            label={intl.formatMessage(messages.password)}
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={setPassword}
+            className="min-w-64 flex-1"
+            autoFocus={!hasDevice}
+            data-guide="unlock-password-field"
+          />
+          <Button
+            type="submit"
+            variant={hasDevice ? "secondary" : "primary"}
+            isPending={pending("password")}
+            isDisabled={!password}
+            data-guide="unlock-password-submit"
+          >
+            <LockKeyhole aria-hidden />
+            <FormattedMessage {...messages.withPassword} />
+          </Button>
+        </form>
+      )}
       <div className="flex flex-wrap gap-2 empty:hidden">
         {hasDevice && (
           <Button
             variant="primary"
-            onPress={() => unlock.mutate("device")}
-            isPending={unlock.isPending && unlock.variables === "device"}
+            onPress={() => unlock.mutate({ kind: "device" })}
+            isPending={pending("device")}
             data-guide="unlock-device"
           >
             <MonitorSmartphone aria-hidden />
@@ -211,9 +279,9 @@ export function Unlock({ bundle, nested = false }: { bundle: StoredBundle; neste
         )}
         {passkeySlots.length > 0 && (
           <Button
-            variant={hasDevice ? "secondary" : "primary"}
-            onPress={() => unlock.mutate("passkey")}
-            isPending={unlock.isPending && unlock.variables === "passkey"}
+            variant={hasDevice || withPassword ? "secondary" : "primary"}
+            onPress={() => unlock.mutate({ kind: "passkey" })}
+            isPending={pending("passkey")}
             data-guide="unlock-passkey"
           >
             <KeyRound aria-hidden />
@@ -233,7 +301,9 @@ export function Unlock({ bundle, nested = false }: { bundle: StoredBundle; neste
               <FormattedMessage {...messages.otherDeviceText} />
             </p>
             <Button
-              variant={hasDevice || passkeySlots.length > 0 ? "secondary" : "primary"}
+              variant={
+                hasDevice || withPassword || passkeySlots.length > 0 ? "secondary" : "primary"
+              }
               onPress={() => setAsking(true)}
               data-guide="unlock-other-device"
             >

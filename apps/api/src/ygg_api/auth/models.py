@@ -37,6 +37,7 @@ class UserStatus(StrEnum):
 class SlotKind(StrEnum):
     PASSKEY_PRF = "passkey-prf"
     DEVICE = "device"
+    PASSWORD = "password"  # noqa: S105 (a slot kind, not a secret)
 
 
 class OtpPurpose(StrEnum):

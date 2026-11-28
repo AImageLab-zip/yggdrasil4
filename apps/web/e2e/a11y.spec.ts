@@ -79,12 +79,18 @@ test("key setup, unlock and security pages have no axe violations", async ({ pag
   await signInWithOtp(page, email);
   await setUpKeys(page);
   await accountMenu(page, email, "Security");
-  await expect(page.locator('[data-guide="security-one-way"]')).toBeVisible();
+  await expect(page.locator('[data-guide="password-change"]')).toBeVisible();
   await expect(page.locator('[data-guide="approve-device"]')).toBeVisible();
+  await expectNoViolations(page);
+  // The password form's errors.
+  await page.locator('[data-guide="password-new"] input').fill("short");
+  await page.locator('[data-guide="password-save"]').click();
+  await expect(page.locator('[data-guide="password-new"]')).toContainText("Too short.");
   await expectNoViolations(page);
 
   await accountMenu(page, email, "Lock");
   await expect(page.getByRole("heading", { name: "Confirm it's you" })).toBeVisible();
+  await expect(page.locator('[data-guide="unlock-password"]')).toBeVisible();
   await expectNoViolations(page);
   // The new device's side of an approval: its QR code and code.
   await page.getByRole("button", { name: "Approve from another device" }).click();
@@ -120,10 +126,10 @@ test("a failed key setup and toasts on the Passkeys page have no axe violations"
   await expectNoViolations(page);
   await setup.getByRole("button", { name: "Try again" }).click();
 
-  // The "second way to sign in" toast stays; adding and renaming a passkey add two more.
-  await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
-  const toast = page.locator('[role="alertdialog"]').filter({ hasText: "second way" });
-  await expect(toast).toBeVisible();
+  // The data password comes next; then adding and renaming a passkey add toasts.
+  await expect(page.locator('[data-guide="password-first"]')).toBeVisible();
+  await expectNoViolations(page);
+  await setUpKeys(page);
   await accountMenu(page, email, "Passkeys");
   await page.getByLabel("Name (optional)").fill("First");
   await page.getByRole("button", { name: "Add passkey" }).click();
@@ -134,6 +140,6 @@ test("a failed key setup and toasts on the Passkeys page have no axe violations"
   await dialog.getByRole("textbox", { name: "Name" }).fill("Renamed");
   await dialog.locator('[data-guide="passkey-rename-confirm"]').click();
   await expect(passkey).toContainText("Renamed");
-  expect(await page.locator('[role="alertdialog"]').count()).toBeGreaterThanOrEqual(2);
+  expect(await page.locator('[role="alertdialog"]').count()).toBeGreaterThanOrEqual(1);
   await expectNoViolations(page);
 });

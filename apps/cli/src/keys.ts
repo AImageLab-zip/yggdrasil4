@@ -1,8 +1,9 @@
 /**
  * Signing in and unlocking the identity keys (`docs/architecture.md` §4.9). The command line is a
  * device of the account like a browser: it signs in with an email code, and unlocks the identity
- * with its own device key. It gets that key once, by device approval from a trusted device
- * (specs/ygg1 §11.6): this machine commits to an ephemeral key, the trusted device's Security page
+ * with its own device key. It gets that key once: with the data password (specs/ygg1 §11.3), or,
+ * for keys without one, by device approval from a trusted device (specs/ygg1 §11.6): this machine
+ * commits to an ephemeral key, the trusted device's Security page
  * sends its nonce, both show the same 6-digit code, and the trusted device seals the bundle key to
  * the ephemeral key. This machine then adds a device slot for a key of its own, a bundle change
  * its identity signs (§11.5). The server sees public values and ciphertext only.
@@ -15,11 +16,14 @@ import {
   type KeyBundle,
   openApproval,
   openBundle,
+  passwordSalt,
   publicKeyOf,
   type StoredKeys,
   signBundleUpdate,
+  stretchPassword,
   unlockBundle,
   uuidv7,
+  Ygg1Error,
 } from "@yggdrasil/crypto";
 import { ApiError, type Schemas, type Session, unwrap } from "./api.ts";
 import { fromBase64, toBase64 } from "./bytes.ts";
@@ -31,7 +35,12 @@ const APPROVAL_POLL_MS = 1500;
 
 export class KeysError extends Error {
   constructor(
-    readonly code: "no-keys" | "no-device" | "approval-ended" | "approval-timeout",
+    readonly code:
+      | "no-keys"
+      | "no-device"
+      | "wrong-password"
+      | "approval-ended"
+      | "approval-timeout",
     message: string,
   ) {
     super(message);
@@ -132,6 +141,43 @@ export async function unlockWithDevice(session: Session, account: Account): Prom
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Tries of the data password before `ygg login` gives up. */
+const PASSWORD_TRIES = 3;
+
+/**
+ * Opens the keys with the data password (specs/ygg1 §11.3), then adds a device slot for a new key
+ * of this machine, as `approveThisDevice` does. Undefined when the keys have no password.
+ */
+export async function unlockWithPassword(
+  session: Session,
+  userId: string,
+  output: Output,
+  keep: (approved: Omit<Approved, "identity">) => Promise<void>,
+  { replaces }: { replaces?: string } = {},
+): Promise<Approved | undefined> {
+  const bundle = keyBundle(userId, await storedKeys(session));
+  const slot = bundle.slots.find((s) => s.kind === "password");
+  if (!slot) return undefined;
+  const salt = passwordSalt(slot);
+  for (let attempt = 1; ; attempt++) {
+    const typed = await (output.secret ?? output.prompt).call(output, "Data password: ");
+    if (!typed) continue;
+    const secret = await stretchPassword(typed, salt);
+    try {
+      const { bundleKey } = await unlockBundle(bundle, slot.id, { kind: "password", ...secret });
+      return await addDeviceSlot(session, userId, bundleKey, keep, replaces);
+    } catch (error) {
+      if (!(error instanceof Ygg1Error && error.code === "authentication-failed")) throw error;
+      if (attempt === PASSWORD_TRIES) {
+        throw new KeysError("wrong-password", "Wrong password. Run `ygg login` to try again.");
+      }
+      output.info("Wrong password. Try again.");
+    } finally {
+      secret.stretched.fill(0);
+    }
+  }
+}
 
 /** What device approval leaves on this machine: the new slot and its key's raw bytes. */
 export interface Approved {

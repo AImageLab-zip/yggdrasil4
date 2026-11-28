@@ -3,7 +3,7 @@
 
 import { createHash } from "node:crypto";
 import { approvalCode, approvalCommitment, sealApproval } from "../src/approval.ts";
-import { type SlotSecret, sealBundle, slotKey, wrapSlot } from "../src/bundle.ts";
+import { type SlotSecret, sealBundle, slotKey, stretchPassword, wrapSlot } from "../src/bundle.ts";
 import {
   bundleUpdateMessage,
   encodeKeys,
@@ -75,7 +75,16 @@ const importDeviceKey = (raw: Uint8Array) =>
 const slotIds = {
   prf: "0190f8a5-0001-7000-8000-000000000002",
   device: "0190f8a5-0001-7000-8000-000000000003",
+  password: "0190f8a5-0001-7000-8000-000000000005",
 };
+// NFKC turns the ligature "ﬁ" into "fi" before Argon2id (§11.3).
+const password = "Bundle owner's ﬁrst password";
+const passwordSecret: SlotSecret = {
+  kind: "password",
+  ...(await stretchPassword(password, seeded("password salt", 16))),
+};
+const passwordNonce = seeded("password slot nonce", 24);
+const passwordSlot = await wrapSlot(bundleKey, slotIds.password, passwordSecret, passwordNonce);
 const prfSecret: SlotSecret = { kind: "passkey-prf", prfOutput, credentialId };
 const prfNonce = seeded("prf slot nonce", 24);
 const deviceIv = seeded("device slot iv", 12);
@@ -113,8 +122,36 @@ write("keys-bundles.json", {
       iv: toHex(deviceIv),
       wrapped: toHex(deviceSlot.wrapped),
     },
+    {
+      kind: "password",
+      id: slotIds.password,
+      password,
+      salt: toHex(passwordSecret.salt),
+      stretched: toHex(passwordSecret.stretched),
+      slotKey: toHex(await slotKey(passwordSecret, slotIds.password)),
+      nonce: toHex(passwordNonce),
+      wrapped: toHex(passwordSlot.wrapped),
+    },
   ],
   negative: [
+    {
+      name: "password-wrong",
+      slot: "password",
+      password: "Bundle owner's first passwort",
+      error: "authentication-failed",
+    },
+    {
+      name: "password-slot-truncated",
+      slot: "password",
+      wrapped: toHex(passwordSlot.wrapped.subarray(0, 89)),
+      error: "malformed",
+    },
+    {
+      name: "password-slot-version",
+      slot: "password",
+      wrapped: toHex(flip(passwordSlot.wrapped, 0)),
+      error: "malformed",
+    },
     {
       name: "prf-wrong-output",
       slot: "passkey-prf",
@@ -1030,6 +1067,7 @@ const storedKeys = (slots: StoredKeys["slots"], bundleBytes = bundle): StoredKey
 const previousKeys = storedKeys([storedSlot(deviceSlot), storedSlot(prfSlot, credentialId)]);
 const nextKeys = storedKeys([
   storedSlot(newDeviceSlot),
+  storedSlot(passwordSlot),
   storedSlot(deviceSlot),
   storedSlot(prfSlot, credentialId),
 ]);

@@ -5,13 +5,12 @@ import { troubles } from "./OverviewPage.tsx";
 
 const intl = createIntl({ locale: "en", messages: {} });
 
-function project(id: string, over: Partial<AdminProject["usage"]>, admins = 2): AdminProject {
+function project(id: string, over: Partial<AdminProject["usage"]>): AdminProject {
   return {
     id,
     slug: id,
     quotas: { storageBytes: 100, members: 10, processors: 1 },
     usage: { storageBytes: 0, jobsFailed7d: 0, ...over },
-    recovery: { mode: "re-share", adminsWithKey: admins },
   } as unknown as AdminProject;
 }
 
@@ -27,7 +26,7 @@ const healthy = {
 
 describe("needs attention", () => {
   it("is empty when all is well", () => {
-    expect(troubles(intl, healthy, [project("a", {})], [project("a", {})], [])).toEqual([]);
+    expect(troubles(intl, healthy, [project("a", {})], [project("a", {})])).toEqual([]);
   });
 
   it("lists services, then projects near trouble", () => {
@@ -41,11 +40,9 @@ describe("needs attention", () => {
       health,
       [project("full", { storageBytes: 95 }), project("half", { storageBytes: 50 })],
       [project("jobs", { jobsFailed7d: 3 })],
-      [project("lone", {}, 1)],
     );
     expect(found.map((t) => [t.project?.slug ?? null, t.text])).toEqual([
       [null, "The export worker is not running"],
-      ["lone", "Only one admin can restore access"],
       ["full", "Storage at 95% of its quota"],
       ["jobs", "3 failed jobs, 7\u00a0days"],
     ]);

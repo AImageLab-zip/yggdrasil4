@@ -576,6 +576,10 @@ const pageTours = defineMessages({
     id: "guide.unlock.unlock",
     defaultMessage: "Confirm it's you to open project data on this page.",
   },
+  "guide.unlock.password": {
+    id: "guide.unlock.password",
+    defaultMessage: "Your data password opens your data on any browser.",
+  },
   "guide.unlock.passkey": {
     id: "guide.unlock.passkey",
     defaultMessage: "Continue with your passkey.",
@@ -588,16 +592,12 @@ const pageTours = defineMessages({
   "guide.unlock.startOver": {
     id: "guide.unlock.startOver",
     defaultMessage:
-      "Lost every device and passkey? Start over; project admins let you back in after a call.",
+      "Forgot your password, with no device or passkey left? Start over; project admins let you back in after a call.",
   },
   "guide.unlock.trust": {
     id: "guide.unlock.trust",
     defaultMessage:
       "Remember this browser so you aren't asked next time. Never on a shared computer.",
-  },
-  "guide.sharedPasskey.add": {
-    id: "guide.sharedPasskey.add",
-    defaultMessage: "Your phone, a security key or this computer's sign-in can be a passkey.",
   },
   "guide.keySetup.setup": {
     id: "guide.keySetup.setup",

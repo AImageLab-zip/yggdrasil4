@@ -25,7 +25,9 @@ deno task compile        # writes dist/ygg
 ygg login --server https://ygg.example.org --email you@example.org
 ```
 
-You get an email with a sign-in code; type it. The first time, you approve this machine from a browser where you are already signed in, as for a new browser:
+You get an email with a sign-in code; type it. The first time, `ygg` asks for your **data password** (typed without being shown), as a new browser does. From a script, give the code and the password on two lines of standard input.
+
+An account without a data password approves this machine from a browser where you are already signed in instead:
 
 1. `ygg` prints a link and a code.
 2. On that browser, open the link (or open **Security** and type the code), then **Continue**.

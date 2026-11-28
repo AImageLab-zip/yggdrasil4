@@ -68,6 +68,7 @@ import {
   openUnderDeviceKey,
   type ProcessorAccess,
   parametersHash,
+  passwordSalt,
   projectSafetyCode,
   publicKeyOf,
   type RecordBody,
@@ -93,6 +94,7 @@ import {
   signRecord,
   signSnapshotStatement,
   statementParameters,
+  stretchPassword,
   type TargetKind,
   trustStoreKey,
   unlockBundle,
@@ -408,7 +410,9 @@ function bound(projectId: string, object: ProjectObject): BoundRef {
 export type UnlockMethod =
   | { readonly kind: "device" }
   /** The PRF output handed over with `stashPasskeyOutput`. */
-  | { readonly kind: "passkey" };
+  | { readonly kind: "passkey" }
+  /** The data password the person typed (specs/ygg1 §11.3). */
+  | { readonly kind: "password"; readonly password: string };
 
 /** Failure codes besides the YGG1 ones (`authentication-failed`, `invalid-argument`, …). */
 export type KeyErrorCode =
@@ -1415,6 +1419,19 @@ export function createKeyService() {
       const secret = { kind: "device", key: record.key } as const;
       return { userId, ...(await unlockBundle(keyBundle, record.slotId, secret)) };
     }
+    if (method.kind === "password") {
+      const slot = keyBundle.slots.find((s) => s.kind === "password");
+      if (!slot) throw keyError("no-matching-slot", "these keys have no data password");
+      const secret = await stretchPassword(method.password, passwordSalt(slot));
+      try {
+        return {
+          userId,
+          ...(await unlockBundle(keyBundle, slot.id, { kind: "password", ...secret })),
+        };
+      } finally {
+        secret.stretched.fill(0);
+      }
+    }
     const output = takePasskeyOutput();
     try {
       const slot = bundle.slots.find(
@@ -1676,6 +1693,21 @@ export function createKeyService() {
       const previous = await getDeviceKey(userId);
       const slots = bundle.slots.filter((s) => s.id !== previous?.slotId);
       return withSlots(bundle, [...slots, await newDeviceSlot(bundleKey, userId)]);
+    },
+
+    /**
+     * Sets the data password (specs/ygg1 §11.3): a new password slot for the same bundle key,
+     * replacing the earlier one, so changing it re-encrypts nothing and loses nothing.
+     */
+    async setPassword(bundle: StoredBundle, password: string): Promise<StoredBundle> {
+      const { bundleKey } = requireUnlocked(bundle);
+      const secret = await stretchPassword(password);
+      try {
+        const slot = await addSlot(bundleKey, { kind: "password", ...secret });
+        return withSlots(bundle, [...bundle.slots.filter((s) => s.kind !== "password"), slot]);
+      } finally {
+        secret.stretched.fill(0);
+      }
     },
 
     /** Adds a slot for the handed-over passkey output, replacing that passkey's earlier slot. */

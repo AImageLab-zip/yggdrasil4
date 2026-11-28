@@ -1,4 +1,5 @@
-import { ascii, concat, hkdf, requireLength } from "./bytes.ts";
+import { argon2idAsync } from "@noble/hashes/argon2.js";
+import { ascii, concat, hkdf, requireLength, u8 } from "./bytes.ts";
 import {
   checkDeviceKey,
   DEVICE_SEAL_OVERHEAD,
@@ -15,13 +16,18 @@ import {
   samePublicKeys,
 } from "./identity.ts";
 import { KEY_BYTES } from "./keys.ts";
-import { openSmallObject, SMALL_NONCE_BYTES, sealSmallObjectWithNonce } from "./small.ts";
+import {
+  openSmallObject,
+  SMALL_NONCE_BYTES,
+  SMALL_OVERHEAD,
+  sealSmallObjectWithNonce,
+} from "./small.ts";
 import { lib } from "./sodium.ts";
 import { uuidToBytes, uuidv7 } from "./uuid.ts";
 
 // Key bundles and their unlock slots (specs/ygg1 §11).
 
-export type SlotKind = "passkey-prf" | "device";
+export type SlotKind = "passkey-prf" | "device" | "password";
 
 /** What unlocks a slot. */
 export type SlotSecret =
@@ -35,7 +41,16 @@ export type SlotSecret =
       readonly kind: "device";
       /** A non-extractable AES-GCM-256 key; creating and storing it is the caller's job. */
       readonly key: CryptoKey;
-    };
+    }
+  | ({ readonly kind: "password" } & StretchedPassword);
+
+/** A password run through Argon2id (`stretchPassword`), with the salt it was stretched with. */
+export interface StretchedPassword {
+  /** The 32-byte Argon2id output. */
+  readonly stretched: Uint8Array;
+  /** The 16 random bytes a password slot keeps in the clear (§11.3). */
+  readonly salt: Uint8Array;
+}
 
 export interface KeySlot {
   readonly kind: SlotKind;
@@ -60,12 +75,58 @@ export interface UnlockedBundle {
 /** The first WebAuthn PRF input (`prf.eval.first`) for passkey slots. */
 export const PRF_INPUT = ascii("YGG1 passkey-prf");
 
-/** Slot key of a passkey slot (§11.3). */
+/** Argon2id costs of a password slot, version 1 (§11.3): 64 MiB, 3 passes, one lane. */
+export const PASSWORD_ARGON2 = { m: 65536, t: 3, p: 1 } as const;
+export const PASSWORD_SALT_BYTES = 16;
+const PASSWORD_SLOT_VERSION = 1;
+/** Bytes of a password slot's `wrapped`: version, salt and the sealed bundle key. */
+export const PASSWORD_SLOT_BYTES = 1 + PASSWORD_SALT_BYTES + SMALL_OVERHEAD + KEY_BYTES;
+
+/**
+ * Runs a password through Argon2id (§11.3): Unicode NFKC, UTF-8, the costs of `PASSWORD_ARGON2`.
+ * A new slot draws a random salt; unlocking reuses the slot's (`passwordSalt`). Slow on purpose.
+ */
+export async function stretchPassword(
+  password: string,
+  salt: Uint8Array = lib().randombytes_buf(PASSWORD_SALT_BYTES),
+): Promise<StretchedPassword> {
+  if (typeof password !== "string" || password.length === 0) {
+    throw invalidArgument("a password is a non-empty string");
+  }
+  requireLength(salt, PASSWORD_SALT_BYTES, "password salt");
+  const bytes = ascii(password.normalize("NFKC"));
+  try {
+    const stretched = await argon2idAsync(bytes, salt, { ...PASSWORD_ARGON2, dkLen: KEY_BYTES });
+    return { stretched, salt: salt.slice() };
+  } finally {
+    bytes.fill(0);
+  }
+}
+
+/** The salt a password slot was made with, to stretch the password that opens it. */
+export function passwordSalt(slot: KeySlot): Uint8Array {
+  if (slot.kind !== "password") throw invalidArgument(`slot ${slot.id} is a ${slot.kind} slot`);
+  checkPasswordSlot(slot.wrapped);
+  return slot.wrapped.slice(1, 1 + PASSWORD_SALT_BYTES);
+}
+
+function checkPasswordSlot(wrapped: Uint8Array): void {
+  if (wrapped.length !== PASSWORD_SLOT_BYTES || wrapped[0] !== PASSWORD_SLOT_VERSION) {
+    throw malformed("bad password slot");
+  }
+}
+
+/** Slot key of a passkey or password slot (§11.3). */
 export function slotKey(
-  secret: Extract<SlotSecret, { kind: "passkey-prf" }>,
+  secret: Extract<SlotSecret, { kind: "passkey-prf" | "password" }>,
   slotId: string,
 ): Promise<Uint8Array> {
   const id = uuidToBytes(slotId);
+  if (secret.kind === "password") {
+    requireLength(secret.stretched, KEY_BYTES, "stretched password");
+    requireLength(secret.salt, PASSWORD_SALT_BYTES, "password salt");
+    return hkdf(secret.stretched, secret.salt, concat(ascii("YGG1 key-slot password"), id));
+  }
   requireLength(secret.prfOutput, KEY_BYTES, "PRF output");
   const { credentialId } = secret;
   if (
@@ -99,12 +160,14 @@ export async function wrapSlot(
     return { kind: "device", id: slotId, wrapped };
   }
   const key = await slotKey(secret, slotId);
-  const wrapped = sealSmallObjectWithNonce(
+  const sealed = sealSmallObjectWithNonce(
     key,
     bundleKey,
     context,
     nonce ?? lib().randombytes_buf(SMALL_NONCE_BYTES),
   );
+  const wrapped =
+    secret.kind === "password" ? concat(u8(PASSWORD_SLOT_VERSION), secret.salt, sealed) : sealed;
   return { kind: secret.kind, id: slotId, wrapped };
 }
 
@@ -117,6 +180,14 @@ async function openSlot(slot: KeySlot, secret: SlotSecret): Promise<Uint8Array> 
     if (slot.wrapped.length !== DEVICE_SEAL_OVERHEAD + KEY_BYTES)
       throw malformed("bad device slot");
     bundleKey = await openUnderDeviceKey(secret.key, slot.wrapped, context);
+  } else if (secret.kind === "password") {
+    checkPasswordSlot(slot.wrapped);
+    const salt = slot.wrapped.subarray(1, 1 + PASSWORD_SALT_BYTES);
+    if (!salt.every((byte, i) => byte === secret.salt[i])) {
+      throw invalidArgument(`the password was stretched with another salt than slot ${slot.id}'s`);
+    }
+    const sealed = slot.wrapped.subarray(1 + PASSWORD_SALT_BYTES);
+    bundleKey = openSmallObject(await slotKey(secret, slot.id), sealed, context);
   } else {
     bundleKey = openSmallObject(await slotKey(secret, slot.id), slot.wrapped, context);
   }

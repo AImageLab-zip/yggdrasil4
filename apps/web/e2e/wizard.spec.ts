@@ -91,6 +91,8 @@ test("a shell becomes an active project with a signed first manifest", async ({ 
   await expect(page.locator('[data-guide="declarations-recorded"]')).toContainText(
     "Declarations recorded by you",
   );
+  // Server-managed keys are the default; this project is end-to-end encrypted.
+  await page.getByText(/Only members' devices read the data/).click();
   await create.click();
   await expect(page.locator('[data-guide="project-keyed"]')).toHaveText("Encryption is on.");
   await expect(page.locator('[data-guide="project-status"]')).toHaveText("Setting up");
@@ -187,7 +189,7 @@ test("a shell becomes an active project with a signed first manifest", async ({ 
   await expect(page.locator('[data-guide="project-key-changes"]')).toHaveCount(0);
 });
 
-test("a project made open before its key is open for good, and says so", async ({ browser }) => {
+test("server-managed keys are the default, for good, and say so", async ({ browser }) => {
   const project = await FreshProject.createShell("open");
   const page = await openWizard(browser, project);
   await goToStep(page, "keys", "Declarations and encryption");
@@ -195,21 +197,21 @@ test("a project made open before its key is open for good, and says so", async (
     await page.getByText(name).click();
   }
   await page.getByRole("button", { name: "Record declarations" }).click();
-  // End-to-end encrypted by default; the card takes the click for the visually hidden input.
-  const open = /Server encrypted/;
-  await expect(page.getByRole("radio", { name: /End-to-end encrypted/ })).toBeChecked();
-  await expect(page.getByRole("radio", { name: open })).not.toBeChecked();
-  await page.getByText(/Public data only: the server can read everything/).click();
+  // Server-managed keys by default (owner decision, 28 Nov 2026); the card takes the click for
+  // the visually hidden input, and the button names the outcome.
+  const open = /Server-managed keys/;
+  const e2e = /End-to-end encrypted/;
+  await expect(page.getByRole("radio", { name: open })).toBeChecked();
+  await page.getByText(/Only members' devices read the data/).click();
+  await expect(page.getByRole("radio", { name: e2e })).toBeChecked();
+  await expect(page.getByRole("button", { name: "Turn on end-to-end encryption" })).toBeVisible();
+  await page.getByText(/For your lab's own work/).click();
   await expect(page.getByRole("radio", { name: open })).toBeChecked();
   await expectNoViolations(page);
-  // The button names the outcome, and the server-held key is confirmed first.
-  await page.getByRole("button", { name: "Turn on server encryption" }).click();
-  const confirm = page.getByRole("alertdialog", { name: "Server encrypted, for good?" });
-  await expectNoViolations(page);
-  await confirm.getByRole("button", { name: "Turn on server encryption" }).click();
+  await page.getByRole("button", { name: "Turn on server-managed keys" }).click();
   await expect(page.locator('[data-guide="project-keyed"]')).toBeVisible();
   await expect(page.locator('[data-guide="project-open"]')).toContainText(
-    "Not end-to-end encrypted",
+    "Server-managed keys: the server can read the data.",
   );
   await expect(page.getByRole("radio", { name: open })).toHaveCount(0);
   await expect(page.locator('[data-guide="project-encryption"]')).toHaveText("Server encrypted");
