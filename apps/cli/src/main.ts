@@ -26,7 +26,13 @@ import {
 } from "./config.ts";
 import { listFiles } from "./files.ts";
 import { BUILT_IN, IngestHost } from "./ingest.ts";
-import { approveThisDevice, KeysError, signIn, unlockWithDevice } from "./keys.ts";
+import {
+  approveThisDevice,
+  KeysError,
+  signIn,
+  unlockWithDevice,
+  unlockWithPassword,
+} from "./keys.ts";
 import { Terminal } from "./output.ts";
 import { buildPlan, mergeMapping, type PlanPatient } from "./plan.ts";
 import { Project, ProjectError } from "./project.ts";
@@ -127,14 +133,13 @@ async function login(values: Values, out: Terminal): Promise<void> {
       if (!(error instanceof KeysError && error.code === "no-device")) throw error;
     }
   }
-  const approved = await approveThisDevice(
-    session,
-    me.id,
-    out,
-    async ({ deviceSlot, deviceKey }) =>
-      saveAccount({ ...base, deviceSlot, deviceKey: toBase64(deviceKey), refresh }),
-    previous?.userId === me.id ? { replaces: previous.deviceSlot } : {},
-  );
+  const keep = async ({ deviceSlot, deviceKey }: { deviceSlot: string; deviceKey: Uint8Array }) =>
+    saveAccount({ ...base, deviceSlot, deviceKey: toBase64(deviceKey), refresh });
+  const replacing = previous?.userId === me.id ? { replaces: previous.deviceSlot } : {};
+  // The data password opens the keys here; keys without one need a trusted device's approval.
+  const approved =
+    (await unlockWithPassword(session, me.id, out, keep, replacing)) ??
+    (await approveThisDevice(session, me.id, out, keep, replacing));
   await saveAccount({
     ...base,
     deviceSlot: approved.deviceSlot,

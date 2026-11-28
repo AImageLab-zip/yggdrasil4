@@ -22,6 +22,7 @@ import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
 import { ApproveDevice } from "../keys/ApproveDevice.tsx";
+import { SetPassword } from "../keys/SetPassword.tsx";
 import { useSoleAdminOf } from "../keys/soleAdmin.ts";
 import { toasts } from "../toasts.ts";
 
@@ -50,6 +51,12 @@ const messages = defineMessages({
   trustDevice: { id: "security.trustDevice", defaultMessage: "Remember this browser" },
   trusted: { id: "security.trusted", defaultMessage: "This browser is remembered" },
   removeDevice: { id: "security.removeDevice", defaultMessage: "Forget this browser" },
+  passwordTitle: { id: "security.passwordTitle", defaultMessage: "Data password" },
+  passwordText: {
+    id: "security.passwordText",
+    defaultMessage:
+      "Opens your data on a new browser, with the email code. Changing it loses nothing; you need this browser unlocked to do it.",
+  },
 });
 
 const soleAdminMessage = defineMessage<{ projects: string }>({
@@ -192,6 +199,12 @@ export function SecurityPage() {
             </p>
           </div>
         </details>
+      </Card>
+      <Card title={<FormattedMessage {...messages.passwordTitle} />} guide="security-password">
+        <p className="text-xs text-fg-muted">
+          <FormattedMessage {...messages.passwordText} />
+        </p>
+        <SetPassword userId={userId} mode="change" />
       </Card>
       <ApproveDevice userId={userId} {...(approve ? { initialCode: approve } : {})} />
     </div>

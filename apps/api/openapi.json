@@ -14850,7 +14850,8 @@
       "SlotKind": {
         "enum": [
           "passkey-prf",
-          "device"
+          "device",
+          "password"
         ],
         "title": "SlotKind",
         "type": "string"

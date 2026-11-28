@@ -2,7 +2,14 @@ import { hkdfSync } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, test } from "vitest";
 import { fromHex, toHex } from "../scripts/vector-util.ts";
-import { sealBundle, slotKey, wrapSlot } from "../src/bundle.ts";
+import {
+  PASSWORD_SALT_BYTES,
+  passwordSalt,
+  sealBundle,
+  slotKey,
+  stretchPassword,
+  wrapSlot,
+} from "../src/bundle.ts";
 import { sealChainEntry } from "../src/epoch.ts";
 import { identityFromSecret } from "../src/identity.ts";
 import {
@@ -119,6 +126,10 @@ describe("key bundle vectors", () => {
         credentialId: fromHex((o.credentialId as string) ?? (s.credentialId as string)),
       };
     }
+    if (kind === "password") {
+      const password = (o.password as string) ?? (s.password as string);
+      return { kind, ...(await stretchPassword(password, fromHex(s.salt as string))) };
+    }
     return {
       kind: "device",
       key: await importDeviceKey(fromHex((o.deviceKey as string) ?? (s.deviceKey as string))),
@@ -135,6 +146,7 @@ describe("key bundle vectors", () => {
 
   test.each(v.slots)("$kind slot re-wraps to the same bytes and unlocks", async (s) => {
     const secret = await secretFor(s.kind as string);
+    if (secret.kind === "password") expect(toHex(secret.stretched)).toBe(s.stretched);
     if (secret.kind !== "device")
       expect(toHex(await slotKey(secret, s.id as string))).toBe(s.slotKey);
     const nonce = fromHex((s.nonce ?? s.iv) as string);
@@ -186,6 +198,46 @@ describe("key bundle API", () => {
     expect(onlyPrf.slots).toEqual([prfSlot]);
     expect(await errorCode(() => removeSlot(onlyPrf, prfSlot.id))).toBe("invalid-argument");
   });
+
+  test("a password slot: unlock with the slot's salt, change the password, keep the identity", async () => {
+    const identity = generateIdentity();
+    const userId = uuidv7();
+    const first: SlotSecret = { kind: "password", ...(await stretchPassword("first password")) };
+    expect(first.salt).toHaveLength(PASSWORD_SALT_BYTES);
+    const { bundle } = await createKeyBundle(identity, userId, [first]);
+    const [slot] = bundle.slots as [KeyBundle["slots"][0]];
+    expect(slot.kind).toBe("password");
+
+    // A new device reads the salt from the slot and stretches what the person types.
+    const typed = await stretchPassword("first password", passwordSalt(slot));
+    const unlocked = await unlockBundle(bundle, slot.id, { kind: "password", ...typed });
+    expect(unlocked.identity).toEqual(identity);
+    const wrong = await stretchPassword("first passw0rd", passwordSalt(slot));
+    expect(
+      await errorCode(() => unlockBundle(bundle, slot.id, { kind: "password", ...wrong })),
+    ).toBe("authentication-failed");
+    // A secret stretched with another salt is a caller's mistake, not a wrong password.
+    const otherSalt = await stretchPassword("first password");
+    expect(
+      await errorCode(() => unlockBundle(bundle, slot.id, { kind: "password", ...otherSalt })),
+    ).toBe("invalid-argument");
+
+    // Changing the password re-wraps the same bundle key: nothing else changes.
+    const second: SlotSecret = { kind: "password", ...(await stretchPassword("second password")) };
+    const added = await addSlot(unlocked.bundleKey, second);
+    const changed = removeSlot({ ...bundle, slots: [...bundle.slots, added] }, slot.id);
+    expect(changed.sealed).toEqual(bundle.sealed);
+    const again = await stretchPassword("second password", passwordSalt(added));
+    expect(
+      (await unlockBundle(changed, added.id, { kind: "password", ...again })).identity,
+    ).toEqual(identity);
+
+    expect(await errorCode(() => stretchPassword(""))).toBe("invalid-argument");
+    expect(await errorCode(() => stretchPassword("x", new Uint8Array(8)))).toBe("invalid-argument");
+    expect(
+      await errorCode(() => passwordSalt({ ...slot, wrapped: slot.wrapped.subarray(1) })),
+    ).toBe("malformed");
+  }, 30_000); // Argon2id is slow on purpose.
 
   test("argument errors", async () => {
     const identity = generateIdentity();

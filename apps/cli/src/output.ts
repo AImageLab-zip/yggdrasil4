@@ -7,6 +7,8 @@ export interface Output {
   debug?(message: string): void;
   /** Asks for one line of input. */
   prompt(question: string): Promise<string>;
+  /** Asks for a secret line, not echoed where the input is a terminal. */
+  secret?(question: string): Promise<string>;
 }
 
 /**
@@ -51,6 +53,48 @@ export class Terminal implements Output {
         line === undefined ? reject(new Error("no more input")) : resolve(line),
       ),
     );
+  }
+
+  /**
+   * A line typed without echo: the terminal in raw mode, read here until Enter (Backspace edits,
+   * Ctrl-C cancels). Piped input has no echo to hide and is read as a line, like `prompt`.
+   */
+  async secret(question: string): Promise<string> {
+    const stdin = process.stdin;
+    if (!stdin.isTTY) return this.prompt(question);
+    // The line reader would see the keys too: it starts again on the next prompt.
+    this.reader?.close();
+    this.reader = undefined;
+    this.closed = false;
+    process.stderr.write(question);
+    stdin.setRawMode(true);
+    stdin.resume();
+    try {
+      return await new Promise<string>((resolve, reject) => {
+        let value = "";
+        const onData = (chunk: Buffer | string) => {
+          for (const char of chunk.toString()) {
+            if (char === "\r" || char === "\n" || char === "\u0004") {
+              stdin.off("data", onData);
+              resolve(value);
+              return;
+            }
+            if (char === "\u0003") {
+              stdin.off("data", onData);
+              reject(new Error("cancelled"));
+              return;
+            }
+            if (char === "\u007f" || char === "\b") value = [...value].slice(0, -1).join("");
+            else if (char >= " ") value += char;
+          }
+        };
+        stdin.on("data", onData);
+      });
+    } finally {
+      stdin.setRawMode(false);
+      stdin.pause();
+      process.stderr.write("\n");
+    }
   }
 
   /** Stops reading stdin, so the process can exit. */

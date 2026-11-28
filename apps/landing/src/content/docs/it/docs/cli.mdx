@@ -25,7 +25,9 @@ deno task compile        # writes dist/ygg
 ygg login --server https://ygg.example.org --email you@example.org
 ```
 
-Ricevi un'email con un codice di accesso; digitalo. La prima volta, approvi questa macchina da un browser su cui hai già effettuato l'accesso, come per un nuovo browser:
+Ricevi un'email con un codice di accesso; digitalo. La prima volta, `ygg` chiede la tua **password dei dati** (digitata senza essere mostrata), come fa un nuovo browser. Da uno script, passa il codice e la password su due righe dello standard input.
+
+Un account senza password dei dati approva invece questa macchina da un browser su cui hai già effettuato l'accesso:
 
 1. `ygg` stampa un link e un codice.
 2. Su quel browser, apri il link (oppure apri **Sicurezza** e digita il codice), poi **Continua**.

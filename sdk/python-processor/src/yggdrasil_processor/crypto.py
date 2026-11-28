@@ -1355,7 +1355,7 @@ def sign_record(seed: bytes, record: Record) -> tuple[bytes, bytes]:
 _KEYS_LABEL = b"YGG1-KEYS"
 _UPDATE_LABEL = b"YGG1-BUNDLE"
 _BUNDLE_VERSION = 1
-_SLOT_KINDS = frozenset({"passkey-prf", "device"})
+_SLOT_KINDS = frozenset({"passkey-prf", "device", "password"})
 _MAX_SLOTS = 16
 _MAX_BUNDLE = 4096
 _MAX_WRAPPED = 1024

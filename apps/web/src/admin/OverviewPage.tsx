@@ -106,12 +106,6 @@ const failedJobs = defineMessage<{ count: number }>({
   defaultMessage: "{count, plural, one {# failed job} other {# failed jobs}}, 7 days",
 });
 
-const fewAdmins = defineMessage<{ count: number }>({
-  id: "admin.overview.fewAdmins",
-  defaultMessage:
-    "{count, plural, =0 {No admin can restore access} one {Only one admin can restore access} other {# admins can restore access}}",
-});
-
 const projectsLine = defineMessage<{ active: number; setup: number }>({
   id: "admin.overview.projectsLine",
   defaultMessage: "{active, number} active · {setup, number} being set up",
@@ -285,7 +279,6 @@ export function troubles(
   health: Parameters<typeof healthWarnings>[0] | undefined,
   storage: readonly AdminProject[],
   jobs: readonly AdminProject[],
-  recovery: readonly AdminProject[],
 ): Trouble[] {
   const out: Trouble[] = [];
   if (health) {
@@ -300,14 +293,6 @@ export function troubles(
     if (!down && healthWarnings(health)) {
       out.push({ key: "warnings", text: intl.formatMessage(messages.servicesWarn) });
     }
-  }
-  for (const project of recovery) {
-    if (project.recovery.adminsWithKey > 1) continue;
-    out.push({
-      key: `recovery-${project.id}`,
-      text: intl.formatMessage(fewAdmins, { count: project.recovery.adminsWithKey }),
-      project,
-    });
   }
   for (const project of storage) {
     const quota = project.quotas.storageBytes;
@@ -335,15 +320,8 @@ function Attention() {
   const health = useQuery(healthQuery);
   const storage = useQuery(worstProjects("storage", "desc"));
   const jobs = useQuery(worstProjects("jobsFailed", "desc"));
-  const recovery = useQuery(worstProjects("recovery", "asc"));
-  const loaded = health.data && storage.data && jobs.data && recovery.data;
-  const items = troubles(
-    intl,
-    health.data,
-    storage.data ?? [],
-    jobs.data ?? [],
-    recovery.data ?? [],
-  );
+  const loaded = health.data && storage.data && jobs.data;
+  const items = troubles(intl, health.data, storage.data ?? [], jobs.data ?? []);
   return (
     <Panel
       title={<FormattedMessage {...messages.attention} />}

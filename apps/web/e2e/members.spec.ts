@@ -229,7 +229,8 @@ test("a member who starts over waits for the safety code; the other session and 
   const confirm = phone.getByRole("alertdialog", { name: "Start over?" });
   await expect(confirm).toContainText("until one of its admins lets you back in");
   await confirm.getByRole("button", { name: "Start over" }).click();
-  await expect(phone.getByRole("heading", { name: "Projects" })).toBeVisible();
+  // The new keys come with a new data password, then the app opens.
+  await setUpKeys(phone, "a new data password");
   // A receipt says what happened and what follows.
   await expect(phone.getByRole("alertdialog").filter({ hasText: "Started over" })).toBeVisible();
   const invitation = phone.locator('[data-guide="invitation"]').filter({ hasText: project.title });

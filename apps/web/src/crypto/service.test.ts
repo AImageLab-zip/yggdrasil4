@@ -254,6 +254,44 @@ describe("key service", () => {
       );
     });
 
+    it("sets, opens with and changes a data password, keeping the identity (specs/ygg1 §11.3)", async () => {
+      const keys = worker();
+      expect((await rejection(keys.unlock(bundle, { kind: "password", password: "x" }))).code).toBe(
+        "no-matching-slot",
+      );
+      await keys.unlock(bundle, { kind: "device" });
+      const first = await keys.setPassword(bundle, "first data password");
+      expect(first.slots.filter((s) => s.kind === "password")).toHaveLength(1);
+      expect(first.sealed).toEqual(bundle.sealed);
+
+      const fresh = worker();
+      expect(
+        (await rejection(fresh.unlock(first, { kind: "password", password: "wrong password" })))
+          .code,
+      ).toBe("authentication-failed");
+      expect(
+        await fresh.unlock(first, { kind: "password", password: "first data password" }),
+      ).toMatchObject({ unlocked: true, x25519: bundle.x25519 });
+
+      // A change replaces the slot: the old password no longer opens the keys.
+      const second = await fresh.setPassword(first, "second data password");
+      const passwords = second.slots.filter((s) => s.kind === "password");
+      expect(passwords).toHaveLength(1);
+      expect(passwords[0]?.id).not.toBe(first.slots.find((s) => s.kind === "password")?.id);
+      expect(
+        (
+          await rejection(
+            worker().unlock(second, { kind: "password", password: "first data password" }),
+          )
+        ).code,
+      ).toBe("authentication-failed");
+      expect(
+        await worker().unlock(second, { kind: "password", password: "second data password" }),
+      ).toMatchObject({ unlocked: true });
+      await keys.lock();
+      expect((await rejection(keys.setPassword(bundle, "locked out"))).code).toBe("locked");
+    }, 30_000); // Five Argon2id stretches (64 MiB each): slow on purpose, slower on a busy runner.
+
     it("refuses key operations after lock", async () => {
       const keys = worker();
       await keys.unlock(bundle, { kind: "device" });
