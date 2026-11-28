@@ -277,6 +277,24 @@ export async function trustThisDevice(queryClient: QueryClient, userId: string):
   await persistStorage();
 }
 
+/** The minimum length of a data password: long beats clever (NIST SP 800-63B). */
+export const PASSWORD_MIN_LENGTH = 12;
+
+/** Whether `bundle` opens with a data password (specs/ygg1 §11.3). */
+export function hasPassword(bundle: StoredBundle): boolean {
+  return bundle.slots.some((slot) => slot.kind === "password");
+}
+
+/** Sets or changes the data password of the unlocked keys, as a signed bundle change. */
+export async function setDataPassword(
+  queryClient: QueryClient,
+  userId: string,
+  password: string,
+): Promise<void> {
+  const latest = await latestBundle(queryClient, userId);
+  await saveBundle(queryClient, latest, await keyWorker().setPassword(latest, password));
+}
+
 /** Where the "shared computer" choice of an account is kept for this browser. */
 const sharedKey = (userId: string) => `ygg-shared:${userId}`;
 

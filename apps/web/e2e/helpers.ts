@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { type CDPSession, expect, type Locator, type Page } from "@playwright/test";
 import { ok, Session } from "../../../scripts/seed/client.ts";
+import { SEED_PASSWORD } from "../../../scripts/seed/project.ts";
 import { ADMIN_COMMAND, API_PORT, apiEnv, MAILPIT_API, SITE_URL, WEB_URL } from "./env.ts";
 
 const root = new URL("../../..", import.meta.url).pathname;
@@ -404,26 +405,37 @@ export async function approveDevice(trusted: Page, fresh: Page): Promise<void> {
 }
 
 /**
- * First sign-in: the keys are set up without a prompt, trusted to this browser. Waits for the
- * start page, and closes the toast that says this browser is the only way to unlock (it stays
- * until closed and would cover the page's lower corner).
+ * First sign-in: the keys are set up without a prompt, trusted to this browser, then the data
+ * password is chosen (`SEED_PASSWORD`, as every seeded account's). Waits for the start page.
  */
-export async function setUpKeys(page: Page): Promise<void> {
-  await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
-  await closeOneWayToast(page);
+export async function setUpKeys(page: Page, password = SEED_PASSWORD): Promise<void> {
+  const form = page.locator('[data-guide="password-first"]');
+  const projects = page.getByRole("heading", { name: "Projects" });
+  // Demo accounts skip the password step.
+  await expect(form.or(projects).first()).toBeVisible();
+  if (await form.isVisible()) await choosePassword(page, password);
+  await expect(projects).toBeVisible();
 }
 
-/** Closes the "Add a second way to sign in" toast of a first key setup, if shown. */
-export async function closeOneWayToast(page: Page): Promise<void> {
-  const toast = page
-    .getByRole("alertdialog")
-    .filter({ hasText: /Add a second way to sign in|Aggiungi un secondo modo per accedere/ });
-  // It is added as the setup ends, a moment after the start page may show.
-  const shown = await toast
-    .waitFor({ timeout: 2000 })
-    .then(() => true)
-    .catch(() => false);
-  if (shown) await toast.getByRole("button").last().click();
+/** Fills and saves the data password form shown by `SetPassword` (`first` or `change`). */
+export async function choosePassword(
+  page: Page,
+  password = SEED_PASSWORD,
+  mode: "first" | "change" = "first",
+): Promise<void> {
+  const form = page.locator(`[data-guide="password-${mode}"]`);
+  await expect(form).toBeVisible();
+  await form.locator('[data-guide="password-new"] input').fill(password);
+  await form.locator('[data-guide="password-repeat"] input').fill(password);
+  await form.locator('[data-guide="password-understood"]').click();
+  await form.locator('[data-guide="password-save"]').click();
+}
+
+/** On the unlock screen: types the data password and continues. */
+export async function unlockWithPassword(page: Page, password = SEED_PASSWORD): Promise<void> {
+  const form = page.locator('[data-guide="unlock-password"]');
+  await form.locator('[data-guide="unlock-password-field"] input').fill(password);
+  await form.locator('[data-guide="unlock-password-submit"]').click();
 }
 
 /** Opens the account menu and picks `item`. */

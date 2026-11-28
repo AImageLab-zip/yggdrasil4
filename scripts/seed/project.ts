@@ -16,12 +16,33 @@ import {
   openEpochChain,
   type RecordBody,
   replayLog,
+  type SlotSecret,
   signRecord,
+  stretchPassword,
   unlockBundle,
 } from "@yggdrasil/crypto";
 import { fromBase64, ok, type Schemas, Session, toBase64 } from "./client.ts";
 
 const root = new URL("../..", import.meta.url).pathname;
+
+/**
+ * The data password of every seeded and E2E account (specs/ygg1 §11.3), to unlock them in a new
+ * browser by hand. Development data only.
+ */
+export const SEED_PASSWORD = "seed password, development only";
+
+let seedSecret: Promise<SlotSecret> | undefined;
+/**
+ * `SEED_PASSWORD` stretched once per process with a fixed salt: Argon2id takes most of a second,
+ * and each account's slot key still differs, as it binds the slot ID (§11.3).
+ */
+export function seedPasswordSecret(): Promise<SlotSecret> {
+  seedSecret ??= stretchPassword(SEED_PASSWORD, new Uint8Array(16).fill(7)).then((stretched) => ({
+    kind: "password" as const,
+    ...stretched,
+  }));
+  return seedSecret;
+}
 /** Where device keys and server logs go; the E2E suite seeds its own database into another. */
 export const SEED_DIR = process.env.YGG_SEED_DIR ?? `${root}.seed`;
 export const USERS_FILE = `${SEED_DIR}/users.json`;
@@ -171,6 +192,7 @@ export async function person(
   const raw = crypto.getRandomValues(new Uint8Array(32));
   const { bundle } = await createKeyBundle(identity, me.id, [
     { kind: "device", key: await importDeviceKey(raw) },
+    await seedPasswordSecret(),
   ]);
   const deviceSlot = bundle.slots[0]?.id ?? "";
   users[email] = { userId: me.id, deviceSlot, deviceKey: toBase64(raw) };

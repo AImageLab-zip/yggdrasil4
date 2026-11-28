@@ -49,7 +49,7 @@ import {
   wrapEpochKeyFor,
 } from "@yggdrasil/crypto";
 import { fromBase64, ok, type Schemas, Session, toBase64 } from "../../../scripts/seed/client.ts";
-import { importDeviceKey } from "../../../scripts/seed/project.ts";
+import { importDeviceKey, seedPasswordSecret } from "../../../scripts/seed/project.ts";
 import { API_PORT, API_URL, WEB_URL } from "./env.ts";
 import { createUser, type DeviceKey, operatorSql, run, uniqueEmail, yggAdmin } from "./helpers.ts";
 
@@ -135,6 +135,7 @@ export class Account {
     const raw = randomBytes(32);
     const { bundle } = await createKeyBundle(identity, me.id, [
       { kind: "device", key: await importDeviceKey(raw) },
+      await seedPasswordSecret(),
     ]);
     const device = {
       userId: me.id,

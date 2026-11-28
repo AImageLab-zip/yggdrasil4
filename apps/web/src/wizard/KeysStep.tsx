@@ -2,12 +2,13 @@
  * Step 2, declarations and keys (spec §7, §8, §11 step 2): the anonymization declaration and the
  * acknowledgement that data is unrecoverable if every admin loses access, recorded in the audit
  * chain; then the project key pair, created in the crypto worker. Before the key exists, an admin
- * may make the project open (not end-to-end encrypted, spec §8): for good, and off by default. An
- * open project's admin may then make it a demo project (spec §9), and stop it being one, and choose
- * the tasks whose annotations its visitors see.
+ * chooses who holds it, for good (spec §8): server-managed keys (an open project, the default since
+ * the owner's decision of 28 Nov 2026) or end-to-end encryption. An open project's admin may then
+ * make it a demo project (spec §9), and stop it being one, and choose the tasks whose annotations
+ * its visitors see.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Checkbox, Dialog, Modal } from "@yggdrasil/ui";
+import { Button, Checkbox } from "@yggdrasil/ui";
 import { KeyRound, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { Radio, RadioGroup } from "react-aria-components";
@@ -38,38 +39,30 @@ const messages = defineMessages({
   unrecoverable: {
     id: "wizard.keys.unrecoverable",
     defaultMessage:
-      "If every admin of an end-to-end encrypted project loses all their devices, nobody can recover the data, not even the operator.",
+      "If every admin of an end-to-end encrypted project loses their password and all their devices, nobody can recover the data, not even the operator.",
   },
   record: { id: "wizard.keys.record", defaultMessage: "Record declarations" },
   keysTitle: { id: "wizard.keys.keysTitle", defaultMessage: "Encryption" },
   keysText: {
     id: "wizard.keys.keysText",
     defaultMessage:
-      "Your browser turns it on; the server never sees what it needs to read the data.",
+      "Your browser creates the project key. With server-managed keys the server keeps a copy; end to end, it never sees it.",
   },
   create: { id: "wizard.keys.create", defaultMessage: "Turn on encryption" },
   createE2e: { id: "wizard.keys.createE2e", defaultMessage: "Turn on end-to-end encryption" },
-  createOpen: { id: "wizard.keys.createOpen", defaultMessage: "Turn on server encryption" },
-  confirmOpenTitle: {
-    id: "wizard.keys.confirmOpenTitle",
-    defaultMessage: "Server encrypted, for good?",
-  },
-  confirmOpenText: {
-    id: "wizard.keys.confirmOpenText",
-    defaultMessage:
-      "The server can read everything in this project, and so can the operator. Public data only. This cannot be changed later.",
-  },
-  cancel: { id: "wizard.keys.cancel", defaultMessage: "Cancel" },
+  createOpen: { id: "wizard.keys.createOpen", defaultMessage: "Turn on server-managed keys" },
   readers: { id: "wizard.keys.readers", defaultMessage: "Who can read the data?" },
   e2e: { id: "wizard.keys.e2e", defaultMessage: "End-to-end encrypted" },
   e2eText: {
     id: "wizard.keys.e2eText",
-    defaultMessage: "Only members' devices read the data. Needs two admins.",
+    defaultMessage:
+      "Only members' devices read the data, never the server. For data from outside groups. Needs two admins, and an admin's browser lets invitees in.",
   },
-  open: { id: "wizard.keys.open", defaultMessage: "Server encrypted" },
+  open: { id: "wizard.keys.open", defaultMessage: "Server-managed keys" },
   openText: {
     id: "wizard.keys.openText",
-    defaultMessage: "Public data only: the server can read everything, and so can the operator.",
+    defaultMessage:
+      "For your lab's own work. Invitees get in as soon as they sign in, and one admin is enough. The server, and so its operator, can read the data.",
   },
   forGood: {
     id: "wizard.keys.forGood",
@@ -77,7 +70,7 @@ const messages = defineMessages({
   },
   isOpen: {
     id: "wizard.keys.isOpen",
-    defaultMessage: "Not end-to-end encrypted: the server can read the data. Public data only.",
+    defaultMessage: "Server-managed keys: the server can read the data.",
   },
   declareFirst: {
     id: "wizard.keys.declareFirst",
@@ -189,10 +182,10 @@ function ProjectKey({ wizard }: { wizard: WizardState }) {
   const intl = useIntl();
   const queryClient = useQueryClient();
   const { project } = wizard;
-  const [open, setOpen] = useState(false);
-  // The server-held choice is confirmed in a dialog before the key exists.
-  const [confirming, setConfirming] = useState(false);
+  // Server-managed keys are the default where the installation offers them (an escrow key).
+  const [choice, setChoice] = useState<"open" | "e2e">("open");
   const escrow = useQuery({ ...escrowKeyQuery(project.id), enabled: project.epoch === 0 });
+  const open = choice === "open" && !!escrow.data;
   const create = useMutation({
     mutationFn: () => keyProject(queryClient, project.id, { open }),
   });
@@ -211,7 +204,7 @@ function ProjectKey({ wizard }: { wizard: WizardState }) {
             <FormattedMessage {...keyedMessage} />
           </Notice>
           {project.open && (
-            <Notice tone="warn" guide="project-open">
+            <Notice guide="project-open">
               <FormattedMessage {...messages.isOpen} />
             </Notice>
           )}
@@ -223,13 +216,13 @@ function ProjectKey({ wizard }: { wizard: WizardState }) {
           {escrow.data && (
             <RadioGroup
               aria-label={intl.formatMessage(messages.readers)}
-              value={open ? "open" : "e2e"}
-              onChange={(value) => setOpen(value === "open")}
+              value={choice}
+              onChange={(value) => setChoice(value === "e2e" ? "e2e" : "open")}
               className="grid w-full gap-3 lg:grid-cols-2"
               data-guide="project-open-choice"
             >
-              <ProtectionCard value="e2e" title={messages.e2e} text={messages.e2eText} />
               <ProtectionCard value="open" title={messages.open} text={messages.openText} />
+              <ProtectionCard value="e2e" title={messages.e2e} text={messages.e2eText} />
               <p className="text-xs text-fg-muted lg:col-span-2">
                 <FormattedMessage {...messages.forGood} />
               </p>
@@ -244,7 +237,7 @@ function ProjectKey({ wizard }: { wizard: WizardState }) {
             variant="primary"
             isDisabled={!wizard.declared}
             isPending={create.isPending}
-            onPress={() => (open ? setConfirming(true) : create.mutate())}
+            onPress={() => create.mutate()}
             data-guide="project-key-create"
           >
             <KeyRound aria-hidden />
@@ -256,27 +249,6 @@ function ProjectKey({ wizard }: { wizard: WizardState }) {
                   : messages.createE2e)}
             />
           </Button>
-          <Modal isOpen={confirming} onOpenChange={setConfirming}>
-            <Dialog title={intl.formatMessage(messages.confirmOpenTitle)} role="alertdialog">
-              <p className="text-sm">
-                <FormattedMessage {...messages.confirmOpenText} />
-              </p>
-              <div className="flex justify-end gap-2">
-                <Button variant="ghost" onPress={() => setConfirming(false)}>
-                  <FormattedMessage {...messages.cancel} />
-                </Button>
-                <Button
-                  variant="primary"
-                  onPress={() => {
-                    setConfirming(false);
-                    create.mutate();
-                  }}
-                >
-                  <FormattedMessage {...messages.createOpen} />
-                </Button>
-              </div>
-            </Dialog>
-          </Modal>
         </div>
       )}
     </Section>

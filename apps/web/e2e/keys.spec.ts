@@ -6,11 +6,13 @@ import {
   accountMenu,
   addVirtualAuthenticator,
   approveDevice,
+  choosePassword,
   createUser,
   setUpKeys,
   signInWithOtp,
   uniqueEmail,
   unlockWithDeviceKey,
+  unlockWithPassword,
 } from "./helpers.ts";
 
 const projects = (page: Page) => page.getByRole("heading", { name: "Projects" });
@@ -36,19 +38,31 @@ function tryKeyOperation(page: Page): Promise<string> {
   });
 }
 
-test("the first sign-in needs only the email code; a reload unlocks with the device key", async ({
+test("the first sign-in makes the keys, then asks for the data password; a reload unlocks by itself", async ({
   page,
 }) => {
   const email = createUser(uniqueEmail());
   await signInWithOtp(page, email);
-  // No prompt: the keys are made and this browser trusted; a toast says it is the only way in
-  // and leads to Security, which says so too.
-  await expect(projects(page)).toBeVisible();
-  const oneWay = page.getByRole("alertdialog").filter({ hasText: "Add a second way to sign in" });
-  await expect(oneWay).toBeVisible();
-  await oneWay.getByRole("button", { name: "Add a passkey" }).click();
-  await expect(page).toHaveURL("/account/security");
-  await expect(page.locator('[data-guide="security-one-way"]')).toBeVisible();
+  // The keys are made and this browser trusted without a prompt; the data password comes next,
+  // with its warning, and the app does not open without it, even after a reload.
+  const form = page.locator('[data-guide="password-first"]');
+  await expect(form).toBeVisible();
+  await expect(form.locator('[data-guide="password-warning"]')).toContainText(
+    "Nobody can recover or reset it",
+  );
+  await expect(projects(page)).toHaveCount(0);
+  await form.locator('[data-guide="password-new"] input').fill("twelve chars");
+  await form.locator('[data-guide="password-repeat"] input').fill("twelve charz");
+  await form.locator('[data-guide="password-save"]').click();
+  await expect(form.locator('[data-guide="password-repeat"]')).toContainText(
+    "The two passwords differ.",
+  );
+  await page.reload();
+  await expect(form).toBeVisible();
+  await setUpKeys(page);
+  await accountMenu(page, email, "Security");
+  // The password is a second way in: nothing asks for one.
+  await expect(page.locator('[data-guide="security-one-way"]')).toHaveCount(0);
 
   await expect(page.locator('[data-guide="identity-fingerprint"]')).toHaveText(
     /^([0-9a-f]{4} ){15}[0-9a-f]{4}$/,
@@ -149,51 +163,61 @@ test("after Lock, key operations fail until the keys are unlocked again", async 
   await expect(projects(page)).toBeVisible();
 });
 
-test("a shared computer asks for a passkey before the app opens, and is forgotten at sign-out", async ({
+test("a new browser opens with the data password; changing it keeps the keys", async ({
+  browser,
   page,
 }) => {
-  await addVirtualAuthenticator(page);
+  const email = createUser(uniqueEmail());
+  await signInWithOtp(page, email);
+  await setUpKeys(page, "first data password");
+
+  const context = await browser.newContext();
+  const other = await context.newPage();
+  await signInWithOtp(other, email);
+  await expect(unlockScreen(other)).toBeVisible();
+  await unlockWithPassword(other, "not the data password");
+  await expect(other.getByText("Wrong password.")).toBeVisible();
+  await unlockWithPassword(other, "first data password");
+  // Offered to be remembered, as after a passkey.
+  await other.getByRole("button", { name: "Not now" }).click();
+  await expect(projects(other)).toBeVisible();
+  expect(await tryKeyOperation(other)).toBe("ok");
+
+  // Changed on the first browser: the same keys under a new password, so the old one no longer
+  // opens them on a third browser, and the new one does.
+  await accountMenu(page, email, "Security");
+  const fingerprint = await page.locator('[data-guide="identity-fingerprint"]').textContent();
+  await choosePassword(page, "second data password", "change");
+  await expect(page.getByText("Password changed")).toBeVisible();
+  const third = await (await browser.newContext()).newPage();
+  await signInWithOtp(third, email);
+  await unlockWithPassword(third, "first data password");
+  await expect(third.getByText("Wrong password.")).toBeVisible();
+  await unlockWithPassword(third, "second data password");
+  await third.getByRole("button", { name: "Not now" }).click();
+  await expect(projects(third)).toBeVisible();
+  await accountMenu(third, email, "Security");
+  await expect(third.locator('[data-guide="identity-fingerprint"]')).toHaveText(fingerprint ?? "");
+  await context.close();
+  await third.context().close();
+});
+
+test("a shared computer is forgotten at sign-out; the data password opens it again", async ({
+  page,
+}) => {
   const email = createUser(uniqueEmail());
   await signInWithOtp(page, email, { sharedComputer: true });
-
-  // Owner decision (Q5): first setup does not finish until a passkey opens the data.
-  const step = page.locator('[data-guide="shared-passkey"]');
-  await expect(step).toBeVisible();
-  await expect(projects(page)).toHaveCount(0);
-  await expect(page.getByRole("alertdialog").filter({ hasText: "second way" })).toHaveCount(0);
-  await expectNoViolations(page);
-  await page.goto("/");
-  await expect(step).toBeVisible();
-  await step.getByRole("button", { name: "Add a passkey" }).click();
-  await expect(projects(page)).toBeVisible();
-  await accountMenu(page, email, "Devices");
-  await expect(page.locator('[data-guide="device"][data-slot]')).toHaveCount(2);
-
-  // Signing out forgets this browser: back in by email code, only the passkey opens.
+  await setUpKeys(page);
   await accountMenu(page, email, "Sign out");
   await expect(page).toHaveURL("/sign-in");
   await signInWithOtp(page, email);
   await expect(unlockScreen(page)).toBeVisible();
   await expect(page.getByRole("button", { name: "Continue on this browser" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Continue with a passkey" }).click();
+  await unlockWithPassword(page);
   // Not offered to be remembered: the person said it is shared.
   await expect(projects(page)).toBeVisible();
   await accountMenu(page, email, "Devices");
-  await expect(page.locator('[data-guide="device"][data-slot="passkey-prf"]')).toHaveCount(1);
   await expect(page.locator('[data-guide="device"][data-slot="device"]')).toHaveCount(0);
-});
-
-test("not a shared computer after all: the browser is remembered without a passkey", async ({
-  page,
-}) => {
-  const email = createUser(uniqueEmail());
-  await signInWithOtp(page, email, { sharedComputer: true });
-  const step = page.locator('[data-guide="shared-passkey"]');
-  await expect(step).toBeVisible();
-  await step.getByRole("button", { name: "Not a shared computer" }).click();
-  await expect(projects(page)).toBeVisible();
-  await page.reload();
-  await expect(projects(page)).toBeVisible();
 });
 
 test("a passkey unlocks an untrusted browser, from sign-in or from the unlock screen", async ({

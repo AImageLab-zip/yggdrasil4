@@ -12003,7 +12003,7 @@ export interface components {
          * SlotKind
          * @enum {string}
          */
-        SlotKind: "passkey-prf" | "device";
+        SlotKind: "passkey-prf" | "device" | "password";
         /** SlotRequest */
         SlotRequest: {
             /** Assets */

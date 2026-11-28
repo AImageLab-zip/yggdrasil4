@@ -134,6 +134,42 @@ async def test_slots_change_but_the_identity_does_not(sign_in: SignIn) -> None:
     assert (await http.get("/v1/me/keys")).json()["x25519"] == first["x25519"]
 
 
+async def test_a_data_password_is_a_slot_added_and_changed_by_signed_updates(
+    sign_in: SignIn,
+) -> None:
+    """YGG1 1.13: a `password` slot (version, salt, sealed bundle key: 90 bytes) is stored like
+    any other, needs no credential ID, and changing the password replaces it in a signed update."""
+    http, body = await sign_in()
+    user_id = body["user"]["id"]
+    identity = Identity()
+    first = identity_keys(identity)
+    await http.put("/v1/me/keys", json=first)
+    current = (await http.get("/v1/me/keys")).json()
+    password = {"id": str(uuid.uuid7()), "kind": "password", "wrapped": b64(os.urandom(90))}
+
+    added = await http.put(
+        "/v1/me/keys",
+        json=signed_change(
+            identity, user_id, current, {**first, "slots": [*first["slots"], password]}
+        ),
+    )
+    assert added.status_code == 200, added.text
+    current = (await http.get("/v1/me/keys")).json()
+    assert [s["kind"] for s in current["slots"]].count("password") == 1
+
+    changed = {"id": str(uuid.uuid7()), "kind": "password", "wrapped": b64(os.urandom(90))}
+    replaced = await http.put(
+        "/v1/me/keys",
+        json=signed_change(
+            identity, user_id, current, {**first, "slots": [*first["slots"], changed]}
+        ),
+    )
+    assert replaced.status_code == 200, replaced.text
+    slots = (await http.get("/v1/me/keys")).json()["slots"]
+    assert [s["id"] for s in slots if s["kind"] == "password"] == [changed["id"]]
+    assert all(s["credentialId"] is None for s in slots if s["kind"] == "password")
+
+
 async def test_device_slots_keep_a_plaintext_label(sign_in: SignIn) -> None:
     http, body = await sign_in()
     user_id = body["user"]["id"]
@@ -312,6 +348,19 @@ async def test_public_keys_without_the_bundle(sign_in: SignIn) -> None:
         ({"slots": [{"id": str(uuid.uuid4()), "kind": "device", "wrapped": "AA=="}]}, "/body"),
         ({"slots": [{"id": str(uuid.uuid7()), "kind": "passkey-prf", "wrapped": "AA=="}]}, "/body"),
         ({"slots": [{"id": str(uuid.uuid7()), "kind": "magic", "wrapped": "AA=="}]}, "/body"),
+        (
+            {
+                "slots": [
+                    {
+                        "id": str(uuid.uuid7()),
+                        "kind": "password",
+                        "wrapped": "AA==",
+                        "credentialId": "AA==",
+                    }
+                ]
+            },
+            "/body",
+        ),
     ],
 )
 async def test_malformed_keys_are_rejected(

@@ -266,6 +266,8 @@ test("golden path: request, approve, set up, invite, upload, annotate, process",
       await requester.getByText(name).click();
     }
     await requester.getByRole("button", { name: "Record declarations" }).click();
+    // End-to-end encrypted, so a second admin's browser is needed (server-managed is the default).
+    await requester.getByText(/Only members' devices read the data/).click();
     await requester.locator('[data-guide="project-key-create"]').click();
     await expect(requester.locator('[data-guide="project-keyed"]')).toHaveText("Encryption is on.");
   });

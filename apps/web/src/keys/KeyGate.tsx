@@ -2,14 +2,13 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, Outlet } from "@tanstack/react-router";
 import { Button } from "@yggdrasil/ui";
 import { RotateCcw } from "lucide-react";
-import { useReducer } from "react";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { meQuery } from "../auth/session.ts";
-import { browserLinkQuery, keyStatusQuery, keysQuery } from "../crypto/keys.ts";
+import { browserLinkQuery, hasPassword, keyStatusQuery, keysQuery } from "../crypto/keys.ts";
 import { errorMessage } from "../errors.ts";
 import { AutoAdmit } from "../projects/AutoAdmit.tsx";
 import { KeySetup } from "./KeySetup.tsx";
-import { needsSharedPasskey, SharedPasskey } from "./SharedPasskey.tsx";
+import { SetPassword } from "./SetPassword.tsx";
 import { Unlock } from "./Unlock.tsx";
 
 const messages = defineMessages({
@@ -48,8 +47,6 @@ export function KeyGate({ nested = false }: { nested?: boolean } = {}) {
   // Which device slot this browser holds, for "Your devices" (once its keys exist).
   useQuery({ ...browserLinkQuery(userId), enabled: !!me && !!keys.data });
   const status = useQuery(keyStatusQuery);
-  // "Not a shared computer" changes a flag outside React: render again.
-  const [, rerender] = useReducer((n: number) => n + 1, 0);
 
   // The worker's start was already tried again a few times (`keyStatusQuery`): now the person
   // decides when to try once more.
@@ -105,9 +102,15 @@ export function KeyGate({ nested = false }: { nested?: boolean } = {}) {
       </>
     );
   }
-  // A shared computer is forgotten at sign-out: first setup ends with a passkey that opens the data.
-  if (needsSharedPasskey(userId, keys.data)) {
-    return <SharedPasskey userId={userId} nested={nested} onNotShared={rerender} />;
+  // Every account sets a data password once, after first setup or at its next unlock (owner
+  // decision, 28 Nov 2026): demo accounts, whose projects hold nothing of theirs, skip it.
+  if (!hasPassword(keys.data) && me?.tier !== "demo") {
+    return (
+      <>
+        {wayOut}
+        <SetPassword userId={userId} mode="first" nested={nested} />
+      </>
+    );
   }
   return (
     <>

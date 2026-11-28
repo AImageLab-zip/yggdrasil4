@@ -25,9 +25,37 @@
       "deviceKey": "cf3653a4649b9b8675e75c1a611c4ac5d67b6c059e5c0386bef76ae2e537e197",
       "iv": "c553c9143723d796297cfa31",
       "wrapped": "01c553c9143723d796297cfa31a95e239d1007591e91f7126f06d60e92da533a9bd3dade4f677e7fba272d7bdd099bacb95a50637bd178bcd7db071000"
+    },
+    {
+      "kind": "password",
+      "id": "0190f8a5-0001-7000-8000-000000000005",
+      "password": "Bundle owner's ﬁrst password",
+      "salt": "b625a2d57f8b74bdf6865f6a62e7c32d",
+      "stretched": "518c2a5054fad4c29f90e048c4104980aaee55474dd2223a97b729689d80d7a1",
+      "slotKey": "383ed53d645ee3a2e7a1fa2c32c401e97d5d5c30db7887c9debf7df2ab3529f3",
+      "nonce": "16c63143b49c3a93d09c68431a18d99e2180e1308d19be69",
+      "wrapped": "01b625a2d57f8b74bdf6865f6a62e7c32d0116c63143b49c3a93d09c68431a18d99e2180e1308d19be69dc6bb971fc9955323f42136c1a51458f8043e5a62a18dccb3b75d9553867dfd6f23ba9a986f214d0b04eff7b47c7542a"
     }
   ],
   "negative": [
+    {
+      "name": "password-wrong",
+      "slot": "password",
+      "password": "Bundle owner's first passwort",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "password-slot-truncated",
+      "slot": "password",
+      "wrapped": "01b625a2d57f8b74bdf6865f6a62e7c32d0116c63143b49c3a93d09c68431a18d99e2180e1308d19be69dc6bb971fc9955323f42136c1a51458f8043e5a62a18dccb3b75d9553867dfd6f23ba9a986f214d0b04eff7b47c754",
+      "error": "malformed"
+    },
+    {
+      "name": "password-slot-version",
+      "slot": "password",
+      "wrapped": "00b625a2d57f8b74bdf6865f6a62e7c32d0116c63143b49c3a93d09c68431a18d99e2180e1308d19be69dc6bb971fc9955323f42136c1a51458f8043e5a62a18dccb3b75d9553867dfd6f23ba9a986f214d0b04eff7b47c7542a",
+      "error": "malformed"
+    },
     {
       "name": "prf-wrong-output",
       "slot": "passkey-prf",
