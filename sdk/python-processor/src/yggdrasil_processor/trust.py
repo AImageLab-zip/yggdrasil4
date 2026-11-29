@@ -327,6 +327,18 @@ class Verified:
     manifest_version: int
     manifest: dict[str, Any]
     """The current manifest, parsed from the bytes the signed log publishes."""
+    pipeline: dict[str, Any] | None = None
+    """The current pipeline (YGG1 1.14), parsed from the bytes the signed log publishes; None
+    while the log has no ``pipeline`` record (the manifest's ``processors`` play its role)."""
+
+    def step(self) -> dict[str, Any]:
+        """This processor's step: of the pipeline, or of the manifest before the first pipeline
+        version. Empty when neither has it."""
+        steps = (self.pipeline or {}).get("steps") if self.pipeline else None
+        if steps is None:
+            steps = self.manifest.get("processors", [])
+        entry_id = self.registration.entry_id
+        return next((s for s in steps if isinstance(s, dict) and s.get("id") == entry_id), {})
 
 
 def _no_constant(name: str) -> Any:
@@ -417,6 +429,45 @@ def check_context(
             f"the context's manifest is not the current version {version} of the signed log"
         )
     manifest = check_manifest(state, version, served)
+    pipeline = None
+    if state.pipeline is not None:
+        pipeline = check_pipeline(state, state.pipeline[0], context.get("pipeline"))
     return Verified(
-        state.project_id, registration, state.epoch, entry, public_key, version, manifest
+        state.project_id,
+        registration,
+        state.epoch,
+        entry,
+        public_key,
+        version,
+        manifest,
+        pipeline,
     )
+
+
+def check_pipeline(state: LogState, version: int, served: Any) -> dict[str, Any]:
+    """The pipeline ``version`` as the server served it (``{version, text}``), checked against
+    the signed log as the manifest is (YGG1 1.14): the SHA-256 of ``text``'s UTF-8 bytes must be
+    the one the admin signed in the ``pipeline`` record of that version. Returns the document
+    parsed from those exact bytes."""
+    expected = state.pipelines.get(version)
+    if expected is None:
+        raise TrustError(f"the signed log publishes no pipeline version {version}")
+    if not isinstance(served, dict) or served.get("version") != version:
+        raise TrustError(
+            f"the context's pipeline is not the current version {version} of the signed log"
+        )
+    text = served.get("text")
+    if not isinstance(text, str):
+        raise TrustError(f"the server did not serve pipeline version {version}'s exact text")
+    if hashlib.sha256(text.encode("utf-8")).digest() != expected:
+        raise TrustError(
+            f"pipeline version {version} is not the one the signed log publishes: its SHA-256 "
+            "differs from the admin's pipeline record"
+        )
+    try:
+        document = json.loads(text, parse_constant=_no_constant)
+    except ValueError:
+        raise TrustError(f"pipeline version {version} is not JSON") from None
+    if not isinstance(document, dict) or document.get("pipelineVersion") != version:
+        raise TrustError(f"pipeline version {version} names another version")
+    return document

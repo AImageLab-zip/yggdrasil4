@@ -9,14 +9,16 @@ uploads and posts them once the function returns.
 
 from __future__ import annotations
 
+import sys
 import threading
+from array import array
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, TypeVar
 
 from .crypto import uuid7
-from .labelmap import Geometry, Labelmap, read_labelmap
+from .labelmap import Geometry, Labelmap, read_labelmap, write_labelmap
 from .payloads import validate_payload
 
 F = TypeVar("F", bound=Callable[..., Any])
@@ -208,11 +210,12 @@ class InputLabelmap:
 
     def counts(self) -> dict[str, int]:
         """Voxels per label ID (labels without a voxel are left out)."""
-        return {
-            self.labels[value]: count
-            for value, count in self.labelmap.counts().items()
-            if value in self.labels
-        }
+        counts: dict[str, int] = {}
+        for value, count in self.labelmap.counts().items():
+            if value in self.labels:
+                label = self.labels[value]
+                counts[label] = counts.get(label, 0) + count
+        return counts
 
     def volumes_ml(self) -> dict[str, float]:
         """Volume per label ID in millilitres, from the geometry's spacing (millimetres)."""
@@ -287,12 +290,16 @@ Targetable = Entity | Asset | Annotation | Mapping[str, str]
 
 
 def missing_labels(
-    descriptor: Mapping[str, Any], manifest: Mapping[str, Any], bound: Mapping[str, str]
+    descriptor: Mapping[str, Any],
+    manifest: Mapping[str, Any],
+    bound: Mapping[str, str],
+    mappings: Mapping[str, Mapping[str, str | None]] | None = None,
 ) -> dict[str, tuple[str, list[str]]]:
     """For each output whose descriptor entry declares ``labels``, bound (``bound``: output ID
-    → task ref ``id@version``) to a task that lacks some of them: that task's ID and the label
-    IDs it lacks. The web app and the server check the same before registering a processor;
-    a manifest published since can still drop labels."""
+    → task ref ``id@version``) to a task that lacks some of them once the pipeline's label
+    mapping of the output (``mappings``, contracts 1.63.0) is applied: that task's ID and the
+    label IDs it lacks. The web app and the server check the same before registering a
+    processor; a manifest published since can still drop labels."""
     tasks = {str(t.get("id")): t for t in manifest.get("tasks", [])}
     missing: dict[str, tuple[str, list[str]]] = {}
     for output in descriptor.get("outputs", []):
@@ -303,7 +310,14 @@ def missing_labels(
         task_id = ref.rsplit("@", 1)[0]
         config = tasks.get(task_id, {}).get("config", {})
         have = {label.get("id") for label in config.get("labels", [])}
-        lacking = [label for label in declared if label not in have]
+        mapping = (mappings or {}).get(str(output.get("id")), {})
+        lacking = sorted(
+            {
+                target
+                for label in declared
+                if (target := mapping.get(label, label)) is not None and target not in have
+            }
+        )
         if lacking:
             missing[str(output["id"])] = (task_id, lacking)
     return missing
@@ -339,6 +353,8 @@ class Job:
         cancelled: threading.Event,
         logger: Any,
         input_tasks: Mapping[str, str] | None = None,
+        output_labels: Mapping[str, Mapping[str, str | None]] | None = None,
+        input_labels: Mapping[str, Mapping[str, str]] | None = None,
     ) -> None:
         self.id = id
         self.project = project
@@ -352,6 +368,14 @@ class Job:
         self.input_tasks = dict(input_tasks or {})
         """Input ID → the task the manifest binds it to (contracts 1.34.0); an input that is
         absent reads every task of its type."""
+        self.output_labels = {k: dict(v) for k, v in (output_labels or {}).items()}
+        """Output ID → the pipeline's label mapping (contracts 1.63.0): the label IDs the
+        processor writes → the bound task's, or None to leave one out. ``add_labelmap`` and
+        ``add_frame_mask`` apply it, so a processor keeps writing its own label IDs."""
+        self.input_labels = {k: dict(v) for k, v in (input_labels or {}).items()}
+        """Task ID → the pipeline's label mapping of the input bound to it: the task's label
+        IDs → the processor's. ``read_labelmap`` applies it; the task's other labels are left
+        out of what it returns."""
         self.series_outputs = dict(series_outputs or {})
         """Series output ID → the modality entry and plugin it is bound to (contracts 1.28.0)."""
         self.descriptor = descriptor
@@ -433,6 +457,10 @@ class Job:
             if geometry is None:
                 raise ValueError(f"annotation {annotation.id} does not target a volume series")
         labels = {int(s["value"]): str(s["label"]) for s in body.get("segments", [])}
+        mapping = self.input_labels.get(annotation.task_id)
+        if mapping is not None:
+            # The pipeline's mapping onto the labels this processor reads (contracts 1.63.0).
+            labels = {value: mapping[label] for value, label in labels.items() if label in mapping}
         return InputLabelmap(read_labelmap(asset.read_bytes(), geometry), labels)
 
     def task(self, output: str) -> dict[str, Any]:
@@ -599,7 +627,7 @@ class Job:
                 )
         elif series.kind != "series":
             raise ValueError("a labelmap targets a series or a picture")
-        pairs = sorted(dict(segments).items())
+        labelmap, pairs = self._mapped(output, labelmap, segments)
         task = self.task(output)
         labels = {label.get("id") for label in task.get("config", {}).get("labels", [])}
         unknown = sorted({label for _, label in pairs} - labels)
@@ -637,7 +665,7 @@ class Job:
         target = _target(video)
         if target["kind"] != "asset":
             raise ValueError("a mask of a video frame targets the video asset")
-        pairs = sorted(dict(segments).items())
+        labelmap, pairs = self._mapped(output, labelmap, segments)
         task = self.task(output)
         labels = {label.get("id") for label in task.get("config", {}).get("labels", [])}
         unknown = sorted({label for _, label in pairs} - labels)
@@ -657,6 +685,55 @@ class Job:
             derived_from=derived_from,
             frame=frame,
         )
+
+    def _mapped(
+        self,
+        output: str,
+        labelmap: Path | bytes,
+        segments: Mapping[int, str] | Iterable[tuple[int, str]],
+    ) -> tuple[Path | bytes, list[tuple[int, str]]]:
+        """The mask and its segments under the pipeline's label mapping of ``output``: renamed
+        labels; a label mapped to None is erased; labels mapped to one task label share one
+        value (a mask's values and labels are unique), the lowest of theirs."""
+        pairs = sorted(dict(segments).items())
+        mapping = self.output_labels.get(output)
+        if not mapping:
+            return labelmap, pairs
+        renamed = [(value, mapping.get(label, label)) for value, label in pairs]
+        kept: dict[str, int] = {}
+        remap: dict[int, int] = {}
+        for value, label in renamed:
+            if label is None:
+                remap[value] = 0
+            elif label in kept:
+                remap[value] = kept[label]
+            else:
+                kept[label] = value
+        mapped = sorted((value, label) for label, value in kept.items())
+        if not remap:
+            return labelmap, mapped
+        source = labelmap.read_bytes() if isinstance(labelmap, Path) else bytes(labelmap)
+        return _remap_voxels(source, remap), mapped
+
+
+def _remap_voxels(labelmap: bytes, remap: Mapping[int, int]) -> bytes:
+    """``labelmap`` (a ``nifti+gzip`` mask) with each value in ``remap`` replaced."""
+    mask = read_labelmap(labelmap)
+    if mask.datatype == "uint8":
+        table = bytes(remap.get(value, value) for value in range(256))
+        voxels = mask.voxels.translate(table)
+    else:
+        values = array("H")
+        values.frombytes(mask.voxels)
+        if sys.byteorder != "little":
+            values.byteswap()
+        for index, value in enumerate(values):
+            if value in remap:
+                values[index] = remap[value]
+        if sys.byteorder != "little":
+            values.byteswap()
+        voxels = values.tobytes()
+    return write_labelmap(mask.geometry, voxels, mask.datatype)
 
 
 def _voxel_counts(labelmap: Path | bytes) -> dict[int, int]:
