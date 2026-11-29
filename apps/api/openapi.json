@@ -18541,7 +18541,7 @@
         ]
       },
       "post": {
-        "description": "Offer a processor to the installation's projects from its descriptor file's exact bytes.\n\nThe descriptor must pass its schema (422 `descriptor-invalid`); one entry on offer per\ndescriptor file (409 `catalog-duplicate`).",
+        "description": "Offer a processor to the installation's projects from its descriptor file's exact bytes.\n\nThe descriptor must pass its schema (422 `descriptor-invalid`); one entry on offer per\ndescriptor file and scope, every project or one (409 `catalog-duplicate`).",
         "operationId": "admin_add_catalog_entry",
         "requestBody": {
           "content": {

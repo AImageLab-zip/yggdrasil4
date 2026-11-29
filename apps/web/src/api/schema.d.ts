@@ -373,7 +373,7 @@ export interface paths {
          * @description Offer a processor to the installation's projects from its descriptor file's exact bytes.
          *
          *     The descriptor must pass its schema (422 `descriptor-invalid`); one entry on offer per
-         *     descriptor file (409 `catalog-duplicate`).
+         *     descriptor file and scope, every project or one (409 `catalog-duplicate`).
          */
         post: operations["admin_add_catalog_entry"];
         delete?: never;
