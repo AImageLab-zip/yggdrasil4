@@ -31,9 +31,9 @@ from test_members import Keyring, Member, replay
 from test_projects import problem_type
 
 from ygg_api import contracts
+from ygg_api.auth.models import User
 from ygg_api.processors.expiry import expire_leases
 from ygg_api.processors.models import Job, JobStatus, Processor, ProcessorClaimTime
-from ygg_api.auth.models import User
 from ygg_api.projects.models import Project
 from yggdrasil_processor.crypto import (
     ChainEntry,

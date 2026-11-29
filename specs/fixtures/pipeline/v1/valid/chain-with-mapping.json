@@ -8,7 +8,11 @@
       "trigger": "on-upload",
       "access": "per-job",
       "outputs": [
-        { "output": "structures", "task": "anatomy", "labels": { "mandible": "jaw", "maxilla": "jaw", "air": null } }
+        {
+          "output": "structures",
+          "task": "anatomy",
+          "labels": { "mandible": "jaw", "maxilla": "jaw", "air": null }
+        }
       ]
     },
     {

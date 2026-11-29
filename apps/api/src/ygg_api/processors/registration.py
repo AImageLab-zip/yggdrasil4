@@ -661,7 +661,7 @@ async def rotate_token(
     """Replace the processor's token; the previous one stops working at once. A superadmin's
     (owner decision of 29 November 2026): tokens are the operators' business."""
     if not auth.user.is_superadmin:
-        raise ProblemError(403, "forbidden", "Only superadmins handle processor tokens.")
+        raise ProblemError(403, "superadmin-required", "Only superadmins handle processor tokens.")
     row = await find(db, access.project, processor_id)
     if row.status is not ProcessorStatus.ACTIVE:
         raise ProblemError(409, "processor-revoked", "The processor was revoked.")

@@ -8,14 +8,17 @@ import hashlib
 import json
 import uuid
 from datetime import timedelta
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from conftest import NewProject, SignIn
 from signing import Identity, b64
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-from test_annotations import Lab
+from test_annotations import (
+    Lab,
+    lab,  # noqa: F401
+)
 from test_data import (
     Data,
     data,  # noqa: F401
@@ -24,12 +27,13 @@ from test_manifests import publication
 from test_members import Keyring
 from test_open_projects import escrowed, make_open, name_signer
 from test_processors import (
-    PROCESSORS,
+    PROCESSORS as ENTRIES,
+)
+from test_processors import (
     THRESHOLD,
     VERSION,
     Bench,
     bench,  # noqa: F401
-    lab,  # noqa: F401
     processors_manifest,
     superadmin_of,
 )
@@ -55,6 +59,7 @@ from yggdrasil_processor.crypto import (
 )
 
 THRESHOLD_BYTES = json.dumps(THRESHOLD).encode()
+PROCESSORS = cast(list[dict[str, Any]], ENTRIES)
 
 
 def pipeline_text(version: int, steps: list[dict[str, Any]]) -> str:
@@ -196,9 +201,9 @@ async def test_project_admins_add_only_what_the_catalog_offers(
 
     # Tokens and pairing processors are superadmins'.
     token = await ring.admin.post(f"{ring.url}/processors/{processor_id}/token")
-    assert (token.status_code, problem_type(token)) == (403, "forbidden")
+    assert (token.status_code, problem_type(token)) == (403, "superadmin-required")
     pairing = await ring.admin.post(f"{ring.url}/pairings", json={"kind": "processor"})
-    assert (pairing.status_code, problem_type(pairing)) == (403, "forbidden")
+    assert (pairing.status_code, problem_type(pairing)) == (403, "superadmin-required")
 
 
 @pytest.fixture
@@ -270,7 +275,7 @@ async def test_the_server_starts_automatic_jobs_in_an_open_project(
 
     # The statement verifies under the escrow signer, as a processor checks it.
     state = await ring.state()
-    grants = [StatementGrant(str(i.object_id), i.epoch, i.grant) for i in inputs if i.grant]
+    grants = [StatementGrant(str(i.object_id), i.epoch or 0, i.grant) for i in inputs if i.grant]
     parameters = job.parameters or {}
     statement = verify_job_statement(
         state,

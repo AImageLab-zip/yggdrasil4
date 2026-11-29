@@ -109,7 +109,9 @@
         }
       },
       "additionalProperties": false,
-      "not": { "anyOf": [{ "required": ["task", "modality"] }, { "required": ["modality", "labels"] }] },
+      "not": {
+        "anyOf": [{ "required": ["task", "modality"] }, { "required": ["modality", "labels"] }]
+      },
       "if": { "not": { "required": ["task"] } },
       "then": { "required": ["modality"] }
     }

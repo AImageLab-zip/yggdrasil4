@@ -31,10 +31,11 @@ from asgi_ws import Socket, member_headers
 from conftest import WEB_ORIGIN, ClientFactory
 from fastapi import FastAPI
 from signing import b64, job_statement
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from test_annotations import LABEL, TASKS, Lab, lab, manifest_text  # noqa: F401
 from test_data import data  # noqa: F401
 from test_manifests import REPOSITORY, publication
-from test_processors import valid
+from test_processors import superadmin_of, valid
 
 from ygg_api.auth.sessions import get_app_settings
 from ygg_api.settings import Settings
@@ -518,11 +519,15 @@ async def setup(
     lab: Lab,  # noqa: F811
     make_client: ClientFactory,
     tmp_path: Path,
+    sessionmaker: async_sessionmaker[AsyncSession],
 ) -> AsyncIterator[Setup]:
     published = await lab.admin.post(
         f"{lab.url}/manifests", json=publication(lab.data.ring.setup, sdk_manifest())
     )
     assert published.status_code == 201, published.text
+    # Registering a processor the catalog does not offer is a superadmin's (owner decision of
+    # 29 November 2026): the lab's admin connects it, as an operator would.
+    await superadmin_of(sessionmaker, lab.admin)
     private = lab.data.ring.epochs[1]
     member = Member(lab, EpochKey(1, bytes(private.public_key), bytes(private)))
     keys = ProcessorKeys.generate()

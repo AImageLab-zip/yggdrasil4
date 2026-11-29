@@ -176,11 +176,6 @@ function OfferCard({
           {descriptor.name}{" "}
           <span className="text-xs font-normal text-fg-muted">{descriptor.version}</span>
         </span>
-        {descriptor.description && (
-          <span className="line-clamp-1 text-xs text-fg-muted" title={descriptor.description}>
-            {descriptor.description}
-          </span>
-        )}
         <span className="flex flex-wrap items-center gap-1 text-xs">
           {reads.map((name) => (
             <Badge key={name}>{name}</Badge>
@@ -287,9 +282,7 @@ function LabelMapping({
           key={label.id}
           className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2"
         >
-          <span className="truncate text-sm" title={label.name}>
-            {label.name}
-          </span>
+          <span className="wrap-break-word text-sm">{label.name}</span>
           <ArrowRight aria-hidden className="size-3.5 text-fg-muted rtl:-scale-x-100" />
           <Select
             label={label.name}
@@ -475,7 +468,7 @@ export function StepPanel({
             {defaults.map((field) => (
               <div key={field.key} className="contents">
                 <dt className="text-fg-muted">{field.label}</dt>
-                <dd className="truncate">{String(field.default)}</dd>
+                <dd className="wrap-break-word">{String(field.default)}</dd>
               </div>
             ))}
           </dl>

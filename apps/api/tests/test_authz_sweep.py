@@ -365,6 +365,10 @@ GATES: dict[str, GateSpec] = {
     # Targets an automatic processor reading annotations can now run on (stacked processors).
     "processors_ready_targets": P.JOBS_RUN,
     "processors_register": P.PROCESSORS_MANAGE,
+    # The pipeline (YGG1 1.14): members read it, as the manifest; admins publish it.
+    "processors_list_pipelines": P.PROJECT_READ,
+    "processors_get_pipeline": P.PROJECT_READ,
+    "processors_publish_pipeline": P.PROCESSORS_MANAGE,
     "processors_rotate_token": P.PROCESSORS_MANAGE,
     "processors_revoke_token": P.PROCESSORS_MANAGE,
     "processors_wrap_key": P.PROCESSORS_MANAGE,

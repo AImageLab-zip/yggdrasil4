@@ -326,7 +326,7 @@ describe("key-change history", () => {
 
     const { changes } = await keys.keyHistory(vector.projectId);
     const expected = vector.entries
-      .filter(({ fields }) => !["invitation", "manifest"].includes(fields.type))
+      .filter(({ fields }) => !["invitation", "manifest", "pipeline"].includes(fields.type))
       .map(({ fields }) => {
         const subject = (fields.subjectId ?? null) as string | null;
         const kind = {

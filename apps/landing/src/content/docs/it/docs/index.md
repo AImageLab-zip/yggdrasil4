@@ -30,7 +30,8 @@ Yggdrasil è software libero distribuito con licenza [GNU AGPL v3.0](https://www
 | Termine | Significato |
 | --- | --- |
 | Progetto | Uno studio con i propri membri, la propria chiave, il proprio manifest e i propri dati. |
-| Manifest | Il documento JSON versionato che stabilisce le modalità, le attività, i processori e le guide di un progetto. |
+| Manifest | Il documento JSON versionato che stabilisce le modalità, le attività e le guide di un progetto. |
+| Pipeline | Il documento versionato, firmato a parte dal manifest, che stabilisce quali processori vengono eseguiti, quando, e come le loro etichette corrispondono a quelle delle attività. |
 | Membro | Una persona con un ruolo in un progetto: amministratore, annotatore o osservatore. Gli annotatori possono anche essere autorizzati a caricare o eseguire processori. |
 | Centro | Un centro partecipante all'interno di un progetto. I membri possono essere limitati ai pazienti del proprio centro. |
 | Processore | Un programma esterno che prende in carico i job, decifra i propri input e invia i risultati. |

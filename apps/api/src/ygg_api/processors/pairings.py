@@ -236,7 +236,7 @@ async def _kind_allowed(
     if kind is ProcessorKind.EXPORT_WORKER:
         await require(db, auth.user, Permission.DATA_EXPORT, access.project.id)
     elif not auth.user.is_superadmin:
-        raise ProblemError(403, "forbidden", "Only superadmins connect processors.")
+        raise ProblemError(403, "superadmin-required", "Only superadmins connect processors.")
 
 
 async def _find(db: AsyncSession, access: ProjectAccess, pairing_id: uuid.UUID) -> ProcessorPairing:

@@ -558,7 +558,10 @@ export function PipelineView({
       return;
     }
     converting.current = true;
-    void publishPipeline(queryClient, project.id, publishedSteps).catch(() => {
+    // Names stay out: the pipeline is plaintext, and a manifest may encrypt its names (the
+    // editor names a step after its processor's descriptor, which is public).
+    const steps = publishedSteps.map(({ name: _, ...step }) => step);
+    void publishPipeline(queryClient, project.id, steps).catch(() => {
       converting.current = false;
     });
   }, [canManage, project.pipelineVersion, project.id, published, publishedSteps, queryClient]);

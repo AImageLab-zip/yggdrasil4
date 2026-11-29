@@ -30,7 +30,7 @@ from test_annotations import Lab, lab  # noqa: F401
 from test_data import data, meta  # noqa: F401
 from test_manifests import publication
 from test_members import Keyring, Member, replay
-from test_processors import THRESHOLD, Proc, processors_manifest
+from test_processors import THRESHOLD, Proc, processors_manifest, superadmin_of
 from test_processors import valid as valid_processor
 from test_projects import problem_type
 
@@ -462,6 +462,7 @@ async def test_workers_and_processors_stay_apart(bench: Bench) -> None:
         f"{bench.url}/manifests", json=publication(bench.ring.setup, processors_manifest())
     )
     assert published.status_code == 201, published.text
+    await superadmin_of(bench.sessionmaker, bench.admin)
     worker = await bench.register()
     # A processor, registered as test_processors does.
     keys, processor_id = Identity(), uuid.uuid7()
