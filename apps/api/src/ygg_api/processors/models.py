@@ -80,6 +80,8 @@ class JobStatus(StrEnum):
 LEASED = frozenset({JobStatus.CLAIMED, JobStatus.RUNNING, JobStatus.UPLOADING})
 """States in which a processor holds the job's lease."""
 FINAL = frozenset({JobStatus.SUCCEEDED, JobStatus.FAILED, JobStatus.EXPIRED, JobStatus.CANCELLED})
+FAILURES = frozenset({JobStatus.FAILED, JobStatus.EXPIRED})
+"""States the failed-job warnings count until an admin marks the job seen."""
 
 
 class InputKind(StrEnum):
@@ -244,6 +246,12 @@ class Job(IdMixin, TimestampMixin, Base):
     """The run tag the triggering client gave (contracts 1.54.0): the same for jobs of one
     processor with the same parameters, opaque to the server (an HMAC under a key of the
     project's members). The job's results carry it (`Annotation.run`)."""
+
+    seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """When an admin marked the failed job seen (plaintext, spec §4): the failed-job warnings
+    no longer count it."""
+    seen_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    """Who marked it seen."""
 
     @property
     def statement_hash(self) -> bytes | None:

@@ -3,11 +3,11 @@ one request instead of a dozen per project.
 
 Every figure is read from plaintext columns (spec §4) and each is given only where the caller's
 role allows it, as the project's own routes would: people waiting for the project key
-(`members.manage` and `usage.read`), failed jobs since a time (`processors.manage`), ready
-releases nobody downloaded (`data.export`), items waiting for a consensus
-(`annotations.consensus`, active projects), the caller's drafts (`annotations.write`) and the
-items left in their queue (`annotations.write`, active projects), within the caller's site scope.
-Nothing is decrypted.
+(`members.manage` and `usage.read`), failed jobs not marked seen since a time
+(`processors.manage`), ready releases nobody downloaded (`data.export`), items waiting for a
+consensus (`annotations.consensus`, active projects), the caller's drafts (`annotations.write`)
+and the items left in their queue (`annotations.write`, active projects), within the caller's
+site scope. Nothing is decrypted.
 
 Which waiting person needs a human confirmation stays the client's to decide, on its verified
 log: the server only counts those whose keys are set, so the client reviews only the projects
@@ -58,7 +58,7 @@ class ProjectNeeds(ApiModel):
     awaiting_key: int | None = None
     """People whose keys are set and who wait for an admin's app to share the project key."""
     failed_jobs: int | None = None
-    """Jobs that failed, created at or after `since`."""
+    """Jobs that failed, created at or after `since`, that no admin marked seen."""
     ready_releases: int | None = None
     """Ready releases nobody downloaded yet that have not expired."""
     release_expires: datetime | None = None
@@ -103,6 +103,7 @@ async def _failed_jobs(db: AsyncSession, project: Project, since: datetime) -> i
             .where(
                 Job.project_id == project.id,
                 Job.status == JobStatus.FAILED,
+                Job.seen_at.is_(None),
                 Job.created_at >= since,
             )
         )

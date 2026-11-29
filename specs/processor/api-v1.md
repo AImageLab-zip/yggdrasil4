@@ -148,11 +148,13 @@ These endpoints are called from a member's browser session, not with a processor
 | `DELETE /v1/projects/{projectId}/processors/{processorId}/token` | admin | — | 204 |
 | `POST /v1/projects/{projectId}/jobs` | admin, or annotator allowed to run processors | `job-create-request` | 201 `job` |
 | `POST /v1/projects/{projectId}/jobs/{jobId}:cancel` | admin, or the member who created the job | — | 200 `job` |
+| `POST /v1/projects/{projectId}/jobs:mark-seen` | admin | `{"jobIds": [...]}` or `{"allFailed": true}` | 200 `{"marked", "more"}` |
 
 - **Registration.**
   - The manifest MUST contain a processor entry with the request's `processor` ID and the same `access`.
   - The signed `processor` record (specs/ygg1 §13.3) commits to the registration ID, the manifest entry ID, the SHA-256 of the exact descriptor bytes, both public keys and the access mode. The admin's client generates the registration ID (UUIDv7); the server adopts it as the processor's `id`. The server checks the record structurally and appends it to the signed log; clients and the processor verify it.
   - The token appears only in this response.
+- **Seen failures.** An admin marks `failed` and `expired` jobs seen (other jobs and those already seen are left as they are; `allFailed` marks up to 1000 a request, `more` says whether others are left). The project's failed-job warnings stop counting them; each is audited `job.seen`.
 - **Token rotation and revocation.** Rotation replaces the token and the old one stops working at once. Revocation sets the processor to `revoked`. Revoking a full-project processor also needs an epoch rotation.
 - **Job creation.**
   - The client sends the targets, the parameters (a `GrantedPayload`, also for full-project access), and, for per-job access, one `KeyGrant` per input object: every patient, study, series, asset and annotation the job reads.

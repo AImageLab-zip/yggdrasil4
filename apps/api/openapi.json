@@ -2954,6 +2954,7 @@
           "job.fail",
           "job.requeue",
           "job.expire",
+          "job.seen",
           "export.create",
           "export.operator-visible",
           "export.grant",
@@ -7765,6 +7766,19 @@
             "title": "Processor",
             "type": "string"
           },
+          "seenAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When an admin marked the failed job seen; the failed-job warnings no longer count it.",
+            "title": "Seenat"
+          },
           "session": {
             "default": false,
             "description": "An interactive session (`api-v1.md` \u00a76).",
@@ -7826,6 +7840,7 @@
           "updated",
           "createdBy",
           "siteId",
+          "seenAt",
           "inputs",
           "error",
           "parameters",
@@ -8158,6 +8173,66 @@
         ],
         "title": "JobTrigger",
         "type": "string"
+      },
+      "JobsSeen": {
+        "additionalProperties": false,
+        "properties": {
+          "marked": {
+            "description": "Jobs this request marked seen; those already seen are not counted again.",
+            "title": "Marked",
+            "type": "integer"
+          },
+          "more": {
+            "description": "Failed jobs not seen yet are left over (`allFailed` only): send it again.",
+            "title": "More",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "marked",
+          "more"
+        ],
+        "title": "JobsSeen",
+        "type": "object"
+      },
+      "JobsSeenRequest": {
+        "additionalProperties": false,
+        "description": "Exactly one of `jobIds` and `allFailed`.",
+        "properties": {
+          "allFailed": {
+            "anyOf": [
+              {
+                "const": true,
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Every failed or expired job not seen yet, up to 1000 a request (`more` says whether\nothers are left).",
+            "title": "Allfailed"
+          },
+          "jobIds": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 1000,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "These jobs, where failed or expired; the others are left as they are.",
+            "title": "Jobids"
+          }
+        },
+        "title": "JobsSeenRequest",
+        "type": "object"
       },
       "JoinRequestOut": {
         "additionalProperties": false,
@@ -11265,6 +11340,19 @@
             "title": "Processor",
             "type": "string"
           },
+          "seenAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When an admin marked the failed job seen; the failed-job warnings no longer count it.",
+            "title": "Seenat"
+          },
           "session": {
             "default": false,
             "description": "An interactive session (`api-v1.md` \u00a76).",
@@ -11306,7 +11394,8 @@
           "created",
           "updated",
           "createdBy",
-          "siteId"
+          "siteId",
+          "seenAt"
         ],
         "title": "ProjectJob",
         "type": "object"
@@ -11386,7 +11475,7 @@
                 "type": "null"
               }
             ],
-            "description": "Jobs that failed, created at or after `since`.",
+            "description": "Jobs that failed, created at or after `since`, that no admin marked seen.",
             "title": "Failedjobs"
           },
           "projectId": {
@@ -12148,7 +12237,7 @@
             "type": "integer"
           },
           "jobsFailed7d": {
-            "description": "Jobs that failed or expired in the last 7 days.",
+            "description": "Jobs that failed or expired in the last 7 days and that no admin marked seen.",
             "title": "Jobsfailed7D",
             "type": "integer"
           },
@@ -29027,6 +29116,24 @@
             }
           },
           {
+            "description": "Only jobs an admin marked seen (true), or only the others (false).",
+            "in": "query",
+            "name": "seen",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only jobs an admin marked seen (true), or only the others (false).",
+              "title": "Seen"
+            }
+          },
+          {
             "description": "`next` of the previous page.",
             "in": "query",
             "name": "after",
@@ -29376,6 +29483,70 @@
           }
         },
         "summary": "Cancel Job",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/jobs:mark-seen": {
+      "post": {
+        "description": "Mark failed (and expired) jobs seen, so that the failed-job warnings stop counting them;\nother jobs and those already seen are left as they are. Each job marked is audited\n(`job.seen`).",
+        "operationId": "jobs_mark_jobs_seen",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JobsSeenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobsSeen"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Mark Jobs Seen",
         "tags": [
           "jobs"
         ]

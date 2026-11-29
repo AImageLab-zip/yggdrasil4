@@ -1,7 +1,7 @@
 /**
  * A project's jobs (spec §10): status, progress and log lines, the latter decrypted in the crypto
  * worker (processors seal them to the epoch key). Open jobs are polled; their creator, or an admin,
- * can cancel them.
+ * can cancel them. Admins mark failed jobs seen, which clears the failed-job warnings.
  */
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
@@ -9,6 +9,7 @@ import {
   Badge,
   type BadgeTone,
   Button,
+  Checkbox,
   DateField,
   EmptyState,
   ProgressBar,
@@ -16,6 +17,7 @@ import {
   SelectItem,
 } from "@yggdrasil/ui";
 import { ChevronDown, ChevronRight } from "lucide-react";
+import { useState } from "react";
 import {
   defineMessage,
   defineMessages,
@@ -40,8 +42,10 @@ import {
   jobQuery,
   jobStatementQuery,
   jobsQuery,
+  markJobsSeen,
   OPEN_JOBS,
   processorsQuery,
+  unseenFailure,
 } from "./api.ts";
 import { contactText } from "./Contact.tsx";
 import { useRegisteredNames } from "./names.tsx";
@@ -105,6 +109,10 @@ const messages = defineMessages({
   createdColumn: { id: "processors.jobs.createdColumn", defaultMessage: "Created" },
   statusColumn: { id: "processors.jobs.statusColumn", defaultMessage: "Status" },
   actionsColumn: { id: "processors.jobs.actionsColumn", defaultMessage: "Actions" },
+  selectColumn: { id: "processors.jobs.selectColumn", defaultMessage: "Select" },
+  markSeen: { id: "processors.jobs.markSeen", defaultMessage: "Mark as seen" },
+  markAllSeen: { id: "processors.jobs.markAllSeen", defaultMessage: "Mark all as seen" },
+  seen: { id: "processors.jobs.seen", defaultMessage: "Seen" },
 });
 
 /** Jobs that ended without results: Run again. */
@@ -491,6 +499,7 @@ function dayStart(day: string, days = 0): string | undefined {
 
 export function JobsPanel({ project, userId }: { project: Project; userId: string }) {
   const intl = useIntl();
+  const queryClient = useQueryClient();
   const nameOf = useRegisteredNames(project.id);
   // The filters live in the URL, so a filtered list can be reloaded or linked.
   const search = route.useSearch();
@@ -531,6 +540,23 @@ export function JobsPanel({ project, userId }: { project: Project; userId: strin
   const setOpen = (job: string | null) => setSearch({ job: job ?? undefined });
   const byId = new Map((processors.data ?? []).map((p) => [p.id, p]));
   const items = jobs.data?.pages.flatMap((page) => page.items) ?? [];
+  // Failed jobs an admin marks seen leave the failed-job warnings; they stay listed, badged.
+  const canMarkSeen = !!project.membership?.permissions.includes("processors.manage");
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const unseen = canMarkSeen ? items.filter(unseenFailure) : [];
+  const chosen = unseen.filter((job) => selected.has(job.id)).map((job) => job.id);
+  const markSeen = useMutation({
+    mutationFn: (jobs: readonly string[] | "all") => markJobsSeen(queryClient, project.id, jobs),
+    onSuccess: () => setSelected(new Set()),
+  });
+  const choose = (jobId: string, on: boolean) =>
+    setSelected((previous) => {
+      const next = new Set(previous);
+      if (on) next.add(jobId);
+      else next.delete(jobId);
+      return next;
+    });
+  const columns = canMarkSeen ? 6 : 5;
   return (
     <section className="flex flex-col gap-3" data-guide="jobs-panel">
       <h2 className="text-lg font-semibold">
@@ -610,6 +636,31 @@ export function JobsPanel({ project, userId }: { project: Project; userId: strin
           {errorMessage(intl, jobs.error)}
         </p>
       )}
+      {unseen.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2" data-guide="jobs-seen-actions">
+          <Button
+            onPress={() => markSeen.mutate(chosen)}
+            isDisabled={chosen.length === 0}
+            isPending={markSeen.isPending && markSeen.variables !== "all"}
+            data-guide="jobs-mark-seen"
+          >
+            <FormattedMessage {...messages.markSeen} />
+          </Button>
+          <Button
+            variant="ghost"
+            onPress={() => markSeen.mutate("all")}
+            isPending={markSeen.isPending && markSeen.variables === "all"}
+            data-guide="jobs-mark-all-seen"
+          >
+            <FormattedMessage {...messages.markAllSeen} />
+          </Button>
+        </div>
+      )}
+      {markSeen.error && (
+        <p role="alert" className="text-sm text-error-fg">
+          {errorMessage(intl, markSeen.error)}
+        </p>
+      )}
       {jobs.isPending ? (
         <p role="status" className="text-sm text-fg-muted">
           <FormattedMessage {...messages.loading} />
@@ -641,6 +692,13 @@ export function JobsPanel({ project, userId }: { project: Project; userId: strin
           <table className="w-full text-sm" data-guide="jobs-list">
             <thead className="border-b border-line-strong text-xs text-fg-muted">
               <tr>
+                {canMarkSeen && (
+                  <th scope="col" className="w-8 px-2 py-2">
+                    <span className="sr-only">
+                      <FormattedMessage {...messages.selectColumn} />
+                    </span>
+                  </th>
+                )}
                 <th scope="col" className="px-3 py-2 text-start font-medium">
                   <FormattedMessage {...messages.processorColumn} />
                 </th>
@@ -670,6 +728,18 @@ export function JobsPanel({ project, userId }: { project: Project; userId: strin
                   data-job={job.id}
                 >
                   <tr className="hover:bg-subtle">
+                    {canMarkSeen && (
+                      <td className="px-2 py-1">
+                        {unseenFailure(job) && (
+                          <Checkbox
+                            aria-label={intl.formatMessage(messages.selectColumn)}
+                            isSelected={selected.has(job.id)}
+                            onChange={(on) => choose(job.id, on)}
+                            data-guide="job-select"
+                          />
+                        )}
+                      </td>
+                    )}
                     <td className="px-1 py-1">
                       <Button
                         variant="ghost"
@@ -697,7 +767,14 @@ export function JobsPanel({ project, userId }: { project: Project; userId: strin
                       <DateTime value={job.created} />
                     </td>
                     <td className="px-3 py-1">
-                      <JobStatusBadge status={job.status} />
+                      <span className="flex flex-wrap items-center gap-1">
+                        <JobStatusBadge status={job.status} />
+                        {job.seenAt && (
+                          <Badge tone="neutral" data-guide="job-seen">
+                            <FormattedMessage {...messages.seen} />
+                          </Badge>
+                        )}
+                      </span>
                     </td>
                     <td className="px-1 py-1 text-end">
                       {AGAIN.has(job.status) && (
@@ -707,7 +784,7 @@ export function JobsPanel({ project, userId }: { project: Project; userId: strin
                   </tr>
                   {expanded && (
                     <tr>
-                      <td colSpan={5} className="px-3 pb-3">
+                      <td colSpan={columns} className="px-3 pb-3">
                         <JobDetails project={project} job={job} userId={userId} />
                       </td>
                     </tr>
