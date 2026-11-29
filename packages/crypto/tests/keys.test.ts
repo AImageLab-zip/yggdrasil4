@@ -11,7 +11,6 @@ import {
   wrapSlot,
 } from "../src/bundle.ts";
 import { sealChainEntry } from "../src/epoch.ts";
-import { type JobStatement, verifyJobStatement } from "../src/statement.ts";
 import { identityFromSecret } from "../src/identity.ts";
 import {
   addSlot,
@@ -59,6 +58,7 @@ import {
   wrapEpochKeyFor,
   Ygg1Error,
 } from "../src/index.ts";
+import { type JobStatement, verifyJobStatement } from "../src/statement.ts";
 
 // The key-management vectors of specs/ygg1 §16 and unit tests of the public API.
 
@@ -582,7 +582,13 @@ describe("open project log vectors (YGG1 1.10)", () => {
         grants: { count: number; sha256: string };
       };
       signed: { statement: string; signature: string };
-      negative: { name: string; log?: string; statement: string; signature: string; error: string }[];
+      negative: {
+        name: string;
+        log?: string;
+        statement: string;
+        signature: string;
+        error: string;
+      }[];
     };
   }>("keys-log-escrow.json");
   const bytes = (e: HexEntry): SignedRecordBytes => ({

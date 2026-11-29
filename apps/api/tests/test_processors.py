@@ -21,7 +21,7 @@ from typing import Any
 import httpx2
 import pytest
 from conftest import WEB_ORIGIN, ClientFactory, NewProject, SignIn
-from signing import Identity, b64, job_statement
+from signing import SIGNERS, Identity, b64, job_statement
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from test_annotations import TASKS, Lab, lab, manifest_text, member  # noqa: F401
@@ -33,6 +33,7 @@ from test_projects import problem_type
 from ygg_api import contracts
 from ygg_api.processors.expiry import expire_leases
 from ygg_api.processors.models import Job, JobStatus, Processor, ProcessorClaimTime
+from ygg_api.auth.models import User
 from ygg_api.projects.models import Project
 from yggdrasil_processor.crypto import (
     ChainEntry,
@@ -348,7 +349,20 @@ async def bench(
             f"{lab.url}/manifests", json=publication(lab.data.ring.setup, processors_manifest())
         )
         assert published.status_code == 201, published.text
+        # Connecting processors that the catalog does not offer is a superadmin's (owner
+        # decision of 29 November 2026): the bench's admin is one, as an operator would be.
+        await superadmin_of(sessionmaker, lab.admin)
         yield Bench(lab, make_client, sessionmaker, stack)
+
+
+async def superadmin_of(
+    sessionmaker: async_sessionmaker[AsyncSession], http: httpx2.AsyncClient, on: bool = True
+) -> None:
+    """Makes the account behind ``http`` a superadmin (or not)."""
+    user_id, _ = SIGNERS[id(http)]
+    async with sessionmaker() as db:
+        await db.execute(update(User).where(User.id == user_id).values(is_superadmin=on))
+        await db.commit()
 
 
 # --- Registration and tokens ------------------------------------------------------------------
@@ -421,7 +435,7 @@ async def test_registration_tokens_and_revocation(bench: Bench) -> None:
 async def test_registration_is_checked(bench: Bench, sessionmaker: Any) -> None:
     body, _, _ = bench.registration("nowhere")
     response = await bench.refused(body)
-    assert (response.status_code, problem_type(response)) == (422, "not-in-manifest")
+    assert (response.status_code, problem_type(response)) == (422, "not-in-pipeline")
 
     body, _, _ = bench.registration("threshold", access="full-project")
     response = await bench.refused(body)
@@ -896,6 +910,7 @@ async def test_token_scope(bench: Bench, new_project: NewProject, sign_in: SignI
         json=publication(other.setup, processors_manifest(1, [PROCESSORS[0]])),
     )
     assert published.status_code == 201, published.text
+    await superadmin_of(bench.sessionmaker, other.admin)
     foreign_body, foreign_keys, foreign_id = bench.registration(ring=other)
     registered = await other.admin.post(f"{other.url}/processors", json=foreign_body)
     assert registered.status_code == 201, registered.text

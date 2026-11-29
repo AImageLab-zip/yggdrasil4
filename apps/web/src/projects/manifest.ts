@@ -4,19 +4,34 @@ import type { Manifest } from "@yggdrasil/specs";
 import { useMemo } from "react";
 import { openedManifestQuery } from "../wizard/text.ts";
 import type { Project } from "./data.ts";
-import { manifestQuery } from "./published.ts";
+import { manifestQuery, pipelineQuery, withPipeline } from "./published.ts";
 
-/** The published manifest with its names decrypted where possible; undefined until loaded. */
+/**
+ * The published manifest with its names decrypted where possible, its processors those of the
+ * project's pipeline once it has one; undefined until loaded.
+ */
 export function usePublishedManifest(
-  project: Pick<Project, "id" | "manifestVersion"> | undefined,
+  project: Pick<Project, "id" | "manifestVersion" | "pipelineVersion"> | undefined,
 ): Manifest | undefined {
   const version = project?.manifestVersion ?? 0;
+  const pipelineVersion = project?.pipelineVersion ?? 0;
   const id = project?.id ?? "";
   const published = useQuery({ ...manifestQuery(id, version), enabled: version > 0 });
+  // Once the project has a pipeline (YGG1 1.14), its steps stand for the manifest's processors.
+  const pipeline = useQuery({
+    ...pipelineQuery(id, pipelineVersion),
+    enabled: pipelineVersion > 0,
+  });
   const opened = useQuery({
     ...openedManifestQuery(id, version, published.data?.manifest ?? ""),
     enabled: published.data !== undefined,
   });
   const text = opened.data?.text;
-  return useMemo(() => (text === undefined ? undefined : (JSON.parse(text) as Manifest)), [text]);
+  const steps = pipeline.data;
+  const waiting = pipelineVersion > 0 && steps === undefined;
+  return useMemo(
+    () =>
+      text === undefined || waiting ? undefined : withPipeline(JSON.parse(text) as Manifest, steps),
+    [text, steps, waiting],
+  );
 }

@@ -1879,8 +1879,9 @@ export interface paths {
         };
         /**
          * List Offered
-         * @description The entries this installation offers to its projects, newest first. Withdrawn entries
-         *     are not listed.
+         * @description The entries this installation offers to its projects, newest first, and with
+         *     ``project`` those it offers to that project only (to its members and superadmins).
+         *     Withdrawn entries are not listed.
          */
         get: operations["catalog_list_offered"];
         put?: never;
@@ -3986,6 +3987,50 @@ export interface paths {
         patch: operations["data_update_patient"];
         trace?: never;
     };
+    "/v1/projects/{project_id}/pipelines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Pipelines
+         * @description Published pipeline versions, oldest first.
+         */
+        get: operations["processors_list_pipelines"];
+        put?: never;
+        /**
+         * Publish Pipeline
+         * @description Publish the next pipeline version with its signed `pipeline` record.
+         */
+        post: operations["processors_publish_pipeline"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/pipelines/{version}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Pipeline
+         * @description One pipeline version with its exact text.
+         */
+        get: operations["processors_get_pipeline"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects/{project_id}/processors": {
         parameters: {
             query?: never;
@@ -4064,7 +4109,8 @@ export interface paths {
         put?: never;
         /**
          * Rotate Token
-         * @description Replace the processor's token; the previous one stops working at once.
+         * @description Replace the processor's token; the previous one stops working at once. A superadmin's
+         *     (owner decision of 29 November 2026): tokens are the operators' business.
          */
         post: operations["processors_rotate_token"];
         /**
@@ -4887,6 +4933,11 @@ export interface components {
              * @description Who runs it and how to get it.
              */
             note: string | null;
+            /**
+             * Project
+             * @description Offered to this project only (a project-specific processor); null for every project.
+             */
+            project?: string | null;
             /**
              * @description The public keys of the processor this installation runs for the entry: projects that add
              *     it register that processor when they publish the manifest. Null for a descriptor others
@@ -6124,7 +6175,7 @@ export interface components {
          * AuditAction
          * @enum {string}
          */
-        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.open" | "project.escrow-signer" | "project.demo" | "project.public-tasks" | "join.request" | "join.dismiss" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "project.end-notice" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "patient.migrate" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "series.chain" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "banner.upload" | "banner.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "annotation.undelete" | "annotation.publish" | "annotation.dismiss" | "annotation.restore" | "annotation.archive" | "annotation.migrate" | "annotation-session.start" | "annotation-session.end" | "annotation-session.discard" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "processor.claim" | "processor.offer" | "processor.pairing-create" | "processor.pairing-redeem" | "processor.pairing-complete" | "processor.pairing-cancel" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "job.seen" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "snapshot.create" | "snapshot.delete" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.superadmin-grant" | "user.superadmin-revoke" | "user.sessions-revoke" | "user.passkey-remove" | "user.purge" | "user.delete" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw" | "processor-catalog.delete" | "plugin.add" | "plugin.enable" | "plugin.disable" | "plugin.remove" | "instance.terms-notice" | "instance.backup" | "maintenance.schedule" | "maintenance.reschedule" | "maintenance.cancel" | "maintenance.end" | "maintenance.missed" | "feedback.close" | "feedback.reopen";
+        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.open" | "project.escrow-signer" | "project.demo" | "project.public-tasks" | "join.request" | "join.dismiss" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "project.end-notice" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "pipeline.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "patient.migrate" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "series.chain" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "banner.upload" | "banner.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "annotation.undelete" | "annotation.publish" | "annotation.dismiss" | "annotation.restore" | "annotation.archive" | "annotation.migrate" | "annotation-session.start" | "annotation-session.end" | "annotation-session.discard" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "processor.claim" | "processor.offer" | "processor.pairing-create" | "processor.pairing-redeem" | "processor.pairing-complete" | "processor.pairing-cancel" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "job.seen" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "snapshot.create" | "snapshot.delete" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.superadmin-grant" | "user.superadmin-revoke" | "user.sessions-revoke" | "user.passkey-remove" | "user.purge" | "user.delete" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw" | "processor-catalog.delete" | "plugin.add" | "plugin.enable" | "plugin.disable" | "plugin.remove" | "instance.terms-notice" | "instance.backup" | "maintenance.schedule" | "maintenance.reschedule" | "maintenance.cancel" | "maintenance.end" | "maintenance.missed" | "feedback.close" | "feedback.reopen";
         /**
          * AuditEventOut
          * @description One audit event, with the hashes that chain it.
@@ -6253,6 +6304,11 @@ export interface components {
             image?: string | null;
             /** Note */
             note?: string | null;
+            /**
+             * Project
+             * @description Offer it to this project only (a project-specific processor).
+             */
+            project?: string | null;
             publicKeys?: components["schemas"]["ProcessorPublicKeys"] | null;
         };
         /**
@@ -6295,6 +6351,11 @@ export interface components {
              * @description Who runs it and how to get it.
              */
             note: string | null;
+            /**
+             * Project
+             * @description Offered to this project only (a project-specific processor); null for every project.
+             */
+            project?: string | null;
             /**
              * @description The public keys of the processor this installation runs for the entry: projects that add
              *     it register that processor when they publish the manifest. Null for a descriptor others
@@ -6529,6 +6590,8 @@ export interface components {
         ContextOut: {
             epoch: components["schemas"]["EpochInfo"];
             manifest: components["schemas"]["ManifestVersionDocument"];
+            /** @description The current pipeline, once the project has one. */
+            pipeline?: components["schemas"]["PipelineVersionDocument"] | null;
             processor: components["schemas"]["ProcessorOut"];
             /** @description For full-project access: the processor's newest epoch key wrap and the chain. */
             wrap?: components["schemas"]["EpochWrap"] | null;
@@ -8460,9 +8523,10 @@ export interface components {
             created: string;
             /**
              * Createdby
-             * Format: uuid
+             * @description The member who started it; null for a job the server started itself in an open project
+             *     (YGG1 1.14).
              */
-            createdBy: string;
+            createdBy: string | null;
             /** @description The sealed details the processor gave when it failed the job, if any. */
             error: components["schemas"]["JobError"] | null;
             /**
@@ -10098,6 +10162,72 @@ export interface components {
          * @enum {string}
          */
         Permission: "project.read" | "audit.read" | "usage.read" | "data.read" | "manifest.edit" | "members.manage" | "data.upload" | "annotations.write" | "annotations.consensus" | "processors.manage" | "jobs.run" | "data.export";
+        /** Pipeline */
+        Pipeline: {
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /**
+             * Logseq
+             * @description The `pipeline` record publishing it.
+             */
+            logSeq: number;
+            /**
+             * Pipeline
+             * @description The exact JSON text.
+             */
+            pipeline: string;
+            /**
+             * Sha256
+             * @description Lowercase hex SHA-256 of the pipeline's UTF-8 bytes.
+             */
+            sha256: string;
+            /**
+             * Signer
+             * Format: uuid
+             */
+            signer: string;
+            /** Version */
+            version: number;
+        };
+        /** PipelineInfo */
+        PipelineInfo: {
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /**
+             * Logseq
+             * @description The `pipeline` record publishing it.
+             */
+            logSeq: number;
+            /**
+             * Sha256
+             * @description Lowercase hex SHA-256 of the pipeline's UTF-8 bytes.
+             */
+            sha256: string;
+            /**
+             * Signer
+             * Format: uuid
+             */
+            signer: string;
+            /** Version */
+            version: number;
+        };
+        /** PipelineVersionDocument */
+        PipelineVersionDocument: {
+            /**
+             * Text
+             * @description The exact JSON text as published, whose UTF-8 bytes' SHA-256 the signed log's `pipeline`
+             *     record carries: processors check it and read their step from it (YGG1 1.14).
+             */
+            text: string;
+            /** Version */
+            version: number;
+        };
         /**
          * PluginFileIn
          * @description A file of a package beside its module, by its name in the manifest's `files`.
@@ -10280,9 +10410,10 @@ export interface components {
             created: string;
             /**
              * Createdby
-             * Format: uuid
+             * @description The member who started it; null for a job the server started itself in an open project
+             *     (YGG1 1.14).
              */
-            createdBy: string;
+            createdBy: string | null;
             /**
              * Id
              * Format: uuid
@@ -10431,6 +10562,12 @@ export interface components {
              *     it from the log they verify, not from here, before wrapping any key to the server.
              */
             open: boolean;
+            /**
+             * Pipelineversion
+             * @description The latest pipeline version (YGG1 1.14); null while the project's processors, if any,
+             *     are still its manifest's entries.
+             */
+            pipelineVersion?: number | null;
             protocol: components["schemas"]["EncryptedText"] | null;
             /**
              * Publictasks
@@ -10869,6 +11006,17 @@ export interface components {
              */
             note?: string | null;
             /** @description The admin's `manifest` record for this version. */
+            record: components["schemas"]["SignedRecord"];
+        };
+        /** PublishPipeline */
+        PublishPipeline: {
+            /**
+             * Pipeline
+             * @description The pipeline as exact JSON text. The server stores and serves its UTF-8 bytes, which
+             *     `record` hashes.
+             */
+            pipeline: string;
+            /** @description The admin's `pipeline` record for this version. */
             record: components["schemas"]["SignedRecord"];
         };
         /** PutSlot */
@@ -17218,7 +17366,10 @@ export interface operations {
     };
     catalog_list_offered: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Also the entries offered to this project only, for its members. */
+                project?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -22182,6 +22333,131 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PatientOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    processors_list_pipelines: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PipelineInfo"][];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    processors_publish_pipeline: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublishPipeline"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PipelineInfo"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    processors_get_pipeline: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                version: number;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Pipeline"];
                 };
             };
             /** @description Client error */

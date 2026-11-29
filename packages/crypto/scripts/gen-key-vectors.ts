@@ -1016,16 +1016,20 @@ const serverSigned = signJobStatement(
   escrowSigner.privateKey,
   serverJob(escrowState.root, escrowProject),
 );
-const { root: _root, signer: _signer, ...serverExpected } = serverJob(
-  escrowState.root,
-  escrowProject,
-);
+const {
+  root: _root,
+  signer: _signer,
+  ...serverExpected
+} = serverJob(escrowState.root, escrowProject);
 verifyJobStatement(escrowState, serverSigned, serverExpected);
 const serverForged = signJobStatement(
   people.alice.keys.ed25519.privateKey,
   serverJob(escrowState.root, escrowProject),
 );
-const serverInEndToEnd = signJobStatement(escrowSigner.privateKey, serverJob(state.root, logProject));
+const serverInEndToEnd = signJobStatement(
+  escrowSigner.privateKey,
+  serverJob(state.root, logProject),
+);
 const jobJson = (signed: { statement: Uint8Array; signature: Uint8Array }) => ({
   statement: toHex(signed.statement),
   signature: toHex(signed.signature),

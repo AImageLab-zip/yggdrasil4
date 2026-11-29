@@ -37,27 +37,45 @@ export function bytesOf(base64: string): Uint8Array<ArrayBuffer> {
  * The entries this installation offers. Each one's bytes are parsed and hashed here; an entry
  * whose bytes do not hold a valid descriptor is left out, whatever the server's copy says.
  */
+async function offered(project?: string): Promise<OfferedProcessor[]> {
+  const entries = unwrap(
+    await api.GET("/v1/processor-catalog", {
+      params: { query: project ? { project } : {} },
+    }),
+  );
+  const found: OfferedProcessor[] = [];
+  for (const entry of entries) {
+    const parsed = await parseDescriptor(bytesOf(entry.descriptorBytes));
+    if (isProblem(parsed)) continue;
+    const keys = entry.publicKeys ? parsePublicKeys(JSON.stringify(entry.publicKeys)) : null;
+    found.push({
+      id: entry.id,
+      parsed,
+      image: entry.image,
+      note: entry.note,
+      publicKeys: keys && !isProblem(keys) ? keys : null,
+    });
+  }
+  return found;
+}
+
+/**
+ * The entries this installation offers. Each one's bytes are parsed and hashed here; an entry
+ * whose bytes do not hold a valid descriptor is left out, whatever the server's copy says.
+ */
 export const offeredProcessorsQuery = queryOptions({
   queryKey: ["processor-catalog"],
-  queryFn: async (): Promise<OfferedProcessor[]> => {
-    const entries = unwrap(await api.GET("/v1/processor-catalog"));
-    const offered: OfferedProcessor[] = [];
-    for (const entry of entries) {
-      const parsed = await parseDescriptor(bytesOf(entry.descriptorBytes));
-      if (isProblem(parsed)) continue;
-      const keys = entry.publicKeys ? parsePublicKeys(JSON.stringify(entry.publicKeys)) : null;
-      offered.push({
-        id: entry.id,
-        parsed,
-        image: entry.image,
-        note: entry.note,
-        publicKeys: keys && !isProblem(keys) ? keys : null,
-      });
-    }
-    return offered;
-  },
+  queryFn: () => offered(),
   staleTime: 60_000,
 });
+
+/** The entries offered to `projectId`: every project's, and that project's own (1.63.0). */
+export const projectOffersQuery = (projectId: string) =>
+  queryOptions({
+    queryKey: ["processor-catalog", projectId],
+    queryFn: () => offered(projectId),
+    staleTime: 60_000,
+  });
 
 /** Whether two byte strings are equal (descriptor hashes). */
 export function sameBytes(a: Uint8Array, b: Uint8Array): boolean {

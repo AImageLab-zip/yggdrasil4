@@ -296,6 +296,9 @@ export class FreshProject {
     /** The descriptor file's exact bytes, when the processor runs with a file (an image's). */
     file?: Buffer,
   ): Promise<string> {
+    // Connecting a processor the catalog does not offer is a superadmin's (owner decision of 29
+    // November 2026): the admin connects it as an operator would.
+    createUser(this.admin.email, { superadmin: true });
     await this.replay();
     const bytes = file ?? Buffer.from(JSON.stringify(descriptor), "utf8");
     const identity = generateIdentity();

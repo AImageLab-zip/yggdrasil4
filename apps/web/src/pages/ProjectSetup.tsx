@@ -49,7 +49,6 @@ import {
   parseManifest,
   stepOf,
 } from "../wizard/manifest.ts";
-import { ProcessorsStep } from "../wizard/ProcessorsStep.tsx";
 import { Failure, stepLabel, type WizardState } from "../wizard/parts.tsx";
 import { ReviewStep } from "../wizard/ReviewStep.tsx";
 import { RemovalUndo } from "../wizard/removal.tsx";
@@ -112,7 +111,7 @@ const messages = defineMessages({
   work: { id: "projectSetup.group.work", defaultMessage: "Work" },
   workSub: {
     id: "projectSetup.group.workSub",
-    defaultMessage: "Tasks, processors, guidelines",
+    defaultMessage: "Tasks, guidelines",
   },
   publish: { id: "projectSetup.group.publish", defaultMessage: "Publish" },
   publishSub: { id: "projectSetup.group.publishSub", defaultMessage: "People, check, go live" },
@@ -355,8 +354,6 @@ function StepBody({ wizard, step }: { wizard: WizardState; step: StepId }) {
       return <ModalitiesStep wizard={wizard} />;
     case "tasks":
       return <TasksStep wizard={wizard} />;
-    case "processors":
-      return <ProcessorsStep wizard={wizard} />;
     case "members":
       return <MembersStep wizard={wizard} />;
     case "guides":

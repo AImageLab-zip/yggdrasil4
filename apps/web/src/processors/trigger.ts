@@ -9,6 +9,10 @@
  * descriptor the admin signed (`verifiedDescriptor`), never from the server's copy (review
  * finding R1-M4): a processor whose descriptor does not check is reported as failed.
  *
+ * In an open project whose verified log names the server's escrow signer (YGG1 1.14), the server
+ * starts these jobs itself (`ygg_api.processors.autorun`), so nobody's browser has to: every
+ * pass here then does nothing (`serverStartsJobs`).
+ *
  * Stacked processors (contracts 1.34.0, architecture §12): an automatic processor whose
  * descriptor requires annotations, for example a classifier reading an accepted segmentation,
  * does not start on new data, which has none yet. It waits, and the ready pass
@@ -18,7 +22,7 @@ import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import type { Manifest, ManifestProcessor, ProcessorDescriptor } from "@yggdrasil/specs";
 import { ApiError, api, unwrap } from "../api/client.ts";
 import type { ProjectIndex } from "../data/projectIndex.ts";
-import type { Project } from "../projects/data.ts";
+import { type Project, projectKeysQuery } from "../projects/data.ts";
 import type { UploadedSeries } from "../upload/run.ts";
 import { type Processor, processorsQuery, runJob, verifiedDescriptor } from "./api.ts";
 import { inputStatuses, inputTasks, requiredInputs } from "./descriptor.ts";
@@ -59,6 +63,23 @@ export function waitingFor(
     task: tasks[i],
     statuses: inputStatuses(input),
   }));
+}
+
+/**
+ * Whether the server starts the project's automatic jobs itself (YGG1 1.14): an open project
+ * whose verified log names the server's escrow signer, which a processor then accepts as the
+ * signer of a job's statement.
+ */
+export async function serverStartsJobs(
+  queryClient: QueryClient,
+  projectId: string,
+): Promise<boolean> {
+  try {
+    const { log } = await queryClient.ensureQueryData(projectKeysQuery(projectId));
+    return !!log && log.alert === null && log.open && log.serverAdmits;
+  } catch {
+    return false;
+  }
 }
 
 /** The registered processors that run on upload, as the current manifest enables them. */
@@ -106,6 +127,7 @@ export async function startUploadJobs(
   const failed = new Map<string, unknown>();
   const notAllowed: string[] = [];
   const waiting = new Map<string, Waiting[]>();
+  if (await serverStartsJobs(queryClient, project.id)) return { started, failed, notAllowed };
   let processors: Processor[];
   try {
     processors = await queryClient.fetchQuery({ ...processorsQuery(project.id), staleTime: 0 });
@@ -225,7 +247,10 @@ export async function chainDerivedSeries(
 ): Promise<TriggerReport> {
   const started = new Map<string, number>();
   const failed = new Map<string, unknown>();
-  if (!project.membership?.permissions.includes("jobs.run")) {
+  if (
+    !project.membership?.permissions.includes("jobs.run") ||
+    (await serverStartsJobs(queryClient, project.id))
+  ) {
     return { started, failed, notAllowed: [] };
   }
   let pending: string[];
@@ -339,7 +364,10 @@ export async function startReadyJobs(
 ): Promise<TriggerReport> {
   const started = new Map<string, number>();
   const failed = new Map<string, unknown>();
-  if (!project.membership?.permissions.includes("jobs.run")) {
+  if (
+    !project.membership?.permissions.includes("jobs.run") ||
+    (await serverStartsJobs(queryClient, project.id))
+  ) {
     return { started, failed, notAllowed: [] };
   }
   let processors: Processor[];

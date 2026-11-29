@@ -232,6 +232,19 @@
             "description": "Who runs it and how to get it.",
             "title": "Note"
           },
+          "project": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Offered to this project only (a project-specific processor); null for every project.",
+            "title": "Project"
+          },
           "publicKeys": {
             "anyOf": [
               {
@@ -2897,6 +2910,7 @@
           "member.remove",
           "invitation.revoke",
           "manifest.publish",
+          "pipeline.publish",
           "manifest.voice-audio",
           "site.create",
           "site.update",
@@ -3299,6 +3313,19 @@
             ],
             "title": "Note"
           },
+          "project": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Offer it to this project only (a project-specific processor).",
+            "title": "Project"
+          },
           "publicKeys": {
             "anyOf": [
               {
@@ -3370,6 +3397,19 @@
             ],
             "description": "Who runs it and how to get it.",
             "title": "Note"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Offered to this project only (a project-specific processor); null for every project.",
+            "title": "Project"
           },
           "publicKeys": {
             "anyOf": [
@@ -3811,6 +3851,17 @@
           },
           "manifest": {
             "$ref": "#/components/schemas/ManifestVersionDocument"
+          },
+          "pipeline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PipelineVersionDocument"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The current pipeline, once the project has one."
           },
           "processor": {
             "$ref": "#/components/schemas/ProcessorOut"
@@ -7713,9 +7764,17 @@
             "type": "string"
           },
           "createdBy": {
-            "format": "uuid",
-            "title": "Createdby",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The member who started it; null for a job the server started itself in an open project\n(YGG1 1.14).",
+            "title": "Createdby"
           },
           "error": {
             "anyOf": [
@@ -10974,6 +11033,108 @@
         "title": "Permission",
         "type": "string"
       },
+      "Pipeline": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "title": "Createdat",
+            "type": "string"
+          },
+          "logSeq": {
+            "description": "The `pipeline` record publishing it.",
+            "title": "Logseq",
+            "type": "integer"
+          },
+          "pipeline": {
+            "description": "The exact JSON text.",
+            "title": "Pipeline",
+            "type": "string"
+          },
+          "sha256": {
+            "description": "Lowercase hex SHA-256 of the pipeline's UTF-8 bytes.",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "signer": {
+            "format": "uuid",
+            "title": "Signer",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "sha256",
+          "logSeq",
+          "signer",
+          "createdAt",
+          "pipeline"
+        ],
+        "title": "Pipeline",
+        "type": "object"
+      },
+      "PipelineInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "title": "Createdat",
+            "type": "string"
+          },
+          "logSeq": {
+            "description": "The `pipeline` record publishing it.",
+            "title": "Logseq",
+            "type": "integer"
+          },
+          "sha256": {
+            "description": "Lowercase hex SHA-256 of the pipeline's UTF-8 bytes.",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "signer": {
+            "format": "uuid",
+            "title": "Signer",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "sha256",
+          "logSeq",
+          "signer",
+          "createdAt"
+        ],
+        "title": "PipelineInfo",
+        "type": "object"
+      },
+      "PipelineVersionDocument": {
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "description": "The exact JSON text as published, whose UTF-8 bytes' SHA-256 the signed log's `pipeline`\nrecord carries: processors check it and read their step from it (YGG1 1.14).",
+            "title": "Text",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "text"
+        ],
+        "title": "PipelineVersionDocument",
+        "type": "object"
+      },
       "PluginFileIn": {
         "additionalProperties": false,
         "description": "A file of a package beside its module, by its name in the manifest's `files`.",
@@ -11317,9 +11478,17 @@
             "type": "string"
           },
           "createdBy": {
-            "format": "uuid",
-            "title": "Createdby",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The member who started it; null for a job the server started itself in an open project\n(YGG1 1.14).",
+            "title": "Createdby"
           },
           "id": {
             "format": "uuid",
@@ -11612,6 +11781,18 @@
             "description": "Open, not end-to-end encrypted: the server holds the project key (spec \u00a78). Clients take\nit from the log they verify, not from here, before wrapping any key to the server.",
             "title": "Open",
             "type": "boolean"
+          },
+          "pipelineVersion": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest pipeline version (YGG1 1.14); null while the project's processors, if any,\nare still its manifest's entries.",
+            "title": "Pipelineversion"
           },
           "protocol": {
             "anyOf": [
@@ -12584,6 +12765,28 @@
           "record"
         ],
         "title": "PublishManifest",
+        "type": "object"
+      },
+      "PublishPipeline": {
+        "additionalProperties": false,
+        "properties": {
+          "pipeline": {
+            "description": "The pipeline as exact JSON text. The server stores and serves its UTF-8 bytes, which\n`record` hashes.",
+            "maxLength": 200000,
+            "minLength": 2,
+            "title": "Pipeline",
+            "type": "string"
+          },
+          "record": {
+            "$ref": "#/components/schemas/SignedRecord",
+            "description": "The admin's `pipeline` record for this version."
+          }
+        },
+        "required": [
+          "pipeline",
+          "record"
+        ],
+        "title": "PublishPipeline",
         "type": "object"
       },
       "PutSlot": {
@@ -22905,8 +23108,29 @@
     },
     "/v1/processor-catalog": {
       "get": {
-        "description": "The entries this installation offers to its projects, newest first. Withdrawn entries\nare not listed.",
+        "description": "The entries this installation offers to its projects, newest first, and with\n``project`` those it offers to that project only (to its members and superadmins).\nWithdrawn entries are not listed.",
         "operationId": "catalog_list_offered",
+        "parameters": [
+          {
+            "description": "Also the entries offered to this project only, for its members.",
+            "in": "query",
+            "name": "project",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Also the entries offered to this project only, for its members.",
+              "title": "Project"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -31232,6 +31456,189 @@
         ]
       }
     },
+    "/v1/projects/{project_id}/pipelines": {
+      "get": {
+        "description": "Published pipeline versions, oldest first.",
+        "operationId": "processors_list_pipelines",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PipelineInfo"
+                  },
+                  "title": "Response Processors List Pipelines",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "List Pipelines",
+        "tags": [
+          "processors"
+        ]
+      },
+      "post": {
+        "description": "Publish the next pipeline version with its signed `pipeline` record.",
+        "operationId": "processors_publish_pipeline",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishPipeline"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PipelineInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Publish Pipeline",
+        "tags": [
+          "processors"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/pipelines/{version}": {
+      "get": {
+        "description": "One pipeline version with its exact text.",
+        "operationId": "processors_get_pipeline",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Pipeline"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Get Pipeline",
+        "tags": [
+          "processors"
+        ]
+      }
+    },
     "/v1/projects/{project_id}/processors": {
       "get": {
         "description": "The project's processors, oldest first, revoked ones included.",
@@ -31567,7 +31974,7 @@
         ]
       },
       "post": {
-        "description": "Replace the processor's token; the previous one stops working at once.",
+        "description": "Replace the processor's token; the previous one stops working at once. A superadmin's\n(owner decision of 29 November 2026): tokens are the operators' business.",
         "operationId": "processors_rotate_token",
         "parameters": [
           {

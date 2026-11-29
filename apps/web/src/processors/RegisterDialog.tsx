@@ -9,7 +9,6 @@
  * registration itself (`installation.ts`).
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import type { Manifest, ManifestProcessor } from "@yggdrasil/specs";
 import {
   Button,
@@ -581,14 +580,6 @@ export function RegisterDialog({
               <FormattedMessage {...messages.noEntry} />
             </p>
             <div className="flex justify-end gap-2">
-              <Link
-                to="/projects/$projectId/setup"
-                params={{ projectId }}
-                search={{ step: "processors" }}
-                className="text-sm underline"
-              >
-                <FormattedMessage {...messages.openWizard} />
-              </Link>
               <Button onPress={onClose}>
                 <FormattedMessage {...messages.cancel} />
               </Button>

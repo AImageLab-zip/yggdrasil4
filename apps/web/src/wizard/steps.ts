@@ -5,7 +5,6 @@ export const STEPS = [
   "structure",
   "modalities",
   "tasks",
-  "processors",
   "guides",
   "members",
   "review",
@@ -24,7 +23,7 @@ export function isStep(value: unknown): value is StepId {
 export const STEP_GROUPS = [
   { id: "protection", steps: ["basics", "keys"] },
   { id: "data", steps: ["structure", "modalities"] },
-  { id: "work", steps: ["tasks", "processors", "guides"] },
+  { id: "work", steps: ["tasks", "guides"] },
   { id: "publish", steps: ["members", "review"] },
 ] as const satisfies readonly { id: string; steps: readonly StepId[] }[];
 

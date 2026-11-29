@@ -49836,7 +49836,7 @@ return errors === 0;
 validate1028.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
 export const v162 = validate1030;
-const schema325 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:processor:api:context:1","title":"ProcessorContext","description":"`GET /v1/processors/{processorId}/context`: what a processor needs before claiming.","type":"object","required":["processor","manifest","epoch"],"properties":{"processor":{"$ref":"urn:ygg:schema:processor:api:processor:1"},"manifest":{"title":"ManifestVersionDocument","type":"object","required":["version","document"],"properties":{"version":{"$ref":"urn:ygg:schema:common:1#/$defs/manifestVersion"},"document":{"$ref":"urn:ygg:schema:manifest:1"},"text":{"description":"Since 1.3.0: the manifest's exact JSON text as published. The SHA-256 of its UTF-8 bytes is the one the signed log's `manifest` record of this version carries; processors and export workers check it, refuse a mismatch or a missing text, and use the document parsed from these bytes (review finding G2-M6). `document` is the same manifest, parsed by the server.","type":"string"}},"additionalProperties":false},"epoch":{"title":"EpochInfo","type":"object","required":["epoch","publicKey","signed"],"properties":{"epoch":{"$ref":"urn:ygg:schema:common:1#/$defs/epoch"},"publicKey":{"description":"X25519 public key of the epoch; processors seal outputs to it after verifying `signed`.","$ref":"urn:ygg:schema:common:1#/$defs/publicKey"},"signed":{"description":"The admin-signed epoch record that publishes `publicKey`.","$ref":"urn:ygg:schema:common:1#/$defs/signedRecord"}},"additionalProperties":false},"wrap":{"title":"EpochWrap","description":"Present only for full-project access.","type":"object","required":["epoch","key","chain"],"properties":{"epoch":{"$ref":"urn:ygg:schema:common:1#/$defs/epoch"},"key":{"description":"Epoch private key HPKE-sealed to the processor's X25519 key.","$ref":"urn:ygg:schema:common:1#/$defs/base64"},"chain":{"description":"Earlier epoch keys, newest first, each sealed to its successor.","type":"array","items":{"title":"ChainEntry","type":"object","required":["epoch","key"],"properties":{"epoch":{"$ref":"urn:ygg:schema:common:1#/$defs/epoch"},"key":{"description":"Private key of `epoch` sealed to the next epoch's public key.","$ref":"urn:ygg:schema:common:1#/$defs/base64"}},"additionalProperties":false}}},"additionalProperties":false}},"additionalProperties":false};
+const schema325 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:processor:api:context:1","title":"ProcessorContext","description":"`GET /v1/processors/{processorId}/context`: what a processor needs before claiming.","type":"object","required":["processor","manifest","epoch"],"properties":{"processor":{"$ref":"urn:ygg:schema:processor:api:processor:1"},"manifest":{"title":"ManifestVersionDocument","type":"object","required":["version","document"],"properties":{"version":{"$ref":"urn:ygg:schema:common:1#/$defs/manifestVersion"},"document":{"$ref":"urn:ygg:schema:manifest:1"},"text":{"description":"Since 1.3.0: the manifest's exact JSON text as published. The SHA-256 of its UTF-8 bytes is the one the signed log's `manifest` record of this version carries; processors and export workers check it, refuse a mismatch or a missing text, and use the document parsed from these bytes (review finding G2-M6). `document` is the same manifest, parsed by the server.","type":"string"}},"additionalProperties":false},"pipeline":{"title":"PipelineVersionDocument","description":"Since 1.63.0, present once the project has a pipeline (specs/ygg1 1.14): its current version. The SHA-256 of `text`'s UTF-8 bytes is the one the signed log's `pipeline` record of this version carries; processors check it as they check the manifest's, and read their step (the one whose ID is their registration's entry ID) from it, label mappings included.","type":"object","required":["version","text"],"properties":{"version":{"type":"integer","minimum":1,"maximum":4294967295},"text":{"type":"string"}},"additionalProperties":false},"epoch":{"title":"EpochInfo","type":"object","required":["epoch","publicKey","signed"],"properties":{"epoch":{"$ref":"urn:ygg:schema:common:1#/$defs/epoch"},"publicKey":{"description":"X25519 public key of the epoch; processors seal outputs to it after verifying `signed`.","$ref":"urn:ygg:schema:common:1#/$defs/publicKey"},"signed":{"description":"The admin-signed epoch record that publishes `publicKey`.","$ref":"urn:ygg:schema:common:1#/$defs/signedRecord"}},"additionalProperties":false},"wrap":{"title":"EpochWrap","description":"Present only for full-project access.","type":"object","required":["epoch","key","chain"],"properties":{"epoch":{"$ref":"urn:ygg:schema:common:1#/$defs/epoch"},"key":{"description":"Epoch private key HPKE-sealed to the processor's X25519 key.","$ref":"urn:ygg:schema:common:1#/$defs/base64"},"chain":{"description":"Earlier epoch keys, newest first, each sealed to its successor.","type":"array","items":{"title":"ChainEntry","type":"object","required":["epoch","key"],"properties":{"epoch":{"$ref":"urn:ygg:schema:common:1#/$defs/epoch"},"key":{"description":"Private key of `epoch` sealed to the next epoch's public key.","$ref":"urn:ygg:schema:common:1#/$defs/base64"}},"additionalProperties":false}}},"additionalProperties":false}},"additionalProperties":false};
 const schema320 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:processor:api:processor:1","title":"Processor","description":"A registered processor, as returned by the registration and token endpoints.","type":"object","required":["id","project","processor","descriptor","access","status","created"],"properties":{"id":{"description":"Server ID of the registration; used in `/v1/processors/{processorId}`.","$ref":"urn:ygg:schema:common:1#/$defs/uuid"},"project":{"$ref":"urn:ygg:schema:common:1#/$defs/uuid"},"processor":{"description":"ID of the processor entry in the manifest.","$ref":"urn:ygg:schema:common:1#/$defs/localId"},"descriptor":{"title":"DescriptorRef","type":"object","required":["id","version"],"properties":{"id":{"$ref":"urn:ygg:schema:common:1#/$defs/pluginId"},"version":{"$ref":"urn:ygg:schema:common:1#/$defs/semver"}},"additionalProperties":false},"access":{"enum":["per-job","full-project"]},"status":{"enum":["active","revoked"]},"created":{"$ref":"urn:ygg:schema:common:1#/$defs/timestamp"}},"additionalProperties":false};
 
 function validate1014(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
@@ -50102,7 +50102,7 @@ vErrors.push(err2);
 errors++;
 }
 for(const key0 in data){
-if(!((((key0 === "processor") || (key0 === "manifest")) || (key0 === "epoch")) || (key0 === "wrap"))){
+if(!(((((key0 === "processor") || (key0 === "manifest")) || (key0 === "pipeline")) || (key0 === "epoch")) || (key0 === "wrap"))){
 const err3 = {instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"};
 if(vErrors === null){
 vErrors = [err3];
@@ -50190,11 +50190,11 @@ vErrors.push(err8);
 errors++;
 }
 }
-if(data.epoch !== undefined){
-let data5 = data.epoch;
+if(data.pipeline !== undefined){
+let data5 = data.pipeline;
 if(data5 && typeof data5 == "object" && !Array.isArray(data5)){
-if(data5.epoch === undefined){
-const err9 = {instancePath:instancePath+"/epoch",schemaPath:"#/properties/epoch/required",keyword:"required",params:{missingProperty: "epoch"},message:"must have required property '"+"epoch"+"'"};
+if(data5.version === undefined){
+const err9 = {instancePath:instancePath+"/pipeline",schemaPath:"#/properties/pipeline/required",keyword:"required",params:{missingProperty: "version"},message:"must have required property '"+"version"+"'"};
 if(vErrors === null){
 vErrors = [err9];
 }
@@ -50203,8 +50203,8 @@ vErrors.push(err9);
 }
 errors++;
 }
-if(data5.publicKey === undefined){
-const err10 = {instancePath:instancePath+"/epoch",schemaPath:"#/properties/epoch/required",keyword:"required",params:{missingProperty: "publicKey"},message:"must have required property '"+"publicKey"+"'"};
+if(data5.text === undefined){
+const err10 = {instancePath:instancePath+"/pipeline",schemaPath:"#/properties/pipeline/required",keyword:"required",params:{missingProperty: "text"},message:"must have required property '"+"text"+"'"};
 if(vErrors === null){
 vErrors = [err10];
 }
@@ -50213,8 +50213,9 @@ vErrors.push(err10);
 }
 errors++;
 }
-if(data5.signed === undefined){
-const err11 = {instancePath:instancePath+"/epoch",schemaPath:"#/properties/epoch/required",keyword:"required",params:{missingProperty: "signed"},message:"must have required property '"+"signed"+"'"};
+for(const key2 in data5){
+if(!((key2 === "version") || (key2 === "text"))){
+const err11 = {instancePath:instancePath+"/pipeline",schemaPath:"#/properties/pipeline/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key2},message:"must NOT have additional properties"};
 if(vErrors === null){
 vErrors = [err11];
 }
@@ -50223,9 +50224,11 @@ vErrors.push(err11);
 }
 errors++;
 }
-for(const key2 in data5){
-if(!(((key2 === "epoch") || (key2 === "publicKey")) || (key2 === "signed"))){
-const err12 = {instancePath:instancePath+"/epoch",schemaPath:"#/properties/epoch/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key2},message:"must NOT have additional properties"};
+}
+if(data5.version !== undefined){
+let data6 = data5.version;
+if(!(((typeof data6 == "number") && (!(data6 % 1) && !isNaN(data6))) && (isFinite(data6)))){
+const err12 = {instancePath:instancePath+"/pipeline/version",schemaPath:"#/properties/pipeline/properties/version/type",keyword:"type",params:{type: "integer"},message:"must be integer"};
 if(vErrors === null){
 vErrors = [err12];
 }
@@ -50234,28 +50237,9 @@ vErrors.push(err12);
 }
 errors++;
 }
-}
-if(data5.epoch !== undefined){
-if(!(validate297(data5.epoch, {instancePath:instancePath+"/epoch/epoch",parentData:data5,parentDataProperty:"epoch",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate297.errors : vErrors.concat(validate297.errors);
-errors = vErrors.length;
-}
-}
-if(data5.publicKey !== undefined){
-if(!(validate301(data5.publicKey, {instancePath:instancePath+"/epoch/publicKey",parentData:data5,parentDataProperty:"publicKey",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate301.errors : vErrors.concat(validate301.errors);
-errors = vErrors.length;
-}
-}
-if(data5.signed !== undefined){
-if(!(validate395(data5.signed, {instancePath:instancePath+"/epoch/signed",parentData:data5,parentDataProperty:"signed",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate395.errors : vErrors.concat(validate395.errors);
-errors = vErrors.length;
-}
-}
-}
-else {
-const err13 = {instancePath:instancePath+"/epoch",schemaPath:"#/properties/epoch/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if((typeof data6 == "number") && (isFinite(data6))){
+if(data6 > 4294967295 || isNaN(data6)){
+const err13 = {instancePath:instancePath+"/pipeline/version",schemaPath:"#/properties/pipeline/properties/version/maximum",keyword:"maximum",params:{comparison: "<=", limit: 4294967295},message:"must be <= 4294967295"};
 if(vErrors === null){
 vErrors = [err13];
 }
@@ -50264,12 +50248,8 @@ vErrors.push(err13);
 }
 errors++;
 }
-}
-if(data.wrap !== undefined){
-let data9 = data.wrap;
-if(data9 && typeof data9 == "object" && !Array.isArray(data9)){
-if(data9.epoch === undefined){
-const err14 = {instancePath:instancePath+"/wrap",schemaPath:"#/properties/wrap/required",keyword:"required",params:{missingProperty: "epoch"},message:"must have required property '"+"epoch"+"'"};
+if(data6 < 1 || isNaN(data6)){
+const err14 = {instancePath:instancePath+"/pipeline/version",schemaPath:"#/properties/pipeline/properties/version/minimum",keyword:"minimum",params:{comparison: ">=", limit: 1},message:"must be >= 1"};
 if(vErrors === null){
 vErrors = [err14];
 }
@@ -50278,8 +50258,11 @@ vErrors.push(err14);
 }
 errors++;
 }
-if(data9.key === undefined){
-const err15 = {instancePath:instancePath+"/wrap",schemaPath:"#/properties/wrap/required",keyword:"required",params:{missingProperty: "key"},message:"must have required property '"+"key"+"'"};
+}
+}
+if(data5.text !== undefined){
+if(typeof data5.text !== "string"){
+const err15 = {instancePath:instancePath+"/pipeline/text",schemaPath:"#/properties/pipeline/properties/text/type",keyword:"type",params:{type: "string"},message:"must be string"};
 if(vErrors === null){
 vErrors = [err15];
 }
@@ -50288,8 +50271,10 @@ vErrors.push(err15);
 }
 errors++;
 }
-if(data9.chain === undefined){
-const err16 = {instancePath:instancePath+"/wrap",schemaPath:"#/properties/wrap/required",keyword:"required",params:{missingProperty: "chain"},message:"must have required property '"+"chain"+"'"};
+}
+}
+else {
+const err16 = {instancePath:instancePath+"/pipeline",schemaPath:"#/properties/pipeline/type",keyword:"type",params:{type: "object"},message:"must be object"};
 if(vErrors === null){
 vErrors = [err16];
 }
@@ -50298,9 +50283,12 @@ vErrors.push(err16);
 }
 errors++;
 }
-for(const key3 in data9){
-if(!(((key3 === "epoch") || (key3 === "key")) || (key3 === "chain"))){
-const err17 = {instancePath:instancePath+"/wrap",schemaPath:"#/properties/wrap/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key3},message:"must NOT have additional properties"};
+}
+if(data.epoch !== undefined){
+let data8 = data.epoch;
+if(data8 && typeof data8 == "object" && !Array.isArray(data8)){
+if(data8.epoch === undefined){
+const err17 = {instancePath:instancePath+"/epoch",schemaPath:"#/properties/epoch/required",keyword:"required",params:{missingProperty: "epoch"},message:"must have required property '"+"epoch"+"'"};
 if(vErrors === null){
 vErrors = [err17];
 }
@@ -50309,28 +50297,8 @@ vErrors.push(err17);
 }
 errors++;
 }
-}
-if(data9.epoch !== undefined){
-if(!(validate297(data9.epoch, {instancePath:instancePath+"/wrap/epoch",parentData:data9,parentDataProperty:"epoch",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate297.errors : vErrors.concat(validate297.errors);
-errors = vErrors.length;
-}
-}
-if(data9.key !== undefined){
-if(!(validate300(data9.key, {instancePath:instancePath+"/wrap/key",parentData:data9,parentDataProperty:"key",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate300.errors : vErrors.concat(validate300.errors);
-errors = vErrors.length;
-}
-}
-if(data9.chain !== undefined){
-let data12 = data9.chain;
-if(Array.isArray(data12)){
-const len0 = data12.length;
-for(let i0=0; i0<len0; i0++){
-let data13 = data12[i0];
-if(data13 && typeof data13 == "object" && !Array.isArray(data13)){
-if(data13.epoch === undefined){
-const err18 = {instancePath:instancePath+"/wrap/chain/" + i0,schemaPath:"#/properties/wrap/properties/chain/items/required",keyword:"required",params:{missingProperty: "epoch"},message:"must have required property '"+"epoch"+"'"};
+if(data8.publicKey === undefined){
+const err18 = {instancePath:instancePath+"/epoch",schemaPath:"#/properties/epoch/required",keyword:"required",params:{missingProperty: "publicKey"},message:"must have required property '"+"publicKey"+"'"};
 if(vErrors === null){
 vErrors = [err18];
 }
@@ -50339,8 +50307,8 @@ vErrors.push(err18);
 }
 errors++;
 }
-if(data13.key === undefined){
-const err19 = {instancePath:instancePath+"/wrap/chain/" + i0,schemaPath:"#/properties/wrap/properties/chain/items/required",keyword:"required",params:{missingProperty: "key"},message:"must have required property '"+"key"+"'"};
+if(data8.signed === undefined){
+const err19 = {instancePath:instancePath+"/epoch",schemaPath:"#/properties/epoch/required",keyword:"required",params:{missingProperty: "signed"},message:"must have required property '"+"signed"+"'"};
 if(vErrors === null){
 vErrors = [err19];
 }
@@ -50349,9 +50317,9 @@ vErrors.push(err19);
 }
 errors++;
 }
-for(const key4 in data13){
-if(!((key4 === "epoch") || (key4 === "key"))){
-const err20 = {instancePath:instancePath+"/wrap/chain/" + i0,schemaPath:"#/properties/wrap/properties/chain/items/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key4},message:"must NOT have additional properties"};
+for(const key3 in data8){
+if(!(((key3 === "epoch") || (key3 === "publicKey")) || (key3 === "signed"))){
+const err20 = {instancePath:instancePath+"/epoch",schemaPath:"#/properties/epoch/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key3},message:"must NOT have additional properties"};
 if(vErrors === null){
 vErrors = [err20];
 }
@@ -50361,21 +50329,27 @@ vErrors.push(err20);
 errors++;
 }
 }
-if(data13.epoch !== undefined){
-if(!(validate297(data13.epoch, {instancePath:instancePath+"/wrap/chain/" + i0+"/epoch",parentData:data13,parentDataProperty:"epoch",rootData,dynamicAnchors}))){
+if(data8.epoch !== undefined){
+if(!(validate297(data8.epoch, {instancePath:instancePath+"/epoch/epoch",parentData:data8,parentDataProperty:"epoch",rootData,dynamicAnchors}))){
 vErrors = vErrors === null ? validate297.errors : vErrors.concat(validate297.errors);
 errors = vErrors.length;
 }
 }
-if(data13.key !== undefined){
-if(!(validate300(data13.key, {instancePath:instancePath+"/wrap/chain/" + i0+"/key",parentData:data13,parentDataProperty:"key",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate300.errors : vErrors.concat(validate300.errors);
+if(data8.publicKey !== undefined){
+if(!(validate301(data8.publicKey, {instancePath:instancePath+"/epoch/publicKey",parentData:data8,parentDataProperty:"publicKey",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate301.errors : vErrors.concat(validate301.errors);
+errors = vErrors.length;
+}
+}
+if(data8.signed !== undefined){
+if(!(validate395(data8.signed, {instancePath:instancePath+"/epoch/signed",parentData:data8,parentDataProperty:"signed",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate395.errors : vErrors.concat(validate395.errors);
 errors = vErrors.length;
 }
 }
 }
 else {
-const err21 = {instancePath:instancePath+"/wrap/chain/" + i0,schemaPath:"#/properties/wrap/properties/chain/items/type",keyword:"type",params:{type: "object"},message:"must be object"};
+const err21 = {instancePath:instancePath+"/epoch",schemaPath:"#/properties/epoch/type",keyword:"type",params:{type: "object"},message:"must be object"};
 if(vErrors === null){
 vErrors = [err21];
 }
@@ -50385,9 +50359,11 @@ vErrors.push(err21);
 errors++;
 }
 }
-}
-else {
-const err22 = {instancePath:instancePath+"/wrap/chain",schemaPath:"#/properties/wrap/properties/chain/type",keyword:"type",params:{type: "array"},message:"must be array"};
+if(data.wrap !== undefined){
+let data12 = data.wrap;
+if(data12 && typeof data12 == "object" && !Array.isArray(data12)){
+if(data12.epoch === undefined){
+const err22 = {instancePath:instancePath+"/wrap",schemaPath:"#/properties/wrap/required",keyword:"required",params:{missingProperty: "epoch"},message:"must have required property '"+"epoch"+"'"};
 if(vErrors === null){
 vErrors = [err22];
 }
@@ -50396,10 +50372,8 @@ vErrors.push(err22);
 }
 errors++;
 }
-}
-}
-else {
-const err23 = {instancePath:instancePath+"/wrap",schemaPath:"#/properties/wrap/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(data12.key === undefined){
+const err23 = {instancePath:instancePath+"/wrap",schemaPath:"#/properties/wrap/required",keyword:"required",params:{missingProperty: "key"},message:"must have required property '"+"key"+"'"};
 if(vErrors === null){
 vErrors = [err23];
 }
@@ -50408,15 +50382,135 @@ vErrors.push(err23);
 }
 errors++;
 }
-}
-}
-else {
-const err24 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(data12.chain === undefined){
+const err24 = {instancePath:instancePath+"/wrap",schemaPath:"#/properties/wrap/required",keyword:"required",params:{missingProperty: "chain"},message:"must have required property '"+"chain"+"'"};
 if(vErrors === null){
 vErrors = [err24];
 }
 else {
 vErrors.push(err24);
+}
+errors++;
+}
+for(const key4 in data12){
+if(!(((key4 === "epoch") || (key4 === "key")) || (key4 === "chain"))){
+const err25 = {instancePath:instancePath+"/wrap",schemaPath:"#/properties/wrap/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key4},message:"must NOT have additional properties"};
+if(vErrors === null){
+vErrors = [err25];
+}
+else {
+vErrors.push(err25);
+}
+errors++;
+}
+}
+if(data12.epoch !== undefined){
+if(!(validate297(data12.epoch, {instancePath:instancePath+"/wrap/epoch",parentData:data12,parentDataProperty:"epoch",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate297.errors : vErrors.concat(validate297.errors);
+errors = vErrors.length;
+}
+}
+if(data12.key !== undefined){
+if(!(validate300(data12.key, {instancePath:instancePath+"/wrap/key",parentData:data12,parentDataProperty:"key",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate300.errors : vErrors.concat(validate300.errors);
+errors = vErrors.length;
+}
+}
+if(data12.chain !== undefined){
+let data15 = data12.chain;
+if(Array.isArray(data15)){
+const len0 = data15.length;
+for(let i0=0; i0<len0; i0++){
+let data16 = data15[i0];
+if(data16 && typeof data16 == "object" && !Array.isArray(data16)){
+if(data16.epoch === undefined){
+const err26 = {instancePath:instancePath+"/wrap/chain/" + i0,schemaPath:"#/properties/wrap/properties/chain/items/required",keyword:"required",params:{missingProperty: "epoch"},message:"must have required property '"+"epoch"+"'"};
+if(vErrors === null){
+vErrors = [err26];
+}
+else {
+vErrors.push(err26);
+}
+errors++;
+}
+if(data16.key === undefined){
+const err27 = {instancePath:instancePath+"/wrap/chain/" + i0,schemaPath:"#/properties/wrap/properties/chain/items/required",keyword:"required",params:{missingProperty: "key"},message:"must have required property '"+"key"+"'"};
+if(vErrors === null){
+vErrors = [err27];
+}
+else {
+vErrors.push(err27);
+}
+errors++;
+}
+for(const key5 in data16){
+if(!((key5 === "epoch") || (key5 === "key"))){
+const err28 = {instancePath:instancePath+"/wrap/chain/" + i0,schemaPath:"#/properties/wrap/properties/chain/items/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key5},message:"must NOT have additional properties"};
+if(vErrors === null){
+vErrors = [err28];
+}
+else {
+vErrors.push(err28);
+}
+errors++;
+}
+}
+if(data16.epoch !== undefined){
+if(!(validate297(data16.epoch, {instancePath:instancePath+"/wrap/chain/" + i0+"/epoch",parentData:data16,parentDataProperty:"epoch",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate297.errors : vErrors.concat(validate297.errors);
+errors = vErrors.length;
+}
+}
+if(data16.key !== undefined){
+if(!(validate300(data16.key, {instancePath:instancePath+"/wrap/chain/" + i0+"/key",parentData:data16,parentDataProperty:"key",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate300.errors : vErrors.concat(validate300.errors);
+errors = vErrors.length;
+}
+}
+}
+else {
+const err29 = {instancePath:instancePath+"/wrap/chain/" + i0,schemaPath:"#/properties/wrap/properties/chain/items/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(vErrors === null){
+vErrors = [err29];
+}
+else {
+vErrors.push(err29);
+}
+errors++;
+}
+}
+}
+else {
+const err30 = {instancePath:instancePath+"/wrap/chain",schemaPath:"#/properties/wrap/properties/chain/type",keyword:"type",params:{type: "array"},message:"must be array"};
+if(vErrors === null){
+vErrors = [err30];
+}
+else {
+vErrors.push(err30);
+}
+errors++;
+}
+}
+}
+else {
+const err31 = {instancePath:instancePath+"/wrap",schemaPath:"#/properties/wrap/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(vErrors === null){
+vErrors = [err31];
+}
+else {
+vErrors.push(err31);
+}
+errors++;
+}
+}
+}
+else {
+const err32 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(vErrors === null){
+vErrors = [err32];
+}
+else {
+vErrors.push(err32);
 }
 errors++;
 }

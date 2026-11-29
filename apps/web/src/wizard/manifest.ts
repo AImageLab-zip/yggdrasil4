@@ -205,7 +205,6 @@ const STEP_OF_MEMBER: Readonly<Record<string, StepId>> = {
   structure: "structure",
   modalities: "modalities",
   tasks: "tasks",
-  processors: "processors",
   guides: "guides",
 };
 

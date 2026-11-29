@@ -166,19 +166,29 @@ export interface TaskRef {
   readonly config?: unknown;
 }
 
+/** A pipeline's label mapping of an output (contracts 1.63.0): processor label → task label. */
+export type OutputMapping = Readonly<Record<string, string | null>>;
+
 /**
- * The labels `output` declares it writes that `task` lacks (registration.py): a processor's
- * results name them, and a task without them refuses each result once the work is done.
+ * The labels `output` declares it writes that `task` lacks once `mapping` (the pipeline's, for
+ * this output) renames or drops them (registration.py): a processor's results name them, and a
+ * task without them refuses each result once the work is done.
  */
 export function missingLabels(
   output: ProcessorDescriptor["outputs"][number],
   task: TaskRef,
+  mapping: OutputMapping = {},
 ): string[] {
   const declared = "labels" in output ? (output.labels ?? []) : [];
   if (declared.length === 0) return [];
   const config = task.config as { labels?: readonly { id?: unknown }[] } | undefined;
   const have = new Set((config?.labels ?? []).map((label) => label.id));
-  return declared.filter((label) => !have.has(label));
+  const lacking = new Set<string>();
+  for (const label of declared) {
+    const target = label in mapping ? mapping[label] : label;
+    if (target !== null && target !== undefined && !have.has(target)) lacking.add(target);
+  }
+  return [...lacking];
 }
 
 /** Why the server would refuse to register `descriptor` for `entry` (registration.py). */
@@ -237,7 +247,8 @@ export function entryProblems(
       continue;
     }
     const task = binding.task === undefined ? undefined : byId.get(binding.task);
-    const labels = output && task ? missingLabels(output, task) : [];
+    const mapping = (binding as { labels?: OutputMapping }).labels;
+    const labels = output && task ? missingLabels(output, task, mapping) : [];
     if (task && labels.length > 0) {
       problems.push({ code: "missing-labels", output: binding.output, task: task.id, labels });
     }

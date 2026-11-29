@@ -7,9 +7,11 @@ record comes with the epoch's private key sealed to that key (purpose `bound-epo
 the log's root), which the server checks and stores, so that it can wrap the current epoch key
 to a member whose keys the log binds without waiting for an admin's browser.
 
-The server holds the project key of an open project and never uses it for anything but those
-wraps: the API still never decrypts. An end-to-end encrypted project is unaffected, and its
-clients never wrap to the escrow key, since their verified log has no `escrow` record.
+The server holds the project key of an open project and uses it only for those wraps and, since
+YGG1 1.14, to grant processors the inputs of the automatic jobs it starts itself
+(``processors.autorun``): the API still never decrypts. An end-to-end encrypted project is
+unaffected, and its clients never wrap to the escrow key, since their verified log has no
+`escrow` record.
 
 Since YGG1 1.11 the server also admits an open project's invitees itself, once an admin named
 its Ed25519 key in an `escrow-signer` record: it signs an `escrow-admission` binding the

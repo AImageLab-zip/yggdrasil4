@@ -36,6 +36,7 @@ import { expectNoViolations } from "./axe.ts";
 import { API_PORT, INSTITUTION, WEB_URL } from "./env.ts";
 import { FreshProject } from "./fresh.ts";
 import {
+  createUser,
   downloadSettings,
   registerMode,
   showAnswers,
@@ -154,7 +155,12 @@ async function uploadPhantom(page: Page, project: FreshProject, paths: string[])
   await expect(status).toHaveText("Upload complete.", { timeout: 90_000 });
 }
 
-/** The Processors page's Connections view: registrations, tokens and the catalog. */
+/** Makes the project's admin a superadmin too, who connects processors by hand. */
+function asOperator(project: FreshProject) {
+  createUser(project.admin.email, { superadmin: true });
+}
+
+/** The Processors page's Connections view (superadmins'): registrations, tokens, the catalog. */
 async function openProcessors(page: Page, project: FreshProject) {
   await visit(page, project, `/projects/${project.id}/processors?view=connections`);
   await expect(page.locator('[data-guide="processors-panel"]')).toBeVisible();
@@ -219,6 +225,8 @@ test("processors: register, run on upload and by hand, see the proposal", async 
   });
 
   const { project } = await FreshProject.createActive("processors", MANIFEST, ["Modena"]);
+  // Connecting a processor by hand is a superadmin's (owner decision of 29 November 2026).
+  asOperator(project);
   const keysFile = testInfo.outputPath("processor-keys.json");
   yggProcessor(["keygen", "--keys", keysFile]);
   const publicKeys = yggProcessor(["public-keys", "--keys", keysFile]).stdout;
@@ -352,6 +360,8 @@ test("pairing: a processor run elsewhere joins with a code, nothing copied by ha
 }, testInfo) => {
   test.setTimeout(240_000);
   const { project } = await FreshProject.createActive("pairing", MANIFEST, ["Modena"]);
+  // Connecting a processor by hand is a superadmin's (owner decision of 29 November 2026).
+  asOperator(project);
   await signInWithOtp(page, project.admin.email);
   await unlockWithDeviceKey(page, project.admin.device);
   await openProcessors(page, project);
@@ -436,6 +446,8 @@ test("full-project access: every member sees the badge; removing it rotates the 
   const { project } = await FreshProject.createActive("fullproc", JSON.stringify(manifest), [
     "Modena",
   ]);
+  // Connecting a processor by hand is a superadmin's (owner decision of 29 November 2026).
+  asOperator(project);
   const descriptor = JSON.parse(readFileSync(DESCRIPTOR, "utf8")) as Record<string, unknown>;
   descriptor.access = "full-project";
   const descriptorFile = testInfo.outputPath("descriptor.json");
@@ -492,125 +504,6 @@ test("full-project access: every member sees the badge; removing it rotates the 
   expect(after?.epoch).toBe(2);
 });
 
-test("wizard: an entry and a task from the descriptor, registered without choosing it again", async ({
-  page,
-}, testInfo) => {
-  test.setTimeout(300_000);
-  const manifest = JSON.parse(MANIFEST) as Record<string, unknown>;
-  delete manifest.processors;
-  manifest.tasks = [];
-  const { project } = await FreshProject.createActive("wizproc", JSON.stringify(manifest), [
-    "Modena",
-  ]);
-  await signInWithOtp(page, project.admin.email);
-  await unlockWithDeviceKey(page, project.admin.device);
-  await page.getByRole("link", { name: project.title }).click();
-  await page.locator('[data-guide="project-manifest"]').click();
-  await page.locator('[data-guide="wizard-step-processors"]').click();
-  await page.locator('[data-guide="manifest-start-edit"]').click();
-  const chooser = page.waitForEvent("filechooser");
-  await page.locator('[data-guide="wizard-processor-add"]').click();
-  await (await chooser).setFiles(DESCRIPTOR);
-  await expect(page.locator('[data-guide="wizard-processor-notice"]')).toHaveText(
-    "Added Threshold segmentation. One task was added for its inputs and outputs (step Annotation tasks).",
-  );
-  const card = page.locator('[data-guide="wizard-processor"]');
-  await expect(card.getByRole("textbox", { name: "ID" })).toHaveValue("threshold");
-  // The descriptor runs manually or on upload: the entry runs on upload unless changed.
-  await expect(card.getByRole("radio", { name: /On upload/ })).toBeChecked();
-  await expectNoViolations(page);
-
-  // The draft, as the review step exports it.
-  await page.locator('[data-guide="wizard-step-review"]').click();
-  const draft = JSON.parse(await downloadSettings(page));
-  expect(draft.processors).toEqual([
-    {
-      id: "threshold",
-      trigger: "on-upload",
-      access: "per-job",
-      outputs: [{ output: "mask", task: "threshold-mask" }],
-    },
-  ]);
-  expect(draft.tasks).toEqual([
-    {
-      id: "threshold-mask",
-      name: "Threshold segmentation: mask",
-      type: LABELMAP,
-      level: "series",
-      modality: "ct",
-      config: { labels: [{ id: "foreground", name: "foreground", color: "#E5484D" }] },
-    },
-  ]);
-  expect(readFileSync(DESCRIPTOR, "utf8")).toContain('"ygg.threshold"');
-
-  // Published, the entry is registered with the file chosen above, kept encrypted on this
-  // device: the dialog offers it, hash-checked, and asks only for the keys.
-  await page.locator('[data-guide="manifest-publish"]').click();
-  await page.locator('[data-guide="manifest-publish-confirm"]').click();
-  await expect(page.locator('[data-guide="manifest-published"]')).toContainText(
-    "Version 2 is live and published.",
-  );
-  const keysFile = testInfo.outputPath("processor-keys.json");
-  yggProcessor(["keygen", "--keys", keysFile]);
-  const publicKeys = yggProcessor(["public-keys", "--keys", keysFile]).stdout;
-  await openProcessors(page, project);
-  const entry = page.locator('[data-guide="processor-entry"]');
-  await expect(entry).toContainText("Not registered");
-  await entry.locator('[data-guide="processor-entry-register"]').click();
-  const dialog = page.locator('[data-guide="register-dialog"]');
-  await registerMode(dialog, "hand");
-  const bytes = readFileSync(DESCRIPTOR);
-  const sha256 = createHash("sha256").update(bytes).digest("hex");
-  await expect(dialog.locator('[data-guide="register-kept"]')).toContainText(sha256.slice(0, 16));
-  await expect(dialog.locator('[data-guide="register-described"]')).toContainText(
-    "Threshold segmentation (ygg.threshold 1.0.0)",
-  );
-  await expect(dialog.getByRole("textbox", { name: "Descriptor (JSON)" })).toHaveValue(
-    bytes.toString("utf8"),
-  );
-  await dialog.getByRole("textbox", { name: "Public keys" }).fill(publicKeys);
-  await expectNoViolations(page);
-  await dialog.locator('[data-guide="register-submit"]').click();
-  const processorId = await dialog.getByRole("textbox", { name: "Registration ID" }).inputValue();
-  const token = await dialog.getByRole("textbox", { name: "Token" }).inputValue();
-  const root = await dialog.getByRole("textbox", { name: "Project root" }).inputValue();
-  await dialog.locator('[data-guide="processor-token-done"]').click();
-  await expect(page.locator('[data-guide="processor-row"]')).toContainText(
-    "Threshold segmentation 1.0.0",
-  );
-
-  // Its proposal is named after the verified descriptor.
-  const files = orientationCt("Doe^John", "axial", {
-    patientId: "MRN-65",
-    description: "PHANTOM",
-    studyUid: newUid(),
-  }).files;
-  const paths = files.map((file, i) => {
-    const path = testInfo.outputPath(`wizard-phantom-${i}.dcm`);
-    writeFileSync(path, file);
-    return path;
-  });
-  await uploadPhantom(page, project, paths);
-  await expect(page.locator('[data-guide="upload-jobs"]')).toHaveText(
-    "Threshold segmentation: 1 job started.",
-  );
-  const { stderr } = runThreshold(testInfo, keysFile, { processorId, token, root });
-  await testInfo.attach("processor.log", { body: stderr, contentType: "text/plain" });
-  const [job] =
-    (
-      await project.admin.session.api.GET("/v1/projects/{project_id}/jobs", {
-        params: { path: { project_id: project.id } },
-      })
-    ).data?.items ?? [];
-  expect(job?.status).toBe("succeeded");
-  await visit(page, project, `/projects/${project.id}/workspace?item=${job?.targets[0]?.id}`);
-  const proposal = page.locator('[data-guide="task-threshold-mask"] [data-guide="proposal"]');
-  await expect(proposal.locator('[data-guide="proposal-author"]')).toHaveText(
-    "Threshold segmentation 1.0.0",
-    { timeout: 30_000 },
-  );
-});
-
 test("a NIfTI series: its geometry is written at upload, the processor reads on it", async ({
   page,
 }, testInfo) => {
@@ -631,6 +524,8 @@ test("a NIfTI series: its geometry is written at upload, the processor reads on 
   const { project } = await FreshProject.createActive("procnifti", JSON.stringify(manifest), [
     "Modena",
   ]);
+  // Connecting a processor by hand is a superadmin's (owner decision of 29 November 2026).
+  asOperator(project);
   const keysFile = testInfo.outputPath("processor-keys.json");
   yggProcessor(["keygen", "--keys", keysFile]);
   const publicKeys = yggProcessor(["public-keys", "--keys", keysFile]).stdout;
@@ -781,135 +676,7 @@ async function runClaiming(
   return log;
 }
 
-test("catalog: a superadmin offers a processor; a project adds, registers and runs it", async ({
-  page,
-  browser,
-}, testInfo) => {
-  test.setTimeout(300_000);
-  // The threshold descriptor with a description of this run: its own bytes, so a retry or another
-  // run's entry is never a duplicate, and the processor runs with exactly these bytes.
-  const unique = `catalog-${Date.now().toString(36)}`;
-  const descriptor = testInfo.outputPath("catalog-descriptor.json");
-  const document = JSON.parse(readFileSync(DESCRIPTOR, "utf8")) as Record<string, unknown>;
-  writeFileSync(
-    descriptor,
-    `${JSON.stringify({ ...document, description: `Offered in ${unique}.` }, null, 2)}\n`,
-  );
-  const consolePage = await offerInCatalog(browser, descriptor, unique);
-
-  const manifest = JSON.parse(MANIFEST) as Record<string, unknown>;
-  delete manifest.processors;
-  manifest.tasks = [];
-  const { project } = await FreshProject.createActive("catproc", JSON.stringify(manifest), [
-    "Modena",
-  ]);
-  await signInWithOtp(page, project.admin.email);
-  await unlockWithDeviceKey(page, project.admin.device);
-  // Every page names the institution and credits the software's developer.
-  await expect(page.locator('[data-guide="institution"]')).toHaveText(INSTITUTION);
-  const credit = page.locator('[data-guide="developed-by"]');
-  await expect(credit).toHaveText(/^Developed by AImageLab/);
-  await expect(credit).toHaveAttribute("href", "https://aimagelab.unimore.it");
-  await page.getByRole("link", { name: project.title }).click();
-  await page.locator('[data-guide="project-manifest"]').click();
-  await page.locator('[data-guide="wizard-step-processors"]').click();
-  await page.locator('[data-guide="manifest-start-edit"]').click();
-  const offered = page.locator('[data-guide="wizard-catalog-entry"]', { hasText: unique });
-  await offered.locator('[data-guide="catalog-details-toggle"] summary').click();
-  await expect(offered.locator('[data-guide="catalog-image"]')).toContainText("@sha256:0a0a");
-  await expectNoViolations(page);
-  await offered.locator('[data-guide="wizard-catalog-add"]').click();
-  await expect(page.locator('[data-guide="wizard-processor-notice"]')).toHaveText(
-    "Added Threshold segmentation. One task was added for its inputs and outputs (step Annotation tasks).",
-  );
-  // Added once: the catalog says so instead of offering it again.
-  await expect(offered.locator('[data-guide="wizard-catalog-added"]')).toHaveText(
-    "In the manifest",
-  );
-  await expect(offered.locator('[data-guide="wizard-catalog-add"]')).toHaveCount(0);
-  const card = page.locator('[data-guide="wizard-processor"]');
-  await expect(card.getByRole("textbox", { name: "ID" })).toHaveValue("threshold");
-  await expect(card.getByRole("radio", { name: /On upload/ })).toBeChecked();
-  await page.locator('[data-guide="wizard-step-review"]').click();
-  await page.locator('[data-guide="manifest-publish"]').click();
-  await page.locator('[data-guide="manifest-publish-confirm"]').click();
-  await expect(page.locator('[data-guide="manifest-published"]')).toContainText(
-    "Version 2 is live and published.",
-  );
-
-  // Registered as any processor: the catalog's exact bytes (kept on this device when picked)
-  // and the operator's public keys, signed here.
-  const keysFile = testInfo.outputPath("processor-keys.json");
-  yggProcessor(["keygen", "--keys", keysFile]);
-  const publicKeys = yggProcessor(["public-keys", "--keys", keysFile]).stdout;
-  await openProcessors(page, project);
-  const entry = page.locator('[data-guide="processor-entry"]');
-  await entry.locator('[data-guide="processor-entry-register"]').click();
-  const dialog = page.locator('[data-guide="register-dialog"]');
-  await registerMode(dialog, "hand");
-  const sha256 = createHash("sha256").update(readFileSync(descriptor)).digest("hex");
-  await expect(dialog.locator('[data-guide="register-kept"]')).toContainText(sha256.slice(0, 16));
-  await dialog.getByRole("textbox", { name: "Public keys" }).fill(publicKeys);
-  await dialog.locator('[data-guide="register-submit"]').click();
-  const processorId = await dialog.getByRole("textbox", { name: "Registration ID" }).inputValue();
-  const token = await dialog.getByRole("textbox", { name: "Token" }).inputValue();
-  const root = await dialog.getByRole("textbox", { name: "Project root" }).inputValue();
-  await dialog.locator('[data-guide="processor-token-done"]').click();
-  const row = page.locator('[data-guide="processor-row"]');
-  await expect(row).toContainText("Threshold segmentation 1.0.0");
-  await expect(row.locator('[data-guide="processor-descriptor-alert"]')).toHaveCount(0);
-
-  // A job on upload, which the processor runs with the catalog's descriptor file.
-  const files = orientationCt("Doe^John", "axial", {
-    patientId: "MRN-79",
-    description: "PHANTOM",
-    studyUid: newUid(),
-  }).files;
-  const paths = files.map((file, i) => {
-    const path = testInfo.outputPath(`catalog-phantom-${i}.dcm`);
-    writeFileSync(path, file);
-    return path;
-  });
-  await uploadPhantom(page, project, paths);
-  await expect(page.locator('[data-guide="upload-jobs"]')).toHaveText(
-    "Threshold segmentation: 1 job started.",
-  );
-  const { stderr } = runThreshold(testInfo, keysFile, { processorId, token, root }, descriptor);
-  await testInfo.attach("processor.log", { body: stderr, contentType: "text/plain" });
-  const [job] =
-    (
-      await project.admin.session.api.GET("/v1/projects/{project_id}/jobs", {
-        params: { path: { project_id: project.id } },
-      })
-    ).data?.items ?? [];
-  expect(job?.status).toBe("succeeded");
-
-  // Withdrawn, it is no longer offered; the project keeps its processor.
-  const offeredEntry = consolePage.locator('[data-guide="console-catalog-entry"]', {
-    hasText: unique,
-  });
-  await offeredEntry.locator('[data-guide="console-catalog-withdraw"]').click();
-  await consolePage.locator('[data-guide="catalog-withdraw-confirm"]').click();
-  // It leaves the list: the console lists what is on offer unless asked for withdrawn entries.
-  await expect(offeredEntry).toHaveCount(0);
-  await consolePage.getByRole("button", { name: /\bShow\b/ }).click();
-  await consolePage.getByRole("option", { name: "Withdrawn" }).click();
-  await expect(offeredEntry).toHaveAttribute("data-state", "withdrawn");
-  await openProcessors(page, project);
-  await expect(page.locator('[data-guide="processor-row"]')).toContainText("Active");
-  await expect(
-    page.locator('[data-guide="processors-catalog-entry"]', { hasText: unique }),
-  ).toHaveCount(0);
-
-  // Withdrawn, it can be deleted for good; the project keeps its processor.
-  await offeredEntry.locator('[data-guide="console-catalog-delete"]').click();
-  await consolePage.locator('[data-guide="catalog-delete-confirm"]').click();
-  await expect(offeredEntry).toHaveCount(0);
-  await page.reload();
-  await expect(page.locator('[data-guide="processor-row"]')).toContainText("Active");
-});
-
-test("catalog: a processor the installation runs is registered by publishing and claims it", async ({
+test("pipeline: a project admin adds a processor the installation runs and applies", async ({
   page,
   browser,
 }, testInfo) => {
@@ -928,32 +695,49 @@ test("catalog: a processor the installation runs is registered by publishing and
 
   const manifest = JSON.parse(MANIFEST) as Record<string, unknown>;
   delete manifest.processors;
-  manifest.tasks = [];
   const { project } = await FreshProject.createActive("claimproc", JSON.stringify(manifest), [
     "Modena",
   ]);
   await signInWithOtp(page, project.admin.email);
   await unlockWithDeviceKey(page, project.admin.device);
-  await page.getByRole("link", { name: project.title }).click();
-  await page.locator('[data-guide="project-manifest"]').click();
-  await page.locator('[data-guide="wizard-step-processors"]').click();
-  await page.locator('[data-guide="manifest-start-edit"]').click();
-  const offered = page.locator('[data-guide="wizard-catalog-entry"]', { hasText: unique });
-  await offered.locator('[data-guide="wizard-catalog-add"]').click();
-  await page.locator('[data-guide="wizard-step-review"]').click();
-  await page.locator('[data-guide="manifest-publish"]').click();
-  await page.locator('[data-guide="manifest-publish-confirm"]').click();
-  await expect(page.locator('[data-guide="manifest-published"]')).toContainText(
-    "Version 2 is live and published.",
-  );
-  // Publishing registered it: nothing waits for the register dialog.
-  await expect(page.locator('[data-guide="processors-unregistered"]')).toHaveCount(0);
-  await openProcessors(page, project);
-  const row = page.locator('[data-guide="processor-row"]');
-  await expect(row).toContainText("Threshold segmentation 1.0.0");
-  await expect(row).toContainText("Active");
-  await expect(page.locator('[data-guide="processor-entry-register"]')).toHaveCount(0);
+  await visit(page, project, `/projects/${project.id}/processors`);
+  // Connections are superadmins': a project admin sees the pipeline and the jobs only.
+  await expect(page.locator('[data-guide="processors-view-connections"]')).toHaveCount(0);
+  await page.locator('[data-guide="pipeline-add"]').first().click();
+  const dialog = page.locator('[data-guide="pipeline-add-dialog"]');
+  await dialog.getByRole("textbox", { name: "Search" }).fill(unique);
+  const offer = dialog.locator('[data-guide="pipeline-offer"]');
+  await expect(offer).toHaveCount(1);
+  await expect(offer).toContainText("Threshold segmentation");
   await expectNoViolations(page);
+  await offer.locator('[data-guide="pipeline-offer-add"]').click();
+  // The step's few settings, and a draft until applied.
+  const step = page.locator('[data-guide="pipeline-step"]');
+  await expect(step.locator('[data-guide="pipeline-step-when"]')).toContainText("On upload");
+  await expect(step.locator('[data-guide="pipeline-step-writes"]')).toBeVisible();
+  await expect(page.locator('[data-guide="pipeline-draft"]')).toBeVisible();
+  await expectNoViolations(page);
+  await page.locator('[data-guide="pipeline-apply"]').click();
+  await expect(page.locator('[data-guide="pipeline-draft"]')).toHaveCount(0, { timeout: 60_000 });
+  await expect(
+    page.locator('[data-guide="pipeline-node"][data-kind="processor"]', {
+      hasText: "Threshold segmentation",
+    }),
+  ).toBeVisible();
+  // Registered with the installation's keys: nothing waits for a connection.
+  const { api } = project.admin.session;
+  await expect
+    .poll(async () => {
+      const listed = await api.GET("/v1/projects/{project_id}/processors", {
+        params: { path: { project_id: project.id } },
+      });
+      return listed.data?.map((p) => [p.processor, p.status]);
+    })
+    .toEqual([["threshold", "active"]]);
+  const pipelined = await api.GET("/v1/projects/{project_id}", {
+    params: { path: { project_id: project.id } },
+  });
+  expect(pipelined.data?.pipelineVersion).toBe(1);
 
   // A job on upload, which the processor runs once it has claimed the registration.
   const files = orientationCt("Doe^Jane", "axial", {
@@ -969,7 +753,7 @@ test("catalog: a processor the installation runs is registered by publishing and
   await uploadPhantom(page, project, paths);
   const jobs = async () =>
     (
-      await project.admin.session.api.GET("/v1/projects/{project_id}/jobs", {
+      await api.GET("/v1/projects/{project_id}/jobs", {
         params: { path: { project_id: project.id } },
       })
     ).data?.items ?? [];

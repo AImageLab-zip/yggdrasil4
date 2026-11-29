@@ -3132,6 +3132,7 @@ export interface CompleteRequest {
 export interface ProcessorContext {
   processor: Processor;
   manifest: ManifestVersionDocument;
+  pipeline?: PipelineVersionDocument;
   epoch: EpochInfo;
   wrap?: EpochWrap;
 }
@@ -3164,6 +3165,13 @@ export interface ManifestVersionDocument {
    * Since 1.3.0: the manifest's exact JSON text as published. The SHA-256 of its UTF-8 bytes is the one the signed log's `manifest` record of this version carries; processors and export workers check it, refuse a mismatch or a missing text, and use the document parsed from these bytes (review finding G2-M6). `document` is the same manifest, parsed by the server.
    */
   text?: string;
+}
+/**
+ * Since 1.63.0, present once the project has a pipeline (specs/ygg1 1.14): its current version. The SHA-256 of `text`'s UTF-8 bytes is the one the signed log's `pipeline` record of this version carries; processors check it as they check the manifest's, and read their step (the one whose ID is their registration's entry ID) from it, label mappings included.
+ */
+export interface PipelineVersionDocument {
+  version: number;
+  text: string;
 }
 export interface EpochInfo {
   epoch: Epoch;
