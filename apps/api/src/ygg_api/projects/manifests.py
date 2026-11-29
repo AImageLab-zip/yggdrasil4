@@ -638,6 +638,10 @@ async def publish_manifest(
             actor=auth.user.id,
         )
     problems += await orphan_problems(db, project, previous, document)
+    # Imported here: the pipeline module reads manifests through ``tasks``.
+    from ygg_api.processors import pipeline
+
+    problems += pipeline.manifest_problems(project, await pipeline.steps(db, project), document)
     if problems:
         raise _invalid(problems)
     digest = hashlib.sha256(data).digest()

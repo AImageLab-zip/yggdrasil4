@@ -21,7 +21,7 @@ from typing import Any
 import httpx2
 import pytest
 from conftest import WEB_ORIGIN, ClientFactory, NewProject, SignIn
-from signing import Identity, b64, job_statement
+from signing import SIGNERS, Identity, b64, job_statement
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from test_annotations import TASKS, Lab, lab, manifest_text, member  # noqa: F401
@@ -31,8 +31,9 @@ from test_members import Keyring, Member, replay
 from test_projects import problem_type
 
 from ygg_api import contracts
+from ygg_api.auth.models import User
 from ygg_api.processors.expiry import expire_leases
-from ygg_api.processors.models import Job, Processor, ProcessorClaimTime
+from ygg_api.processors.models import Job, JobStatus, Processor, ProcessorClaimTime
 from ygg_api.projects.models import Project
 from yggdrasil_processor.crypto import (
     ChainEntry,
@@ -348,7 +349,20 @@ async def bench(
             f"{lab.url}/manifests", json=publication(lab.data.ring.setup, processors_manifest())
         )
         assert published.status_code == 201, published.text
+        # Connecting processors that the catalog does not offer is a superadmin's (owner
+        # decision of 29 November 2026): the bench's admin is one, as an operator would be.
+        await superadmin_of(sessionmaker, lab.admin)
         yield Bench(lab, make_client, sessionmaker, stack)
+
+
+async def superadmin_of(
+    sessionmaker: async_sessionmaker[AsyncSession], http: httpx2.AsyncClient, on: bool = True
+) -> None:
+    """Makes the account behind ``http`` a superadmin (or not)."""
+    user_id, _ = SIGNERS[id(http)]
+    async with sessionmaker() as db:
+        await db.execute(update(User).where(User.id == user_id).values(is_superadmin=on))
+        await db.commit()
 
 
 # --- Registration and tokens ------------------------------------------------------------------
@@ -421,7 +435,7 @@ async def test_registration_tokens_and_revocation(bench: Bench) -> None:
 async def test_registration_is_checked(bench: Bench, sessionmaker: Any) -> None:
     body, _, _ = bench.registration("nowhere")
     response = await bench.refused(body)
-    assert (response.status_code, problem_type(response)) == (422, "not-in-manifest")
+    assert (response.status_code, problem_type(response)) == (422, "not-in-pipeline")
 
     body, _, _ = bench.registration("threshold", access="full-project")
     response = await bench.refused(body)
@@ -896,6 +910,7 @@ async def test_token_scope(bench: Bench, new_project: NewProject, sign_in: SignI
         json=publication(other.setup, processors_manifest(1, [PROCESSORS[0]])),
     )
     assert published.status_code == 201, published.text
+    await superadmin_of(bench.sessionmaker, other.admin)
     foreign_body, foreign_keys, foreign_id = bench.registration(ring=other)
     registered = await other.admin.post(f"{other.url}/processors", json=foreign_body)
     assert registered.status_code == 201, registered.text
@@ -1047,6 +1062,78 @@ async def test_job_list_paging_and_filters(bench: Bench) -> None:
     assert naive.json()["errors"][0]["pointer"] == "/query/createdFrom"
     unknown = await bench.admin.get(f"{bench.url}/jobs", params={"status": "sleeping"})
     assert unknown.status_code == 422
+
+
+async def test_failed_jobs_marked_seen(bench: Bench) -> None:
+    """Admins mark failed and expired jobs seen: the needs warning stops counting them, other
+    jobs are left as they are, and a new failure counts again."""
+    proc = await bench.register()
+    series, assets = await bench.series_with_assets(1)
+    objects = [series, *assets]
+    failed, other_failed, expired, queued = [
+        await bench.queued(proc, [series], objects) for _ in range(4)
+    ]
+    statuses = {failed: "failed", other_failed: "failed", expired: "expired"}
+    async with bench.sessionmaker() as db:
+        for job_id, status in statuses.items():
+            await db.execute(
+                update(Job).where(Job.id == uuid.UUID(job_id)).values(status=JobStatus(status))
+            )
+        await db.commit()
+    project_id = str(bench.ring.setup.id)
+    seen_url = f"{bench.url}/jobs:mark-seen"
+
+    async def failed_jobs() -> int:
+        response = await bench.admin.get("/v1/me/needs")
+        assert response.status_code == 200, response.text
+        [row] = [row for row in response.json() if row["projectId"] == project_id]
+        return int(row["failedJobs"])
+
+    async def job(job_id: str) -> dict[str, Any]:
+        response = await bench.admin.get(f"{bench.url}/jobs/{job_id}")
+        assert response.status_code == 200, response.text
+        return dict(response.json())
+
+    assert await failed_jobs() == 2
+    before = await job(failed)
+    assert before["seenAt"] is None
+
+    # Only processors.manage marks them; a body names jobs or asks for all, not both.
+    refused = await bench.lab.annotator.http.post(seen_url, json={"jobIds": [failed]})
+    assert (refused.status_code, problem_type(refused)) == (403, "forbidden")
+    for body in ({}, {"jobIds": [failed], "allFailed": True}):
+        wrong = await bench.admin.post(seen_url, json=body)
+        assert (wrong.status_code, problem_type(wrong)) == (422, "validation"), body
+
+    # A queued job named with a failed one is left alone.
+    marked = await bench.admin.post(seen_url, json={"jobIds": [failed, queued]})
+    assert marked.status_code == 200, marked.text
+    assert marked.json() == {"marked": 1, "more": False}
+    after = await job(failed)
+    assert after["seenAt"] is not None and after["updated"] == before["updated"]
+    assert (await job(queued))["seenAt"] is None
+    assert await failed_jobs() == 1
+    listed = await bench.admin.get(f"{bench.url}/jobs", params={"seen": "true"})
+    assert [item["id"] for item in listed.json()["items"]] == [failed]
+    unseen = await bench.admin.get(f"{bench.url}/jobs", params={"seen": "false"})
+    assert failed not in {item["id"] for item in unseen.json()["items"]}
+
+    # Idempotent; "all" marks the other failed and the expired job.
+    again = await bench.admin.post(seen_url, json={"jobIds": [failed]})
+    assert again.json() == {"marked": 0, "more": False}
+    every = await bench.admin.post(seen_url, json={"allFailed": True})
+    assert every.json() == {"marked": 2, "more": False}
+    assert await failed_jobs() == 0
+    assert (await job(queued))["status"] == "queued"
+    assert (await bench.actions()).count("job.seen") == 3
+
+    # A new failure counts.
+    async with bench.sessionmaker() as db:
+        await db.execute(
+            update(Job).where(Job.id == uuid.UUID(queued)).values(status=JobStatus.FAILED)
+        )
+        await db.commit()
+    assert await failed_jobs() == 1
 
 
 # --- Removal ----------------------------------------------------------------------------------

@@ -9,28 +9,29 @@ parameters without being able to open them.
 
 Every job and its grants are audited (`job.create`, `job.grant`); the job's input list names
 each granted object, and every member can list jobs (site-scoped members, their site's), with
-their outputs, failure details and log lines (ciphertext, which clients decrypt).
+their outputs, failure details and log lines (ciphertext, which clients decrypt). Admins mark
+failed jobs seen (`job.seen`), which takes them out of the failed-job warnings.
 """
 
 import uuid
 from collections.abc import Sequence
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query, Request
 from pydantic import Field
-from sqlalchemy import insert, select
+from sqlalchemy import func, insert, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit
-from ygg_api.annotations import tasks
 from ygg_api.annotations.models import AnnotationRevision
 from ygg_api.auth.sessions import CurrentAuth
 from ygg_api.db import Session
 from ygg_api.errors import InvalidParam, ProblemError
-from ygg_api.processors import inputs, sessions
+from ygg_api.processors import inputs, pipeline, sessions
 from ygg_api.processors.models import (
+    FAILURES,
     FINAL,
     InputKind,
     Job,
@@ -43,7 +44,6 @@ from ygg_api.processors.models import (
     ProcessorKind,
     ProcessorStatus,
 )
-from ygg_api.processors.registration import manifest_entry
 from ygg_api.processors.schema import (
     Epoch,
     GrantedPayload,
@@ -70,6 +70,8 @@ from yggdrasil_processor.crypto import (
 
 MAX_TARGETS = 1000
 MAX_ERRORS = 100
+MAX_SEEN = 1000
+"""Jobs one `jobs:mark-seen` request marks at most (each is audited)."""
 
 
 class KeyGrant(ApiModel):
@@ -112,8 +114,29 @@ class JobCreateRequest(ApiModel):
 class ProjectJob(JobOut):
     """A job as members list it: the contract's fields, its creator and site."""
 
-    created_by: uuid.UUID
+    created_by: uuid.UUID | None
+    """The member who started it; null for a job the server started itself in an open project
+    (YGG1 1.14)."""
     site_id: uuid.UUID
+    seen_at: datetime | None
+    """When an admin marked the failed job seen; the failed-job warnings no longer count it."""
+
+
+class JobsSeenRequest(ApiModel):
+    """Exactly one of `jobIds` and `allFailed`."""
+
+    job_ids: Annotated[list[uuid.UUID], Field(min_length=1, max_length=MAX_SEEN)] | None = None
+    """These jobs, where failed or expired; the others are left as they are."""
+    all_failed: Literal[True] | None = None
+    """Every failed or expired job not seen yet, up to 1000 a request (`more` says whether
+    others are left)."""
+
+
+class JobsSeen(ApiModel):
+    marked: int
+    """Jobs this request marked seen; those already seen are not counted again."""
+    more: bool
+    """Failed jobs not seen yet are left over (`allFailed` only): send it again."""
 
 
 class JobInputOut(ApiModel):
@@ -166,7 +189,10 @@ class JobPage(ApiModel):
 
 def _project_job(row: Job, outputs: Sequence[uuid.UUID]) -> ProjectJob:
     return ProjectJob(
-        **JobOut.fields_of(row, outputs), created_by=row.created_by, site_id=row.site_id
+        **JobOut.fields_of(row, outputs),
+        created_by=row.created_by,
+        site_id=row.site_id,
+        seen_at=utc(row.seen_at) if row.seen_at else None,
     )
 
 
@@ -261,11 +287,10 @@ async def create_job(
         )
     if processor.status is not ProcessorStatus.ACTIVE:
         raise ProblemError(409, "processor-revoked", "The processor was revoked.")
-    document = await tasks.manifest(db, project.id, project.manifest_version or 0)
-    entry = manifest_entry(document, processor.entry_id)
+    entry = await pipeline.step(db, project, processor.entry_id)
     if entry is None:
         raise ProblemError(
-            409, "not-in-manifest", "The current manifest no longer enables this processor."
+            409, "not-in-pipeline", "The current pipeline no longer has this processor."
         )
     if len({(t.kind, t.id) for t in body.targets}) != len(body.targets):
         raise ProblemError(422, "duplicate-target", "Name each target once.")
@@ -495,6 +520,55 @@ async def cancel_job(
     return await JobOut.load(db, job)
 
 
+@router.post(":mark-seen")
+async def mark_jobs_seen(
+    body: JobsSeenRequest,
+    access: Annotated[ProjectAccess, allowed(Permission.PROCESSORS_MANAGE)],
+    auth: CurrentAuth,
+    db: Session,
+) -> JobsSeen:
+    """Mark failed (and expired) jobs seen, so that the failed-job warnings stop counting them;
+    other jobs and those already seen are left as they are. Each job marked is audited
+    (`job.seen`)."""
+    if (body.job_ids is None) == (body.all_failed is None):
+        raise ProblemError(
+            422,
+            "validation",
+            "Give either jobIds or allFailed.",
+            errors=[
+                InvalidParam(pointer="/body", detail="one of jobIds, allFailed", code="one-of")
+            ],
+        )
+    query = select(Job.id, Job.site_id).where(
+        Job.project_id == access.project.id, Job.status.in_(FAILURES), Job.seen_at.is_(None)
+    )
+    if access.site_scope is not None:
+        query = query.where(Job.site_id == access.site_scope)
+    if body.job_ids is not None:
+        query = query.where(Job.id.in_(body.job_ids))
+    # Locked, so that two requests at once mark (and audit) each job once.
+    rows = (await db.execute(query.order_by(Job.id).limit(MAX_SEEN + 1).with_for_update())).all()
+    more, rows = len(rows) > MAX_SEEN, rows[:MAX_SEEN]
+    if rows:
+        await db.execute(
+            update(Job)
+            .where(Job.id.in_([row.id for row in rows]))
+            # `updated` stays the time the job's state last changed.
+            .values(seen_at=func.now(), seen_by=auth.user.id, updated_at=Job.updated_at)
+        )
+    for row in rows:
+        await audit.append(
+            db,
+            audit.AuditAction.JOB_SEEN,
+            actor_id=auth.user.id,
+            object_id=row.id,
+            project_id=access.project.id,
+            site_id=row.site_id,
+        )
+    await db.commit()
+    return JobsSeen(marked=len(rows), more=more)
+
+
 @router.get("")
 async def list_jobs(
     access: Annotated[ProjectAccess, allowed(Permission.PROJECT_READ)],
@@ -510,6 +584,10 @@ async def list_jobs(
     created_to: Annotated[
         datetime | None,
         Query(alias="createdTo", description="Only jobs created before this time."),
+    ] = None,
+    seen: Annotated[
+        bool | None,
+        Query(description="Only jobs an admin marked seen (true), or only the others (false)."),
     ] = None,
     after: Annotated[uuid.UUID | None, Query(description="`next` of the previous page.")] = None,
     limit: Annotated[int, Query(ge=1, le=1000)] = 100,
@@ -537,6 +615,8 @@ async def list_jobs(
         query = query.where(Job.created_at >= created_from)
     if created_to is not None:
         query = query.where(Job.created_at < created_to)
+    if seen is not None:
+        query = query.where(Job.seen_at.is_not(None) if seen else Job.seen_at.is_(None))
     if after is not None:
         query = query.where(Job.id < after)
     rows = list(await db.scalars(query.order_by(Job.id.desc()).limit(limit + 1)))

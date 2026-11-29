@@ -25,25 +25,25 @@
   "positive": [
     {
       "name": "root",
-      "prefix": 18,
+      "prefix": 19,
       "root": "c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff7578642",
       "expectRoot": "c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff7578642"
     },
     {
       "name": "creator-key",
-      "prefix": 18,
+      "prefix": 19,
       "anchorSigner": "c84ade965bfa45a4e3780a72ca87108baf2fb69086c148d91cc81a165ebbb873",
       "expectRoot": "c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff7578642"
     },
     {
       "name": "later-admin-key",
-      "prefix": 18,
+      "prefix": 19,
       "anchorSigner": "ea7796720c304a7781c6094f0e4475cdbeaf5ab819c5cb617d80d31ab4f74e0e",
       "expectRoot": "c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff7578642"
     },
     {
       "name": "admin-key-after-reset",
-      "prefix": 18,
+      "prefix": 19,
       "anchorSigner": "420368e1151122bd6fa81ca17269528d238a9b4659888603176c666f61dbd000",
       "expectRoot": "c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff7578642"
     },
@@ -56,19 +56,19 @@
   "negative": [
     {
       "name": "another-root",
-      "prefix": 18,
+      "prefix": 19,
       "root": "28d6995a637a35da6f1fb7ee287e1ebabff0c1e3e14e9dcae27ca7c8a4445627",
       "error": "rejected"
     },
     {
       "name": "key-that-never-signed",
-      "prefix": 18,
+      "prefix": 19,
       "anchorSigner": "1184d90a53322ab1bff01d2dd27ecb6683b2b1292eba779fd5dcaf45d5de6173",
       "error": "rejected"
     },
     {
       "name": "processor-key",
-      "prefix": 18,
+      "prefix": 19,
       "anchorSigner": "c2a6a89e6600171afe9a050b994e9ee62e6439abcc38ae8c7cc3f38605a84f14",
       "error": "rejected"
     },
@@ -92,7 +92,7 @@
     },
     {
       "name": "short-anchor-key",
-      "prefix": 18,
+      "prefix": 19,
       "anchorSigner": "c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786",
       "error": "invalid-argument"
     }

@@ -723,6 +723,8 @@ export async function addCatalogEntry(
   queryClient: QueryClient,
   bytes: Uint8Array,
   fields: CatalogEntryFields,
+  /** Offer it to this project only (a project-specific processor, contracts 1.63.0). */
+  project?: string | null,
 ): Promise<AdminCatalogEntry> {
   const added = unwrap(
     await api.POST("/v1/admin/processor-catalog", {
@@ -731,6 +733,7 @@ export async function addCatalogEntry(
         ...(fields.image && { image: fields.image }),
         ...(fields.note && { note: fields.note }),
         ...(fields.publicKeys && { publicKeys: fields.publicKeys }),
+        ...(project && { project }),
       },
     }),
   );

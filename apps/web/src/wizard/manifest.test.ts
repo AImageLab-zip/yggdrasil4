@@ -146,7 +146,8 @@ describe("stepOf", () => {
     expect(stepOf("/structure/timepoints/0/id")).toBe("structure");
     expect(stepOf("/modalities")).toBe("modalities");
     expect(stepOf("/tasks/3/config")).toBe("tasks");
-    expect(stepOf("/processors/0/outputs/0/task")).toBe("processors");
+    // Processors are the pipeline's (YGG1 1.14): a leftover manifest entry is the review's.
+    expect(stepOf("/processors/0/outputs/0/task")).toBe("review");
     expect(stepOf("/guides/tasks/x")).toBe("guides");
     expect(stepOf("/manifestVersion")).toBe("review");
     expect(stepOf("")).toBe("review");

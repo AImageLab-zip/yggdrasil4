@@ -51,6 +51,7 @@ from ygg_api.data.models import Asset, AssetRole, AssetState, KeyMode, Series
 from ygg_api.data.rows import MAX_ENC_META_BYTES
 from ygg_api.db import Session
 from ygg_api.errors import InvalidParam, ProblemError
+from ygg_api.processors import pipeline
 from ygg_api.processors.api import (
     Caller,
     Envelope,
@@ -68,7 +69,6 @@ from ygg_api.processors.models import (
     OutputKind,
     Processor,
 )
-from ygg_api.processors.registration import manifest_entry
 from ygg_api.processors.schema import Epoch, JobTarget, SignedPayload
 from ygg_api.projects.epochs import SealedKey
 from ygg_api.projects.models import Project
@@ -432,11 +432,10 @@ async def _own_series(
 
 
 def _series_outputs(
-    descriptor: dict[str, Any], document: Any, entry_id: str
+    descriptor: dict[str, Any], document: Any, entry: dict[str, Any]
 ) -> dict[str, tuple[str, str]]:
-    """The descriptor's `series` outputs the manifest entry binds, with the modality entry
+    """The descriptor's `series` outputs the pipeline step binds, with the modality entry
     and plugin of each: only where the entry's plugin is the output's `modality`."""
-    entry = manifest_entry(document, entry_id) or {}
     plugins = {m["id"]: m["plugin"] for m in (document or {}).get("modalities", [])}
     produced = {
         o["id"]: o["modality"] for o in descriptor.get("outputs", []) if o.get("kind") == "series"
@@ -463,7 +462,8 @@ async def create_series(
     project, job = await _job_for_writing(db, caller, job_id, body.lease)
     processor = caller.processor
     document = await tasks.manifest(db, project.id, project.manifest_version or 0)
-    bound = _series_outputs(processor.descriptor, document, processor.entry_id)
+    entry = await pipeline.step(db, project, processor.entry_id) or {}
+    bound = _series_outputs(processor.descriptor, document, entry)
     created: list[CreatedSeries] = []
     seen: set[uuid.UUID] = set()
     count = (
@@ -874,12 +874,10 @@ async def post_results(
     annotation again returns it."""
     project, job = await _job_for_writing(db, caller, job_id, body.lease)
     processor = caller.processor
-    entry = manifest_entry(
-        await tasks.manifest(db, project.id, project.manifest_version or 0), processor.entry_id
-    )
+    entry = await pipeline.step(db, project, processor.entry_id)
     if entry is None:
         raise ProblemError(
-            409, "not-in-manifest", "The current manifest no longer enables this processor."
+            409, "not-in-pipeline", "The current pipeline no longer has this processor."
         )
     bound = {binding["task"] for binding in entry.get("outputs", []) if "task" in binding}
     requested = {

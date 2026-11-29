@@ -1,8 +1,8 @@
 /**
- * A project's processors and jobs (spec §10), in three views kept in the URL (`view`): the
- * pipeline (what starts each processor, what it writes, what reads that; the default), the jobs
- * with their decrypted logs for every member, and the connections: registrations, tokens,
- * revoking and removing for admins, and the installation's catalog.
+ * A project's processors and jobs (spec §10), in views kept in the URL (`view`): the pipeline
+ * (what starts each processor, what it writes, what reads that; the default), which admins edit
+ * here, the jobs with their decrypted logs for every member, and, for superadmins only, the
+ * connections: registrations, pairing, tokens, revoking and removing.
  */
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
@@ -56,7 +56,11 @@ function Page({ projectId }: { projectId: string }) {
   const manifest = usePublishedManifest(project.data);
   const search = route.useSearch();
   const navigate = route.useNavigate();
-  const view: ProcessorView = search.view ?? "pipeline";
+  // Connections (registrations, pairing, tokens) are superadmins' (owner decision of 29
+  // November 2026): project admins edit the pipeline and add what the installation offers.
+  const technical = !!me.data?.isSuperadmin;
+  const asked: ProcessorView = search.view ?? "pipeline";
+  const view: ProcessorView = asked === "connections" && !technical ? "pipeline" : asked;
   /** Another view; `replace` for the tabs themselves, so arrow keys do not fill the history. */
   const show = (
     next: ProcessorView,
@@ -112,10 +116,12 @@ function Page({ projectId }: { projectId: string }) {
             <FormattedMessage {...messages.jobs} />
             <FailedBadge projectId={projectId} />
           </Tab>
-          <Tab id="connections" data-guide="processors-view-connections">
-            <Plug aria-hidden />
-            <FormattedMessage {...messages.connections} />
-          </Tab>
+          {technical && (
+            <Tab id="connections" data-guide="processors-view-connections">
+              <Plug aria-hidden />
+              <FormattedMessage {...messages.connections} />
+            </Tab>
+          )}
         </TabList>
         <TabPanel
           id="pipeline"
@@ -133,9 +139,11 @@ function Page({ projectId }: { projectId: string }) {
         <TabPanel id="jobs" className="pt-4">
           <JobsPanel project={project.data} userId={me.data.id} />
         </TabPanel>
-        <TabPanel id="connections" className="pt-4">
-          <ProcessorsPanel project={project.data} manifest={manifest} />
-        </TabPanel>
+        {technical && (
+          <TabPanel id="connections" className="pt-4">
+            <ProcessorsPanel project={project.data} manifest={manifest} />
+          </TabPanel>
+        )}
       </Tabs>
     </>
   );

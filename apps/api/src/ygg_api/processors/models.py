@@ -80,6 +80,8 @@ class JobStatus(StrEnum):
 LEASED = frozenset({JobStatus.CLAIMED, JobStatus.RUNNING, JobStatus.UPLOADING})
 """States in which a processor holds the job's lease."""
 FINAL = frozenset({JobStatus.SUCCEEDED, JobStatus.FAILED, JobStatus.EXPIRED, JobStatus.CANCELLED})
+FAILURES = frozenset({JobStatus.FAILED, JobStatus.EXPIRED})
+"""States the failed-job warnings count until an admin marks the job seen."""
 
 
 class InputKind(StrEnum):
@@ -195,7 +197,9 @@ class Job(IdMixin, TimestampMixin, Base):
 
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
     processor_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("processors.id", ondelete="CASCADE"))
-    created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    """The member who started it; null for a job the server started itself in an open project
+    (YGG1 1.14), whose statement the escrow signer signs."""
     site_id: Mapped[uuid.UUID]
     """The site every target lies in: site-scoped members see their site's jobs only."""
     status: Mapped[JobStatus] = mapped_column(enum_column(JobStatus), default=JobStatus.QUEUED)
@@ -242,6 +246,12 @@ class Job(IdMixin, TimestampMixin, Base):
     """The run tag the triggering client gave (contracts 1.54.0): the same for jobs of one
     processor with the same parameters, opaque to the server (an HMAC under a key of the
     project's members). The job's results carry it (`Annotation.run`)."""
+
+    seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """When an admin marked the failed job seen (plaintext, spec §4): the failed-job warnings
+    no longer count it."""
+    seen_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    """Who marked it seen."""
 
     @property
     def statement_hash(self) -> bytes | None:
@@ -331,11 +341,14 @@ class CatalogEntry(IdMixin, TimestampMixin, Base):
 
     __tablename__ = "processor_catalog"
     __table_args__ = (
+        # One offer per descriptor file and scope: every project, or one project (1.63.0).
         Index(
             "uq_processor_catalog_offered_sha256",
             "descriptor_sha256",
+            "project_id",
             unique=True,
             postgresql_where="withdrawn_at IS NULL",
+            postgresql_nulls_not_distinct=True,
         ),
         CheckConstraint("(x25519_public IS NULL) = (ed25519_public IS NULL)", name="keys_together"),
     )
@@ -358,6 +371,11 @@ class CatalogEntry(IdMixin, TimestampMixin, Base):
     """The public X25519 key of the processor this installation runs for the entry, with
     ``ed25519_public``; both null for a descriptor others run."""
     ed25519_public: Mapped[bytes | None] = mapped_column(LargeBinary)
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE")
+    )
+    """Offered to this project only (a project-specific processor, which a superadmin adds);
+    null for every project of the installation."""
 
 
 class ProcessorClaimTime(Base):

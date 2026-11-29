@@ -356,10 +356,7 @@ test("the dental CBCT template, built in the wizard", async ({ browser }) => {
   await expectDraft(page, template("dental-cbct"));
 
   // The steps later versions fill in pass axe too.
-  for (const [step, heading] of [
-    ["processors", "Processors"],
-    ["guides", "Guides"],
-  ] as const) {
+  for (const [step, heading] of [["guides", "Guides"]] as const) {
     await goToStep(page, step, heading);
     await expectNoViolations(page);
   }

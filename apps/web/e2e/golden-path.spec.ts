@@ -23,6 +23,7 @@ import { expectNoViolations } from "./axe.ts";
 import { API_PORT, WEB_URL } from "./env.ts";
 import {
   annotate,
+  createUser,
   downloadSettings,
   expectSynced,
   openPanel,
@@ -409,6 +410,9 @@ test("golden path: request, approve, set up, invite, upload, annotate, process",
     yggProcessor(["keygen", "--keys", keysFile]);
     const publicKeys = yggProcessor(["public-keys", "--keys", keysFile]).trim();
 
+    // Connecting a processor by hand is a superadmin's (owner decision of 29 November 2026): the
+    // requester runs this one too, as the lab's operator.
+    createUser(requesterEmail, { superadmin: true });
     await requester.goto(`/projects/${projectId}/processors?view=connections`);
     const entry = requester.locator('[data-guide="processor-entry"]');
     await entry.locator('[data-guide="processor-entry-register"]').click();

@@ -47,6 +47,7 @@ from ygg_api.data.models import Asset, AssetRole, AssetState, KeyMode, Patient, 
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
 from ygg_api.exports import instance
+from ygg_api.processors import pipeline
 from ygg_api.processors.inputs import transcribes
 from ygg_api.processors.models import (
     LEASED,
@@ -61,7 +62,7 @@ from ygg_api.processors.models import (
     ProcessorKind,
     ProcessorStatus,
 )
-from ygg_api.processors.registration import manifest_entry, token_hash
+from ygg_api.processors.registration import token_hash
 from ygg_api.processors.schema import (
     GrantedPayload,
     JobOut,
@@ -228,6 +229,13 @@ class ManifestVersionDocument(ApiModel):
         return cls(version=version, document=document, text=text)
 
 
+class PipelineVersionDocument(ApiModel):
+    version: int
+    text: str
+    """The exact JSON text as published, whose UTF-8 bytes' SHA-256 the signed log's `pipeline`
+    record carries: processors check it and read their step from it (YGG1 1.14)."""
+
+
 class EpochInfo(ApiModel):
     epoch: int
     public_key: Base64Bytes
@@ -241,6 +249,8 @@ class ContextOut(ApiModel):
 
     processor: ProcessorOut
     manifest: ManifestVersionDocument
+    pipeline: Annotated[PipelineVersionDocument | None, Field(exclude_if=is_none)] = None
+    """The current pipeline, once the project has one."""
     epoch: EpochInfo
     wrap: Annotated[epochs.EpochWrap | None, Field(exclude_if=is_none)] = None
     """For full-project access: the processor's newest epoch key wrap and the chain."""
@@ -486,9 +496,19 @@ async def get_context(caller: ProcessorCaller, db: Session) -> ContextOut:
         raise ProblemError(409, "no-manifest", "The project has no manifest.")
     epoch = await db.get_one(KeyEpoch, (project.id, project.epoch))
     wrap = await epochs.wrap_of(db, project.id, processor.id)
+    pipeline_text = (
+        await pipeline.text(db, project.id, project.pipeline_version)
+        if project.pipeline_version
+        else None
+    )
     return ContextOut(
         processor=ProcessorOut.of(processor),
         manifest=manifest,
+        pipeline=(
+            None
+            if pipeline_text is None or project.pipeline_version is None
+            else PipelineVersionDocument(version=project.pipeline_version, text=pipeline_text)
+        ),
         epoch=EpochInfo(
             epoch=epoch.epoch,
             public_key=epoch.public_key,
@@ -798,7 +818,7 @@ async def _try_claim(
     job.lease_id = uuid.uuid7()
     job.lease_expires_at = datetime.now(UTC) + timedelta(seconds=lease_seconds)
     document = await tasks.manifest(db, project.id, project.manifest_version or 0)
-    entry = manifest_entry(document, processor.entry_id) or {}
+    entry = await pipeline.step(db, project, processor.entry_id) or {}
     outputs = [
         _output_task(document, b, project.manifest_version or 0) for b in entry.get("outputs", [])
     ]

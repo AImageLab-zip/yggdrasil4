@@ -92,22 +92,28 @@ def request(descriptor: dict[str, Any]) -> RegistrationRequest:
     return RegistrationRequest.model_construct(**fields)
 
 
+def check(document: dict[str, Any], body: RegistrationRequest) -> None:
+    """`_check_entry` with the manifest's own entry, as before the project's first pipeline."""
+    entry = next((e for e in document.get("processors", []) if e["id"] == body.processor), None)
+    _check_entry(document, entry, body)
+
+
 def test_input_bindings_are_checked() -> None:
-    _check_entry(manifest(), request(STACKED))
+    check(manifest(), request(STACKED))
     # Unbound inputs, and descriptors without input IDs, keep their meaning (every task).
-    _check_entry(manifest({k: v for k, v in ENTRY.items() if k != "inputs"}), request(STACKED))
+    check(manifest({k: v for k, v in ENTRY.items() if k != "inputs"}), request(STACKED))
     for inputs in (
         [{"input": "nope", "task": "finding"}],
         [{"input": "finding", "task": "mask"}],
         [{"input": "finding", "task": "finding"}, {"input": "finding", "task": "second"}],
     ):
         with pytest.raises(ProblemError) as refused:
-            _check_entry(manifest({**ENTRY, "inputs": inputs}), request(STACKED))
+            check(manifest({**ENTRY, "inputs": inputs}), request(STACKED))
         assert refused.value.slug == "invalid-binding"
     anonymous = copy.deepcopy(STACKED)
     del anonymous["inputs"]["annotations"][0]["id"]
     with pytest.raises(ProblemError) as refused:
-        _check_entry(manifest(), request(anonymous))
+        check(manifest(), request(anonymous))
     assert refused.value.slug == "invalid-binding"
 
     twice = copy.deepcopy(STACKED)

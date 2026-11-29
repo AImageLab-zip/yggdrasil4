@@ -8,11 +8,21 @@
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
-import { Badge, Button, EmptyState, Select, SelectItem, TextArea, TextField } from "@yggdrasil/ui";
+import {
+  Badge,
+  Button,
+  ComboBox,
+  EmptyState,
+  Select,
+  SelectItem,
+  TextArea,
+  TextField,
+} from "@yggdrasil/ui";
 import { Ban, FileUp, Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { FileTrigger } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { api, unwrap } from "../api/client.ts";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
@@ -51,6 +61,11 @@ const IMAGE = /^[A-Za-z0-9][A-Za-z0-9._/:-]*@sha256:[0-9a-f]{64}$/;
 const route = getRouteApi("/app/admin/processors");
 
 const messages = defineMessages({
+  onlyFor: { id: "admin.catalog.onlyFor", defaultMessage: "Only for project (optional)" },
+  onlyForHelp: {
+    id: "admin.catalog.onlyForHelp",
+    defaultMessage: "Leave empty to offer it to every project.",
+  },
   heading: { id: "admin.catalog.heading", defaultMessage: "Processors" },
   intro: {
     id: "admin.catalog.intro",
@@ -203,12 +218,62 @@ function FieldsForm({ form }: { form: ReturnType<typeof useFields> }) {
   );
 }
 
+/** One project to offer an entry to (a project-specific processor), picked by typing its name. */
+function ProjectPick({
+  value,
+  onChange,
+}: {
+  value: string | null;
+  onChange: (id: string | null) => void;
+}) {
+  const intl = useIntl();
+  const [text, setText] = useState("");
+  const q = text.trim();
+  const found = useQuery({
+    queryKey: ["admin", "catalog", "project-pick", q],
+    queryFn: async () =>
+      unwrap(await api.GET("/v1/admin/projects", { params: { query: { q, limit: 8 } } })).items,
+    enabled: q.length >= 2,
+    staleTime: 30_000,
+  });
+  const items = q.length >= 2 ? (found.data ?? []) : [];
+  return (
+    <ComboBox
+      label={intl.formatMessage(messages.onlyFor)}
+      description={intl.formatMessage(messages.onlyForHelp)}
+      menuTrigger="input"
+      items={items}
+      inputValue={text}
+      onInputChange={(next) => {
+        setText(next);
+        if (!next.trim() && value !== null) onChange(null);
+      }}
+      selectedKey={value}
+      onSelectionChange={(key) => {
+        const item = items.find((entry) => entry.id === key);
+        if (!item) return;
+        setText(item.slug);
+        onChange(item.id);
+      }}
+      data-guide="catalog-project-field"
+    >
+      {(item: { id: string; slug: string }) => (
+        <SelectItem id={item.id} textValue={item.slug}>
+          {item.slug}
+        </SelectItem>
+      )}
+    </ComboBox>
+  );
+}
+
 function AddDialog({ parsed, close }: { parsed: ParsedDescriptor; close: () => void }) {
   const intl = useIntl();
   const queryClient = useQueryClient();
   const form = useFields({ image: null, note: null, publicKeys: null });
+  const [project, setProject] = useState<string | null>(null);
   const add = useMutation({
-    mutationFn: (fields: CatalogEntryFields) => addCatalogEntry(queryClient, parsed.bytes, fields),
+    mutationFn: (fields: CatalogEntryFields) =>
+      addCatalogEntry(queryClient, parsed.bytes, fields, project),
     onSuccess: () => {
       toasts.add({ title: intl.formatMessage(messages.added), tone: "ok" }, { timeout: 5000 });
       close();
@@ -224,6 +289,7 @@ function AddDialog({ parsed, close }: { parsed: ParsedDescriptor; close: () => v
     >
       <DescriptorDetails descriptor={parsed.descriptor} sha256={parsed.sha256} />
       <FieldsForm form={form} />
+      <ProjectPick value={project} onChange={setProject} />
       <Failure error={add.error} />
       <Footer close={close}>
         <Button

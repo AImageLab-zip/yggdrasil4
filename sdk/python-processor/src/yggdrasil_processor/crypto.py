@@ -1146,6 +1146,7 @@ _RECORD_FIELDS: dict[str, tuple[tuple[str, str], ...]] = {
     "removal": (("subjectId", "id"),),
     "epoch": (("epoch", "u32"), ("publicKey", "key")),
     "manifest": (("version", "u32"), ("sha256", "hash")),
+    "pipeline": (("version", "u32"), ("sha256", "hash")),
     "escrow": (("x25519", "key"),),
     "escrow-signer": (("ed25519", "key"),),
     "escrow-admission": (
@@ -1546,6 +1547,11 @@ class LogState:
     """The Ed25519 key of the log's ``escrow-signer`` record (YGG1 1.11): in an open project, the
     server's key, which signs ``escrow-admission`` records. None when the log has none, always in
     an end-to-end encrypted project."""
+    pipeline: tuple[int, bytes] | None = None
+    """The latest pipeline version and the SHA-256 of its bytes (YGG1 1.14); None while the log
+    has no ``pipeline`` record (processors, if any, are the manifest's entries)."""
+    pipelines: Mapping[int, bytes] = field(default_factory=dict)
+    """Every pipeline version's SHA-256, to check a served pipeline document's exact bytes."""
 
     def admins(self) -> dict[str, bytes]:
         """The admin set: user ID → Ed25519 public key."""
@@ -1590,6 +1596,8 @@ def replay_log(
     manifests = dict(state.manifests) if state else {}
     escrow = state.escrow if state else None
     escrow_signer = state.escrow_signer if state else None
+    pipeline = state.pipeline if state else None
+    pipelines = dict(state.pipelines) if state else {}
 
     def retire(user_id: str, ed25519: bytes) -> None:
         retired_keys[user_id] = (*retired_keys.get(user_id, ()), RetiredKey(ed25519, epoch))
@@ -1734,6 +1742,12 @@ def replay_log(
                 raise fail(f"version {r.int_field('version')} does not follow {latest}")
             manifest = (latest + 1, r.bytes_field("sha256"))
             manifests[latest + 1] = manifest[1]
+        elif r.type == "pipeline":
+            latest = pipeline[0] if pipeline else 0
+            if r.int_field("version") != latest + 1:
+                raise fail(f"version {r.int_field('version')} does not follow {latest}")
+            pipeline = (latest + 1, r.bytes_field("sha256"))
+            pipelines[latest + 1] = pipeline[1]
         elif r.type == "escrow":
             # Only before the first epoch, and once: a keyed project never becomes open (1.10).
             if epoch != 0:
@@ -1783,6 +1797,8 @@ def replay_log(
         retired_keys,
         escrow,
         escrow_signer,
+        pipeline,
+        pipelines,
     )
 
 
@@ -2305,8 +2321,9 @@ def verify_job_statement(
 ) -> JobStatement:
     """Verifies a job statement (§6.3) against a replayed log and what the lease says: the root is
     the log's, the job, processor, targets (as a set), parameters and grants the expected ones
-    (``rejected`` otherwise), the signer a member of the log (``rejected``), and the signature
-    verifies under their current key (``authentication-failed``). Returns the decoded statement."""
+    (``rejected`` otherwise), the signer a member of the log or, in an open project (1.14), the
+    project itself under the escrow signer (``rejected``), and the signature verifies under that
+    key (``authentication-failed``). Returns the decoded statement."""
     data = bytes(statement)
     s = decode_job_statement(data)
     if s.root != state.root:
@@ -2320,7 +2337,17 @@ def verify_job_statement(
         or s.grants != grants
     ):
         raise _rejected("the job statement does not match the job")
-    _check_statement_signer(state, data, signature, s.signer, admin=False)
+    if s.signer == state.project_id:
+        # A job the server started itself in an open project (YGG1 1.14): signed with the log's
+        # escrow signer (1.11), which an end-to-end encrypted log never has.
+        if state.escrow_signer is None:
+            raise _rejected("the project has no escrow signer")
+        if len(signature) != SIGNATURE_BYTES or not _signature_ok(
+            state.escrow_signer, data, bytes(signature)
+        ):
+            raise Ygg1Error("authentication-failed", "bad statement signature")
+    else:
+        _check_statement_signer(state, data, signature, s.signer, admin=False)
     return s
 
 

@@ -186,7 +186,9 @@ test("a new browser opens with the data password; changing it keeps the keys", a
   // Changed on the first browser: the same keys under a new password, so the old one no longer
   // opens them on a third browser, and the new one does.
   await accountMenu(page, email, "Security");
-  const fingerprint = await page.locator('[data-guide="identity-fingerprint"]').textContent();
+  const shown = page.locator('[data-guide="identity-fingerprint"]');
+  await expect(shown).not.toHaveText("");
+  const fingerprint = await shown.textContent();
   await choosePassword(page, "second data password", "change");
   await expect(page.getByText("Password changed")).toBeVisible();
   const third = await (await browser.newContext()).newPage();

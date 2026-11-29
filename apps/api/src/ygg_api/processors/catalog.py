@@ -33,9 +33,9 @@ import uuid
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from pydantic import Field, StringConstraints
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit
@@ -49,6 +49,7 @@ from ygg_api.processors.registration import (
     ProcessorPublicKeys,
     descriptor_problems,
 )
+from ygg_api.projects.models import Membership, MembershipState, Project
 from ygg_api.schema import ApiModel, Base64Bytes
 
 router = APIRouter(prefix="/processor-catalog", tags=["catalog"])
@@ -89,6 +90,8 @@ class CatalogEntryOut(ApiModel):
     """The public keys of the processor this installation runs for the entry: projects that add
     it register that processor when they publish the manifest. Null for a descriptor others
     run."""
+    project: uuid.UUID | None = None
+    """Offered to this project only (a project-specific processor); null for every project."""
     created_at: datetime
     updated_at: datetime
 
@@ -112,6 +115,8 @@ class CatalogEntryIn(ApiModel):
     image: Image | None = None
     note: Note | None = None
     public_keys: ProcessorPublicKeys | None = None
+    project: uuid.UUID | None = None
+    """Offer it to this project only (a project-specific processor)."""
 
 
 class CatalogEntryChange(ApiModel):
@@ -137,6 +142,7 @@ def _out(row: CatalogEntry) -> CatalogEntryOut:
         image=row.image,
         note=row.note,
         public_keys=_keys(row),
+        project=row.project_id,
         created_at=row.created_at,
         updated_at=row.updated_at,
     )
@@ -205,12 +211,32 @@ async def _locked(db: AsyncSession, entry_id: uuid.UUID) -> CatalogEntry:
 
 
 @router.get("")
-async def list_offered(_: CurrentAuth, db: Session) -> list[CatalogEntryOut]:
-    """The entries this installation offers to its projects, newest first. Withdrawn entries
-    are not listed."""
+async def list_offered(
+    auth: CurrentAuth,
+    db: Session,
+    project: Annotated[
+        uuid.UUID | None,
+        Query(description="Also the entries offered to this project only, for its members."),
+    ] = None,
+) -> list[CatalogEntryOut]:
+    """The entries this installation offers to its projects, newest first, and with
+    ``project`` those it offers to that project only (to its members and superadmins).
+    Withdrawn entries are not listed."""
+    scope: ColumnElement[bool] = CatalogEntry.project_id.is_(None)
+    if project is not None and (
+        auth.user.is_superadmin
+        or await db.scalar(
+            select(Membership.user_id).where(
+                Membership.project_id == project,
+                Membership.user_id == auth.user.id,
+                Membership.state == MembershipState.ACTIVE,
+            )
+        )
+    ):
+        scope = scope | (CatalogEntry.project_id == project)
     rows = await db.scalars(
         select(CatalogEntry)
-        .where(CatalogEntry.withdrawn_at.is_(None))
+        .where(CatalogEntry.withdrawn_at.is_(None), scope)
         .order_by(CatalogEntry.created_at.desc(), CatalogEntry.id.desc())
     )
     return [_out(row) for row in rows]
@@ -235,12 +261,16 @@ async def add_catalog_entry(
     """Offer a processor to the installation's projects from its descriptor file's exact bytes.
 
     The descriptor must pass its schema (422 `descriptor-invalid`); one entry on offer per
-    descriptor file (409 `catalog-duplicate`)."""
+    descriptor file and scope, every project or one (409 `catalog-duplicate`)."""
     descriptor = parse_descriptor(body.descriptor_bytes)
     sha256 = hashlib.sha256(body.descriptor_bytes).digest()
     taken = await db.scalar(
         select(CatalogEntry.id).where(
-            CatalogEntry.descriptor_sha256 == sha256, CatalogEntry.withdrawn_at.is_(None)
+            CatalogEntry.descriptor_sha256 == sha256,
+            CatalogEntry.withdrawn_at.is_(None),
+            CatalogEntry.project_id.is_(None)
+            if body.project is None
+            else CatalogEntry.project_id == body.project,
         )
     )
     if taken is not None:
@@ -255,8 +285,11 @@ async def add_catalog_entry(
         note=body.note,
         x25519_public=body.public_keys.x25519 if body.public_keys else None,
         ed25519_public=body.public_keys.ed25519 if body.public_keys else None,
+        project_id=body.project,
         created_by=auth.user.id,
     )
+    if body.project is not None and await db.get(Project, body.project) is None:
+        raise ProblemError(422, "unknown-project", "No such project.")
     db.add(row)
     await db.flush()
     await audit.append(db, ADD, actor_id=auth.user.id, object_id=row.id, instance=True)

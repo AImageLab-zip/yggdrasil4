@@ -261,6 +261,11 @@ export type LogStatus =
       readonly processors: readonly SignedProcessor[];
       /** The version of the log's latest `manifest` record; 0 before the first. */
       readonly manifestVersion: number;
+      /**
+       * The version of the log's latest `pipeline` record (YGG1 1.14); 0 while the project's
+       * processors, if any, are still its manifest's entries.
+       */
+      readonly pipelineVersion: number;
       /** Whether the log makes the project open, not end-to-end encrypted (YGG1 1.10). */
       readonly open: boolean;
       /**
@@ -287,7 +292,7 @@ export interface SignedProcessor {
  */
 export type AdminRecordBody = Extract<
   RecordBody,
-  { readonly type: "invitation" | "role-change" | "manifest" | "processor" }
+  { readonly type: "invitation" | "role-change" | "manifest" | "pipeline" | "processor" }
 >;
 
 /** A record signed by the unlocked identity on the verified head, as the API takes it. */
@@ -456,7 +461,9 @@ export type KeyErrorCode =
    * A manifest the server served is not the verified log's latest `manifest` record: another
    * text, or an older version (G2-M7).
    */
-  | "manifest-mismatch";
+  | "manifest-mismatch"
+  /** A pipeline the server served is not the verified log's latest `pipeline` record (1.14). */
+  | "pipeline-mismatch";
 
 function keyError(code: KeyErrorCode, message: string): RpcError {
   return new RpcError(code, message, "KeyError");
@@ -672,6 +679,7 @@ function statusOf({ state, alert }: ProjectTrust): LogStatus {
       active: p.active,
     })),
     manifestVersion: state.manifest?.version ?? 0,
+    pipelineVersion: state.pipeline?.version ?? 0,
     open: !!state.escrow,
     serverAdmits: !!state.escrowSigner,
   };
@@ -2470,7 +2478,31 @@ export function createKeyService() {
       return "verified";
     },
 
-    /** Signs an invitation, a role change or a manifest version on the verified head. */
+    /**
+     * Checks a pipeline version's exact `text` against the verified log (YGG1 1.14), as
+     * `checkManifest` checks a manifest's: `log-behind` while the replayed log has not reached
+     * `version`; `pipeline-mismatch` for another text or an older version than the log's latest.
+     */
+    async checkPipeline(
+      projectId: string,
+      version: number,
+      text: string,
+    ): Promise<"verified" | "log-behind"> {
+      const { pipeline } = requireProject(projectId).trust.state;
+      const latest = pipeline?.version ?? 0;
+      if (version > latest) return "log-behind";
+      if (!pipeline || version < latest) {
+        throw keyError("pipeline-mismatch", `version ${version} is not the log's latest pipeline`);
+      }
+      const bytes = new TextEncoder().encode(text);
+      const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+      if (!sameBytes(digest, pipeline.sha256)) {
+        throw keyError("pipeline-mismatch", "the pipeline text is not the one the log records");
+      }
+      return "verified";
+    },
+
+    /** Signs an invitation, a role change, a manifest or pipeline version on the verified head. */
     async signLogRecord(projectId: string, body: AdminRecordBody): Promise<SignedByMe> {
       return (await signOnHead(projectId, requireProject(projectId).trust.state, body)).signed;
     },

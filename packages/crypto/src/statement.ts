@@ -372,7 +372,8 @@ export function verifyExportStatement(
 /**
  * Verifies a job statement (§6.3) against a replayed log and what the lease says: the root is the
  * log's, the job, processor, targets (as a set), parameters and grants the expected ones
- * (`rejected` otherwise), the signer a member of the log (`rejected`), and the signature verifies
+ * (`rejected` otherwise), the signer a member of the log or, in an open project (1.14), the project
+ * itself under the escrow signer (`rejected`), and the signature verifies
  * under their current key (`authentication-failed`). Returns the decoded statement.
  */
 export function verifyJobStatement(
@@ -402,8 +403,24 @@ export function verifyJobStatement(
   ) {
     throw rejected("the job statement does not match the job");
   }
-  checkSigner(state, signed, s.signer, false);
+  if (s.signer === state.projectId) checkEscrowSigner(state, signed);
+  else checkSigner(state, signed, s.signer, false);
   return s;
+}
+
+/**
+ * A job the server started itself in an open project (YGG1 1.14): the statement's signer is the
+ * project ID and its key the log's escrow signer (1.11). An end-to-end encrypted log has none, so
+ * there the server can never start a job.
+ */
+function checkEscrowSigner(state: LogState, signed: SignedStatement): void {
+  if (!state.escrowSigner) throw rejected("the project has no escrow signer");
+  if (
+    signed.signature.length !== SIGNATURE_BYTES ||
+    !verifySignature(state.escrowSigner, signed.statement, signed.signature)
+  ) {
+    throw authenticationFailed("bad statement signature");
+  }
 }
 
 // Signed snapshot statements (specs/ygg1 §6.4, YGG1 1.6): the admin who freezes a dataset

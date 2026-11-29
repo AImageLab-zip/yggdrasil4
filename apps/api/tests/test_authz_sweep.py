@@ -365,6 +365,10 @@ GATES: dict[str, GateSpec] = {
     # Targets an automatic processor reading annotations can now run on (stacked processors).
     "processors_ready_targets": P.JOBS_RUN,
     "processors_register": P.PROCESSORS_MANAGE,
+    # The pipeline (YGG1 1.14): members read it, as the manifest; admins publish it.
+    "processors_list_pipelines": P.PROJECT_READ,
+    "processors_get_pipeline": P.PROJECT_READ,
+    "processors_publish_pipeline": P.PROCESSORS_MANAGE,
     "processors_rotate_token": P.PROCESSORS_MANAGE,
     "processors_revoke_token": P.PROCESSORS_MANAGE,
     "processors_wrap_key": P.PROCESSORS_MANAGE,
@@ -382,6 +386,8 @@ GATES: dict[str, GateSpec] = {
     "jobs_list_job_logs": P.PROJECT_READ,
     "jobs_cancel_job": P.PROJECT_READ,
     "jobs_create_job": P.JOBS_RUN,
+    # Marking failed jobs seen takes them out of the warnings, which processors.manage gets.
+    "jobs_mark_jobs_seen": P.PROCESSORS_MANAGE,
     # Exports (spec §14, architecture §18): admins only, in active, read-only and archived
     # projects. Managing export workers also needs the role's processors.manage, which every
     # holder of data.export has.

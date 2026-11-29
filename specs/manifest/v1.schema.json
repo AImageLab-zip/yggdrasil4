@@ -11,7 +11,11 @@
     "modalities": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/modality" } },
     "structure": { "$ref": "#/$defs/structure" },
     "tasks": { "type": "array", "items": { "$ref": "#/$defs/task" } },
-    "processors": { "type": "array", "items": { "$ref": "#/$defs/processor" } },
+    "processors": {
+      "description": "Deprecated since 1.63.0: processors belong to the project's pipeline document (`urn:ygg:schema:pipeline:1`), signed apart from the manifest. Still read for a project whose log has no `pipeline` record yet; a manifest published after one must not have it.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/processor" }
+    },
     "guides": { "$ref": "#/$defs/guides" }
   },
   "additionalProperties": false,

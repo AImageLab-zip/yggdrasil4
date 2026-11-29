@@ -98,6 +98,8 @@ class AuditAction(StrEnum):
     MEMBER_REMOVE = "member.remove"
     INVITATION_REVOKE = "invitation.revoke"
     MANIFEST_PUBLISH = "manifest.publish"
+    PIPELINE_PUBLISH = "pipeline.publish"
+    """An admin published a version of the project's pipeline (YGG1 1.14)."""
     MANIFEST_VOICE_AUDIO = "manifest.voice-audio"
     """A published manifest changed which tasks keep readers' voices (free-text tasks with
     `voice` `transcript-and-audio`), turning it on or off."""
@@ -182,6 +184,8 @@ class AuditAction(StrEnum):
     JOB_FAIL = "job.fail"
     JOB_REQUEUE = "job.requeue"
     JOB_EXPIRE = "job.expire"
+    JOB_SEEN = "job.seen"
+    """An admin marked a failed or expired job seen: the failed-job warnings no longer count it."""
     EXPORT_CREATE = "export.create"
     EXPORT_OPERATOR_VISIBLE = "export.operator-visible"
     EXPORT_GRANT = "export.grant"
