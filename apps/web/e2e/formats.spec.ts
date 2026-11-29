@@ -329,8 +329,9 @@ test("NIfTI pairs, multi-file and hex NRRD, radiograph letters, 16-bit PNG, link
 
   await test.step("a stack in a linked protocol cell follows and leads navigation", async () => {
     await seriesOf(page, "F-MRN-68");
-    // The patient's one study: pressing the patient shows it in its protocol.
+    // The patient's one study, in its protocol: the patient's overview opens its layout.
     await page.locator('[data-guide="worklist-patient"]').first().click();
+    await page.locator('[data-guide="patient-overview-layout"]').click();
     const protocol = page.locator('[data-guide="hanging-protocol"]');
     await expect(protocol).toHaveAttribute("data-protocol", "t1-t1c-t2-flair", { timeout: 30_000 });
     const cells = protocol.locator('[data-guide="hanging-cell"]');

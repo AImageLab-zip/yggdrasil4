@@ -266,8 +266,10 @@ describe("Worklist", () => {
     await userEvent.click(patients[1] as HTMLElement);
     expect(onSelect).toHaveBeenCalledWith("p1");
     expect(within(tree).queryByRole("row", { name: /Baseline/ })).toBeNull();
-    // A series says neither the patient nor the modality again; the count only above one.
-    expect(within(tree).getByRole("row", { name: /Chest/ }).textContent).toBe("Chest1212 images");
+    // Written names stay; the modality is no longer repeated; the count only above one.
+    expect(within(tree).getByRole("row", { name: /CT chest/ }).textContent).toBe(
+      "CT chest1212 images",
+    );
     const empty = within(tree).getByRole("row", { name: /MR T1/ });
     expect(empty.textContent).toBe("MR T1Incomplete: 0 of 3 images uploadedNo images");
     await userEvent.click(empty);
@@ -307,7 +309,7 @@ describe("Worklist", () => {
 
   test("opens with the selected item's ancestors expanded; refreshes on request", async () => {
     const { tree, onRefresh } = renderWorklist({ selected: "se1" });
-    const selected = within(tree).getByRole("row", { name: /Chest/ });
+    const selected = within(tree).getByRole("row", { name: /CT chest/ });
     expect(selected.getAttribute("aria-selected")).toBe("true");
     await userEvent.click(screen.getByRole("button", { name: "Refresh the worklist" }));
     expect(onRefresh).toHaveBeenCalledOnce();
@@ -333,7 +335,7 @@ describe("Worklist", () => {
     expect(within(tree).getByRole("row", { name: /MO-001/ }).textContent).toContain(
       "1 of 2 items done",
     );
-    expect(within(tree).getByRole("row", { name: /Chest/ }).textContent).toContain("Draft");
+    expect(within(tree).getByRole("row", { name: /CT chest/ }).textContent).toContain("Draft");
     expect(within(tree).getByRole("row", { name: /MR T1/ }).textContent).toContain(
       "Needs consensus",
     );
@@ -377,7 +379,7 @@ describe("Worklist", () => {
       selected: "se1",
       thumbnail: (seriesId) => <span data-testid={`thumbnail-${seriesId}`} />,
     });
-    const row = within(tree).getByRole("row", { name: /Chest/ });
+    const row = within(tree).getByRole("row", { name: /CT chest/ });
     expect(within(row).getByTestId("thumbnail-se1")).toBeTruthy();
   });
 });

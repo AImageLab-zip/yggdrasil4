@@ -177,7 +177,9 @@ async function openOnlySeries(page: Page, project: FreshProject): Promise<string
   await page.locator('[data-guide="project-workspace"]').click();
   await expect(page.locator('[data-guide="worklist-tree"]')).toBeVisible();
   for (const kind of ["patient", "study", "group"]) {
-    await page.locator(`[data-guide="worklist-${kind}"]`).first().getByRole("button").click();
+    // A patient with one study lists no study; a modality with one series has no folder.
+    const row = page.locator(`[data-guide="worklist-${kind}"][aria-expanded="false"]`).first();
+    if ((await row.count()) > 0) await row.getByRole("button").click();
   }
   await page.locator('[data-guide="worklist-series"]').first().click();
   await expect(page).toHaveURL(/item=/);

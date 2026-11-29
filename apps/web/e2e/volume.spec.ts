@@ -405,6 +405,10 @@ test("volumes in MPR with crosshairs, and a brain MRI study in its hanging proto
     });
     expect(above.at).toBeGreaterThanOrEqual(0);
     await page.locator(`[data-guide="${above.guide}"]`).nth(above.at).click();
+    // A patient's overview opens its study's layout; a study row opens it at once.
+    if (above.guide === "worklist-patient") {
+      await page.locator('[data-guide="patient-overview-layout"]').click();
+    }
     const protocol = page.locator('[data-guide="hanging-protocol"]');
     await expect(protocol).toHaveAttribute("data-protocol", "t1-t1c-t2-flair", { timeout: 30_000 });
     const cells = protocol.locator('[data-guide="hanging-cell"]');

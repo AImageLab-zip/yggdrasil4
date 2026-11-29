@@ -10,7 +10,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import type { ModalityPlugin, ViewerData, ViewerView } from "@yggdrasil/plugin-api";
 import type { Manifest, ManifestModality } from "@yggdrasil/specs";
-import { buttonClasses, cn, EmptyState, LoadProgressContext, Tooltip } from "@yggdrasil/ui";
+import { Button, buttonClasses, cn, EmptyState, LoadProgressContext, Tooltip } from "@yggdrasil/ui";
 import {
   AssistLayerContext,
   COMPACT_QUERY,
@@ -42,6 +42,7 @@ import {
   FolderOpen,
   History,
   Info,
+  LayoutGrid,
   ListChecks,
   MessagesSquare,
 } from "lucide-react";
@@ -152,6 +153,7 @@ import { firstSeriesOf, itemsInOrder, type Located, locate } from "../workspace/
 const route = getRouteApi("/app/keys/projects/$projectId/workspace");
 
 const messages = defineMessages({
+  layout: { id: "workspace.layout", defaultMessage: "Layout" },
   loading: { id: "workspace.loading", defaultMessage: "Loading the project…" },
   back: { id: "workspace.back", defaultMessage: "Projects" },
   breadcrumb: { id: "workspace.breadcrumb", defaultMessage: "Open item" },
@@ -346,22 +348,6 @@ function ViewerArea({
       </CanvasNote>
     );
   }
-  // A patient with one study shows that study: its hanging protocol where its modality has one,
-  // else its series by modality (the worklist lists no study level for it).
-  const [only, ...others] = !study && patient && index ? index.studiesOf(patient.id) : [];
-  if (only && others.length === 0 && index) {
-    return (
-      <StudyViewer
-        key={only.id}
-        projectId={projectId}
-        index={index}
-        study={only}
-        entries={entries}
-        onOpenItem={onOpenItem}
-        hanging={hanging}
-      />
-    );
-  }
   if (!study && patient && index) {
     return (
       <PatientOverview
@@ -500,14 +486,27 @@ function PatientOverview({
         const rows = [...groups.entries()].sort(([a], [b]) => rank(a) - rank(b));
         return (
           <section key={study.id} className="mb-6" aria-label={studyLabel(intl, study)}>
-            {studies.length > 1 && (
-              <RACButton
-                className="mb-3 rounded-control text-start text-sm font-semibold text-fg outline-none hover:underline data-focus-visible:focus-ring"
-                onPress={() => onOpenItem(study.id)}
-              >
-                {studyLabel(intl, study)}
-              </RACButton>
-            )}
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              {studies.length > 1 && (
+                <RACButton
+                  className="rounded-control text-start text-sm font-semibold text-fg outline-none hover:underline data-focus-visible:focus-ring"
+                  onPress={() => onOpenItem(study.id)}
+                >
+                  {studyLabel(intl, study)}
+                </RACButton>
+              )}
+              {/* A modality with a hanging protocol: its series together, in their cells. */}
+              {rows.some(([modality]) => entries.get(modality)?.hangingProtocol) && (
+                <Button
+                  variant="secondary"
+                  onPress={() => onOpenItem(study.id)}
+                  data-guide="patient-overview-layout"
+                >
+                  <LayoutGrid aria-hidden />
+                  <FormattedMessage {...messages.layout} />
+                </Button>
+              )}
+            </div>
             {rows.map(([modality, list]) => (
               <div key={modality} className="mb-4" data-guide="patient-overview-modality">
                 <h3 className="mb-2 text-xs font-semibold tracking-wide text-fg-muted uppercase">

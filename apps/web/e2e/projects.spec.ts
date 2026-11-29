@@ -418,10 +418,12 @@ test("Ada browses the seed project in the workspace: worklist, viewer, focus mod
   await expect(tree.getByRole("row")).toHaveCount(1);
   await page.getByRole("searchbox", { name: "Search pseudonyms" }).fill("");
 
-  // Open the CT series: patient → study → series.
+  // Open the CT series: patient (→ study, with several) → series.
   await expand(page, "SEED-001");
-  const study = tree.getByRole("row").nth(1);
-  await study.getByRole("button").click();
+  const closed = page.locator(
+    '[data-guide="worklist-study"][aria-expanded="false"], [data-guide="worklist-group"][aria-expanded="false"]',
+  );
+  while ((await closed.count()) > 0) await closed.first().getByRole("button").click();
   await worklistRow(page, "Synthetic CT phantom").click();
   await expect(page).toHaveURL(/\/workspace\?item=/);
   await expect(page.locator('[data-guide="workspace-patient"]')).toHaveText("SEED-001");
@@ -583,10 +585,11 @@ test("Ada filters the worklist by clinical form answers; a reload keeps the filt
   await worklistRow(page, "SEED-003").click();
   await expect(page).toHaveURL(/[?&]item=/);
   await expect(page).toHaveURL(/[?&]form=/);
-  await expect(tree.getByRole("row")).toHaveCount(1);
+  // Pressing the patient opened it: still the one patient, its series below.
+  await expect(page.locator('[data-guide="worklist-patient"]')).toHaveCount(1);
 
   await page.locator('[data-guide="worklist-filters-clear"]').click();
-  await expect(tree.getByRole("row")).toHaveCount(3);
+  await expect(page.locator('[data-guide="worklist-patient"]')).toHaveCount(3);
   await expect(page).not.toHaveURL(/[?&]form=/);
 });
 

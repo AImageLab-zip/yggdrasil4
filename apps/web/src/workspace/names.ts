@@ -57,17 +57,18 @@ export function shortSeriesName(
   pseudonym: string | undefined,
 ): string | undefined {
   const { description } = series.meta;
-  if (!description) return undefined;
+  if (!description || !fileNamed(description, pseudonym)) return undefined;
   const dropped = new Set(
     [
-      pseudonym ?? "",
       ...series.modality.split(SEPARATORS),
       ...modalityName(entries, series.modality).split(SEPARATORS),
     ]
       .filter(Boolean)
       .map((word) => word.toLowerCase()),
   );
-  const left = description
+  const at = description.toLowerCase().indexOf((pseudonym ?? "").toLowerCase());
+  const rest = `${description.slice(0, at)} ${description.slice(at + (pseudonym ?? "").length)}`;
+  const left = rest
     .split(SEPARATORS)
     .filter((word) => word && !dropped.has(word.toLowerCase()))
     .join(" ");
@@ -75,9 +76,19 @@ export function shortSeriesName(
 }
 
 /**
+ * Whether a description is a file's name that carries the patient's pseudonym (a command-line
+ * upload's `--name-series`, `ios_upper_DF0001`): only such a name repeats what its row says. A
+ * description someone wrote ("CT chest", "AX FLAIR") stays as it is.
+ */
+function fileNamed(description: string, pseudonym: string | undefined): boolean {
+  if (!pseudonym) return false;
+  return description.toLowerCase().includes(pseudonym.toLowerCase());
+}
+
+/**
  * A series' label where its patient and modality are shown around it (the worklist's rows, the
  * patient overview's tiles): its short name, else its place among its modality's series (`place`,
- * from 1), else, for a series named after a file, its modality's name; undefined to keep
+ * from 1) or its modality's name when that file name says nothing else; undefined to keep
  * `seriesName`.
  */
 export function placedSeriesName(
@@ -88,6 +99,8 @@ export function placedSeriesName(
 ): string | undefined {
   const short = shortSeriesName(entries, series, pseudonym);
   if (short) return short;
-  if (place !== undefined) return String(place);
-  return series.meta.description ? modalityName(entries, series.modality) : undefined;
+  const { description } = series.meta;
+  // A file name with nothing left once shortened: its place in its folder, else its modality.
+  if (!description || !fileNamed(description, pseudonym)) return undefined;
+  return place !== undefined ? String(place) : modalityName(entries, series.modality);
 }
