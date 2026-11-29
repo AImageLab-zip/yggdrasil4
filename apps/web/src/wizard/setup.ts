@@ -8,8 +8,7 @@ import type { Manifest } from "@yggdrasil/specs";
 import { api, type Schemas, unwrap } from "../api/client.ts";
 import { KEYED, keyWorker, toBase64 } from "../crypto/keys.ts";
 import { processorsQuery } from "../processors/api.ts";
-import { registerInstallationProcessors } from "../processors/installation.ts";
-import { auditQuery, latestEventQuery, projectKeysQuery } from "../projects/data.ts";
+import { auditQuery, latestEventQuery, projectKeysQuery, projectQuery } from "../projects/data.ts";
 import { ensureDeidSecret } from "../projects/deidSecret.ts";
 import {
   ensureEscrowSigner,
@@ -105,9 +104,9 @@ export async function keyProject(
 /**
  * Publishes `draft` (exact JSON text) with a `manifest` record over its UTF-8 bytes. With
  * `encryptText`, its names and guidelines are first encrypted under the current epoch. Creates
- * the project's `deid-uid` secret first if it has none. Then registers the processors this
- * installation runs for the entries it adds (`processors/installation.ts`), and returns the
- * entries it could not register. `note`, for version 2 or later, is emailed to the members.
+ * the project's `deid-uid` secret first if it has none. Processors are the pipeline's (YGG1 1.14,
+ * the processors page): once the project has one, the manifest carries none, so any left in the
+ * draft are dropped. `note`, for version 2 or later, is emailed to the members.
  */
 export async function publish(
   queryClient: QueryClient,
@@ -122,7 +121,13 @@ export async function publish(
   await queryClient.fetchQuery({ ...projectKeysQuery(projectId), staleTime: 0 });
   // Uploads de-identify with it; creating it now means it exists before any data.
   await ensureDeidSecret(queryClient, projectId);
-  const manifest = encryptText ? await sealManifestText(projectId, draft) : draft;
+  const project = await queryClient.fetchQuery({ ...projectQuery(projectId), staleTime: 0 });
+  const parsed = JSON.parse(draft) as Partial<Manifest>;
+  const text =
+    project.pipelineVersion && parsed.processors !== undefined
+      ? `${JSON.stringify({ ...parsed, processors: undefined }, null, 2)}\n`
+      : draft;
+  const manifest = encryptText ? await sealManifestText(projectId, text) : text;
   const bytes = new TextEncoder().encode(manifest);
   const sha256 = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
   await onLatestLog(queryClient, projectId, async () => {
@@ -150,13 +155,8 @@ export async function publish(
     // Migrated or archived annotations and answers.
     ...(migration ? [queryClient.invalidateQueries({ queryKey: [...KEYED, projectId] })] : []),
   ]);
-  const unregistered = await registerInstallationProcessors(
-    queryClient,
-    projectId,
-    JSON.parse(draft) as Manifest,
-  );
   await queryClient.invalidateQueries({ queryKey: processorsQuery(projectId).queryKey });
-  return unregistered;
+  return [];
 }
 
 export { escrowKeyQuery } from "../projects/members.ts";

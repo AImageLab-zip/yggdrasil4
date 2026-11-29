@@ -715,13 +715,18 @@ class _Run:
         # Then the bound tasks: one that lacks labels an output writes fails the job here,
         # before anything is downloaded or run, rather than after the inference.
         bound = {o["output"]: o["task"] for o in self.lease["outputs"] if "task" in o}
-        lacking = missing_labels(self.runner.descriptor, context.manifest, bound)
+        # This processor's step, from the pipeline (or manifest) the signed log publishes.
+        entry = context.verified.step()
+        output_labels = {
+            str(b["output"]): dict(b["labels"]) for b in entry.get("outputs", []) if b.get("labels")
+        }
+        lacking = missing_labels(self.runner.descriptor, context.manifest, bound, output_labels)
         if lacking:
             raise ValueError(
                 "; ".join(
                     f"output {output!r} writes labels that its task {task!r} lacks: "
-                    f"{', '.join(labels)} (add them to the task in the project's setup, "
-                    "or bind the output to a task that has them)"
+                    f"{', '.join(labels)} (map them to the task's labels in the project's "
+                    "pipeline, add them to the task, or bind the output to a task that has them)"
                     for output, (task, labels) in sorted(lacking.items())
                 )
             )
@@ -807,13 +812,12 @@ class _Run:
             for o in self.lease["outputs"]
             if "modality" in o
         }
-        # The tasks the manifest entry binds the descriptor's inputs to (contracts 1.34.0),
-        # from the manifest the signed log publishes.
-        entry_id = context.verified.registration.entry_id
-        entry: dict[str, Any] = next(
-            (p for p in context.manifest.get("processors", []) if p.get("id") == entry_id), {}
-        )
+        # The tasks the step binds the descriptor's inputs to (contracts 1.34.0), and the label
+        # mappings on the way in (contracts 1.63.0).
         input_tasks = {str(b["input"]): str(b["task"]) for b in entry.get("inputs", [])}
+        input_labels = {
+            str(b["task"]): dict(b["labels"]) for b in entry.get("inputs", []) if b.get("labels")
+        }
         scratch = self.work / "scratch"
         scratch.mkdir()
         return Job(
@@ -833,6 +837,8 @@ class _Run:
             cancelled=self.stopped,
             logger=self.add_line,
             input_tasks=input_tasks,
+            output_labels=output_labels,
+            input_labels=input_labels,
         )
 
     # --- Outputs ------------------------------------------------------------------------------

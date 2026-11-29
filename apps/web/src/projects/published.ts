@@ -4,7 +4,7 @@
  */
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { RpcError } from "@yggdrasil/plugin-api/rpc";
-import type { Manifest } from "@yggdrasil/specs";
+import type { Manifest, Pipeline } from "@yggdrasil/specs";
 import { api, unwrap } from "../api/client.ts";
 import { keyWorker } from "../crypto/keys.ts";
 import { projectKeysQuery } from "./data.ts";
@@ -40,6 +40,47 @@ export const manifestQuery = (projectId: string, version: number) =>
     staleTime: Number.POSITIVE_INFINITY,
   });
 
+/**
+ * A published pipeline version (YGG1 1.14), read only once its exact text is checked against the
+ * project's verified log, as `manifestQuery` checks a manifest's (`pipeline-mismatch`).
+ */
+export const pipelineQuery = (projectId: string, version: number) =>
+  queryOptions({
+    queryKey: ["projects", projectId, "pipelines", version],
+    queryFn: async ({ client }): Promise<Pipeline> => {
+      const row = unwrap(
+        await api.GET("/v1/projects/{project_id}/pipelines/{version}", {
+          params: { path: { project_id: projectId, version } },
+        }),
+      );
+      const worker = keyWorker();
+      await client.ensureQueryData(projectKeysQuery(projectId));
+      let verdict = await worker.checkPipeline(projectId, version, row.pipeline);
+      if (verdict === "log-behind") {
+        await client.fetchQuery({ ...projectKeysQuery(projectId), staleTime: 0 });
+        verdict = await worker.checkPipeline(projectId, version, row.pipeline);
+      }
+      if (verdict !== "verified") {
+        throw new RpcError("pipeline-mismatch", "the log has no pipeline of this version");
+      }
+      return JSON.parse(row.pipeline) as Pipeline;
+    },
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+
+/**
+ * The manifest as processors' readers see it (YGG1 1.14): once the project has a pipeline, its
+ * steps take the place of the manifest's `processors` entries, which then no longer exist.
+ * Everything that reads a processor's trigger, access, bindings or label mappings reads them
+ * here, whichever document holds them.
+ */
+export function withPipeline<M extends Partial<Manifest>>(
+  manifest: M,
+  pipeline: Pipeline | undefined,
+): M {
+  return pipeline ? { ...manifest, processors: pipeline.steps } : manifest;
+}
+
 /** Annotation type refs by task ID, as the verified manifest names them. */
 export type TaskTypes = ReadonlyMap<string, string>;
 
@@ -70,5 +111,11 @@ export async function verifiedManifest(
   const version = log && log.alert === null ? log.manifestVersion : 0;
   if (version === 0) return {};
   const row = await queryClient.fetchQuery(manifestQuery(projectId, version));
-  return JSON.parse(row.manifest ?? "{}") as Partial<Manifest>;
+  const manifest = JSON.parse(row.manifest ?? "{}") as Partial<Manifest>;
+  const pipelineVersion = log && log.alert === null ? log.pipelineVersion : 0;
+  if (pipelineVersion === 0) return manifest;
+  return withPipeline(
+    manifest,
+    await queryClient.fetchQuery(pipelineQuery(projectId, pipelineVersion)),
+  );
 }

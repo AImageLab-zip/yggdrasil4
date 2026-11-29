@@ -36,7 +36,15 @@ from ygg_api.logs import REQUEST_ID_HEADER, RequestIdMiddleware, configure_loggi
 from ygg_api.origin import OriginCheckMiddleware
 from ygg_api.plugins import catalog as plugin_catalog
 from ygg_api.processors import api as processor_api
-from ygg_api.processors import catalog, claims, job_routes, offers, pairings, registration
+from ygg_api.processors import (
+    catalog,
+    claims,
+    job_routes,
+    offers,
+    pairings,
+    pipeline,
+    registration,
+)
 from ygg_api.processors import outputs as processor_outputs
 from ygg_api.processors import sessions as session_relay
 from ygg_api.projects import (
@@ -136,6 +144,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         annotation_sessions.router,
         process_log.router,
         registration.router,
+        pipeline.router,
         job_routes.router,
         offers.router,
         claims.router,

@@ -17,7 +17,13 @@ import { newUid, orientationCt } from "../../../scripts/seed/synthetic.ts";
 import { expectNoViolations } from "./axe.ts";
 import { API_PORT } from "./env.ts";
 import { FreshProject } from "./fresh.ts";
-import { registerMode, signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
+import {
+  createUser,
+  registerMode,
+  signInWithOtp,
+  unlockHere,
+  unlockWithDeviceKey,
+} from "./helpers.ts";
 import { LOCAL_SERVICES_ARGS } from "./viewer.ts";
 
 const root = new URL("../../..", import.meta.url).pathname;
@@ -152,6 +158,8 @@ test("derived series: a processor writes a picture series next to a CT", async (
   });
   await signInWithOtp(page, project.admin.email);
   await unlockWithDeviceKey(page, project.admin.device);
+  // Connecting a processor by hand is a superadmin's (owner decision of 29 November 2026).
+  createUser(project.admin.email, { superadmin: true });
 
   let configured = { processorId: "", token: "", root: "" };
   await test.step("register the projection processor", async () => {

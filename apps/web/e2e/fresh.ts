@@ -162,6 +162,56 @@ export class Account {
   }
 }
 
+let operator: Promise<Account> | undefined;
+
+/** The suite's operator: a superadmin who offers processors in the catalog. */
+function catalogOperator(): Promise<Account> {
+  operator ??= (async () => {
+    const account = await Account.create(uniqueEmail("operator"));
+    createUser(account.email, { superadmin: true });
+    return account;
+  })();
+  return operator;
+}
+
+/** Offers a processor's exact descriptor bytes and public keys to one project's admins. */
+async function offerToProject(projectId: string, bytes: Buffer, identity: Identity) {
+  const { session } = await catalogOperator();
+  const offered = await session.api.POST("/v1/admin/processor-catalog", {
+    body: {
+      descriptorBytes: toBase64(bytes),
+      publicKeys: {
+        x25519: toBase64(identity.x25519.publicKey),
+        ed25519: toBase64(identity.ed25519.publicKey),
+      },
+      project: projectId,
+    },
+  });
+  if (offered.response.status === 409) {
+    // Offered to this project already (a second processor of the same file): these keys now.
+    const entries = ok(await session.api.GET("/v1/admin/processor-catalog"), "the catalog");
+    const sha256 = createHash("sha256").update(bytes).digest("base64");
+    const entry = entries.find(
+      (e) => e.descriptorSha256 === sha256 && e.project === projectId && !e.withdrawnAt,
+    );
+    if (!entry) throw new Error("the catalog refused the processor and has no entry for it");
+    ok(
+      await session.api.PATCH("/v1/admin/processor-catalog/{entry_id}", {
+        params: { path: { entry_id: entry.id } },
+        body: {
+          publicKeys: {
+            x25519: toBase64(identity.x25519.publicKey),
+            ed25519: toBase64(identity.ed25519.publicKey),
+          },
+        },
+      }),
+      "re-keying the catalog entry",
+    );
+    return;
+  }
+  ok(offered, "offering the processor");
+}
+
 /** A keyed project with one admin, driven from Node as that admin's client. */
 /**
  * The suite's specs were written for the Submit button: a manifest of theirs that names no
@@ -299,6 +349,9 @@ export class FreshProject {
     await this.replay();
     const bytes = file ?? Buffer.from(JSON.stringify(descriptor), "utf8");
     const identity = generateIdentity();
+    // Project admins add only what the catalog offers (owner decision of 29 November 2026): a
+    // superadmin offers this processor, with these keys, to this project only.
+    await offerToProject(this.id, bytes, identity);
     const id = uuidv7();
     const { x25519, ed25519 } = identity;
     const registered = ok(

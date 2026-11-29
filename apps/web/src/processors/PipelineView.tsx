@@ -11,9 +11,15 @@
  *
  * RTL: cards are placed with `inset-inline-start`, and the edges' SVG mirrors with them.
  */
-import { useInfiniteQuery, useQueries, useQuery } from "@tanstack/react-query";
-import { getRouteApi, Link } from "@tanstack/react-router";
-import type { Manifest, ProcessorDescriptor } from "@yggdrasil/specs";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { getRouteApi } from "@tanstack/react-router";
+import type { Manifest, PipelineStep, ProcessorDescriptor } from "@yggdrasil/specs";
 import { Button, cn, EmptyState, IconButton, ToggleButton } from "@yggdrasil/ui";
 import { useMediaQuery } from "@yggdrasil/viewer-shell";
 import {
@@ -24,7 +30,6 @@ import {
   Layers,
   type LucideIcon,
   Maximize2,
-  Plus,
   Sparkles,
   Tag,
   Upload,
@@ -32,7 +37,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import { type CSSProperties, useCallback, useMemo, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ListBox, ListBoxItem, useLocale } from "react-aria-components";
 import {
   defineMessage,
@@ -41,11 +46,15 @@ import {
   type IntlShape,
   useIntl,
 } from "react-intl";
+import { meQuery } from "../auth/session.ts";
+import { errorMessage } from "../errors.ts";
 import { formatDateTime } from "../i18n/DateTime.tsx";
 import { isVisitor, type Project } from "../projects/data.ts";
+import { withPipeline } from "../projects/published.ts";
 import { descriptorCheckQuery, type Job, jobsQuery, OPEN_JOBS, processorsQuery } from "./api.ts";
+import { projectOffersQuery } from "./catalog.ts";
+import { AddProcessorButton, AddProcessorDialog, DraftBar } from "./PipelineEditor.tsx";
 import { PipelineInspector } from "./PipelineInspector.tsx";
-import { CatalogList } from "./ProcessorsPanel.tsx";
 import {
   buildPipeline,
   type CheckStatus,
@@ -53,12 +62,20 @@ import {
   countJobs,
   type JobCounts,
   neighbourhood,
+  nodeId,
   type PipelineEdge,
   type PipelineNode,
   type PlacedNode,
   type ProcessorState,
   sideways,
 } from "./pipeline.ts";
+import {
+  applyPipeline,
+  changed,
+  offers as offersFor,
+  publishPipeline,
+  stepsOf,
+} from "./pipelineDraft.ts";
 import { type CardText, cardText, entryName, type Naming } from "./pipelineText.ts";
 
 const route = getRouteApi("/app/keys/projects/$projectId/processors");
@@ -483,11 +500,14 @@ export interface PipelineViewProps {
 
 export function PipelineView({
   project,
-  manifest,
+  manifest: published,
   onShowJobs,
   onShowConnections,
 }: PipelineViewProps) {
   const intl = useIntl();
+  const queryClient = useQueryClient();
+  const me = useQuery(meQuery);
+  const superadmin = !!me.data?.isSuperadmin;
   const search = route.useSearch();
   const navigate = route.useNavigate();
   // Polled: whether a processor went silent changes while the page is open.
@@ -505,6 +525,56 @@ export function PipelineView({
   const { direction } = useLocale();
   const canManage =
     project.status === "active" && !!project.membership?.permissions.includes("processors.manage");
+
+  // The editor's draft of the steps (owner decision of 29 November 2026); null while unchanged.
+  const publishedSteps = stepsOf(published);
+  const [draft, setDraft] = useState<PipelineStep[] | null>(null);
+  const [adding, setAdding] = useState(false);
+  const steps = draft ?? publishedSteps;
+  const manifest = useMemo(
+    () =>
+      published && draft
+        ? withPipeline(published, { pipelineVersion: project.pipelineVersion ?? 1, steps: draft })
+        : published,
+    [published, draft, project.pipelineVersion],
+  );
+  const offered = useQuery({ ...projectOffersQuery(project.id), enabled: canManage });
+  const offers = offersFor(offered.data ?? [], published, steps);
+  const apply = useMutation({
+    mutationFn: () => applyPipeline(queryClient, project.id, published, steps, offered.data ?? []),
+    onSuccess: () => setDraft(null),
+  });
+  // A project whose processors are still its manifest's entries moves them to its first
+  // pipeline version the first time an admin opens this page (YGG1 1.14), with the same IDs.
+  const converting = useRef(false);
+  useEffect(() => {
+    if (
+      !canManage ||
+      converting.current ||
+      project.pipelineVersion ||
+      !published ||
+      publishedSteps.length === 0
+    ) {
+      return;
+    }
+    converting.current = true;
+    // Names stay out: the pipeline is plaintext, and a manifest may encrypt its names (the
+    // editor names a step after its processor's descriptor, which is public).
+    const steps = publishedSteps.map(({ name: _, ...step }) => step);
+    void publishPipeline(queryClient, project.id, steps).catch(() => {
+      converting.current = false;
+    });
+  }, [canManage, project.pipelineVersion, project.id, published, publishedSteps, queryClient]);
+  const editing = canManage
+    ? {
+        superadmin,
+        steps,
+        offers: offered.data ?? [],
+        change: (step: PipelineStep) => setDraft(steps.map((s) => (s.id === step.id ? step : s))),
+        remove: (id: string) => setDraft(steps.filter((s) => s.id !== id)),
+      }
+    : undefined;
+  const dirty = draft !== null && changed(draft, publishedSteps);
 
   const pipeline = buildPipeline({ manifest, processors: processors.data ?? [], verified, checks });
   const placed = new Map(pipeline.nodes.map((placed) => [placed.node.id, placed]));
@@ -525,6 +595,20 @@ export function PipelineView({
     );
   }
 
+  const addDialog = adding && (
+    <AddProcessorDialog
+      offers={offers}
+      manifest={published}
+      naming={{ manifest: published, verified, states: false }}
+      onClose={() => setAdding(false)}
+      onAdd={({ step }) => {
+        setDraft([...steps, step]);
+        setAdding(false);
+        select(nodeId.processor(step.id));
+      }}
+    />
+  );
+
   if (pipeline.nodes.length === 0) {
     return (
       <section className="flex flex-col gap-6" data-guide="pipeline">
@@ -537,24 +621,13 @@ export function PipelineView({
           action={
             canManage && (
               <div className="flex flex-wrap justify-center gap-2">
-                <Link
-                  to="/projects/$projectId/setup"
-                  params={{ projectId: project.id }}
-                  search={{ step: "processors" }}
-                  className={cn(
-                    "inline-flex h-control items-center gap-1.5 rounded-control border border-ash-600 bg-ash-600 px-control-x text-sm font-medium text-on-fill outline-none focus-visible:focus-ring",
-                  )}
-                  data-guide="pipeline-add-in-setup"
-                >
-                  <Plus aria-hidden className="size-4" />
-                  <FormattedMessage {...messages.addInSetup} />
-                </Link>
+                <AddProcessorButton onPress={() => setAdding(true)} />
               </div>
             )
           }
           data-guide="pipeline-empty"
         />
-        <CatalogList project={project} canManage={canManage} />
+        {addDialog}
       </section>
     );
   }
@@ -687,6 +760,7 @@ export function PipelineView({
             onPress={() => setZoom(stepZoom(scale, 1))}
           />
         </div>
+        {canManage && <AddProcessorButton onPress={() => setAdding(true)} />}
         {jobs.ready && (
           <ToggleButton
             isSelected={live}
@@ -700,6 +774,18 @@ export function PipelineView({
         )}
       </div>
 
+      {dirty && (
+        <DraftBar
+          pending={apply.isPending}
+          error={apply.isError ? errorMessage(intl, apply.error) : null}
+          onApply={() => apply.mutate()}
+          onDiscard={() => {
+            setDraft(null);
+            apply.reset();
+          }}
+        />
+      )}
+      {addDialog}
       {/* In the app's frame the canvas takes the height left and the card panel beside it fits
           it; otherwise the page scrolls and neither panel does. */}
       <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_20rem] 2xl:grid-cols-[minmax(0,1fr)_23rem] frame:min-h-0 frame:flex-1 frame:grid-rows-[minmax(0,1fr)]">
@@ -862,6 +948,7 @@ export function PipelineView({
             onSelect={select}
             onShowJobs={onShowJobs}
             onShowConnections={onShowConnections}
+            editing={editing}
           />
         )}
       </div>

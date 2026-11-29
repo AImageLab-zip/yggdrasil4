@@ -1,0 +1,11 @@
+{
+  "pipelineVersion": 1,
+  "steps": [
+    {
+      "id": "a",
+      "trigger": "manual",
+      "access": "per-job",
+      "inputs": [{ "input": "i", "task": "t", "labels": { "x": null } }]
+    }
+  ]
+}

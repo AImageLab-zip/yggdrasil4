@@ -162,6 +162,7 @@ describe("members' check of the served descriptor (limit 11)", () => {
         pendingInvitations: [],
         processors: [signed],
         manifestVersion: 0,
+        pipelineVersion: 0,
         open: false,
         serverAdmits: false,
       },

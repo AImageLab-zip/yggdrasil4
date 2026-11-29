@@ -342,7 +342,9 @@ export function errorMessage(intl: IntlShape, error: unknown): string {
     if (error.code === "no-epoch-key") return intl.formatMessage(messages.noEpochKey);
     if (error.code === "rotation-pending") return intl.formatMessage(messages.rotationPending);
     if (error.code === "epoch-behind") return intl.formatMessage(messages.epochBehind);
-    if (error.code === "manifest-mismatch") return intl.formatMessage(messages.manifestMismatch);
+    if (error.code === "manifest-mismatch" || error.code === "pipeline-mismatch") {
+      return intl.formatMessage(messages.manifestMismatch);
+    }
     if (error.code === "mask") return intl.formatMessage(pixelMessages.mask);
     if (["rejected", "malformed", "authentication-failed"].includes(error.code)) {
       return intl.formatMessage(messages.verification);

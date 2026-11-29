@@ -79,6 +79,9 @@ class Project(IdMixin, TimestampMixin, Base):
     quota_processors: Mapped[int]
     manifest_version: Mapped[int | None]
     """The latest published manifest version; null before the first."""
+    pipeline_version: Mapped[int | None]
+    """The latest pipeline version (specs/pipeline/v1, YGG1 1.14); null while the project's
+    processors, if any, are still its manifest's entries."""
     epoch: Mapped[int] = mapped_column(default=0)
     """The current key epoch; 0 until the project is keyed."""
     creator_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
@@ -218,6 +221,28 @@ class ManifestVersion(Base):
             ["project_id", "log_seq"],
             ["signed_log.project_id", "signed_log.seq"],
             name="fk_manifest_versions_log_record",
+        ),
+    )
+
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
+    )
+    version: Mapped[int] = mapped_column(primary_key=True)
+    document: Mapped[bytes] = mapped_column(LargeBinary)
+    sha256: Mapped[bytes] = mapped_column(LargeBinary)
+    log_seq: Mapped[int]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PipelineVersion(Base):
+    """A published pipeline: the exact UTF-8 bytes its `pipeline` log record hashes."""
+
+    __tablename__ = "pipeline_versions"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["project_id", "log_seq"],
+            ["signed_log.project_id", "signed_log.seq"],
+            name="fk_pipeline_versions_log_record",
         ),
     )
 

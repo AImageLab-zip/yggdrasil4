@@ -996,8 +996,39 @@ async function seedOpenProcessor(apiUrl: string, project: Project, ct: string): 
   await project.replay();
   if (!kept || !project.log.processors.get(kept.processor)?.active) {
     const keys = processorKeys(generateIdentity());
+    const bytes = readFileSync(`${THRESHOLD_DIR}descriptor.json`);
+    // Project admins add only what the catalog offers (owner decision of 29 November 2026): the
+    // superadmin offers the threshold processor, with these keys, to this project only.
+    const operator = await person(apiUrl, SUPERADMIN, readUsers(), { log });
+    const offered = await operator.session.api.POST("/v1/admin/processor-catalog", {
+      body: {
+        descriptorBytes: toBase64(bytes),
+        publicKeys: { x25519: keys.x25519.public, ed25519: keys.ed25519.public },
+        project: project.id,
+      },
+    });
+    if (offered.response.status === 409) {
+      // Offered by an earlier run, maybe with other keys: these are the ones it runs with now.
+      const sha256 = createHash("sha256").update(bytes).digest("base64");
+      const entries = ok(
+        await operator.session.api.GET("/v1/admin/processor-catalog"),
+        "listing the catalog",
+      );
+      const entry = entries.find(
+        (e) => e.descriptorSha256 === sha256 && e.project === project.id && !e.withdrawnAt,
+      );
+      if (entry) {
+        ok(
+          await operator.session.api.PATCH("/v1/admin/processor-catalog/{entry_id}", {
+            params: { path: { entry_id: entry.id } },
+            body: { publicKeys: { x25519: keys.x25519.public, ed25519: keys.ed25519.public } },
+          }),
+          "updating the processor's keys",
+        );
+      }
+    } else ok(offered, "offering the processor");
     const registered = await registerProcessor(project, {
-      bytes: readFileSync(`${THRESHOLD_DIR}descriptor.json`),
+      bytes,
       keys: { x25519: keys.x25519.public, ed25519: keys.ed25519.public },
       // `open-manifest.json` has its entry, so seeding again publishes nothing new.
       existingEntry: true,

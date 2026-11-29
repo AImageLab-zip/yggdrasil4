@@ -80,6 +80,12 @@ export interface LogState {
   readonly epoch: number;
   readonly manifest: { readonly version: number; readonly sha256: Uint8Array } | null;
   /**
+   * The latest version of the project's pipeline document (YGG1 1.14) and its SHA-256, or null
+   * while the log has no `pipeline` record (a project whose processors, if any, are still the
+   * manifest's entries). Absent from states kept before 1.14, which count as null.
+   */
+  readonly pipeline?: { readonly version: number; readonly sha256: Uint8Array } | null;
+  /**
    * The escrow key of the log's `escrow` record (YGG1 1.10): the project is open, not end-to-end
    * encrypted, and every epoch key is also wrapped to this key (§12.3). Null for an end-to-end
    * encrypted project; absent from states kept before 1.10, which a client replays again.
@@ -141,6 +147,7 @@ export async function replayLog(
   let head = base?.head ?? { seq: 0, hash: new Uint8Array(32) };
   let epoch = base?.epoch ?? 0;
   let manifest = base?.manifest ?? null;
+  let pipeline = base?.pipeline ?? null;
   let escrow = base?.escrow ?? null;
   let escrowSigner = base?.escrowSigner ?? null;
   const { anchorSigner } = options;
@@ -275,6 +282,12 @@ export async function replayLog(
         manifest = { version: r.version, sha256: r.sha256 };
         break;
       }
+      case "pipeline": {
+        const latest = pipeline?.version ?? 0;
+        if (r.version !== latest + 1) throw fail(`version ${r.version} does not follow ${latest}`);
+        pipeline = { version: r.version, sha256: r.sha256 };
+        break;
+      }
       case "escrow":
         // Only before the first epoch, and once: a keyed project never becomes open (1.10).
         if (epoch !== 0) throw fail("the project is keyed already");
@@ -319,6 +332,7 @@ export async function replayLog(
     epochs,
     epoch,
     manifest,
+    pipeline,
     escrow,
     escrowSigner,
   };

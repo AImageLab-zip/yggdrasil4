@@ -9,7 +9,7 @@
  */
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { Manifest } from "@yggdrasil/specs";
+import type { Manifest, PipelineStep } from "@yggdrasil/specs";
 import { Badge, type BadgeTone, Button, cn } from "@yggdrasil/ui";
 import { ArrowRight, ChevronRight, Play, Plug } from "lucide-react";
 import { type ReactNode, useState } from "react";
@@ -24,12 +24,15 @@ import { projectIndexQuery } from "../data/sync.ts";
 import { DateTime } from "../i18n/DateTime.tsx";
 import type { Project } from "../projects/data.ts";
 import { jobsQuery, processorsQuery, proposalRunsQuery } from "./api.ts";
+import type { OfferedProcessor } from "./catalog.ts";
 import { entryProblems, isSeriesOutput } from "./descriptor.ts";
 import { JobStatusBadge, JobTargets } from "./JobsPanel.tsx";
+import { StepPanel } from "./PipelineEditor.tsx";
 import { AccessBadge, TriggerBadge } from "./ProcessorBadges.tsx";
 import { DescriptorCheck, ProposalRuns, ShareKey } from "./ProcessorsPanel.tsx";
 import { parameterForm } from "./parameters.ts";
 import type { CheckStatus, JobCounts, Pipeline, PipelineNode, ProcessorState } from "./pipeline.ts";
+import { stepsOf } from "./pipelineDraft.ts";
 import { cardText, modalityLabel, type Naming, stateMessages } from "./pipelineText.ts";
 import { entryProblemText, RegisterDialog } from "./RegisterDialog.tsx";
 import { RunAllDialog, runAllLabel } from "./RunAllDialog.tsx";
@@ -38,6 +41,7 @@ import { chainPendingQuery, waitingFor } from "./trigger.ts";
 
 const messages = defineMessages({
   runs: { id: "processors.inspector.runs", defaultMessage: "Runs" },
+  details: { id: "processors.inspector.details", defaultMessage: "Details" },
   readsWrites: { id: "processors.inspector.readsWrites", defaultMessage: "Reads and writes" },
   settings: { id: "processors.inspector.settings", defaultMessage: "Settings" },
   readersSee: { id: "processors.inspector.readersSee", defaultMessage: "Readers see" },
@@ -256,7 +260,7 @@ function SetupLink({
   children,
 }: {
   project: Project;
-  step: "processors" | "tasks";
+  step: "tasks";
   children: ReactNode;
 }) {
   return (
@@ -284,6 +288,17 @@ export interface PipelineInspectorProps {
   onSelect: (id: string) => void;
   onShowJobs: (registration: string, failed?: boolean) => void;
   onShowConnections: () => void;
+  /** For admins: the editor's draft of the steps (owner decision of 29 November 2026). */
+  editing?: PipelineEditing | undefined;
+}
+
+/** What the inspector edits a step with. */
+export interface PipelineEditing {
+  readonly superadmin: boolean;
+  readonly steps: readonly PipelineStep[];
+  readonly offers: readonly OfferedProcessor[];
+  change(step: PipelineStep): void;
+  remove(id: string): void;
 }
 
 export function PipelineInspector(props: PipelineInspectorProps) {
@@ -305,7 +320,7 @@ export function PipelineInspector(props: PipelineInspectorProps) {
         </h3>
       </header>
       {node.kind === "processor" ? (
-        <ProcessorDetails {...props} node={node} />
+        <StepDetails {...props} node={node} />
       ) : (
         <OtherDetails {...props} />
       )}
@@ -415,6 +430,110 @@ function OtherDetails(props: PipelineInspectorProps) {
     </>
   );
 }
+
+/**
+ * A processor step: its few settings (when, where it writes, its labels, its settings), which
+ * admins edit in the draft, what needs attention when something does, and running it on every
+ * item. The technical details (access, descriptor check, connection, recent jobs) are
+ * superadmins'.
+ */
+function StepDetails(
+  props: PipelineInspectorProps & { node: Extract<PipelineNode, { kind: "processor" }> },
+) {
+  const intl = useIntl();
+  const { project, manifest, node, naming, editing } = props;
+  const processors = useQuery(processorsQuery(project.id));
+  const [runningAll, setRunningAll] = useState(false);
+  const registration = processors.data?.find((p) => p.id === node.registration);
+  const step = (editing?.steps ?? stepsOf(manifest)).find((s) => s.id === node.entry);
+  const offered = step?.catalogEntry
+    ? editing?.offers.find((o) => o.id === step.catalogEntry)?.parsed.descriptor
+    : undefined;
+  const descriptor =
+    (node.registration ? naming.verified.get(node.registration) : undefined) ?? offered;
+  const canRun =
+    project.status === "active" && !!project.membership?.permissions.includes("jobs.run");
+  const runnable =
+    canRun &&
+    registration?.status === "active" &&
+    descriptor?.triggers.includes("manual") &&
+    step !== undefined &&
+    (registration.access === "per-job" || registration.holdsKey);
+  const attention = naming.states ? attentionStates[node.state] : undefined;
+  const superadmin = !!editing?.superadmin;
+  // A chained processor: what it waits for, in one line (contracts 1.34.0).
+  const waits =
+    node.trigger === "on-upload" &&
+    descriptor &&
+    props.pipeline.edges.some((e) => e.to === node.id && e.kind === "ready")
+      ? intl.formatMessage(waitsMessage, {
+          inputs: waitingFor(descriptor, step)
+            .map((wait) => inputText(intl, manifest, wait))
+            .join(", "),
+        })
+      : undefined;
+  return (
+    <>
+      {attention && (
+        <Badge tone={STATE_TONES[node.state]} data-guide="pipeline-processor-state">
+          <FormattedMessage {...stateMessages[node.state]} />
+        </Badge>
+      )}
+      {waits && (
+        <p className="text-sm text-fg-muted" data-guide="pipeline-step-waits">
+          {waits}
+        </p>
+      )}
+      {step && (
+        <StepPanel
+          step={step}
+          descriptor={descriptor}
+          manifest={manifest}
+          naming={naming}
+          editable={!!editing}
+          onChange={(next) => editing?.change(next)}
+          onRemove={() => editing?.remove(step.id)}
+        />
+      )}
+      {runnable && descriptor && registration && (
+        <div>
+          <Button
+            variant="secondary"
+            onPress={() => setRunningAll(true)}
+            data-guide="pipeline-run-all"
+          >
+            <Play aria-hidden />
+            {runAllLabel(intl, descriptor)}
+          </Button>
+        </div>
+      )}
+      {runningAll && descriptor && registration && (
+        <RunAllDialog
+          project={project}
+          processor={registration}
+          descriptor={descriptor}
+          onClose={() => setRunningAll(false)}
+        />
+      )}
+      {superadmin && (
+        <details className="flex flex-col gap-2.5" data-guide="pipeline-step-details">
+          <summary className="cursor-default text-xs font-semibold text-fg-muted uppercase">
+            <FormattedMessage {...messages.details} />
+          </summary>
+          <ProcessorDetails {...props} node={node} />
+        </details>
+      )}
+    </>
+  );
+}
+
+/** The states worth showing a project admin: the ones that need something done. */
+const attentionStates: Partial<Record<ProcessorState, true>> = {
+  unregistered: true,
+  untrusted: true,
+  "needs-key": true,
+  silent: true,
+};
 
 function ProcessorDetails(
   props: PipelineInspectorProps & { node: Extract<PipelineNode, { kind: "processor" }> },
@@ -529,11 +648,6 @@ function ProcessorDetails(
         <p className="text-sm">{runsText}</p>
         {node.trigger === "manual" && (
           <p className="text-sm text-fg-muted">{intl.formatMessage(messages.runOne)}</p>
-        )}
-        {canManage && (
-          <SetupLink project={project} step="processors">
-            <FormattedMessage {...messages.changeInSetup} />
-          </SetupLink>
         )}
       </Section>
 

@@ -109,6 +109,11 @@ export function entryName(naming: Naming, node: Extract<PipelineNode, { kind: "p
   return nameOf(entry?.name, node.entry);
 }
 
+export function taskLabel(naming: Naming, id: string): string {
+  const task = naming.manifest?.tasks?.find((t) => t.id === id);
+  return task ? nameOf(task.name, id) : id;
+}
+
 export function modalityLabel(naming: Naming, id: string): string {
   const modality = naming.manifest?.modalities.find((m) => m.id === id);
   return modality ? nameOf(modality.name, id) : id;

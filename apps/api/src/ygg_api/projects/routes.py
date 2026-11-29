@@ -142,6 +142,9 @@ class ProjectOut(ApiModel):
     status: ProjectStatus
     quotas: Quotas
     manifest_version: int | None
+    pipeline_version: int | None = None
+    """The latest pipeline version (YGG1 1.14); null while the project's processors, if any,
+    are still its manifest's entries."""
     epoch: int
     """The current key epoch; 0 until the project is keyed."""
     open: bool
@@ -183,6 +186,7 @@ class ProjectOut(ApiModel):
             status=project.status,
             quotas=Quotas.of(project),
             manifest_version=project.manifest_version,
+            pipeline_version=project.pipeline_version,
             epoch=project.epoch,
             open=project.open,
             demo=project.demo,

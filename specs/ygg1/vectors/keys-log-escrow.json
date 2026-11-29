@@ -1,5 +1,5 @@
 {
-  "description": "YGG1 log of an open project (specs/ygg1 §13.3 `escrow`, §14.1, §16; version 1.10; since 1.11 `escrow-signer` and a server-signed `escrow-admission`). `entries` replay to `state`. A negative vector replays the first `prefix` entries then `extra` and expects `error`.",
+  "description": "YGG1 log of an open project (specs/ygg1 §13.3 `escrow`, §14.1, §16; version 1.10; since 1.11 `escrow-signer` and a server-signed `escrow-admission`; since 1.14 `serverJob`, a job statement the server signs with the escrow signer, §6.3). `entries` replay to `state`. A negative vector replays the first `prefix` entries then `extra` and expects `error`; a `serverJob` negative verifies against this log (or `log`'s) and expects `error`.",
   "projectId": "0190f8a5-3000-7000-8000-000000000002",
   "escrowKey": "e6478eb2deddc038f7defb26b5820b3c5864912ce7faf09ac6d2c92bd89c481e",
   "escrowSigner": "2190e5302d1c502315ad91a75f9846bde6aab7c280dca8dedb8419e4c1da6203",
@@ -184,8 +184,45 @@
     },
     "epoch": 2,
     "manifest": null,
+    "pipeline": null,
     "escrow": "e6478eb2deddc038f7defb26b5820b3c5864912ce7faf09ac6d2c92bd89c481e",
     "escrowSigner": "2190e5302d1c502315ad91a75f9846bde6aab7c280dca8dedb8419e4c1da6203"
+  },
+  "serverJob": {
+    "expected": {
+      "jobId": "0190f8a5-7000-7000-8000-000000000001",
+      "processorId": "0190f8a5-6000-7000-8000-000000000001",
+      "targets": [
+        {
+          "kind": "series",
+          "id": "0190f8a5-5000-7000-8000-000000000001"
+        }
+      ],
+      "parameters": null,
+      "grants": {
+        "count": 1,
+        "sha256": "3492ad65d05a973fef8c825521eeb41ae64625a672a8aeeeabc696e16d62a020"
+      }
+    },
+    "signed": {
+      "statement": "594747312d4a4f4201c357950c642ebca4b1f6dd0f83c13b5e91975636c82b471324fa9163d3fd72380190f8a57000700080000000000000010190f8a53000700080000000000000020190f8a56000700080000000000000010001067365726965730190f8a55000700080000000000000010001000000013492ad65d05a973fef8c825521eeb41ae64625a672a8aeeeabc696e16d62a020",
+      "signature": "3aa0d470fe8694ead81e02605b110112bb1016ae1bc0302881e8be7165c8a973ddde2cdb81149affbf7f32feef9db1dd1d9a5a47aa483c2ee981971b6ebdcd00"
+    },
+    "negative": [
+      {
+        "name": "not-the-escrow-signer",
+        "statement": "594747312d4a4f4201c357950c642ebca4b1f6dd0f83c13b5e91975636c82b471324fa9163d3fd72380190f8a57000700080000000000000010190f8a53000700080000000000000020190f8a56000700080000000000000010001067365726965730190f8a55000700080000000000000010001000000013492ad65d05a973fef8c825521eeb41ae64625a672a8aeeeabc696e16d62a020",
+        "signature": "8cd7b1b63193e637e9dcf01cdad003985eb3a9052c3838d6002c4561b4adbf45a1e30a8ea50fc5d0130753166a5a16e3df1886d2e24caa04ec9c27cb3be2890a",
+        "error": "authentication-failed"
+      },
+      {
+        "name": "end-to-end-log",
+        "log": "keys-log.json",
+        "statement": "594747312d4a4f4201c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786420190f8a57000700080000000000000010190f8a53000700080000000000000010190f8a56000700080000000000000010001067365726965730190f8a55000700080000000000000010001000000013492ad65d05a973fef8c825521eeb41ae64625a672a8aeeeabc696e16d62a020",
+        "signature": "a4e51b939300847a94bd96e99d51d4ede9d76dca4024f6a7213037c6e94625a15e1b42640870e14a187b989621c34d807ac4d4cf60ba0c673443130f28e92607",
+        "error": "rejected"
+      }
+    ]
   },
   "negative": [
     {

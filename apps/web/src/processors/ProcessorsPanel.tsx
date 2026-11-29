@@ -16,7 +16,6 @@
  */
 
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import type { Manifest } from "@yggdrasil/specs";
 import { Badge, Button, Dialog, EmptyState, Modal, Select, SelectItem } from "@yggdrasil/ui";
 import { Plus, ShieldAlert } from "lucide-react";
@@ -161,7 +160,7 @@ const firstRunMessage = defineMessage<{ parameters: string; proposals: number }>
 type Action = { kind: "token" | "revoke" | "remove"; processor: Processor };
 
 /** The installation's catalog: what it offers, with a way to add it for admins. */
-export function CatalogList({ project, canManage }: { project: Project; canManage: boolean }) {
+export function CatalogList(_: { project: Project; canManage: boolean }) {
   const intl = useIntl();
   const offered = useQuery(offeredProcessorsQuery);
   const entries = offered.data ?? [];
@@ -190,17 +189,6 @@ export function CatalogList({ project, canManage }: { project: Project; canManag
                 })}
               </span>
               <AccessBadge access={descriptor.access} />
-              {canManage && (
-                <Link
-                  to="/projects/$projectId/setup"
-                  params={{ projectId: project.id }}
-                  search={{ step: "processors" }}
-                  className="text-sm underline underline-offset-2"
-                  data-guide="processors-catalog-wizard"
-                >
-                  <FormattedMessage {...messages.catalogWizard} />
-                </Link>
-              )}
               <DetailsDisclosure>
                 <DescriptorDetails
                   descriptor={descriptor}
