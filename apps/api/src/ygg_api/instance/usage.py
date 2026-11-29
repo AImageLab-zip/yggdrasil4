@@ -39,6 +39,7 @@ from ygg_api.db import Session
 from ygg_api.errors import ProblemError
 from ygg_api.exports.models import Destination, Export, ExportChunk, ExportPart
 from ygg_api.processors.models import (
+    FAILURES,
     Deployment,
     Job,
     JobStatus,
@@ -62,7 +63,6 @@ from ygg_api.schema import ApiModel
 
 router = APIRouter(prefix="/admin/projects", tags=["admin"])
 
-FAILED_JOBS = (JobStatus.FAILED, JobStatus.EXPIRED)
 PENDING_MEMBERS = (MembershipState.INVITED, MembershipState.AWAITING_KEY)
 FAILED_JOBS_WINDOW = timedelta(days=7)
 RECENT_JOBS = 50
@@ -94,7 +94,7 @@ class ProjectUsage(ApiModel):
     processors: int
     """Active processors."""
     jobs_failed_7d: Annotated[int, Field(alias="jobsFailed7d")]
-    """Jobs that failed or expired in the last 7 days."""
+    """Jobs that failed or expired in the last 7 days and that no admin marked seen."""
     last_activity_at: datetime | None
     """The time of the project's latest audit event."""
 
@@ -269,7 +269,11 @@ def _metrics(now: datetime, scope: Scope) -> dict[str, list[Subquery]]:
         ],
         "jobsFailed": [
             _count(
-                Job, scope, Job.status.in_(FAILED_JOBS), Job.updated_at >= now - FAILED_JOBS_WINDOW
+                Job,
+                scope,
+                Job.status.in_(FAILURES),
+                Job.seen_at.is_(None),
+                Job.updated_at >= now - FAILED_JOBS_WINDOW,
             )
         ],
         "recovery": [_admins_with_key(scope)],

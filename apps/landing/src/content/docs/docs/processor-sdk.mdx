@@ -44,7 +44,7 @@ def process(job: Job) -> None:
 - `job.parameters` are validated against the descriptor's parameter schema, with defaults filled in.
 - `job.log(...)` sends an encrypted log line and the progress the project's members see.
 - `job.add_labelmap`, `job.add_annotation` and `job.add_asset` add outputs. The SDK checks each result against its type's schema, encrypts and uploads the outputs, then posts the results. The server cannot read results, so an invalid one fails the job before anything is posted. `job.add_frame_mask` adds a mask of one video frame: a propagation writes one per frame.
-- An exception fails the job with its message, encrypted for the project's members. Long functions call `job.check()` to stop when the job is cancelled.
+- An exception fails the job with its message, encrypted for the project's members. Long functions call `job.check()` to stop when the job is cancelled. A failed job shows under the project's **Needs attention** until an admin marks it seen in **Processors** › **Jobs** (**Mark as seen**, or **Mark all as seen**).
 
 ## 3. Describe it
 

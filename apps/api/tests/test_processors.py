@@ -32,7 +32,7 @@ from test_projects import problem_type
 
 from ygg_api import contracts
 from ygg_api.processors.expiry import expire_leases
-from ygg_api.processors.models import Job, Processor, ProcessorClaimTime
+from ygg_api.processors.models import Job, JobStatus, Processor, ProcessorClaimTime
 from ygg_api.projects.models import Project
 from yggdrasil_processor.crypto import (
     ChainEntry,
@@ -1047,6 +1047,78 @@ async def test_job_list_paging_and_filters(bench: Bench) -> None:
     assert naive.json()["errors"][0]["pointer"] == "/query/createdFrom"
     unknown = await bench.admin.get(f"{bench.url}/jobs", params={"status": "sleeping"})
     assert unknown.status_code == 422
+
+
+async def test_failed_jobs_marked_seen(bench: Bench) -> None:
+    """Admins mark failed and expired jobs seen: the needs warning stops counting them, other
+    jobs are left as they are, and a new failure counts again."""
+    proc = await bench.register()
+    series, assets = await bench.series_with_assets(1)
+    objects = [series, *assets]
+    failed, other_failed, expired, queued = [
+        await bench.queued(proc, [series], objects) for _ in range(4)
+    ]
+    statuses = {failed: "failed", other_failed: "failed", expired: "expired"}
+    async with bench.sessionmaker() as db:
+        for job_id, status in statuses.items():
+            await db.execute(
+                update(Job).where(Job.id == uuid.UUID(job_id)).values(status=JobStatus(status))
+            )
+        await db.commit()
+    project_id = str(bench.ring.setup.id)
+    seen_url = f"{bench.url}/jobs:mark-seen"
+
+    async def failed_jobs() -> int:
+        response = await bench.admin.get("/v1/me/needs")
+        assert response.status_code == 200, response.text
+        [row] = [row for row in response.json() if row["projectId"] == project_id]
+        return int(row["failedJobs"])
+
+    async def job(job_id: str) -> dict[str, Any]:
+        response = await bench.admin.get(f"{bench.url}/jobs/{job_id}")
+        assert response.status_code == 200, response.text
+        return dict(response.json())
+
+    assert await failed_jobs() == 2
+    before = await job(failed)
+    assert before["seenAt"] is None
+
+    # Only processors.manage marks them; a body names jobs or asks for all, not both.
+    refused = await bench.lab.annotator.http.post(seen_url, json={"jobIds": [failed]})
+    assert (refused.status_code, problem_type(refused)) == (403, "forbidden")
+    for body in ({}, {"jobIds": [failed], "allFailed": True}):
+        wrong = await bench.admin.post(seen_url, json=body)
+        assert (wrong.status_code, problem_type(wrong)) == (422, "validation"), body
+
+    # A queued job named with a failed one is left alone.
+    marked = await bench.admin.post(seen_url, json={"jobIds": [failed, queued]})
+    assert marked.status_code == 200, marked.text
+    assert marked.json() == {"marked": 1, "more": False}
+    after = await job(failed)
+    assert after["seenAt"] is not None and after["updated"] == before["updated"]
+    assert (await job(queued))["seenAt"] is None
+    assert await failed_jobs() == 1
+    listed = await bench.admin.get(f"{bench.url}/jobs", params={"seen": "true"})
+    assert [item["id"] for item in listed.json()["items"]] == [failed]
+    unseen = await bench.admin.get(f"{bench.url}/jobs", params={"seen": "false"})
+    assert failed not in {item["id"] for item in unseen.json()["items"]}
+
+    # Idempotent; "all" marks the other failed and the expired job.
+    again = await bench.admin.post(seen_url, json={"jobIds": [failed]})
+    assert again.json() == {"marked": 0, "more": False}
+    every = await bench.admin.post(seen_url, json={"allFailed": True})
+    assert every.json() == {"marked": 2, "more": False}
+    assert await failed_jobs() == 0
+    assert (await job(queued))["status"] == "queued"
+    assert (await bench.actions()).count("job.seen") == 3
+
+    # A new failure counts.
+    async with bench.sessionmaker() as db:
+        await db.execute(
+            update(Job).where(Job.id == uuid.UUID(queued)).values(status=JobStatus.FAILED)
+        )
+        await db.commit()
+    assert await failed_jobs() == 1
 
 
 # --- Removal ----------------------------------------------------------------------------------

@@ -382,6 +382,8 @@ GATES: dict[str, GateSpec] = {
     "jobs_list_job_logs": P.PROJECT_READ,
     "jobs_cancel_job": P.PROJECT_READ,
     "jobs_create_job": P.JOBS_RUN,
+    # Marking failed jobs seen takes them out of the warnings, which processors.manage gets.
+    "jobs_mark_jobs_seen": P.PROCESSORS_MANAGE,
     # Exports (spec §14, architecture §18): admins only, in active, read-only and archived
     # projects. Managing export workers also needs the role's processors.manage, which every
     # holder of data.export has.

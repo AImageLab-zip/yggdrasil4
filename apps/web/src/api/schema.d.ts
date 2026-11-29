@@ -3568,6 +3568,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects/{project_id}/jobs:mark-seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark Jobs Seen
+         * @description Mark failed (and expired) jobs seen, so that the failed-job warnings stop counting them;
+         *     other jobs and those already seen are left as they are. Each job marked is audited
+         *     (`job.seen`).
+         */
+        post: operations["jobs_mark_jobs_seen"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects/{project_id}/join-requests": {
         parameters: {
             query?: never;
@@ -6102,7 +6124,7 @@ export interface components {
          * AuditAction
          * @enum {string}
          */
-        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.open" | "project.escrow-signer" | "project.demo" | "project.public-tasks" | "join.request" | "join.dismiss" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "project.end-notice" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "patient.migrate" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "series.chain" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "banner.upload" | "banner.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "annotation.undelete" | "annotation.publish" | "annotation.dismiss" | "annotation.restore" | "annotation.archive" | "annotation.migrate" | "annotation-session.start" | "annotation-session.end" | "annotation-session.discard" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "processor.claim" | "processor.offer" | "processor.pairing-create" | "processor.pairing-redeem" | "processor.pairing-complete" | "processor.pairing-cancel" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "snapshot.create" | "snapshot.delete" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.superadmin-grant" | "user.superadmin-revoke" | "user.sessions-revoke" | "user.passkey-remove" | "user.purge" | "user.delete" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw" | "processor-catalog.delete" | "plugin.add" | "plugin.enable" | "plugin.disable" | "plugin.remove" | "instance.terms-notice" | "instance.backup" | "maintenance.schedule" | "maintenance.reschedule" | "maintenance.cancel" | "maintenance.end" | "maintenance.missed" | "feedback.close" | "feedback.reopen";
+        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.open" | "project.escrow-signer" | "project.demo" | "project.public-tasks" | "join.request" | "join.dismiss" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "project.end-notice" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "patient.migrate" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "series.chain" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "banner.upload" | "banner.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "annotation.undelete" | "annotation.publish" | "annotation.dismiss" | "annotation.restore" | "annotation.archive" | "annotation.migrate" | "annotation-session.start" | "annotation-session.end" | "annotation-session.discard" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "processor.claim" | "processor.offer" | "processor.pairing-create" | "processor.pairing-redeem" | "processor.pairing-complete" | "processor.pairing-cancel" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "job.seen" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "snapshot.create" | "snapshot.delete" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.superadmin-grant" | "user.superadmin-revoke" | "user.sessions-revoke" | "user.passkey-remove" | "user.purge" | "user.delete" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw" | "processor-catalog.delete" | "plugin.add" | "plugin.enable" | "plugin.disable" | "plugin.remove" | "instance.terms-notice" | "instance.backup" | "maintenance.schedule" | "maintenance.reschedule" | "maintenance.cancel" | "maintenance.end" | "maintenance.missed" | "feedback.close" | "feedback.reopen";
         /**
          * AuditEventOut
          * @description One audit event, with the hashes that chain it.
@@ -8469,6 +8491,11 @@ export interface components {
              */
             processor: string;
             /**
+             * Seenat
+             * @description When an admin marked the failed job seen; the failed-job warnings no longer count it.
+             */
+            seenAt: string | null;
+            /**
              * Session
              * @description An interactive session (`api-v1.md` §6).
              * @default false
@@ -8683,6 +8710,36 @@ export interface components {
          * @enum {string}
          */
         JobTrigger: "manual" | "on-upload";
+        /** JobsSeen */
+        JobsSeen: {
+            /**
+             * Marked
+             * @description Jobs this request marked seen; those already seen are not counted again.
+             */
+            marked: number;
+            /**
+             * More
+             * @description Failed jobs not seen yet are left over (`allFailed` only): send it again.
+             */
+            more: boolean;
+        };
+        /**
+         * JobsSeenRequest
+         * @description Exactly one of `jobIds` and `allFailed`.
+         */
+        JobsSeenRequest: {
+            /**
+             * Allfailed
+             * @description Every failed or expired job not seen yet, up to 1000 a request (`more` says whether
+             *     others are left).
+             */
+            allFailed?: true | null;
+            /**
+             * Jobids
+             * @description These jobs, where failed or expired; the others are left as they are.
+             */
+            jobIds?: string[] | null;
+        };
         /** JoinRequestOut */
         JoinRequestOut: {
             /** Affiliation */
@@ -10242,6 +10299,11 @@ export interface components {
              */
             processor: string;
             /**
+             * Seenat
+             * @description When an admin marked the failed job seen; the failed-job warnings no longer count it.
+             */
+            seenAt: string | null;
+            /**
              * Session
              * @description An interactive session (`api-v1.md` §6).
              * @default false
@@ -10298,7 +10360,7 @@ export interface components {
             drafts?: number | null;
             /**
              * Failedjobs
-             * @description Jobs that failed, created at or after `since`.
+             * @description Jobs that failed, created at or after `since`, that no admin marked seen.
              */
             failedJobs?: number | null;
             /**
@@ -10652,7 +10714,7 @@ export interface components {
             annotations: number;
             /**
              * Jobsfailed7D
-             * @description Jobs that failed or expired in the last 7 days.
+             * @description Jobs that failed or expired in the last 7 days and that no admin marked seen.
              */
             jobsFailed7d: number;
             /**
@@ -20810,6 +20872,8 @@ export interface operations {
                 createdFrom?: string | null;
                 /** @description Only jobs created before this time. */
                 createdTo?: string | null;
+                /** @description Only jobs an admin marked seen (true), or only the others (false). */
+                seen?: boolean | null;
                 /** @description `next` of the previous page. */
                 after?: string | null;
                 limit?: number;
@@ -21000,6 +21064,50 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    jobs_mark_jobs_seen: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JobsSeenRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobsSeen"];
                 };
             };
             /** @description Client error */

@@ -44,7 +44,7 @@ def process(job: Job) -> None:
 - `job.parameters` è validato rispetto allo schema dei parametri del descrittore, con i valori predefiniti già inseriti.
 - `job.log(...)` invia una riga di log cifrata e l'avanzamento che i membri del progetto vedono.
 - `job.add_labelmap`, `job.add_annotation` e `job.add_asset` aggiungono output. L'SDK verifica ogni risultato rispetto allo schema del suo tipo, cifra e carica gli output, poi pubblica i risultati. Il server non può leggere i risultati, quindi uno non valido fa fallire il job prima che venga pubblicato qualsiasi cosa. `job.add_frame_mask` aggiunge la maschera di un fotogramma di un video: una propagazione ne scrive una per fotogramma.
-- Un'eccezione fa fallire il job con il suo messaggio, cifrato per i membri del progetto. Le funzioni lunghe chiamano `job.check()` per fermarsi quando il job viene annullato.
+- Un'eccezione fa fallire il job con il suo messaggio, cifrato per i membri del progetto. Le funzioni lunghe chiamano `job.check()` per fermarsi quando il job viene annullato. Un job non riuscito resta in **Da fare** del progetto finché un amministratore non lo segna come visto in **Processori** › **Elaborazioni** (**Segna come vista** o **Segna tutte come viste**).
 
 ## 3. Descrivilo
 

@@ -314,6 +314,13 @@ async def test_projects_table_and_detail(
     missing = await superadmin.get(f"/v1/admin/projects/{uuid.uuid7()}")
     assert (missing.status_code, problem_type(missing)) == (404, "not-found")
 
+    # A failed job an admin marked seen leaves the figure (still counted by status).
+    seen = await team.admin.post(f"{team.url}/jobs:mark-seen", json={"allFailed": True})
+    assert seen.json() == {"marked": 1, "more": False}
+    again = await superadmin.get("/v1/admin/projects")
+    [after] = [item for item in again.json()["items"] if item["id"] == row["id"]]
+    assert after["usage"]["jobsFailed7d"] == 0
+
     # Member routes still treat the superadmin as a stranger.
     for path in ("", "/patients", "/annotations", "/wrap", "/secrets", "/audit"):
         stranger = await superadmin.get(f"{team.url}{path}")
