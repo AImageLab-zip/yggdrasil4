@@ -195,7 +195,9 @@ class Job(IdMixin, TimestampMixin, Base):
 
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
     processor_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("processors.id", ondelete="CASCADE"))
-    created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    """The member who started it; null for a job the server started itself in an open project
+    (YGG1 1.14), whose statement the escrow signer signs."""
     site_id: Mapped[uuid.UUID]
     """The site every target lies in: site-scoped members see their site's jobs only."""
     status: Mapped[JobStatus] = mapped_column(enum_column(JobStatus), default=JobStatus.QUEUED)
@@ -358,6 +360,11 @@ class CatalogEntry(IdMixin, TimestampMixin, Base):
     """The public X25519 key of the processor this installation runs for the entry, with
     ``ed25519_public``; both null for a descriptor others run."""
     ed25519_public: Mapped[bytes | None] = mapped_column(LargeBinary)
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE")
+    )
+    """Offered to this project only (a project-specific processor, which a superadmin adds);
+    null for every project of the installation."""
 
 
 class ProcessorClaimTime(Base):

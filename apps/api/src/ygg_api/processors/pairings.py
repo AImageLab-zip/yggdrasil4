@@ -230,9 +230,13 @@ async def purge_expired(db: AsyncSession, now: datetime | None = None) -> int:
 async def _kind_allowed(
     db: AsyncSession, auth: CurrentAuth, access: ProjectAccess, kind: ProcessorKind
 ) -> None:
-    """An export worker's pairing also needs `data.export`, as registering one does."""
+    """An export worker's pairing also needs `data.export`, as registering one does; a
+    processor's is a superadmin's (owner decision of 29 November 2026): project admins add the
+    processors the installation offers, and connecting another is technical work."""
     if kind is ProcessorKind.EXPORT_WORKER:
         await require(db, auth.user, Permission.DATA_EXPORT, access.project.id)
+    elif not auth.user.is_superadmin:
+        raise ProblemError(403, "forbidden", "Only superadmins connect processors.")
 
 
 async def _find(db: AsyncSession, access: ProjectAccess, pairing_id: uuid.UUID) -> ProcessorPairing:

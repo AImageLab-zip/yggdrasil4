@@ -24,12 +24,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit
-from ygg_api.annotations import tasks
 from ygg_api.annotations.models import AnnotationRevision
 from ygg_api.auth.sessions import CurrentAuth
 from ygg_api.db import Session
 from ygg_api.errors import InvalidParam, ProblemError
-from ygg_api.processors import inputs, sessions
+from ygg_api.processors import inputs, pipeline, sessions
 from ygg_api.processors.models import (
     FINAL,
     InputKind,
@@ -43,7 +42,6 @@ from ygg_api.processors.models import (
     ProcessorKind,
     ProcessorStatus,
 )
-from ygg_api.processors.registration import manifest_entry
 from ygg_api.processors.schema import (
     Epoch,
     GrantedPayload,
@@ -112,7 +110,9 @@ class JobCreateRequest(ApiModel):
 class ProjectJob(JobOut):
     """A job as members list it: the contract's fields, its creator and site."""
 
-    created_by: uuid.UUID
+    created_by: uuid.UUID | None
+    """The member who started it; null for a job the server started itself in an open project
+    (YGG1 1.14)."""
     site_id: uuid.UUID
 
 
@@ -261,11 +261,10 @@ async def create_job(
         )
     if processor.status is not ProcessorStatus.ACTIVE:
         raise ProblemError(409, "processor-revoked", "The processor was revoked.")
-    document = await tasks.manifest(db, project.id, project.manifest_version or 0)
-    entry = manifest_entry(document, processor.entry_id)
+    entry = await pipeline.step(db, project, processor.entry_id)
     if entry is None:
         raise ProblemError(
-            409, "not-in-manifest", "The current manifest no longer enables this processor."
+            409, "not-in-pipeline", "The current pipeline no longer has this processor."
         )
     if len({(t.kind, t.id) for t in body.targets}) != len(body.targets):
         raise ProblemError(422, "duplicate-target", "Name each target once.")

@@ -21,6 +21,17 @@
       },
       "additionalProperties": false
     },
+    "pipeline": {
+      "title": "PipelineVersionDocument",
+      "description": "Since 1.63.0, present once the project has a pipeline (specs/ygg1 1.14): its current version. The SHA-256 of `text`'s UTF-8 bytes is the one the signed log's `pipeline` record of this version carries; processors check it as they check the manifest's, and read their step (the one whose ID is their registration's entry ID) from it, label mappings included.",
+      "type": "object",
+      "required": ["version", "text"],
+      "properties": {
+        "version": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+        "text": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
     "epoch": {
       "title": "EpochInfo",
       "type": "object",

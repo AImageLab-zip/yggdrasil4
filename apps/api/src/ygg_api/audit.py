@@ -98,6 +98,8 @@ class AuditAction(StrEnum):
     MEMBER_REMOVE = "member.remove"
     INVITATION_REVOKE = "invitation.revoke"
     MANIFEST_PUBLISH = "manifest.publish"
+    PIPELINE_PUBLISH = "pipeline.publish"
+    """An admin published a version of the project's pipeline (YGG1 1.14)."""
     MANIFEST_VOICE_AUDIO = "manifest.voice-audio"
     """A published manifest changed which tasks keep readers' voices (free-text tasks with
     `voice` `transcript-and-audio`), turning it on or off."""

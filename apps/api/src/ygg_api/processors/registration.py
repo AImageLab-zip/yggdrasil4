@@ -36,9 +36,10 @@ from ygg_api.db import Session
 from ygg_api.errors import InvalidParam, ProblemError
 from ygg_api.exports.models import FINAL as EXPORT_FINAL
 from ygg_api.exports.models import Export, ExportStatus
-from ygg_api.processors import inputs
+from ygg_api.processors import inputs, pipeline
 from ygg_api.processors.models import (
     FINAL,
+    CatalogEntry,
     Job,
     JobStatus,
     Processor,
@@ -174,33 +175,53 @@ def descriptor_problems(
     return problems[:MAX_ERRORS]
 
 
-def manifest_entry(document: Any, entry_id: str) -> dict[str, Any] | None:
-    """The manifest's processor entry with this ID."""
-    for entry in (document or {}).get("processors", []):
-        if entry["id"] == entry_id:
-            found: dict[str, Any] = entry
-            return found
-    return None
-
-
-def _check_entry(document: Any, body: RegistrationRequest) -> None:
-    """The manifest enables the processor with the same access, a trigger the descriptor
-    supports, and bindings from the descriptor's annotation outputs to tasks of the same type
-    that have every label the output declares, and from its series outputs (contracts 1.28.0)
-    to modality entries of the plugin they produce, which accept the formats both list; its
-    input bindings (contracts 1.34.0) bind the descriptor's input IDs, each once, to tasks of
-    their types."""
-    entry = manifest_entry(document, body.processor)
+def _check_entry(document: Any, entry: dict[str, Any] | None, body: RegistrationRequest) -> None:
+    """The pipeline (or, before the project's first pipeline version, the manifest) has the
+    processor's step, and it passes ``check_step`` against the request's descriptor."""
     if entry is None:
-        raise ProblemError(
-            422, "not-in-manifest", f"The manifest has no processor entry {body.processor!r}."
+        raise ProblemError(422, "not-in-pipeline", f"The pipeline has no step {body.processor!r}.")
+    check_step(entry, document, body.descriptor, body.access)
+
+
+async def _check_offered(db: AsyncSession, project: Project, body: RegistrationRequest) -> None:
+    """Project admins add processors the installation offers (owner decision of 29 November
+    2026): the registration names the exact descriptor bytes and keys of a catalog entry offered
+    to every project or to this one. Connecting any other processor is a superadmin's."""
+    offered = body.descriptor_bytes is not None and await db.scalar(
+        select(CatalogEntry.id).where(
+            CatalogEntry.withdrawn_at.is_(None),
+            CatalogEntry.descriptor_sha256 == hashlib.sha256(body.descriptor_bytes).digest(),
+            CatalogEntry.x25519_public == body.public_keys.x25519,
+            CatalogEntry.ed25519_public == body.public_keys.ed25519,
+            (CatalogEntry.project_id.is_(None)) | (CatalogEntry.project_id == project.id),
         )
-    descriptor = body.descriptor
-    if not entry["access"] == body.access == descriptor["access"]:
+    )
+    if not offered:
+        raise ProblemError(
+            403,
+            "not-offered",
+            "Only processors the installation offers can be added; ask a superadmin to connect "
+            "this one.",
+        )
+
+
+def _mapping_problem(where: str, detail: str) -> ProblemError:
+    return ProblemError(422, "invalid-label-mapping", f"{where}: {detail}")
+
+
+def check_step(entry: dict[str, Any], document: Any, descriptor: Any, access: str) -> None:
+    """A step (or manifest entry) enables a processor with the same access as the request and
+    the descriptor, a trigger the descriptor supports, and bindings from the descriptor's
+    annotation outputs to tasks of the manifest of the same type that have every label the
+    output writes, once mapped (contracts 1.63.0), and from its series outputs (contracts 1.28.0)
+    to modality entries of the plugin they produce, which accept the formats both list; its input
+    bindings (contracts 1.34.0) bind the descriptor's input IDs, each once, to tasks of their
+    types, mapping only labels those tasks define onto labels the input reads."""
+    if not entry["access"] == access == descriptor["access"]:
         raise ProblemError(
             422,
             "access-mismatch",
-            "The request, the manifest entry and the descriptor must name the same access.",
+            "The request, the pipeline step and the descriptor must name the same access.",
         )
     if entry["trigger"] not in descriptor["triggers"]:
         raise ProblemError(
@@ -229,7 +250,7 @@ def _check_entry(document: Any, body: RegistrationRequest) -> None:
                 raise ProblemError(
                     422,
                     "invalid-binding",
-                    f"The manifest binds output {binding['output']!r} to modality entry "
+                    f"The pipeline binds output {binding['output']!r} to modality entry "
                     f"{binding['modality']!r}: the descriptor must define it as a series "
                     "output of that entry's plugin, in formats the entry accepts.",
                 )
@@ -242,21 +263,33 @@ def _check_entry(document: Any, body: RegistrationRequest) -> None:
             raise ProblemError(
                 422,
                 "invalid-binding",
-                f"The manifest binds output {binding['output']!r} to task {binding['task']!r}: "
+                f"The pipeline binds output {binding['output']!r} to task {binding['task']!r}: "
                 "the descriptor must define that output with the task's type.",
             )
-        # The task has every label the output declares it writes: the processor's results
+        written = output.get("labels", [])
+        mapping: dict[str, str | None] = binding.get("labels", {})
+        if unknown := sorted(set(mapping) - set(written)):
+            raise _mapping_problem(
+                f"Output {binding['output']!r}",
+                f"the processor writes no label {', '.join(unknown)}.",
+            )
+        # The task has every label the output writes, once mapped: the processor's results
         # name them, and a task without them refuses each result after the work is done.
-        lacking = [
-            label for label in output.get("labels", []) if label not in labels[binding["task"]]
-        ]
+        lacking = sorted(
+            {
+                target
+                for label in written
+                if (target := mapping.get(label, label)) is not None
+                and target not in labels[binding["task"]]
+            }
+        )
         if lacking:
             raise ProblemError(
                 422,
                 "missing-labels",
                 f"Output {binding['output']!r} writes labels that task {binding['task']!r} "
-                f"lacks: {', '.join(lacking)}. Add them to the task, or bind the output to a "
-                "task that has them.",
+                f"lacks: {', '.join(lacking)}. Map them to the task's labels, add them to the "
+                "task, or bind the output to a task that has them.",
             )
     # Input bindings (contracts 1.34.0): each names an input ID of the descriptor, once, and a
     # task of that input's type.
@@ -272,11 +305,22 @@ def _check_entry(document: Any, body: RegistrationRequest) -> None:
             raise ProblemError(
                 422,
                 "invalid-binding",
-                f"The manifest binds input {binding['input']!r} to task {binding['task']!r}: "
-                "the descriptor must define that input with the task's type, and the entry "
+                f"The pipeline binds input {binding['input']!r} to task {binding['task']!r}: "
+                "the descriptor must define that input with the task's type, and the step "
                 "bind it once.",
             )
         bound.add(binding["input"])
+        mapping_in: dict[str, str] = binding.get("labels", {})
+        if unknown := sorted(set(mapping_in) - labels[binding["task"]]):
+            raise _mapping_problem(
+                f"Input {binding['input']!r}",
+                f"task {binding['task']!r} has no label {', '.join(unknown)}.",
+            )
+        read = requirement.get("labels")
+        if read is not None and (unread := sorted(set(mapping_in.values()) - set(read))):
+            raise _mapping_problem(
+                f"Input {binding['input']!r}", f"the processor reads no label {', '.join(unread)}."
+            )
 
 
 def check_descriptor_bytes(record: Record, descriptor_bytes: bytes, descriptor: Any) -> None:
@@ -474,7 +518,9 @@ async def register(
     if project.manifest_version is None:
         raise ProblemError(409, "no-manifest", "Publish a manifest that enables it first.")
     document = await tasks.manifest(db, project.id, project.manifest_version)
-    _check_entry(document, body)
+    _check_entry(document, await pipeline.step(db, project, body.processor), body)
+    if not auth.user.is_superadmin:
+        await _check_offered(db, project, body)
     if await count_active(db, project, ProcessorKind.PROCESSOR) >= project.quota_processors:
         raise ProblemError(
             409,
@@ -562,8 +608,7 @@ async def ready_targets(
     row = await find(db, access.project, processor_id)
     if row.kind is not ProcessorKind.PROCESSOR or row.status is not ProcessorStatus.ACTIVE:
         return ReadyTargets(items=[], next=None)
-    document = await tasks.manifest(db, access.project.id, access.project.manifest_version or 0)
-    entry = manifest_entry(document, row.entry_id)
+    entry = await pipeline.step(db, access.project, row.entry_id)
     if entry is None or entry["trigger"] != "on-upload":
         return ReadyTargets(items=[], next=None)
     found = await inputs.ready_targets(db, access, row, entry, after, limit + 1)
@@ -613,7 +658,10 @@ async def rotate_token(
     auth: CurrentAuth,
     db: Session,
 ) -> TokenResponse:
-    """Replace the processor's token; the previous one stops working at once."""
+    """Replace the processor's token; the previous one stops working at once. A superadmin's
+    (owner decision of 29 November 2026): tokens are the operators' business."""
+    if not auth.user.is_superadmin:
+        raise ProblemError(403, "forbidden", "Only superadmins handle processor tokens.")
     row = await find(db, access.project, processor_id)
     if row.status is not ProcessorStatus.ACTIVE:
         raise ProblemError(409, "processor-revoked", "The processor was revoked.")

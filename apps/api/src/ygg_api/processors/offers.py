@@ -17,7 +17,7 @@ The parameters themselves are sealed in the jobs: a member reads a run's through
 
 import uuid
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated
 
 from fastapi import APIRouter
 from pydantic import StringConstraints
@@ -25,7 +25,6 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit
-from ygg_api.annotations import tasks
 from ygg_api.annotations.models import (
     Annotation,
     AnnotationRevision,
@@ -35,6 +34,7 @@ from ygg_api.annotations.models import (
 from ygg_api.auth.sessions import CurrentAuth
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
+from ygg_api.processors import pipeline
 from ygg_api.projects.authz import Permission, ProjectAccess, allowed
 from ygg_api.projects.models import Project
 from ygg_api.schema import ApiModel
@@ -71,8 +71,7 @@ class OfferRequest(ApiModel):
 
 
 async def _entries(db: AsyncSession, project: Project) -> list[str]:
-    document: Any = await tasks.manifest(db, project.id, project.manifest_version or 0)
-    return [str(entry["id"]) for entry in (document or {}).get("processors", [])]
+    return [str(entry["id"]) for entry in await pipeline.steps(db, project)]
 
 
 async def _runs(db: AsyncSession, project: Project, entry: str) -> ProcessorRuns:
