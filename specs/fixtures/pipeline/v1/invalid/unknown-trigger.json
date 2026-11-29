@@ -1,0 +1,4 @@
+{
+  "pipelineVersion": 1,
+  "steps": [{ "id": "a", "trigger": "on-annotation", "access": "per-job" }]
+}

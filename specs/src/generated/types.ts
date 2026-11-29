@@ -1735,6 +1735,9 @@ export interface Manifest {
   modalities: [ManifestModality, ...ManifestModality[]];
   structure?: Structure;
   tasks: Task[];
+  /**
+   * Deprecated since 1.63.0: processors belong to the project's pipeline document (`urn:ygg:schema:pipeline:1`), signed apart from the manifest. Still read for a project whose log has no `pipeline` record yet; a manifest published after one must not have it.
+   */
   processors?: ManifestProcessor[];
   guides?: Guides;
 }
@@ -2694,6 +2697,94 @@ export interface ModalityDeid {
   options?: LocalId[];
 }
 /**
+ * A project's processing pipeline v1 (since 1.63.0, spec §10): which processors run, when, what they read and write, and how their labels map onto the project's tasks. Admins sign each version with a `pipeline` log record (specs/ygg1 1.14), apart from the manifest, which keeps the tasks and labels. Before a project's first pipeline version, its manifest's `processors` entries play this role. Rules beyond JSON Schema are listed in specs/README.md.
+ */
+export interface Pipeline {
+  /**
+   * This document's version: 1 for the first, then each previous plus one. The signed `pipeline` record names it.
+   */
+  pipelineVersion: number;
+  /**
+   * The processors the project uses, in the order the editor shows them. Step IDs are unique.
+   *
+   * @maxItems 100
+   */
+  steps: PipelineStep[];
+}
+/**
+ * One processor of the pipeline. Its descriptor, keys and token come with its signed registration (`processor` record), whose entry ID is the step's ID.
+ */
+export interface PipelineStep {
+  id: LocalId;
+  name?: Name;
+  /**
+   * The installation's catalog entry the step was added from, when it was.
+   */
+  catalogEntry?: Uuid;
+  /**
+   * When jobs start: `manual` (a member runs it), `on-upload` (after an upload; for a processor whose descriptor requires annotations, once each target has them) or `interactive` (a member opens a session from a task bound to one of its outputs; its descriptor has `interaction`).
+   */
+  trigger: "manual" | "on-upload" | "interactive";
+  /**
+   * `per-job`: only the inputs of each job are re-sealed to the processor. `full-project`: it receives epoch keys like a member; every member sees a badge.
+   */
+  access: "per-job" | "full-project";
+  /**
+   * Binds the descriptor's outputs to tasks or modality entries of the manifest.
+   *
+   * @minItems 1
+   */
+  outputs?: [PipelineOutput, ...PipelineOutput[]];
+  /**
+   * Binds the descriptor's annotation input IDs to tasks of the manifest: a job reads only the bound task's annotations of that input. An input left unbound reads every task of its type.
+   *
+   * @minItems 1
+   */
+  inputs?: [PipelineInput, ...PipelineInput[]];
+}
+/**
+ * Binds an annotation output to a `task`, or a series output to a `modality` entry, in which the processor's derived series are created.
+ */
+export interface PipelineOutput {
+  /**
+   * Output ID from the processor descriptor.
+   */
+  output: LocalId;
+  /**
+   * Task ID in the manifest, for an annotation output.
+   */
+  task?: LocalId;
+  /**
+   * Modality entry ID in the manifest, for a series output: its plugin is the one the output produces.
+   */
+  modality?: LocalId;
+  /**
+   * Label mapping on the way out, for an annotation output: the label ID the processor writes → the task's label ID, or null to leave it out. Several labels may map to one. A label the mapping does not name keeps its ID.
+   */
+  labels?: {
+    [k: string]: LocalId | null | undefined;
+  };
+}
+/**
+ * Binds an input of the descriptor's `inputs.annotations` to a task of its type, for example the task another step's segmentation output writes.
+ */
+export interface PipelineInput {
+  /**
+   * Input ID from the processor descriptor.
+   */
+  input: LocalId;
+  /**
+   * Task ID in the manifest.
+   */
+  task: LocalId;
+  /**
+   * Label mapping on the way in: the task's label ID → the label ID the processor reads. With a mapping, the task's labels it does not name are left out of what the processor reads; without one, labels pass under their own IDs.
+   */
+  labels?: {
+    [k: string]: LocalId | undefined;
+  };
+}
+/**
  * The package manifest of a third-party web plugin (`yggdrasil-plugin.json`, since 1.25.0): what a superadmin adds to the installation's plugin catalog beside the plugin's one ES module and, since 1.52.0, its other files (message catalogs and images), and what the web app checks them against before it loads them (spec §1 principle 3, `docs/architecture.md` §36). Rules beyond the schema: every ID the plugin provides is its own `id` or starts with `id` and a dot, and the module's default export provides exactly the plugins listed under `provides`; file names are unique; every `messages` value names a `.json` file of `files`, and every `.json` file is one of them; a message catalog is a JSON object of at most 2000 messages whose IDs start with `id` and a dot and whose texts are strings of at most 4000 characters; an image's bytes are of the type its extension says.
  */
 export interface PluginPackage {
@@ -3499,6 +3590,18 @@ export interface ProcessorRequiredAnnotation {
     "draft" | "submitted" | "accepted" | "rejected" | "proposal",
     ...("draft" | "submitted" | "accepted" | "rejected" | "proposal")[]
   ];
+  /**
+   * Since 1.63.0, optional: the label IDs the processor reads from this input. A pipeline maps the bound task's labels onto them.
+   *
+   * @minItems 1
+   */
+  labels?: [LocalId, ...LocalId[]];
+  /**
+   * Since 1.63.0, optional: a display name per label ID it lists in `labels`, which the pipeline editor shows when mapping labels between steps and tasks.
+   */
+  labelNames?: {
+    [k: string]: Name | undefined;
+  };
 }
 /**
  * One kind of result. A manifest binds each annotation output ID to one of its tasks, and each series output ID (since 1.28.0) to one of its modality entries.
@@ -3525,11 +3628,17 @@ export interface ProcessorOutput {
   formats?: [LocalId, ...LocalId[]];
   description?: string;
   /**
-   * Label IDs the output writes; the bound task must define them.
+   * Label IDs the output writes; the bound task must define them, or the pipeline map them (since 1.63.0) to labels it defines.
    *
    * @minItems 1
    */
   labels?: [LocalId, ...LocalId[]];
+  /**
+   * Since 1.63.0, optional: a display name per label ID it lists in `labels`, which the pipeline editor shows when mapping labels between steps and tasks.
+   */
+  labelNames?: {
+    [k: string]: Name | undefined;
+  };
 }
 /**
  * How a member works with an interactive processor (since 1.10.0): a session is a job kept open on one series while the member sends prompts and the processor answers each with a result (`specs/processor/api-v1.md` §6).

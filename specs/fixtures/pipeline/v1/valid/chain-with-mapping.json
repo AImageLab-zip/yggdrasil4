@@ -1,0 +1,28 @@
+{
+  "pipelineVersion": 3,
+  "steps": [
+    {
+      "id": "cbct-seg",
+      "name": "CBCT segmentation",
+      "catalogEntry": "0190f8a5-0001-7000-8000-000000000001",
+      "trigger": "on-upload",
+      "access": "per-job",
+      "outputs": [
+        { "output": "structures", "task": "anatomy", "labels": { "mandible": "jaw", "maxilla": "jaw", "air": null } }
+      ]
+    },
+    {
+      "id": "teeth-refine",
+      "trigger": "on-upload",
+      "access": "per-job",
+      "inputs": [{ "input": "teeth", "task": "anatomy", "labels": { "jaw": "bone" } }],
+      "outputs": [{ "output": "refined", "task": "teeth" }]
+    },
+    {
+      "id": "denoise",
+      "trigger": "manual",
+      "access": "full-project",
+      "outputs": [{ "output": "clean", "modality": "cbct" }]
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "pipelineVersion": 1,
+  "steps": [
+    { "id": "a", "trigger": "manual", "access": "per-job", "outputs": [{ "output": "o", "task": "t", "modality": "m" }] }
+  ]
+}

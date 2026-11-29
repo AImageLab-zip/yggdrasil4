@@ -294,13 +294,27 @@
         "epoch": 3,
         "publicKey": "04bd3cca2eafeabd19491b4a7542e726df63b67fa491f0059f98bea444a2e335"
       }
+    },
+    {
+      "record": "594747312d5245430108706970656c696e650190f8a5300070008000000000000001000000137b01291ab96e0d5d1b20011283bcd57dc3988745f9bc032f59e6c948cd872f4c0190f8a5300070008000000000000b0b0004000000010020c38341e3e67d2e9922333901c96e00b56f2c434cfa48075750dca0e5fdc0415b",
+      "signature": "dd3892b0a23be8522ad864d5ab9c9cae4c5e6704510ac43e7ceb4433452dbd7b3589894bc8752777ea1765ae5e9a4da7d29be40944859db46790a901b465e80b",
+      "hash": "1c116565511c6687a685fb96dcaacdacf0c27986cdf79676fd1a842c9afc623a",
+      "fields": {
+        "type": "pipeline",
+        "projectId": "0190f8a5-3000-7000-8000-000000000001",
+        "seq": 19,
+        "previous": "7b01291ab96e0d5d1b20011283bcd57dc3988745f9bc032f59e6c948cd872f4c",
+        "signer": "0190f8a5-3000-7000-8000-000000000b0b",
+        "version": 1,
+        "sha256": "c38341e3e67d2e9922333901c96e00b56f2c434cfa48075750dca0e5fdc0415b"
+      }
     }
   ],
   "state": {
     "root": "c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff7578642",
     "head": {
-      "seq": 18,
-      "hash": "7b01291ab96e0d5d1b20011283bcd57dc3988745f9bc032f59e6c948cd872f4c"
+      "seq": 19,
+      "hash": "1c116565511c6687a685fb96dcaacdacf0c27986cdf79676fd1a842c9afc623a"
     },
     "members": {
       "0190f8a5-3000-7000-8000-0000000a11ce": {
@@ -378,10 +392,36 @@
       "version": 2,
       "sha256": "bedbe217a47cf0b6f225dd3e539a0a1115cff37fd2a84355b41d4db8f0962fdb"
     },
+    "pipeline": {
+      "version": 1,
+      "sha256": "c38341e3e67d2e9922333901c96e00b56f2c434cfa48075750dca0e5fdc0415b"
+    },
     "escrow": null,
     "escrowSigner": null
   },
   "negative": [
+    {
+      "name": "pipeline-version-skipped",
+      "prefix": 8,
+      "extra": [
+        {
+          "record": "594747312d5245430108706970656c696e650190f8a5300070008000000000000001000000093d601763f55ee7b09bf4126ff133ea9c1ad6b87f7d0a728c8c007d1de1a60beb0190f8a53000700080000000000a11ce00040000000200202d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881",
+          "signature": "3c9256a401108007ca9432fc876c464041ff7835b7771b0b5f1c00fbd4fd0701fe9271e168381f9c4e5ff9a5fbacd876013896578a3be699a387083f13e06608"
+        }
+      ],
+      "error": "rejected"
+    },
+    {
+      "name": "pipeline-by-non-admin",
+      "prefix": 8,
+      "extra": [
+        {
+          "record": "594747312d5245430108706970656c696e650190f8a5300070008000000000000001000000093d601763f55ee7b09bf4126ff133ea9c1ad6b87f7d0a728c8c007d1de1a60beb0190f8a530007000800000000000ca0100040000000100202d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881",
+          "signature": "de43bb9d6b3ad67f4f3ffc5aa491007731a52295232a57082a7fd9b7dcded1e75f2569c8f2d249a84509c280abd2fec6f23bb09c75270c62cea7f060dcf7bc05"
+        }
+      ],
+      "error": "rejected"
+    },
     {
       "name": "non-admin-signer",
       "prefix": 8,

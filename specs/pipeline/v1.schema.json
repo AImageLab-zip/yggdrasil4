@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:pipeline:1",
+  "title": "Pipeline",
+  "description": "A project's processing pipeline v1 (since 1.63.0, spec §10): which processors run, when, what they read and write, and how their labels map onto the project's tasks. Admins sign each version with a `pipeline` log record (specs/ygg1 1.14), apart from the manifest, which keeps the tasks and labels. Before a project's first pipeline version, its manifest's `processors` entries play this role. Rules beyond JSON Schema are listed in specs/README.md.",
+  "type": "object",
+  "required": ["pipelineVersion", "steps"],
+  "properties": {
+    "pipelineVersion": {
+      "description": "This document's version: 1 for the first, then each previous plus one. The signed `pipeline` record names it.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "steps": {
+      "description": "The processors the project uses, in the order the editor shows them. Step IDs are unique.",
+      "type": "array",
+      "maxItems": 100,
+      "items": { "$ref": "#/$defs/step" }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "step": {
+      "title": "PipelineStep",
+      "description": "One processor of the pipeline. Its descriptor, keys and token come with its signed registration (`processor` record), whose entry ID is the step's ID.",
+      "type": "object",
+      "required": ["id", "trigger", "access"],
+      "properties": {
+        "id": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" },
+        "name": { "$ref": "urn:ygg:schema:common:1#/$defs/name" },
+        "catalogEntry": {
+          "description": "The installation's catalog entry the step was added from, when it was.",
+          "$ref": "urn:ygg:schema:common:1#/$defs/uuid"
+        },
+        "trigger": {
+          "description": "When jobs start: `manual` (a member runs it), `on-upload` (after an upload; for a processor whose descriptor requires annotations, once each target has them) or `interactive` (a member opens a session from a task bound to one of its outputs; its descriptor has `interaction`).",
+          "enum": ["manual", "on-upload", "interactive"]
+        },
+        "access": {
+          "description": "`per-job`: only the inputs of each job are re-sealed to the processor. `full-project`: it receives epoch keys like a member; every member sees a badge.",
+          "enum": ["per-job", "full-project"]
+        },
+        "outputs": {
+          "description": "Binds the descriptor's outputs to tasks or modality entries of the manifest.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/output" }
+        },
+        "inputs": {
+          "description": "Binds the descriptor's annotation input IDs to tasks of the manifest: a job reads only the bound task's annotations of that input. An input left unbound reads every task of its type.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/input" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "input": {
+      "title": "PipelineInput",
+      "description": "Binds an input of the descriptor's `inputs.annotations` to a task of its type, for example the task another step's segmentation output writes.",
+      "type": "object",
+      "required": ["input", "task"],
+      "properties": {
+        "input": {
+          "description": "Input ID from the processor descriptor.",
+          "$ref": "urn:ygg:schema:common:1#/$defs/localId"
+        },
+        "task": {
+          "description": "Task ID in the manifest.",
+          "$ref": "urn:ygg:schema:common:1#/$defs/localId"
+        },
+        "labels": {
+          "description": "Label mapping on the way in: the task's label ID → the label ID the processor reads. With a mapping, the task's labels it does not name are left out of what the processor reads; without one, labels pass under their own IDs.",
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" },
+          "additionalProperties": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "output": {
+      "title": "PipelineOutput",
+      "description": "Binds an annotation output to a `task`, or a series output to a `modality` entry, in which the processor's derived series are created.",
+      "type": "object",
+      "required": ["output"],
+      "properties": {
+        "output": {
+          "description": "Output ID from the processor descriptor.",
+          "$ref": "urn:ygg:schema:common:1#/$defs/localId"
+        },
+        "task": {
+          "description": "Task ID in the manifest, for an annotation output.",
+          "$ref": "urn:ygg:schema:common:1#/$defs/localId"
+        },
+        "modality": {
+          "description": "Modality entry ID in the manifest, for a series output: its plugin is the one the output produces.",
+          "$ref": "urn:ygg:schema:common:1#/$defs/localId"
+        },
+        "labels": {
+          "description": "Label mapping on the way out, for an annotation output: the label ID the processor writes → the task's label ID, or null to leave it out. Several labels may map to one. A label the mapping does not name keeps its ID.",
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" },
+          "additionalProperties": {
+            "oneOf": [{ "$ref": "urn:ygg:schema:common:1#/$defs/localId" }, { "type": "null" }]
+          }
+        }
+      },
+      "additionalProperties": false,
+      "not": { "anyOf": [{ "required": ["task", "modality"] }, { "required": ["modality", "labels"] }] },
+      "if": { "not": { "required": ["task"] } },
+      "then": { "required": ["modality"] }
+    }
+  }
+}

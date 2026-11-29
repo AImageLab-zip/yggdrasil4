@@ -30,6 +30,7 @@ import {
   signRecord,
 } from "../src/record.ts";
 import { ready } from "../src/sodium.ts";
+import { type JobStatement, signJobStatement, verifyJobStatement } from "../src/statement.ts";
 import { seeded, toHex, write } from "./vector-util.ts";
 
 await ready();
@@ -445,6 +446,14 @@ log.push(
     { key: bobNew.ed25519.privateKey },
   ),
 );
+// YGG1 1.14: the processors move to the project's pipeline document, signed apart.
+log.push(
+  await record(
+    "bob",
+    { type: "pipeline", version: 1, sha256: sha256("pipeline 1") },
+    { key: bobNew.ed25519.privateKey },
+  ),
+);
 
 const state = await replayLog(logProject, log);
 const prefix = (n: number) => log.slice(0, n);
@@ -464,6 +473,18 @@ const negatives: {
   root?: string;
   error: string;
 }[] = [
+  {
+    name: "pipeline-version-skipped",
+    prefix: 8,
+    extra: [await next(8, "alice", { type: "pipeline", version: 2, sha256: sha256("x") })],
+    error: "rejected",
+  },
+  {
+    name: "pipeline-by-non-admin",
+    prefix: 8,
+    extra: [await next(8, "carol", { type: "pipeline", version: 1, sha256: sha256("x") })],
+    error: "rejected",
+  },
   {
     name: "non-admin-signer",
     prefix: 8,
@@ -810,6 +831,7 @@ function summary(s: LogState) {
     epochs: s.epochs,
     epoch: s.epoch,
     manifest: s.manifest,
+    pipeline: s.pipeline ?? null,
     escrow: s.escrow,
     escrowSigner: s.escrowSigner,
   });
@@ -979,9 +1001,39 @@ for (const n of escrowNegatives) {
   );
   if (code !== n.error) throw new Error(`${n.name}: ${code}`);
 }
+// YGG1 1.14: a job the server starts itself in an open project, signed with the escrow signer;
+// the same statement over an end-to-end encrypted log has no escrow signer to verify it.
+const serverJob = (root: Uint8Array, project: string): JobStatement => ({
+  root,
+  jobId: "0190f8a5-7000-7000-8000-000000000001",
+  signer: project,
+  processorId: "0190f8a5-6000-7000-8000-000000000001",
+  targets: [{ kind: "series", id: "0190f8a5-5000-7000-8000-000000000001" }],
+  parameters: null,
+  grants: { count: 1, sha256: sha256("grant") },
+});
+const serverSigned = signJobStatement(
+  escrowSigner.privateKey,
+  serverJob(escrowState.root, escrowProject),
+);
+const { root: _root, signer: _signer, ...serverExpected } = serverJob(
+  escrowState.root,
+  escrowProject,
+);
+verifyJobStatement(escrowState, serverSigned, serverExpected);
+const serverForged = signJobStatement(
+  people.alice.keys.ed25519.privateKey,
+  serverJob(escrowState.root, escrowProject),
+);
+const serverInEndToEnd = signJobStatement(escrowSigner.privateKey, serverJob(state.root, logProject));
+const jobJson = (signed: { statement: Uint8Array; signature: Uint8Array }) => ({
+  statement: toHex(signed.statement),
+  signature: toHex(signed.signature),
+});
+
 write("keys-log-escrow.json", {
   description:
-    "YGG1 log of an open project (specs/ygg1 §13.3 `escrow`, §14.1, §16; version 1.10; since 1.11 `escrow-signer` and a server-signed `escrow-admission`). `entries` replay to `state`. A negative vector replays the first `prefix` entries then `extra` and expects `error`.",
+    "YGG1 log of an open project (specs/ygg1 §13.3 `escrow`, §14.1, §16; version 1.10; since 1.11 `escrow-signer` and a server-signed `escrow-admission`; since 1.14 `serverJob`, a job statement the server signs with the escrow signer, §6.3). `entries` replay to `state`. A negative vector replays the first `prefix` entries then `extra` and expects `error`; a `serverJob` negative verifies against this log (or `log`'s) and expects `error`.",
   projectId: escrowProject,
   escrowKey: toHex(escrowKey),
   escrowSigner: toHex(escrowSigner.publicKey),
@@ -991,6 +1043,19 @@ write("keys-log-escrow.json", {
     fields: json(decodeRecord(e.record)),
   })),
   state: summary(escrowState),
+  serverJob: {
+    expected: json(serverExpected),
+    signed: jobJson(serverSigned),
+    negative: [
+      { name: "not-the-escrow-signer", ...jobJson(serverForged), error: "authentication-failed" },
+      {
+        name: "end-to-end-log",
+        log: "keys-log.json",
+        ...jobJson(serverInEndToEnd),
+        error: "rejected",
+      },
+    ],
+  },
   negative: escrowNegatives.map((n) => ({
     name: n.name,
     prefix: n.prefix,

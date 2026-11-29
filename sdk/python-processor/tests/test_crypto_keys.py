@@ -191,6 +191,11 @@ def _summary(state: crypto.LogState) -> dict[str, Any]:
             if state.manifest
             else None
         ),
+        "pipeline": (
+            {"version": state.pipeline[0], "sha256": state.pipeline[1].hex()}
+            if state.pipeline
+            else None
+        ),
         "escrow": state.escrow.hex() if state.escrow else None,
         "escrowSigner": state.escrow_signer.hex() if state.escrow_signer else None,
     }
@@ -258,6 +263,44 @@ def test_open_project_log_negative(n: dict[str, Any]) -> None:
     extra = [(bytes.fromhex(e["record"]), bytes.fromhex(e["signature"])) for e in n["extra"]]
     run = lambda: crypto.replay_log(ESCROW["projectId"], entries[: n["prefix"]] + extra)  # noqa: E731
     assert error_code(run) == n["error"]
+
+
+SERVER_JOB = ESCROW["serverJob"]
+
+
+def _server_job(signed: dict[str, Any], state: crypto.LogState) -> crypto.JobStatement:
+    expected = SERVER_JOB["expected"]
+    return crypto.verify_job_statement(
+        state,
+        bytes.fromhex(signed["statement"]),
+        bytes.fromhex(signed["signature"]),
+        job_id=expected["jobId"],
+        processor_id=expected["processorId"],
+        targets=[crypto.StatementTarget(t["kind"], t["id"]) for t in expected["targets"]],
+        parameters=None,
+        grants=crypto.GrantsDigest(
+            expected["grants"]["count"], bytes.fromhex(expected["grants"]["sha256"])
+        ),
+    )
+
+
+def _replayed(vectors: dict[str, Any]) -> crypto.LogState:
+    entries = [
+        (bytes.fromhex(e["record"]), bytes.fromhex(e["signature"])) for e in vectors["entries"]
+    ]
+    return crypto.replay_log(vectors["projectId"], entries)
+
+
+def test_server_job_statement_verifies_under_escrow_signer() -> None:
+    """YGG1 1.14: in an open project the server starts jobs itself, under the escrow signer."""
+    statement = _server_job(SERVER_JOB["signed"], _replayed(ESCROW))
+    assert statement.signer == ESCROW["projectId"]
+
+
+@pytest.mark.parametrize("n", SERVER_JOB["negative"], ids=lambda n: n["name"])
+def test_server_job_statement_negative(n: dict[str, Any]) -> None:
+    state = _replayed(load(n["log"]) if "log" in n else ESCROW)
+    assert error_code(lambda: _server_job(n, state)) == n["error"]
 
 
 def test_sign_record_round_trips() -> None:

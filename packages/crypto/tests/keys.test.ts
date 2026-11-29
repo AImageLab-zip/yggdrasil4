@@ -11,6 +11,7 @@ import {
   wrapSlot,
 } from "../src/bundle.ts";
 import { sealChainEntry } from "../src/epoch.ts";
+import { type JobStatement, verifyJobStatement } from "../src/statement.ts";
 import { identityFromSecret } from "../src/identity.ts";
 import {
   addSlot,
@@ -572,6 +573,17 @@ describe("open project log vectors (YGG1 1.10)", () => {
     entries: (HexEntry & { hash: string; fields: Record<string, unknown> })[];
     state: Record<string, unknown>;
     negative: { name: string; prefix: number; extra: HexEntry[]; error: string }[];
+    serverJob: {
+      expected: {
+        jobId: string;
+        processorId: string;
+        targets: { kind: string; id: string }[];
+        parameters: null;
+        grants: { count: number; sha256: string };
+      };
+      signed: { statement: string; signature: string };
+      negative: { name: string; log?: string; statement: string; signature: string; error: string }[];
+    };
   }>("keys-log-escrow.json");
   const bytes = (e: HexEntry): SignedRecordBytes => ({
     record: fromHex(e.record),
@@ -602,6 +614,30 @@ describe("open project log vectors (YGG1 1.10)", () => {
     const run = () =>
       replayLog(v.projectId, [...entries.slice(0, n.prefix), ...n.extra.map(bytes)]);
     expect(await errorCode(run)).toBe(n.error);
+  });
+
+  // YGG1 1.14: a job the server started itself, under the escrow signer.
+  const job = v.serverJob;
+  const expected = {
+    ...job.expected,
+    grants: { count: job.expected.grants.count, sha256: fromHex(job.expected.grants.sha256) },
+  } as Omit<JobStatement, "root" | "signer">;
+  const signed = (s: { statement: string; signature: string }) => ({
+    statement: fromHex(s.statement),
+    signature: fromHex(s.signature),
+  });
+
+  test("a server job statement verifies under the escrow signer", async () => {
+    const state = await replayLog(v.projectId, entries);
+    expect(verifyJobStatement(state, signed(job.signed), expected).signer).toBe(v.projectId);
+  });
+
+  test.each(job.negative)("server job: $name", async (n) => {
+    const other = n.log ? load<{ projectId: string; entries: HexEntry[] }>(n.log) : null;
+    const state = other
+      ? await replayLog(other.projectId, other.entries.map(bytes))
+      : await replayLog(v.projectId, entries);
+    expect(await errorCode(() => verifyJobStatement(state, signed(n), expected))).toBe(n.error);
   });
 });
 
