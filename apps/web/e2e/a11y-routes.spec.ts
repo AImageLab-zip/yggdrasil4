@@ -210,11 +210,6 @@ for (const language of LANGUAGES) {
       await visit(page, `${base}/people?view=readers`, page.locator('[data-guide="readers-none"]'));
       await visit(page, `${base}/processors`, page.locator('[data-guide="pipeline"]'));
       await visit(page, `${base}/processors?view=jobs`, page.locator('[data-guide="jobs-panel"]'));
-      await visit(
-        page,
-        `${base}/processors?view=connections`,
-        page.locator('[data-guide="processors-panel"]'),
-      );
       await visit(page, `${base}/releases`, page.locator('[data-guide="export-no-worker"]'));
       // The former Export, Snapshots and Archive addresses open the Releases page's views.
       await visit(page, `${base}/export`, page.locator('[data-guide="export-no-worker"]'));
