@@ -341,11 +341,14 @@ class CatalogEntry(IdMixin, TimestampMixin, Base):
 
     __tablename__ = "processor_catalog"
     __table_args__ = (
+        # One offer per descriptor file and scope: every project, or one project (1.63.0).
         Index(
             "uq_processor_catalog_offered_sha256",
             "descriptor_sha256",
+            "project_id",
             unique=True,
             postgresql_where="withdrawn_at IS NULL",
+            postgresql_nulls_not_distinct=True,
         ),
         CheckConstraint("(x25519_public IS NULL) = (ed25519_public IS NULL)", name="keys_together"),
     )

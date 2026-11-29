@@ -64,6 +64,7 @@ import { type Project, projectKeysQuery, projectQuery, sitesQuery } from "../pro
 import { deidSecret, ensureDeidSecret } from "../projects/deidSecret.ts";
 import { statusMessages } from "../projects/ProjectBadges.tsx";
 import { ProjectForgotten } from "../projects/ProjectForgotten.tsx";
+import { pipelineQuery, withPipeline } from "../projects/published.ts";
 import { batchedMap } from "../upload/batch.ts";
 import { type Duplicate, findDuplicates, leaveOutCopies } from "../upload/duplicates.ts";
 import { ExamplePatient } from "../upload/ExamplePatient.tsx";
@@ -688,9 +689,18 @@ function ProjectUpload({ project }: { project: Project }) {
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: 0,
   });
+  // Once the project has a pipeline (YGG1 1.14), its steps are the processors an upload starts.
+  const pipelineVersion = project.pipelineVersion ?? 0;
+  const pipeline = useQuery({
+    ...pipelineQuery(project.id, pipelineVersion),
+    enabled: allowed && pipelineVersion > 0,
+  });
   const manifest = useMemo(
-    () => (opened.data ? (JSON.parse(opened.data.text) as Manifest) : undefined),
-    [opened.data],
+    () =>
+      opened.data && (pipelineVersion === 0 || pipeline.data)
+        ? withPipeline(JSON.parse(opened.data.text) as Manifest, pipeline.data)
+        : undefined,
+    [opened.data, pipeline.data, pipelineVersion],
   );
   // The upload guide names this project's modalities, formats, form fields and series.
   const tourOptions = useTourOptions();

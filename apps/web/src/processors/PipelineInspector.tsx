@@ -461,12 +461,28 @@ function StepDetails(
     (registration.access === "per-job" || registration.holdsKey);
   const attention = naming.states ? attentionStates[node.state] : undefined;
   const superadmin = !!editing?.superadmin;
+  // A chained processor: what it waits for, in one line (contracts 1.34.0).
+  const waits =
+    node.trigger === "on-upload" &&
+    descriptor &&
+    props.pipeline.edges.some((e) => e.to === node.id && e.kind === "ready")
+      ? intl.formatMessage(waitsMessage, {
+          inputs: waitingFor(descriptor, step)
+            .map((wait) => inputText(intl, manifest, wait))
+            .join(", "),
+        })
+      : undefined;
   return (
     <>
       {attention && (
         <Badge tone={STATE_TONES[node.state]} data-guide="pipeline-processor-state">
           <FormattedMessage {...stateMessages[node.state]} />
         </Badge>
+      )}
+      {waits && (
+        <p className="text-sm text-fg-muted" data-guide="pipeline-step-waits">
+          {waits}
+        </p>
       )}
       {step && (
         <StepPanel

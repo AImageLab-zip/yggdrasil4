@@ -1,5 +1,5 @@
 /** The project's published manifest as members read it: names and guidelines opened. */
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { Manifest } from "@yggdrasil/specs";
 import { useMemo } from "react";
 import { openedManifestQuery } from "../wizard/text.ts";
@@ -21,6 +21,8 @@ export function usePublishedManifest(
   const pipeline = useQuery({
     ...pipelineQuery(id, pipelineVersion),
     enabled: pipelineVersion > 0,
+    // A newer version keeps the last one on screen while it loads.
+    placeholderData: keepPreviousData,
   });
   const opened = useQuery({
     ...openedManifestQuery(id, version, published.data?.manifest ?? ""),
@@ -28,10 +30,13 @@ export function usePublishedManifest(
   });
   const text = opened.data?.text;
   const steps = pipeline.data;
-  const waiting = pipelineVersion > 0 && steps === undefined;
-  return useMemo(
-    () =>
-      text === undefined || waiting ? undefined : withPipeline(JSON.parse(text) as Manifest, steps),
-    [text, steps, waiting],
-  );
+  return useMemo(() => {
+    if (text === undefined) return undefined;
+    const manifest = JSON.parse(text) as Manifest;
+    // The first version loading: the manifest's own entries, which it takes over, until then.
+    if (pipelineVersion > 0 && steps === undefined) {
+      return (manifest.processors ?? []).length > 0 ? manifest : undefined;
+    }
+    return withPipeline(manifest, steps);
+  }, [text, steps, pipelineVersion]);
 }

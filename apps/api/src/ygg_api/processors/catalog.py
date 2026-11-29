@@ -261,12 +261,16 @@ async def add_catalog_entry(
     """Offer a processor to the installation's projects from its descriptor file's exact bytes.
 
     The descriptor must pass its schema (422 `descriptor-invalid`); one entry on offer per
-    descriptor file (409 `catalog-duplicate`)."""
+    descriptor file and scope, every project or one (409 `catalog-duplicate`)."""
     descriptor = parse_descriptor(body.descriptor_bytes)
     sha256 = hashlib.sha256(body.descriptor_bytes).digest()
     taken = await db.scalar(
         select(CatalogEntry.id).where(
-            CatalogEntry.descriptor_sha256 == sha256, CatalogEntry.withdrawn_at.is_(None)
+            CatalogEntry.descriptor_sha256 == sha256,
+            CatalogEntry.withdrawn_at.is_(None),
+            CatalogEntry.project_id.is_(None)
+            if body.project is None
+            else CatalogEntry.project_id == body.project,
         )
     )
     if taken is not None:

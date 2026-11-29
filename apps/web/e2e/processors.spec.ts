@@ -225,8 +225,6 @@ test("processors: register, run on upload and by hand, see the proposal", async 
   });
 
   const { project } = await FreshProject.createActive("processors", MANIFEST, ["Modena"]);
-  // Connecting a processor by hand is a superadmin's (owner decision of 29 November 2026).
-  asOperator(project);
   const keysFile = testInfo.outputPath("processor-keys.json");
   yggProcessor(["keygen", "--keys", keysFile]);
   const publicKeys = yggProcessor(["public-keys", "--keys", keysFile]).stdout;
@@ -250,6 +248,9 @@ test("processors: register, run on upload and by hand, see the proposal", async 
 
   await signInWithOtp(page, project.admin.email);
   await unlockWithDeviceKey(page, project.admin.device);
+  // Connecting a processor by hand is a superadmin's (owner decision of 29 November 2026);
+  // promoted once signed in, so the sign-in lands on the projects as an admin's does.
+  asOperator(project);
 
   let processorId = "";
   let token = "";
@@ -360,10 +361,11 @@ test("pairing: a processor run elsewhere joins with a code, nothing copied by ha
 }, testInfo) => {
   test.setTimeout(240_000);
   const { project } = await FreshProject.createActive("pairing", MANIFEST, ["Modena"]);
-  // Connecting a processor by hand is a superadmin's (owner decision of 29 November 2026).
-  asOperator(project);
   await signInWithOtp(page, project.admin.email);
   await unlockWithDeviceKey(page, project.admin.device);
+  // Connecting a processor by hand is a superadmin's (owner decision of 29 November 2026);
+  // promoted once signed in, so the sign-in lands on the projects as an admin's does.
+  asOperator(project);
   await openProcessors(page, project);
   await page.locator('[data-guide="processor-entry-register"]').click();
   const dialog = page.locator('[data-guide="register-dialog"]');
@@ -446,8 +448,6 @@ test("full-project access: every member sees the badge; removing it rotates the 
   const { project } = await FreshProject.createActive("fullproc", JSON.stringify(manifest), [
     "Modena",
   ]);
-  // Connecting a processor by hand is a superadmin's (owner decision of 29 November 2026).
-  asOperator(project);
   const descriptor = JSON.parse(readFileSync(DESCRIPTOR, "utf8")) as Record<string, unknown>;
   descriptor.access = "full-project";
   const descriptorFile = testInfo.outputPath("descriptor.json");
@@ -458,9 +458,10 @@ test("full-project access: every member sees the badge; removing it rotates the 
 
   await signInWithOtp(page, project.admin.email);
   await unlockWithDeviceKey(page, project.admin.device);
-  await page.getByRole("link", { name: project.title }).click();
-  await page.locator('[data-guide="project-processors"]').click();
-  await page.locator('[data-guide="processors-view-connections"]').click();
+  // Connecting a processor by hand is a superadmin's (owner decision of 29 November 2026);
+  // promoted once signed in, so the sign-in lands on the projects as an admin's does.
+  asOperator(project);
+  await openProcessors(page, project);
   await page.locator('[data-guide="processor-entry-register"]').click();
   const dialog = page.locator('[data-guide="register-dialog"]');
   await registerMode(dialog, "hand");
@@ -524,8 +525,6 @@ test("a NIfTI series: its geometry is written at upload, the processor reads on 
   const { project } = await FreshProject.createActive("procnifti", JSON.stringify(manifest), [
     "Modena",
   ]);
-  // Connecting a processor by hand is a superadmin's (owner decision of 29 November 2026).
-  asOperator(project);
   const keysFile = testInfo.outputPath("processor-keys.json");
   yggProcessor(["keygen", "--keys", keysFile]);
   const publicKeys = yggProcessor(["public-keys", "--keys", keysFile]).stdout;
@@ -538,6 +537,9 @@ test("a NIfTI series: its geometry is written at upload, the processor reads on 
 
   await signInWithOtp(page, project.admin.email);
   await unlockWithDeviceKey(page, project.admin.device);
+  // Connecting a processor by hand is a superadmin's (owner decision of 29 November 2026);
+  // promoted once signed in, so the sign-in lands on the projects as an admin's does.
+  asOperator(project);
   const registration = await registerThreshold(page, project, publicKeys);
 
   await test.step("upload it: the on-upload job runs on the series' geometry", async () => {

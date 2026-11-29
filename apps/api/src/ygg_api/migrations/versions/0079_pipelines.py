@@ -58,12 +58,30 @@ def upgrade() -> None:
         ["id"],
         ondelete="CASCADE",
     )
+    op.drop_index("uq_processor_catalog_offered_sha256", table_name="processor_catalog")
+    op.create_index(
+        "uq_processor_catalog_offered_sha256",
+        "processor_catalog",
+        ["descriptor_sha256", "project_id"],
+        unique=True,
+        postgresql_where=sa.text("withdrawn_at IS NULL"),
+        postgresql_nulls_not_distinct=True,
+    )
     op.alter_column("jobs", "created_by", existing_type=sa.Uuid(), nullable=True)
 
 
 def downgrade() -> None:
     op.execute("DELETE FROM jobs WHERE created_by IS NULL")
     op.alter_column("jobs", "created_by", existing_type=sa.Uuid(), nullable=False)
+    op.execute("DELETE FROM processor_catalog WHERE project_id IS NOT NULL")
+    op.drop_index("uq_processor_catalog_offered_sha256", table_name="processor_catalog")
+    op.create_index(
+        "uq_processor_catalog_offered_sha256",
+        "processor_catalog",
+        ["descriptor_sha256"],
+        unique=True,
+        postgresql_where=sa.text("withdrawn_at IS NULL"),
+    )
     op.drop_constraint(
         op.f("fk_processor_catalog_project_id_projects"), "processor_catalog", type_="foreignkey"
     )

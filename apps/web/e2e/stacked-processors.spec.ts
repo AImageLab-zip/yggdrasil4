@@ -178,14 +178,13 @@ test("stacked processors: a confirmed segmentation starts the classifier that re
     await page.locator('[data-node="processor:burden"]').click();
     const inspector = page.locator('[data-guide="pipeline-inspector"]');
     await expect(inspector.locator("h3")).toHaveText("Segmentation burden");
-    await expect(inspector.locator('[data-guide="pipeline-inspector-trigger"]')).toContainText(
+    // What it waits for, in one line; its few settings below.
+    await expect(inspector.locator('[data-guide="pipeline-step-waits"]')).toHaveText(
       "Starts once an item has submitted annotations of Teeth.",
     );
-    await expect(inspector.locator('[data-guide="pipeline-inspector-bindings"]')).toContainText(
-      "Teeth, submitted",
-    );
-    // A connected card selects it.
-    await inspector.getByRole("button", { name: "Teeth, submitted" }).click();
+    await expect(inspector.locator('[data-guide="pipeline-step"]')).toBeVisible();
+    // A card of the graph selects it.
+    await page.locator('[data-node="task:teeth"]').click();
     await expect(page.locator('[data-node="task:teeth"]')).toHaveAttribute("aria-selected", "true");
     await expect(inspector.locator("h3")).toHaveText("Teeth");
     await expectNoViolations(page);
@@ -207,24 +206,6 @@ test("stacked processors: a confirmed segmentation starts the classifier that re
         .toEqual([]);
     }
     await page.setViewportSize({ width: 1280, height: 720 });
-  });
-
-  await test.step("the Processors page shows the chain and what the classifier waits for", async () => {
-    await page.locator('[data-guide="processors-view-connections"]').click();
-    const row = page
-      .locator('[data-guide="processor-row"]')
-      .filter({ hasText: "Segmentation burden" });
-    const chain = row.locator('[data-guide="processor-chain"]');
-    await expect(chain.getByRole("listitem")).toHaveText([
-      "CT",
-      "Teeth (Threshold segmentation)",
-      "Burden (Segmentation burden)",
-    ]);
-    await expect(row.locator('[data-guide="processor-waits"]')).toHaveText(
-      "Starts once a target has submitted annotations of Teeth.",
-    );
-    await page.screenshot({ path: testInfo.outputPath("processors-page.png"), fullPage: true });
-    await expectNoViolations(page);
   });
 
   await test.step("uploading a CT starts the segmenter; the classifier waits", async () => {
@@ -279,9 +260,9 @@ test("stacked processors: a confirmed segmentation starts the classifier that re
       .locator('[data-guide="task-burden"]')
       .screenshot({ path: testInfo.outputPath("classifier-proposal.png") });
     // Still one automatic job: the next pass does not start it again.
-    await page.goto(`/projects/${project.id}/processors?view=connections`);
+    await page.goto(`/projects/${project.id}/processors?view=jobs`);
     await unlockHere(page);
-    await expect(page.locator('[data-guide="processors-panel"]')).toBeVisible();
+    await expect(page.locator('[data-guide="jobs-panel"]')).toBeVisible();
     expect((await jobsOf(classifier.id)).length).toBe(1);
   });
 
