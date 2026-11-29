@@ -255,22 +255,21 @@ describe("worklist model", () => {
 });
 
 describe("Worklist", () => {
-  test("lists patients → studies → series, and selects", async () => {
+  test("lists patients and their series (a single study is no level), and selects", async () => {
     const { onSelect, tree } = renderWorklist();
     const patients = within(tree).getAllByRole("row");
     expect(patients.map((r) => r.textContent)).toEqual(["BO-002Bologna", "MO-001Modena"]);
     expect(screen.getByText("2 patients")).toBeDefined();
     expect(screen.getByText("1 record hidden (unverified).")).toBeDefined();
 
-    await userEvent.click(within(patients[1] as HTMLElement).getByRole("button"));
-    const study = within(tree).getByRole("row", { name: /Baseline/ });
-    expect(study.textContent).toBe("Baseline2019-03-02");
-    await userEvent.click(within(study).getByRole("button"));
-    expect(within(tree).getByRole("row", { name: /CT chest/ }).textContent).toBe(
-      "CT chestct · 1212 images",
-    );
+    // Pressing a patient opens it, as its arrow does.
+    await userEvent.click(patients[1] as HTMLElement);
+    expect(onSelect).toHaveBeenCalledWith("p1");
+    expect(within(tree).queryByRole("row", { name: /Baseline/ })).toBeNull();
+    // A series says neither the patient nor the modality again; the count only above one.
+    expect(within(tree).getByRole("row", { name: /Chest/ }).textContent).toBe("Chest1212 images");
     const empty = within(tree).getByRole("row", { name: /MR T1/ });
-    expect(empty.textContent).toBe("MR T1Incomplete: 0 of 3 images uploadedmri · 0No images");
+    expect(empty.textContent).toBe("MR T1Incomplete: 0 of 3 images uploadedNo images");
     await userEvent.click(empty);
     expect(onSelect).toHaveBeenCalledWith("se2");
     await expectNoAxeViolations();
@@ -308,7 +307,7 @@ describe("Worklist", () => {
 
   test("opens with the selected item's ancestors expanded; refreshes on request", async () => {
     const { tree, onRefresh } = renderWorklist({ selected: "se1" });
-    const selected = within(tree).getByRole("row", { name: /CT chest/ });
+    const selected = within(tree).getByRole("row", { name: /Chest/ });
     expect(selected.getAttribute("aria-selected")).toBe("true");
     await userEvent.click(screen.getByRole("button", { name: "Refresh the worklist" }));
     expect(onRefresh).toHaveBeenCalledOnce();
@@ -334,7 +333,7 @@ describe("Worklist", () => {
     expect(within(tree).getByRole("row", { name: /MO-001/ }).textContent).toContain(
       "1 of 2 items done",
     );
-    expect(within(tree).getByRole("row", { name: /CT chest/ }).textContent).toContain("Draft");
+    expect(within(tree).getByRole("row", { name: /Chest/ }).textContent).toContain("Draft");
     expect(within(tree).getByRole("row", { name: /MR T1/ }).textContent).toContain(
       "Needs consensus",
     );
@@ -344,12 +343,41 @@ describe("Worklist", () => {
     await expectNoAxeViolations();
   });
 
+  test("folders by modality: several series of one modality are one folder", async () => {
+    const index = seedIndex();
+    const series = { ...row, siteId: MODENA, studyId: "st1", plugin: "ygg.image2d@1" };
+    index.apply(
+      "series",
+      [1, 2, 3].map((n) => ({
+        ...series,
+        id: `ph${n}`,
+        modality: "intraoral-photo",
+        assetCount: 1,
+        totalBytes: 1,
+        deidReceipt: null,
+      })) as ListedRow[],
+      [1, 2, 3].map((n) => ({
+        id: `ph${n}`,
+        meta: { kind: "series" as const, description: `intraoral_${n}_MO-001` },
+        revision: 0,
+      })),
+    );
+    const { tree, onSelect } = renderWorklist({ index, selected: "p1" });
+    const folder = within(tree).getByRole("row", { name: /intraoral-photo/ });
+    expect(folder.textContent).toBe("intraoral-photo3");
+    await userEvent.click(folder);
+    expect(onSelect).not.toHaveBeenCalledWith(expect.stringMatching(/^group:/));
+    expect(
+      ["1", "2", "3"].map((n) => within(tree).getByRole("row", { name: new RegExp(`^${n}`) })),
+    ).toHaveLength(3);
+  });
+
   test("draws each series' thumbnail before its name", () => {
     const { tree } = renderWorklist({
       selected: "se1",
       thumbnail: (seriesId) => <span data-testid={`thumbnail-${seriesId}`} />,
     });
-    const row = within(tree).getByRole("row", { name: /CT chest/ });
+    const row = within(tree).getByRole("row", { name: /Chest/ });
     expect(within(row).getByTestId("thumbnail-se1")).toBeTruthy();
   });
 });

@@ -101,7 +101,7 @@ import { HelpButton } from "../assistant/HelpDialog.tsx";
 import { meQuery } from "../auth/session.ts";
 import { onLock } from "../crypto/keys.ts";
 import { assetGeometry, assetLoader, seriesAssetsQuery } from "../data/assets.ts";
-import type { ProjectIndex, StudyEntry } from "../data/projectIndex.ts";
+import type { ProjectIndex, SeriesEntry, StudyEntry } from "../data/projectIndex.ts";
 import { projectIndexQuery } from "../data/sync.ts";
 import { errorMessage } from "../errors.ts";
 import { FieldRenderer } from "../fields/FieldRenderer.tsx";
@@ -124,8 +124,14 @@ import { DerivedFrom, useDerivedNames } from "../workspace/DerivedFrom.tsx";
 import { fieldTypes, formFilterControls, type UrlFormFilters } from "../workspace/formFilters.ts";
 import { IncompleteBadge, useIncompleteText } from "../workspace/IncompleteUpload.tsx";
 import { loadCounter } from "../workspace/loadProgress.ts";
-import { modalityName, seriesName, studyMessage, studyName } from "../workspace/names.ts";
-import { SeriesThumbnail } from "../workspace/SeriesThumbnail.tsx";
+import {
+  modalityName,
+  placedSeriesName,
+  seriesName,
+  studyMessage,
+  studyName,
+} from "../workspace/names.ts";
+import { SeriesThumbnail, SeriesTile } from "../workspace/SeriesThumbnail.tsx";
 import {
   addressView,
   type CellView,
@@ -340,6 +346,22 @@ function ViewerArea({
       </CanvasNote>
     );
   }
+  // A patient with one study shows that study: its hanging protocol where its modality has one,
+  // else its series by modality (the worklist lists no study level for it).
+  const [only, ...others] = !study && patient && index ? index.studiesOf(patient.id) : [];
+  if (only && others.length === 0 && index) {
+    return (
+      <StudyViewer
+        key={only.id}
+        projectId={projectId}
+        index={index}
+        study={only}
+        entries={entries}
+        onOpenItem={onOpenItem}
+        hanging={hanging}
+      />
+    );
+  }
   if (!study && patient && index) {
     return (
       <PatientOverview
@@ -460,38 +482,71 @@ function PatientOverview({
       </CanvasNote>
     );
   }
+  const pseudonym = index.patients.get(patientId)?.meta.pseudonym;
+  const order = [...entries.keys()];
+  const rank = (modality: string) => {
+    const at = order.indexOf(modality);
+    return at === -1 ? order.length : at;
+  };
   return (
     <div className="h-full overflow-y-auto p-4" data-guide="patient-overview">
-      {studies.map((study) => (
-        <section key={study.id} className="mb-4" aria-label={studyLabel(intl, study)}>
-          <RACButton
-            className="mb-2 rounded-control text-start text-sm font-semibold text-fg outline-none hover:underline data-focus-visible:focus-ring"
-            onPress={() => onOpenItem(study.id)}
-          >
-            {studyLabel(intl, study)}
-          </RACButton>
-          <ul className="flex flex-wrap gap-2">
-            {index.seriesOf(study.id).map((series) => (
-              <li key={series.id}>
-                <RACButton
-                  className="flex w-44 items-center gap-2 rounded-control border border-line bg-surface px-2 py-1.5 text-start outline-none hover:border-line-strong data-focus-visible:focus-ring"
-                  onPress={() => onOpenItem(series.id)}
-                  data-guide="patient-overview-series"
-                >
-                  <SeriesThumbnail projectId={projectId} seriesId={series.id} />
-                  <span className="min-w-0 flex-1 wrap-break-word text-[0.8125rem]">
-                    {seriesName(entries, series)}
-                  </span>
-                  <IncompleteBadge series={series} />
-                  <span className="shrink-0 font-mono text-[0.6875rem] text-fg-muted tabular-nums">
-                    {intl.formatNumber(series.assetCount)}
-                  </span>
-                </RACButton>
-              </li>
+      {studies.map((study) => {
+        // One row per modality, its series side by side: a set (five intraoral photographs, two
+        // arch scans) reads as one; a single study needs no heading of its own.
+        const groups = new Map<string, SeriesEntry[]>();
+        for (const series of index.seriesOf(study.id)) {
+          groups.set(series.modality, [...(groups.get(series.modality) ?? []), series]);
+        }
+        const rows = [...groups.entries()].sort(([a], [b]) => rank(a) - rank(b));
+        return (
+          <section key={study.id} className="mb-6" aria-label={studyLabel(intl, study)}>
+            {studies.length > 1 && (
+              <RACButton
+                className="mb-3 rounded-control text-start text-sm font-semibold text-fg outline-none hover:underline data-focus-visible:focus-ring"
+                onPress={() => onOpenItem(study.id)}
+              >
+                {studyLabel(intl, study)}
+              </RACButton>
+            )}
+            {rows.map(([modality, list]) => (
+              <div key={modality} className="mb-4" data-guide="patient-overview-modality">
+                <h3 className="mb-2 text-xs font-semibold tracking-wide text-fg-muted uppercase">
+                  {modalityName(entries, modality)}
+                </h3>
+                <ul className="grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-2">
+                  {list.map((series, at) => (
+                    <li key={series.id}>
+                      <RACButton
+                        className="flex w-full flex-col gap-1.5 rounded-control border border-line bg-surface p-1.5 text-start outline-none hover:border-line-strong data-focus-visible:focus-ring"
+                        onPress={() => onOpenItem(series.id)}
+                        data-guide="patient-overview-series"
+                      >
+                        <SeriesTile projectId={projectId} seriesId={series.id} />
+                        <span className="flex items-center gap-1.5">
+                          <span className="min-w-0 flex-1 wrap-break-word text-[0.8125rem]">
+                            {placedSeriesName(
+                              entries,
+                              series,
+                              pseudonym,
+                              list.length > 1 ? at + 1 : undefined,
+                            ) ?? seriesName(entries, series)}
+                          </span>
+                          <IncompleteBadge series={series} />
+                          {series.assetCount > 1 && (
+                            <span className="shrink-0 font-mono text-[0.6875rem] text-fg-muted tabular-nums">
+                              {intl.formatNumber(series.assetCount)}
+                            </span>
+                          )}
+                        </span>
+                      </RACButton>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             ))}
-          </ul>
-        </section>
-      ))}
+          </section>
+        );
+      })}
     </div>
   );
 }

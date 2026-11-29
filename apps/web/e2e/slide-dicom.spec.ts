@@ -176,7 +176,7 @@ async function openOnlySeries(page: Page, project: FreshProject): Promise<string
   await page.getByRole("link", { name: project.title }).click();
   await page.locator('[data-guide="project-workspace"]').click();
   await expect(page.locator('[data-guide="worklist-tree"]')).toBeVisible();
-  for (const kind of ["patient", "study"]) {
+  for (const kind of ["patient", "study", "group"]) {
     await page.locator(`[data-guide="worklist-${kind}"]`).first().getByRole("button").click();
   }
   await page.locator('[data-guide="worklist-series"]').first().click();
