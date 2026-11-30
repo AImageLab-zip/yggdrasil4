@@ -226,7 +226,7 @@ test("volumes in MPR with crosshairs, and a brain MRI study in its hanging proto
   await page.getByRole("link", { name: project.title }).click();
   await page.locator('[data-guide="project-workspace"]').click();
   await expect(page.locator('[data-guide="worklist-tree"]')).toBeVisible();
-  for (const kind of ["patient", "study"]) {
+  for (const kind of ["patient", "study", "group"]) {
     const collapsed = page.locator(`[data-guide="worklist-${kind}"][aria-expanded="false"]`);
     while ((await collapsed.count()) > 0) await collapsed.first().getByRole("button").click();
   }
@@ -339,7 +339,7 @@ test("volumes in MPR with crosshairs, and a brain MRI study in its hanging proto
     await page.locator('[data-guide="volume-reset"]').click();
     await expect(voi).not.toHaveText(window ?? "");
     await expect.poll(() => new URL(page.url()).searchParams.get("w")).not.toBe(w);
-    for (const kind of ["patient", "study"]) {
+    for (const kind of ["patient", "study", "group"]) {
       const collapsed = page.locator(`[data-guide="worklist-${kind}"][aria-expanded="false"]`);
       while ((await collapsed.count()) > 0) await collapsed.first().getByRole("button").click();
     }
@@ -387,19 +387,28 @@ test("volumes in MPR with crosshairs, and a brain MRI study in its hanging proto
   });
 
   await test.step("a brain MRI study in the t1-t1c-t2-flair protocol, navigation linked", async () => {
-    // The study row above the FLAIR series in the tree.
-    const studyIndex = await page.evaluate(() => {
+    // The row above the FLAIR series that opens its study: the study's own, or, for a patient
+    // with one study (no study row), the patient's.
+    const above = await page.evaluate(() => {
       const rows = [...document.querySelectorAll('[data-guide^="worklist-"][role="row"]')];
       const flair = rows.findIndex((row) => row.textContent?.includes("AX FLAIR"));
-      const study = rows
+      const row = rows
         .slice(0, flair)
-        .findLast((row) => row.getAttribute("data-guide") === "worklist-study");
-      return study
-        ? rows.filter((row) => row.getAttribute("data-guide") === "worklist-study").indexOf(study)
-        : -1;
+        .findLast((r) =>
+          ["worklist-study", "worklist-patient"].includes(r.getAttribute("data-guide") ?? ""),
+        );
+      const guide = row?.getAttribute("data-guide") ?? "";
+      return {
+        guide,
+        at: rows.filter((r) => r.getAttribute("data-guide") === guide).indexOf(row as Element),
+      };
     });
-    expect(studyIndex).toBeGreaterThanOrEqual(0);
-    await page.locator('[data-guide="worklist-study"]').nth(studyIndex).click();
+    expect(above.at).toBeGreaterThanOrEqual(0);
+    await page.locator(`[data-guide="${above.guide}"]`).nth(above.at).click();
+    // A patient's overview opens its study's layout; a study row opens it at once.
+    if (above.guide === "worklist-patient") {
+      await page.locator('[data-guide="patient-overview-layout"]').click();
+    }
     const protocol = page.locator('[data-guide="hanging-protocol"]');
     await expect(protocol).toHaveAttribute("data-protocol", "t1-t1c-t2-flair", { timeout: 30_000 });
     const cells = protocol.locator('[data-guide="hanging-cell"]');

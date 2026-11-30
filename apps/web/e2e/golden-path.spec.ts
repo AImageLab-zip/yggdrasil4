@@ -152,7 +152,7 @@ async function goToStep(page: Page, step: string, heading: string): Promise<void
 async function openSeries(page: Page, projectId: string, annotating = false): Promise<string> {
   await page.goto(`/projects/${projectId}/workspace`);
   await expect(page.locator('[data-guide="worklist-tree"]')).toBeVisible({ timeout: 30_000 });
-  for (const kind of ["patient", "study"]) {
+  for (const kind of ["patient", "study", "group"]) {
     const collapsed = page.locator(`[data-guide="worklist-${kind}"][aria-expanded="false"]`);
     while ((await collapsed.count()) > 0) await collapsed.first().getByRole("button").click();
   }

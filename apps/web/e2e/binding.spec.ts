@@ -41,13 +41,13 @@ test("a series moved to another study through the database is not shown", async 
   await expect(page.locator('[data-guide="worklist-unreadable"]')).toHaveText(
     "1 record hidden (unverified).",
   );
-  for (const kind of ["patient", "study"]) {
+  for (const kind of ["patient", "study", "group"]) {
     const collapsed = page.locator(`[data-guide="worklist-${kind}"][aria-expanded="false"]`);
-    await expect(collapsed.first()).toBeVisible();
+    if (kind === "patient") await expect(collapsed.first()).toBeVisible();
     while ((await collapsed.count()) > 0) await collapsed.first().getByRole("button").click();
   }
-  // Both patients and studies are listed; only BIND-002's own series is.
+  // Both patients are listed (one study each, so no study rows); only BIND-002's own series is.
   await expect(page.locator('[data-guide="worklist-patient"]')).toHaveCount(2);
-  await expect(page.locator('[data-guide="worklist-study"]')).toHaveCount(2);
+  await expect(page.locator('[data-guide="worklist-study"]')).toHaveCount(0);
   await expect(page.locator('[data-guide="worklist-series"]')).toHaveCount(1);
 });

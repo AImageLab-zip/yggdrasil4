@@ -1,6 +1,6 @@
 import type { ManifestModality } from "@yggdrasil/specs";
 import { describe, expect, it } from "vitest";
-import { modalityName, seriesName, studyName } from "./names.ts";
+import { modalityName, seriesName, shortSeriesName, studyName } from "./names.ts";
 
 const entries = new Map<string, ManifestModality>([
   [
@@ -30,5 +30,24 @@ describe("workspace names", () => {
   it("gives a study without label or timepoint no name of its own", () => {
     expect(studyName({ meta: { kind: "study", date: "2024-01-01" } })).toBeUndefined();
     expect(studyName({ meta: { kind: "study", label: "baseline" } })).toBe("baseline");
+  });
+
+  it("shortens a file name to what its folder does not say already", () => {
+    const dental = new Map<string, ManifestModality>([
+      ["ios", { id: "ios", plugin: "ygg.mesh@1", name: "Intraoral scan" }],
+      [
+        "intraoral-photo",
+        { id: "intraoral-photo", plugin: "ygg.image2d@1", name: "Intraoral photographs" },
+      ],
+      ["panoramic", { id: "panoramic", plugin: "ygg.image2d@1", name: "Panoramic" }],
+    ]);
+    const named = (modality: string, description: string) =>
+      shortSeriesName(dental, { modality, meta: { kind: "series", description } }, "DF0001");
+    expect(named("ios", "ios_upper_DF0001")).toBe("Upper");
+    expect(named("intraoral-photo", "intraoral_3_DF0001")).toBe("3");
+    expect(named("panoramic", "panoramic_DF0001")).toBeUndefined();
+    expect(shortSeriesName(dental, { modality: "ios", meta: { kind: "series" } }, "DF0001")).toBe(
+      undefined,
+    );
   });
 });

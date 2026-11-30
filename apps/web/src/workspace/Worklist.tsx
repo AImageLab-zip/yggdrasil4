@@ -17,7 +17,7 @@ import { type ReactNode, useId, useMemo } from "react";
 import { Collection, Input, type Key, SearchField } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import type { Schemas } from "../api/client.ts";
-import type { ProjectIndex } from "../data/projectIndex.ts";
+import type { ProjectIndex, SeriesEntry } from "../data/projectIndex.ts";
 import type { ConsensusState } from "../projects/needs.ts";
 import { DerivedBadge } from "./DerivedFrom.tsx";
 import {
@@ -27,9 +27,9 @@ import {
   withUrlFilter,
 } from "./formFilters.ts";
 import { IncompleteBadge } from "./IncompleteUpload.tsx";
-import { modalityName, seriesName, studyMessage, studyName } from "./names.ts";
+import { modalityName, placedSeriesName, seriesName, studyMessage, studyName } from "./names.ts";
 import type { RowWork, StatusFilter } from "./work.ts";
-import { ancestorKeys, locate, type WorklistNode, worklistTree } from "./worklist.ts";
+import { ancestorKeys, isGroupKey, locate, type WorklistNode, worklistTree } from "./worklist.ts";
 
 const messages = defineMessages({
   label: { id: "workspace.worklist.label", defaultMessage: "Patients, studies and series" },
@@ -260,7 +260,11 @@ export function Worklist({
   const current = view ?? {
     text: "",
     siteId: "",
-    expanded: new Set(ancestorKeys(locate(index, selected))),
+    // The selected item open too: a patient shows its series at once.
+    expanded: new Set([
+      ...ancestorKeys(locate(index, selected), index),
+      ...(selected ? [selected] : []),
+    ]),
     formText: {},
     filtersOpen: null,
   };
@@ -280,10 +284,29 @@ export function Worklist({
   const filtersOpen = current.filtersOpen ?? activeFilters > 0;
   const filtersId = useId();
   const keep = status?.filter ? status.keep : undefined;
+  const order = useMemo(() => [...entries.keys()], [entries]);
+  // Series rows say neither the patient nor the modality again: in a folder a file name
+  // `ios_upper_DF0001` reads "Upper" (else its place in the folder); alone, a series whose name is a
+  // file name is named by its modality.
+  const seriesLabel = (entry: SeriesEntry, place: number | undefined) => {
+    const study = index.studies.get(entry.studyId);
+    const pseudonym = index.patients.get(study?.patientId ?? "")?.meta.pseudonym;
+    return placedSeriesName(entries, entry, pseudonym, place);
+  };
   const nodes = useMemo(
-    () => worklistTree(index, { text, siteId: siteId || undefined, form: predicates }, keep),
-    [index, text, siteId, predicates, keep],
+    () => worklistTree(index, { text, siteId: siteId || undefined, form: predicates }, keep, order),
+    [index, text, siteId, predicates, keep, order],
   );
+  const labels = new Map<string, string>();
+  const label = (list: readonly WorklistNode[], inGroup: boolean) => {
+    list.forEach((node, at) => {
+      if (node.kind === "series") {
+        const named = seriesLabel(node.entry, inGroup ? at + 1 : undefined);
+        if (named) labels.set(node.id, named);
+      } else label(node.children, node.kind === "group");
+    });
+  };
+  label(nodes, false);
 
   const renderNode = (node: WorklistNode): ReactNode => {
     if (node.kind === "patient") {
@@ -358,10 +381,30 @@ export function Worklist({
         </TreeItem>
       );
     }
+    if (node.kind === "group") {
+      // A modality's folder: its name and how many series it holds; pressing it opens it.
+      const name = modalityName(entries, node.modality);
+      return (
+        <TreeItem
+          id={node.id}
+          textValue={name}
+          className="pe-2"
+          data-guide="worklist-group"
+          content={
+            <span className="flex min-w-0 flex-1 items-center gap-2 text-[0.8125rem]">
+              <span className="wrap-break-word font-medium">{name}</span>
+              <span className="ms-auto shrink-0 font-mono text-[0.6875rem] text-fg-muted tabular-nums">
+                {intl.formatNumber(node.children.length)}
+              </span>
+            </span>
+          }
+        >
+          <Collection items={node.children}>{renderNode}</Collection>
+        </TreeItem>
+      );
+    }
     const { entry } = node;
-    const name = seriesName(entries, entry);
-    // The modality beside the count, unless the name already is it.
-    const modality = modalityName(entries, entry.modality);
+    const name = labels.get(node.id) ?? seriesName(entries, entry);
     const images =
       entry.assetCount === 0
         ? intl.formatMessage(messages.noImages)
@@ -382,17 +425,14 @@ export function Worklist({
               <DerivedBadge index={index} entry={entry} processorName={processorName} />
             )}
             <IncompleteBadge series={entry} />
-            {/* The modality and count yield before the name does. */}
+            {/* The count only where there is more than one image; in words for everyone else. */}
             <span
               className="ms-auto min-w-0 shrink-[100] wrap-anywhere font-mono text-[0.6875rem] text-fg-muted tabular-nums"
               title={images}
             >
-              {modality !== name && modality}
-              <span aria-hidden>
-                {modality !== name && " · "}
-                {intl.formatNumber(entry.assetCount)}
-              </span>
-              {/* The count in words, for assistive technology and the row's text. */}
+              {entry.assetCount > 1 && (
+                <span aria-hidden>{intl.formatNumber(entry.assetCount)}</span>
+              )}
               <span className="sr-only">{images}</span>
             </span>
             {status && <StatusMarks id={node.id} status={status} counts={false} />}
@@ -528,6 +568,15 @@ export function Worklist({
           if (keys === "all") return;
           const [id] = keys;
           if (typeof id !== "string") return;
+          // Pressing a row opens it, as its arrow does: a folder only opens, it is no item.
+          const node = findNode(nodes, id);
+          if (node && node.kind !== "series") {
+            const next = new Set(expanded);
+            if (isGroupKey(id) && next.has(id)) next.delete(id);
+            else next.add(id);
+            update({ expanded: next });
+          }
+          if (isGroupKey(id)) return;
           onSelect(id);
           dismissPanels();
         }}
@@ -575,6 +624,18 @@ export function Worklist({
       </div>
     </div>
   );
+}
+
+/** The tree node with this key, at any depth. */
+function findNode(nodes: readonly WorklistNode[], id: string): WorklistNode | undefined {
+  for (const node of nodes) {
+    if (node.id === id) return node;
+    if (node.kind !== "series") {
+      const found = findNode(node.children, id);
+      if (found) return found;
+    }
+  }
+  return undefined;
 }
 
 /** The display text of a manifest name: an encrypted one this member could not open shows its ID. */

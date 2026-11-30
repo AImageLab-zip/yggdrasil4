@@ -197,7 +197,7 @@ test("multi-volume series: a dual-echo MR and a 4D NIfTI, one volume at a time",
   /** Expands every patient and study of the worklist (a reload collapses them). */
   const expand = async () => {
     await expect(page.locator('[data-guide="worklist-tree"]')).toBeVisible();
-    for (const kind of ["patient", "study"]) {
+    for (const kind of ["patient", "study", "group"]) {
       const collapsed = page.locator(`[data-guide="worklist-${kind}"][aria-expanded="false"]`);
       while ((await collapsed.count()) > 0) await collapsed.first().getByRole("button").click();
     }
@@ -407,7 +407,7 @@ test("multi-volume series: a cine series by Trigger Time and a 4D NRRD", async (
   await page.getByRole("link", { name: project.title }).click();
   await page.locator('[data-guide="project-workspace"]').click();
   await expect(page.locator('[data-guide="worklist-tree"]')).toBeVisible();
-  for (const kind of ["patient", "study"]) {
+  for (const kind of ["patient", "study", "group"]) {
     const collapsed = page.locator(`[data-guide="worklist-${kind}"][aria-expanded="false"]`);
     while ((await collapsed.count()) > 0) await collapsed.first().getByRole("button").click();
   }

@@ -201,7 +201,7 @@ test("uploaded JPEG-LS DICOM and EXIF-oriented PNGs display under a strict CSP, 
     return { id, hook: viewerHook(page, id) };
   };
   // Expand every patient and study.
-  for (const kind of ["patient", "study"]) {
+  for (const kind of ["patient", "study", "group"]) {
     const collapsed = page.locator(`[data-guide="worklist-${kind}"][aria-expanded="false"]`);
     while ((await collapsed.count()) > 0) await collapsed.first().getByRole("button").click();
   }
@@ -311,9 +311,9 @@ test("a colour JPEG Baseline DICOM displays under the CSP without a Blob or a da
     await page.getByRole("link", { name: project.title }).click();
     await page.locator('[data-guide="project-workspace"]').click();
     await expect(page.locator('[data-guide="worklist-tree"]')).toBeVisible();
-    for (const kind of ["patient", "study"]) {
+    for (const kind of ["patient", "study", "group"]) {
       const collapsed = page.locator(`[data-guide="worklist-${kind}"][aria-expanded="false"]`);
-      await expect(collapsed.first()).toBeVisible();
+      if (kind === "patient") await expect(collapsed.first()).toBeVisible();
       while ((await collapsed.count()) > 0) await collapsed.first().getByRole("button").click();
     }
     await page.locator('[data-guide="worklist-series"]').first().click();
