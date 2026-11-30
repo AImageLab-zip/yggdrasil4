@@ -27,6 +27,8 @@ import {
   type DrawingTool,
   framedSelector,
   type Keyframe,
+  REGION_BRUSH_SIZE,
+  type RegionBrush,
   type Shape,
   type ShapeLayer,
   ShapePlacers,
@@ -303,6 +305,8 @@ export function useWorkspaceShapes({
   const intl = useIntl();
   const [tool, setTool] = useState<ArmedTool | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  // The mesh region brush, kept from task to task and item to item on this page.
+  const [brush, setBrush] = useState<RegionBrush>({ size: REGION_BRUSH_SIZE, erase: false });
   // Undo commands follow a shape through deletions and redraws, which give it a new key.
   const [handles] = useState(() => new Map<string, { key: string }>());
   const [placers] = useState(() => new ShapePlacers());
@@ -824,6 +828,8 @@ export function useWorkspaceShapes({
     },
     remove,
     disarm: () => setTool(null),
+    brush,
+    setBrush: (change) => setBrush((before) => ({ ...before, ...change })),
     placers,
     revealers,
     slices,

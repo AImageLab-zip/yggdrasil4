@@ -288,9 +288,15 @@ test("upload a mesh, place landmarks, paint a region, reload", async ({ page }, 
     await showTask(page, "Regions");
     await canvas(page).hover();
     await page.keyboard.press("m");
-    await expect(page.locator('[data-guide="mesh-brush"]')).toBeVisible();
-    // A larger brush, then strokes below the front and lower down.
-    for (let i = 0; i < 3; i++) await page.keyboard.press("]");
+    // The brush's size and eraser are the task panel's, not the toolbar's.
+    await expect(page.locator('[data-guide="shape-brush"]')).toBeVisible();
+    await expect(page.locator('[data-guide="mesh-brush"]')).toHaveCount(0);
+    const size = page.locator('[data-guide="shape-brush-size"] input');
+    const before = Number(await size.inputValue());
+    // A brush wider than the sphere's coarse triangles (a region shows the triangles it covers
+    // whole), then strokes below the front and lower down.
+    for (let i = 0; i < 8; i++) await page.keyboard.press("]");
+    await expect.poll(async () => Number(await size.inputValue())).toBe(before + 40);
     const drag = async (from: Vec3, by: [number, number], modifier?: "Shift") => {
       const [x, y] = await clientPoint(page, from);
       if (modifier) await page.keyboard.down(modifier);
@@ -313,15 +319,17 @@ test("upload a mesh, place landmarks, paint a region, reload", async ({ page }, 
     expect(indices).toContain(below);
     expect(indices).toContain(lower);
     expect([...indices].sort((a, b) => a - b)).toEqual(indices);
-    // Shift erases from it.
+    // Shift erases from it, with the brush back to its first size: just around BELOW.
+    for (let i = 0; i < 8; i++) await page.keyboard.press("[");
     await drag(BELOW, [0, 0], "Shift");
     await saved(page);
     [region] = await payloads("regions");
     indices = region?.selector.geometry.indices ?? [];
     expect(indices).not.toContain(below);
     expect(indices).toContain(lower);
-    // The region shows in its label's red where it stays, not where it was erased.
-    const red = await colourAt(page, LOWER);
+    // The region shows in its label's red where it stays (inside the triangles below and left
+    // of LOWER, away from BELOW), not where it was erased.
+    const red = await colourAt(page, vertexAt(8.5, 4.5));
     expect(red[0]).toBeGreaterThan((red[1] ?? 0) + 40);
     const plain = await colourAt(page, BELOW);
     expect(Math.abs((plain[0] ?? 0) - (plain[1] ?? 0))).toBeLessThan(30);

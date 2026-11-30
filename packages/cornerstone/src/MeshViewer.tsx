@@ -17,6 +17,7 @@ import vtkPolyData from "@kitware/vtk.js/Common/DataModel/PolyData";
 import vtkSphereSource from "@kitware/vtk.js/Filters/Sources/SphereSource";
 import vtkActor from "@kitware/vtk.js/Rendering/Core/Actor";
 import vtkMapper from "@kitware/vtk.js/Rendering/Core/Mapper";
+import { Resolve } from "@kitware/vtk.js/Rendering/Core/Mapper/CoincidentTopologyHelper";
 import vtkRenderer from "@kitware/vtk.js/Rendering/Core/Renderer";
 import vtkRenderWindow from "@kitware/vtk.js/Rendering/Core/RenderWindow";
 import vtkOpenGLRenderWindow from "@kitware/vtk.js/Rendering/OpenGL/RenderWindow";
@@ -26,6 +27,8 @@ import type { MeshAssetStructure, Selector, Target } from "@yggdrasil/specs";
 import { cn, ToggleButton } from "@yggdrasil/ui";
 import {
   LOADING_ONLY,
+  REGION_BRUSH_SIZE,
+  regionBrushRadius,
   releaseFocus,
   type Shape,
   ShapeLayerContext,
@@ -37,7 +40,7 @@ import {
   useViewerCell,
   ViewerSpinner,
 } from "@yggdrasil/viewer-shell";
-import { Eraser, Maximize, Minus, Plus, ZoomIn, ZoomOut } from "lucide-react";
+import { Maximize, ZoomIn, ZoomOut } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
 import {
@@ -48,20 +51,23 @@ import {
   type Hit,
   length,
   type MeshCamera,
+  type Neighbours,
   orbit,
-  paint,
   pan,
   pick,
   project,
   rayAt,
+  regionFaces,
   sortedIndices,
   sub,
+  surfaceNear,
+  type Tint,
   union,
   type Vec3,
   type ViewSize,
   vertexAt,
+  vertexNeighbours,
   vertexNormals,
-  verticesNear,
   zoom,
 } from "./mesh.ts";
 import { Drafts, ShapeKeys, seriesShapes } from "./ShapeOverlay.tsx";
@@ -76,10 +82,8 @@ const messages = defineMessages({
   right: { id: "meshViewer.right", defaultMessage: "Turn right" },
   up: { id: "meshViewer.up", defaultMessage: "Tip back" },
   down: { id: "meshViewer.down", defaultMessage: "Tip forward" },
-  brush: { id: "meshViewer.brush", defaultMessage: "Region brush" },
   smaller: { id: "meshViewer.smaller", defaultMessage: "Smaller brush" },
   larger: { id: "meshViewer.larger", defaultMessage: "Larger brush" },
-  erase: { id: "meshViewer.erase", defaultMessage: "Erase" },
   loading: { id: "meshViewer.loading", defaultMessage: "Loading the mesh…" },
   failed: { id: "meshViewer.failed", defaultMessage: "Mesh failed to load." },
   notMesh: {
@@ -95,10 +99,6 @@ const messages = defineMessages({
 const sizeMessage = defineMessage<{ vertices: number; faces: number }>({
   id: "meshViewer.size",
   defaultMessage: "{vertices, number} vertices · {faces, number} triangles",
-});
-const brushMessage = defineMessage<{ size: string }>({
-  id: "meshViewer.brushSize",
-  defaultMessage: "Brush {size}",
 });
 const landmarkMessage = defineMessage<{ label: string; x: string; y: string; z: string }>({
   id: "meshViewer.landmark",
@@ -120,8 +120,8 @@ const TURN = Math.PI / 12;
 const CLICK = 4;
 /** How near a landmark a press picks it, in pixels. */
 const NEAR = 12;
-/** The brush's radius as a part of the mesh's diagonal: default, smallest, largest. */
-const BRUSH = { initial: 0.025, min: 0.002, max: 0.25 } as const;
+/** A step of the brush's size with the [ and ] keys, along the task panel's slider (0–1). */
+const BRUSH_STEP = 0.05;
 
 type Status =
   | { kind: "loading" }
@@ -168,6 +168,30 @@ function holds(indices: readonly number[], vertex: number): boolean {
   return false;
 }
 
+/** The corners of the triangle under a hit: where the brush starts along the surface. */
+function cornersOf(view: MeshView, hit: Hit): number[] {
+  return [0, 1, 2].map((corner) => view.mesh.faces[hit.face * 3 + corner] as number);
+}
+
+/** A lit actor for `data`, coloured directly by its point or cell RGB scalars. */
+function surfaceActor(data: vtkPolyData, by: "point" | "cell"): vtkActor {
+  const mapper = vtkMapper.newInstance();
+  mapper.setInputData(data);
+  mapper.setScalarVisibility(true);
+  mapper.setColorModeToDirectScalars();
+  if (by === "point") mapper.setScalarModeToUsePointData();
+  else mapper.setScalarModeToUseCellData();
+  const actor = vtkActor.newInstance();
+  actor.setMapper(mapper);
+  actor.getProperty().setAmbient(0.15);
+  actor.getProperty().setDiffuse(0.85);
+  actor.getProperty().setSpecular(0.15);
+  actor.getProperty().setSpecularPower(20);
+  // Both sides lit: scans are open surfaces seen from inside too.
+  actor.getProperty().setBackfaceCulling(false);
+  return actor;
+}
+
 /**
  * The view of one mesh: VTK's render window, the camera, the colours and landmark spheres, and
  * picking. React state reads its camera through `subscribe` and `current`.
@@ -182,9 +206,13 @@ class MeshView {
   private readonly glWindow = vtkOpenGLRenderWindow.newInstance();
   private readonly renderer = vtkRenderer.newInstance({ background: BACKGROUND });
   private readonly polyData = vtkPolyData.newInstance();
-  private readonly colors: Uint8Array;
   private readonly baseColors: Uint8Array;
-  private readonly scalars;
+  /** The regions, drawn over the surface: the triangles they cover, one colour each. */
+  private readonly regionData = vtkPolyData.newInstance();
+  private readonly regionCells: Uint32Array;
+  private readonly regionColors: Uint8Array;
+  /** Each vertex's neighbours along the surface, for the brush. */
+  readonly neighbours: Neighbours;
   private spheres: { actor: vtkActor; source: vtkSphereSource; mapper: vtkMapper }[] = [];
   private readonly listeners = new Set<() => void>();
   private frame = 0;
@@ -211,7 +239,9 @@ class MeshView {
     if (!mesh.colors) {
       for (let i = 0; i < vertices; i++) this.baseColors.set(BASE, i * 3);
     }
-    this.colors = this.baseColors.slice();
+    this.neighbours = vertexNeighbours(mesh.faces, vertices);
+    this.regionCells = new Uint32Array((mesh.faces.length / 3) * 4);
+    this.regionColors = new Uint8Array(mesh.faces.length);
 
     const cells = new Uint32Array((mesh.faces.length / 3) * 4);
     for (let f = 0, c = 0; f < mesh.faces.length; f += 3, c += 4) {
@@ -222,33 +252,28 @@ class MeshView {
     }
     this.polyData.getPoints().setData(mesh.positions, 3);
     this.polyData.getPolys().setData(cells);
-    this.polyData.getPointData().setNormals(
+    const normals = vtkDataArray.newInstance({
+      name: "Normals",
+      numberOfComponents: 3,
+      values: vertexNormals(mesh.positions, mesh.faces),
+    });
+    this.polyData.getPointData().setNormals(normals);
+    this.polyData.getPointData().setScalars(
       vtkDataArray.newInstance({
-        name: "Normals",
+        name: "Colors",
         numberOfComponents: 3,
-        values: vertexNormals(mesh.positions, mesh.faces),
+        values: this.baseColors,
       }),
     );
-    this.scalars = vtkDataArray.newInstance({
-      name: "Colors",
-      numberOfComponents: 3,
-      values: this.colors,
-    });
-    this.polyData.getPointData().setScalars(this.scalars);
-    const mapper = vtkMapper.newInstance();
-    mapper.setInputData(this.polyData);
-    mapper.setScalarVisibility(true);
-    mapper.setColorModeToDirectScalars();
-    mapper.setScalarModeToUsePointData();
-    const actor = vtkActor.newInstance();
-    actor.setMapper(mapper);
-    actor.getProperty().setAmbient(0.15);
-    actor.getProperty().setDiffuse(0.85);
-    actor.getProperty().setSpecular(0.15);
-    actor.getProperty().setSpecularPower(20);
-    // Both sides lit: scans are open surfaces seen from inside too.
-    actor.getProperty().setBackfaceCulling(false);
-    this.renderer.addActor(actor);
+    this.renderer.addActor(surfaceActor(this.polyData, "point"));
+    // The regions share the surface's points and normals and are drawn a hair in front of it.
+    this.regionData.setPoints(this.polyData.getPoints());
+    this.regionData.getPointData().setNormals(normals);
+    const regions = surfaceActor(this.regionData, "cell");
+    const regionMapper = regions.getMapper() as vtkMapper;
+    regionMapper.setResolveCoincidentTopology(Resolve.PolygonOffset);
+    regionMapper.setRelativeCoincidentTopologyPolygonOffsetParameters(-3, -4);
+    this.renderer.addActor(regions);
     this.renderWindow.addRenderer(this.renderer);
     this.renderWindow.addView(this.glWindow);
     this.glWindow.setContainer(host as HTMLDivElement);
@@ -339,24 +364,33 @@ class MeshView {
   }
 
   private colour() {
-    this.colors.set(this.baseColors);
+    const tints: Tint[] = [];
     for (const { shape, indices } of this.drawn) {
       if (!indices) continue;
       const alpha = shape.proposal ? 0.4 : shape.key === this.selected ? 0.85 : 0.65;
-      paint(this.colors, indices, shape.color, alpha);
+      tints.push({ indices, color: shape.color, alpha });
     }
-    if (this.stroke) {
-      if (this.stroke.erase) {
-        for (const vertex of this.stroke.vertices) {
-          for (let channel = 0; channel < 3; channel++) {
-            const at = vertex * 3 + channel;
-            this.colors[at] = this.baseColors[at] as number;
-          }
-        }
-      } else paint(this.colors, this.stroke.vertices, this.stroke.color, 0.85);
+    const stroke = this.stroke;
+    if (stroke && !stroke.erase) {
+      tints.push({ indices: stroke.vertices, color: stroke.color, alpha: 0.85 });
     }
-    this.scalars.modified();
-    this.polyData.modified();
+    const count = regionFaces(
+      this.mesh.faces,
+      this.baseColors,
+      tints,
+      stroke?.erase ? stroke.vertices : null,
+      this.regionCells,
+      this.regionColors,
+    );
+    this.regionData.getPolys().setData(this.regionCells.subarray(0, count * 4));
+    this.regionData.getCellData().setScalars(
+      vtkDataArray.newInstance({
+        name: "Colors",
+        numberOfComponents: 3,
+        values: this.regionColors.subarray(0, count * 3),
+      }),
+    );
+    this.regionData.modified();
   }
 
   private place() {
@@ -512,8 +546,6 @@ export default function MeshViewer({ target, assets, read }: ViewerProps) {
   const element = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<Status>({ kind: "loading" });
   const [view, setView] = useState<MeshView | null>(null);
-  const [radius, setRadius] = useState<number | null>(null);
-  const [erasing, setErasing] = useState(false);
   const [stroke, setStroke] = useState<Stroke | null>(null);
   const [cursor, setCursor] = useState<[number, number] | null>(null);
   const drafts = useMemo(() => new Drafts(), []);
@@ -555,7 +587,6 @@ export default function MeshViewer({ target, assets, read }: ViewerProps) {
         meshView.resize(next.width, next.height);
       });
       observer.observe(host);
-      setRadius(meshView.diagonal * BRUSH.initial);
       setView(meshView);
       setStatus({ kind: "ready" });
     })().catch((error: unknown) => {
@@ -584,6 +615,10 @@ export default function MeshViewer({ target, assets, read }: ViewerProps) {
   const regionTool = tool?.geometry === "VertexSet" ? tool : null;
   const pointTool = tool?.geometry === "Point" ? tool : null;
   const selected = layer?.selected ?? null;
+  // The task panel's brush: its size and whether it erases.
+  const brushSize = layer?.brush?.size ?? REGION_BRUSH_SIZE;
+  const erasing = layer?.brush?.erase ?? false;
+  const radius = view ? regionBrushRadius(brushSize, view.diagonal) : null;
 
   useEffect(() => {
     view?.show(
@@ -717,7 +752,16 @@ export default function MeshViewer({ target, assets, read }: ViewerProps) {
     if (!hit) return false;
     if (pointTool) placeLandmark(hit.point);
     else if (radius) {
-      const vertices = new Set(verticesNear(meshView.mesh.positions, hit.point, radius));
+      const vertices = new Set(
+        surfaceNear(
+          meshView.mesh.positions,
+          meshView.neighbours,
+          cornersOf(meshView, hit),
+          hit.point,
+          hit.point,
+          radius,
+        ),
+      );
       commit({ erase: latest.current.erasing, fresh: false, vertices });
     }
     return true;
@@ -762,13 +806,27 @@ export default function MeshViewer({ target, assets, read }: ViewerProps) {
       const box = host.getBoundingClientRect();
       return [event.clientX - box.left, event.clientY - box.top];
     };
+    // The stroke covers the band from the last point the pointer was over to this one, so a
+    // quick stroke is one smooth band rather than a row of dabs.
+    let last: Vec3 | null = null;
     const brushAt = (at: readonly [number, number], into: Stroke) => {
       const { radius } = latest.current;
       const hit = view.pickAt(at);
-      if (!hit || !radius) return;
-      for (const vertex of verticesNear(view.mesh.positions, hit.point, radius)) {
-        into.vertices.add(vertex);
+      if (!hit || !radius) {
+        last = null;
+        return;
       }
+      const from = last ?? hit.point;
+      last = hit.point;
+      const covered = surfaceNear(
+        view.mesh.positions,
+        view.neighbours,
+        cornersOf(view, hit),
+        from,
+        hit.point,
+        radius,
+      );
+      for (const vertex of covered) into.vertices.add(vertex);
       setStroke({ ...into });
     };
     const down = (event: PointerEvent) => {
@@ -802,6 +860,7 @@ export default function MeshViewer({ target, assets, read }: ViewerProps) {
           vertices: new Set(),
         };
         gesture = { kind: "paint", stroke };
+        last = null;
         brushAt(at, stroke);
         return;
       }
@@ -923,16 +982,10 @@ export default function MeshViewer({ target, assets, read }: ViewerProps) {
   useShortcut(shortcut("right", "arrowright", "right", turn(TURN, 0)));
   useShortcut(shortcut("up", "arrowup", "up", turn(0, -TURN)));
   useShortcut(shortcut("down", "arrowdown", "down", turn(0, TURN)));
-  const diagonalLength = view?.diagonal ?? 1;
-  const resize = (factor: number) => () =>
-    setRadius((size) =>
-      Math.min(
-        diagonalLength * BRUSH.max,
-        Math.max(diagonalLength * BRUSH.min, (size ?? diagonalLength * BRUSH.initial) * factor),
-      ),
-    );
-  useShortcut(regionTool ? shortcut("brush-smaller", "[", "smaller", resize(0.8)) : null);
-  useShortcut(regionTool ? shortcut("brush-larger", "]", "larger", resize(1.25)) : null);
+  const resize = (step: number) => () =>
+    layer?.setBrush?.({ size: Math.min(1, Math.max(0, brushSize + step)) });
+  useShortcut(regionTool ? shortcut("brush-smaller", "[", "smaller", resize(-BRUSH_STEP)) : null);
+  useShortcut(regionTool ? shortcut("brush-larger", "]", "larger", resize(BRUSH_STEP)) : null);
 
   const brushPixels =
     view && radius && regionTool ? radius / ((2 * camera.scale) / view.size.height) : 0;
@@ -964,34 +1017,6 @@ export default function MeshViewer({ target, assets, read }: ViewerProps) {
             onPress={() => view?.fit()}
             data-guide="mesh-fit"
           />
-        </ToolbarGroup>
-      )}
-      {controls && regionTool && radius !== null && (
-        <ToolbarGroup label={intl.formatMessage(messages.brush)} data-guide="mesh-brush">
-          <ToolAction
-            icon={Minus}
-            label={intl.formatMessage(messages.smaller)}
-            onPress={resize(0.8)}
-            data-guide="mesh-brush-smaller"
-          />
-          <span className="px-1 font-mono text-xs tabular-nums" data-guide="mesh-brush-size">
-            {intl.formatMessage(brushMessage, { size: number(radius) })}
-          </span>
-          <ToolAction
-            icon={Plus}
-            label={intl.formatMessage(messages.larger)}
-            onPress={resize(1.25)}
-            data-guide="mesh-brush-larger"
-          />
-          <ToggleButton
-            className="gap-1.5 px-2 text-xs"
-            isSelected={erasing}
-            onChange={setErasing}
-            data-guide="mesh-erase"
-          >
-            <Eraser aria-hidden className="size-3.5" />
-            {intl.formatMessage(messages.erase)}
-          </ToggleButton>
         </ToolbarGroup>
       )}
       <div

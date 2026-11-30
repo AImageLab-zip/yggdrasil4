@@ -1,8 +1,8 @@
 /**
  * The mesh viewer's geometry, free of rendering: an orthographic camera turning about the
- * mesh, rays through screen points, picking the triangle under one, the vertices a brush covers,
- * vertex normals and sorted index sets. `MeshViewer.tsx` draws with VTK.js from the same camera, so
- * what the reader clicks is what this module picks.
+ * mesh, rays through screen points, picking the triangle under one, the vertices a brush covers
+ * along the surface, vertex normals and sorted index sets. `MeshViewer.tsx` draws with VTK.js from
+ * the same camera, so what the reader clicks is what this module picks.
  */
 
 export type Vec3 = readonly [number, number, number];
@@ -244,18 +244,83 @@ export const vertexAt = (positions: Float32Array, vertex: number): Vec3 => [
   positions[vertex * 3 + 2] as number,
 ];
 
-/** The vertices within `radius` of `centre` (a brush), ascending. */
-export function verticesNear(positions: Float32Array, centre: Vec3, radius: number): number[] {
-  const [cx, cy, cz] = centre;
-  const limit = radius * radius;
-  const found: number[] = [];
-  for (let i = 0, vertex = 0; i < positions.length; i += 3, vertex++) {
-    const x = (positions[i] as number) - cx;
-    const y = (positions[i + 1] as number) - cy;
-    const z = (positions[i + 2] as number) - cz;
-    if (x * x + y * y + z * z <= limit) found.push(vertex);
+/** Each vertex's neighbours along the triangles' edges: those of vertex v are
+ * `list[start[v]]` to `list[start[v + 1] - 1]` (a vertex may be listed twice). */
+export interface Neighbours {
+  readonly start: Uint32Array;
+  readonly list: Uint32Array;
+}
+
+export function vertexNeighbours(faces: Uint32Array, vertices: number): Neighbours {
+  const start = new Uint32Array(vertices + 1);
+  for (const vertex of faces) start[vertex + 1] = (start[vertex + 1] as number) + 2;
+  for (let v = 0; v < vertices; v++) start[v + 1] = (start[v + 1] as number) + (start[v] as number);
+  const list = new Uint32Array(start[vertices] as number);
+  const next = start.slice(0, vertices);
+  for (let f = 0; f < faces.length; f += 3) {
+    for (let corner = 0; corner < 3; corner++) {
+      const vertex = faces[f + corner] as number;
+      const at = next[vertex] as number;
+      list[at] = faces[f + ((corner + 1) % 3)] as number;
+      list[at + 1] = faces[f + ((corner + 2) % 3)] as number;
+      next[vertex] = at + 2;
+    }
   }
-  return found;
+  return { start, list };
+}
+
+/** The distance from `p` to the segment from `a` to `b`. */
+export function segmentDistance(p: Vec3, a: Vec3, b: Vec3): number {
+  const ab = sub(b, a);
+  const span = dot(ab, ab);
+  const t = span > 0 ? Math.min(1, Math.max(0, dot(sub(p, a), ab) / span)) : 0;
+  return length(sub(p, add(a, scale(ab, t))));
+}
+
+/**
+ * The vertices a brush stroke from `from` to `to` covers: those within `radius` of the segment
+ * (a disc when they are the same point) that the surface joins to `seeds` (the corners of the
+ * triangle under the pointer) without leaving that band. So the brush follows the surface it
+ * touches and never jumps to another part of the mesh that comes near: the next tooth, the other
+ * side of a thin wall. A brush too small to reach a corner still takes the nearest one.
+ */
+export function surfaceNear(
+  positions: Float32Array,
+  neighbours: Neighbours,
+  seeds: readonly number[],
+  from: Vec3,
+  to: Vec3,
+  radius: number,
+): number[] {
+  const inside = (vertex: number) =>
+    segmentDistance(vertexAt(positions, vertex), from, to) <= radius;
+  const seen = new Set<number>(seeds);
+  const found: number[] = [];
+  const queue = seeds.filter(inside);
+  if (queue.length === 0) {
+    const nearest = seeds.reduce<number | undefined>(
+      (best, vertex) =>
+        best === undefined ||
+        segmentDistance(vertexAt(positions, vertex), to, to) <
+          segmentDistance(vertexAt(positions, best), to, to)
+          ? vertex
+          : best,
+      undefined,
+    );
+    return nearest === undefined ? [] : [nearest];
+  }
+  while (queue.length > 0) {
+    const vertex = queue.pop() as number;
+    found.push(vertex);
+    const end = neighbours.start[vertex + 1] as number;
+    for (let at = neighbours.start[vertex] as number; at < end; at++) {
+      const next = neighbours.list[at] as number;
+      if (seen.has(next)) continue;
+      seen.add(next);
+      if (inside(next)) queue.push(next);
+    }
+  }
+  return found.sort((a, b) => a - b);
 }
 
 /** Each vertex's normal: the area-weighted sum of its triangles' normals, of unit length. */
@@ -325,23 +390,57 @@ export function sortedIndices(indices: Iterable<number>): number[] {
   return [...new Set(indices)].sort((a, b) => a - b);
 }
 
+/** A region shown on the mesh: its vertices, its colour (`#RRGGBB`) and its opacity (0–1). */
+export interface Tint {
+  readonly indices: Iterable<number>;
+  readonly color: string;
+  readonly alpha: number;
+}
+
 /**
- * Blends a colour (`#RRGGBB`) over `colors` (RGB per vertex) at `indices`, with `alpha` of the
- * colour (0–1).
+ * The triangles regions cover, drawn over the surface: a triangle takes a region's colour when the
+ * region holds its three corners (a later region over an earlier one), blended over the surface's
+ * own colour at its corners, so a region's edge is the sharp edge of its triangles rather than a
+ * blur across them. Vertices in `erased` (an eraser stroke in progress) are in no region. Writes
+ * VTK cells (3, a, b, c) into `cells` and one RGB per triangle into `colors`; returns how many.
  */
-export function paint(
+export function regionFaces(
+  faces: Uint32Array,
+  baseColors: Uint8Array,
+  tints: readonly Tint[],
+  erased: Iterable<number> | null,
+  cells: Uint32Array,
   colors: Uint8Array,
-  indices: Iterable<number>,
-  color: string,
-  alpha: number,
-): void {
-  const rgb = [1, 3, 5].map((at) => Number.parseInt(color.slice(at, at + 2), 16) || 0);
-  for (const vertex of indices) {
+): number {
+  const owner = new Int32Array(baseColors.length / 3).fill(-1);
+  tints.forEach(({ indices }, index) => {
+    for (const vertex of indices) if (vertex < owner.length) owner[vertex] = index;
+  });
+  if (erased) for (const vertex of erased) if (vertex < owner.length) owner[vertex] = -1;
+  const rgbs = tints.map(({ color }) =>
+    [1, 3, 5].map((at) => Number.parseInt(color.slice(at, at + 2), 16) || 0),
+  );
+  let count = 0;
+  for (let f = 0; f < faces.length; f += 3) {
+    const a = faces[f] as number;
+    const b = faces[f + 1] as number;
+    const c = faces[f + 2] as number;
+    const index = owner[a] as number;
+    if (index < 0 || owner[b] !== index || owner[c] !== index) continue;
+    const rgb = rgbs[index] as number[];
+    const alpha = (tints[index] as Tint).alpha;
+    cells.set([3, a, b, c], count * 4);
     for (let channel = 0; channel < 3; channel++) {
-      const at = vertex * 3 + channel;
-      const base = colors[at];
-      if (base === undefined) continue;
-      colors[at] = Math.round(base * (1 - alpha) + (rgb[channel] as number) * alpha);
+      const base =
+        ((baseColors[a * 3 + channel] as number) +
+          (baseColors[b * 3 + channel] as number) +
+          (baseColors[c * 3 + channel] as number)) /
+        3;
+      colors[count * 3 + channel] = Math.round(
+        base * (1 - alpha) + (rgb[channel] as number) * alpha,
+      );
     }
+    count++;
   }
+  return count;
 }

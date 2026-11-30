@@ -131,6 +131,29 @@ export class ShapeRevealers {
   }
 }
 
+/**
+ * The region brush of a mesh region task: its size along the task panel's slider, from 0 (the
+ * smallest) to 1 (the largest), and whether it erases. The panel sets it, the viewer paints with
+ * it.
+ */
+export interface RegionBrush {
+  readonly size: number;
+  readonly erase: boolean;
+}
+
+/** The brush's radius as a part of the mesh's diagonal: smallest and largest. */
+const REGION_BRUSH = { min: 0.002, max: 0.25 } as const;
+
+/** Where the slider starts: a radius of 2.5% of the mesh's diagonal. */
+export const REGION_BRUSH_SIZE =
+  Math.log(0.025 / REGION_BRUSH.min) / Math.log(REGION_BRUSH.max / REGION_BRUSH.min);
+
+/** The brush's radius on a mesh of diagonal `diagonal`: the slider is logarithmic, small to big. */
+export function regionBrushRadius(size: number, diagonal: number): number {
+  const at = Math.min(1, Math.max(0, size));
+  return diagonal * REGION_BRUSH.min * (REGION_BRUSH.max / REGION_BRUSH.min) ** at;
+}
+
 /** What a viewer reports when the reader draws or edits. */
 export interface ShapeLayer {
   /** The shapes of the series on screen and their assets; viewers keep those they show. */
@@ -167,6 +190,9 @@ export interface ShapeLayer {
   remove(key: string): void;
   /** Gives the primary button back to the viewer's tools. */
   disarm(): void;
+  /** The region brush's size and mode, if the host offers one (mesh region tasks). */
+  readonly brush?: RegionBrush;
+  setBrush?(change: Partial<RegionBrush>): void;
   /** Where viewers offer to place the armed shape without a pointer, if the host asks them to. */
   readonly placers?: ShapePlacers;
   /** Where views offer to move to a shape's slice, if the host asks them to. */
