@@ -10,31 +10,20 @@ describe("quickLabels", () => {
     expect(quickLabels("short", short)).toEqual(short);
   });
 
-  it("gives a long list's recent labels first, then its first ones, six in all", () => {
+  it("gives a long list's labels used last only, three at most", () => {
     const long = labels(77);
-    expect(quickLabels("long", long).map(({ id }) => id)).toEqual([
-      "l0",
-      "l1",
-      "l2",
-      "l3",
-      "l4",
-      "l5",
-    ]);
+    expect(quickLabels("long", long)).toEqual([]);
     rememberLabel("long", "l40");
     rememberLabel("long", "l70");
     rememberLabel("long", "l40");
-    expect(quickLabels("long", long).map(({ id }) => id)).toEqual([
-      "l40",
-      "l70",
-      "l0",
-      "l1",
-      "l2",
-      "l3",
-    ]);
+    expect(quickLabels("long", long).map(({ id }) => id)).toEqual(["l40", "l70"]);
+    rememberLabel("long", "l1");
+    rememberLabel("long", "l2");
+    expect(quickLabels("long", long).map(({ id }) => id)).toEqual(["l2", "l1", "l40"]);
   });
 
   it("forgets a recent label the task no longer has", () => {
     rememberLabel("gone", "l99");
-    expect(quickLabels("gone", labels(20))[0]?.id).toBe("l0");
+    expect(quickLabels("gone", labels(20))).toEqual([]);
   });
 });
