@@ -292,10 +292,8 @@ test("keyboard only: draw a point and a box, move one, pick a handle and relabel
     box: (await shapesOf(page, "extent")).shapes.length,
   };
 
-  // P arms the point tool; the panel's Place in the view draws it at the centre of the view.
+  // P arms the point tool; Enter draws it at the centre of the view.
   await page.keyboard.press("p");
-  const place = page.locator('[data-guide="task-landmark"] [data-guide="shape-place"]');
-  await tabTo(page, place);
   await page.keyboard.press("Enter");
   await expect
     .poll(async () => (await shapesOf(page, "landmark")).shapes.length)

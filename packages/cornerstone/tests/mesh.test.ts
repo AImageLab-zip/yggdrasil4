@@ -7,17 +7,18 @@ import {
   length,
   nearestCorner,
   orbit,
-  paint,
   pan,
   pick,
   project,
   rayAt,
+  regionFaces,
   rightOf,
   sortedIndices,
+  surfaceNear,
   union,
   type Vec3,
+  vertexNeighbours,
   vertexNormals,
-  verticesNear,
   zoom,
 } from "../src/mesh.ts";
 
@@ -110,10 +111,41 @@ describe("picking", () => {
     expect(pick(CUBE_POSITIONS, CUBE_FACES, rayAt(camera, SIZE, [5, 5], 10))).toBeNull();
   });
 
-  it("names the corner nearest a hit and the vertices a brush covers", () => {
+  it("names the corner nearest a hit", () => {
     expect(nearestCorner(CUBE_POSITIONS, CUBE_FACES, 0, [0.9, -0.8, 1])).toBe(5);
-    expect(verticesNear(CUBE_POSITIONS, [1, 1, 1], 0.1)).toEqual([6]);
-    expect(verticesNear(CUBE_POSITIONS, [1, 1, 0], 1.01)).toEqual([2, 6]);
+  });
+});
+
+describe("the brush", () => {
+  const cube = vertexNeighbours(CUBE_FACES, 8);
+  const front = [4, 5, 6];
+
+  it("covers the vertices near the pointer along the surface", () => {
+    expect(surfaceNear(CUBE_POSITIONS, cube, front, [1, 1, 1], [1, 1, 1], 0.1)).toEqual([6]);
+    expect(surfaceNear(CUBE_POSITIONS, cube, front, [1, 1, 1], [1, 1, 1], 2.01)).toEqual([
+      2, 5, 6, 7,
+    ]);
+  });
+
+  it("covers the band between two pointer positions, not dabs", () => {
+    // From corner 4 to corner 6 across the front face: both ends and nothing off the line.
+    expect(surfaceNear(CUBE_POSITIONS, cube, front, [-1, -1, 1], [1, 1, 1], 0.1)).toEqual([4, 6]);
+  });
+
+  it("takes the nearest corner when the brush is smaller than the triangle", () => {
+    expect(surfaceNear(CUBE_POSITIONS, cube, front, [0.9, 0.9, 1], [0.9, 0.9, 1], 0.01)).toEqual([
+      6,
+    ]);
+  });
+
+  it("never jumps to a part of the mesh the surface does not join", () => {
+    // Two triangles a hair apart, not sharing a vertex: a large brush stays on the one touched.
+    const positions = new Float32Array([
+      0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0.01, 1, 0, 0.01, 0, 1, 0.01,
+    ]);
+    const faces = new Uint32Array([0, 1, 2, 3, 4, 5]);
+    const parts = vertexNeighbours(faces, 6);
+    expect(surfaceNear(positions, parts, [0, 1, 2], [0, 0, 0], [0, 0, 0], 2)).toEqual([0, 1, 2]);
   });
 });
 
@@ -133,9 +165,20 @@ describe("vertex data", () => {
     expect(sortedIndices([5, 1, 5, 3])).toEqual([1, 3, 5]);
   });
 
-  it("blends a label's colour over vertices", () => {
-    const colors = new Uint8Array([100, 100, 100, 100, 100, 100]);
-    paint(colors, [1], "#ff0000", 0.5);
-    expect(Array.from(colors)).toEqual([100, 100, 100, 178, 50, 50]);
+  it("draws a region on the triangles it holds whole, with sharp edges", () => {
+    const base = new Uint8Array(24).fill(100);
+    const cells = new Uint32Array((CUBE_FACES.length / 3) * 4);
+    const colors = new Uint8Array(CUBE_FACES.length);
+    const red = { indices: [4, 5, 6, 7], color: "#ff0000", alpha: 0.5 };
+    // The front face's two triangles, blended half over the surface's grey.
+    expect(regionFaces(CUBE_FACES, base, [red], null, cells, colors)).toBe(2);
+    expect(Array.from(cells.subarray(0, 8))).toEqual([3, 4, 5, 6, 3, 4, 6, 7]);
+    expect(Array.from(colors.subarray(0, 6))).toEqual([178, 50, 50, 178, 50, 50]);
+    // An eraser stroke over corner 7 takes the triangle it is a corner of.
+    expect(regionFaces(CUBE_FACES, base, [red], [7], cells, colors)).toBe(1);
+    // A later region over an earlier one.
+    const blue = { indices: [4, 5, 6], color: "#0000ff", alpha: 1 };
+    expect(regionFaces(CUBE_FACES, base, [red, blue], null, cells, colors)).toBe(1);
+    expect(Array.from(colors.subarray(0, 3))).toEqual([0, 0, 255]);
   });
 });

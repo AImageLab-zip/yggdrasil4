@@ -3,8 +3,9 @@
  * are buttons, the number keys picking them. More would be a wall of buttons, so they are one
  * picker, which shows the armed label: a list, and above `MANY_LABELS` (an anatomy of 77
  * structures) a box that finds one by typing; above the picker, the current label is a card of
- * its own. The number keys pick the first ten labels of a list; of a longer one, the labels used
- * last on this page. The label used last stays the task's current one from item to item.
+ * its own. The number keys pick the first ten labels of a list; of a longer one, the few labels
+ * used last on this page, the only ones it shows as buttons. The label used last stays the task's
+ * current one from item to item.
  */
 import {
   ComboBox,
@@ -34,8 +35,8 @@ const messages = defineMessages({
 export const BUTTON_LABELS = 5;
 /** Above this many labels, the picker finds them by typing and the number keys pick recent ones. */
 export const MANY_LABELS = 12;
-/** How many recent labels stay as buttons. */
-const RECENT = 6;
+/** How many recent labels of a long list stay as buttons. */
+const RECENT = 3;
 
 export interface ChooserLabel {
   readonly id: string;
@@ -65,16 +66,14 @@ export function rememberLabel(taskId: string, labelId: string) {
 
 /**
  * The labels the buttons and the number keys reach, in order: every label of a short list; of a
- * long one, the recent labels, then the task's first labels up to `RECENT`.
+ * long one, only the labels used last (none before the first is picked from the finder).
  */
 export function quickLabels<L extends ChooserLabel>(taskId: string, labels: readonly L[]): L[] {
   if (labels.length <= MANY_LABELS) return [...labels];
-  const recent = (recentByTask.get(taskId) ?? []).flatMap((id) => {
+  return (recentByTask.get(taskId) ?? []).flatMap((id) => {
     const label = labels.find((candidate) => candidate.id === id);
     return label ? [label] : [];
   });
-  const rest = labels.filter((label) => !recent.includes(label));
-  return [...recent, ...rest].slice(0, RECENT);
 }
 
 function useQuickLabels<L extends ChooserLabel>(taskId: string, labels: readonly L[]): L[] {

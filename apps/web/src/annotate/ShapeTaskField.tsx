@@ -2,7 +2,8 @@
  * A geometry task in the task panel (spec §6, §12): its labels arm the drawing tool (digits pick
  * them, its tool key arms the task), and the reader's shapes on the section's target are listed
  * to select, relabel, cut a hole in (polygons) or delete them. The shapes
- * themselves are drawn in the viewer; "Place in the view" draws the armed one without a pointer.
+ * themselves are drawn in the viewer (Enter draws the armed one at the view's centre); a mesh
+ * region task's brush is sized, and turned into an eraser, here.
  * The list is compact, one row per shape like the labels painted of a mask: a click selects the
  * shape and moves the viewer to its slice, image or frame; its pending mark says a region-level
  * task still needs an answer, and the selected row holds its edits and region tasks. On a volume
@@ -20,11 +21,12 @@ import {
   Kbd,
   Select,
   SelectItem,
+  Slider,
   ToggleButton,
 } from "@yggdrasil/ui";
 import { framedSelector, measurementText, ToolAction } from "@yggdrasil/viewer-shell";
-import { CircleAlert, Copy, Crosshair, EyeOff, Scissors, Trash2 } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { CircleAlert, Copy, Eraser, EyeOff, Scissors, Trash2 } from "lucide-react";
+import type { ReactNode } from "react";
 import { defineMessage, defineMessages, type IntlShape, useIntl } from "react-intl";
 import { ClearButton } from "./ClearButton.tsx";
 import { LabelChooser, LabelList, lastLabel } from "./LabelChooser.tsx";
@@ -60,7 +62,8 @@ const messages = defineMessages({
   pending: { id: "shapes.pending", defaultMessage: "Tasks to answer" },
   outOfView: { id: "shapes.outOfView", defaultMessage: "Out of view from here" },
   outside: { id: "shapes.outside", defaultMessage: "Out of view" },
-  place: { id: "shapes.place", defaultMessage: "Place in the view" },
+  brushSize: { id: "shapes.brushSize", defaultMessage: "Size" },
+  erase: { id: "shapes.erase", defaultMessage: "Erase" },
   label: { id: "shapes.label", defaultMessage: "Label" },
   hole: { id: "shapes.hole", defaultMessage: "Cut a hole" },
   clearTask: { id: "shapes.clearTask", defaultMessage: "Delete every shape" },
@@ -181,13 +184,7 @@ export function ShapeTaskField({
   const labels = new Map(entry.labels.map((label) => [label.id, label]));
   const names = shapeNames(intl, entry, states, text);
   const kind = shapeKind(entry.type.shape);
-  // "Place in the view" before the tool is armed: it arms it, then places once the viewer has it.
-  const [placeArmed, setPlaceArmed] = useState(false);
-  useEffect(() => {
-    if (!placeArmed || !tool) return;
-    setPlaceArmed(false);
-    shapes.place();
-  }, [placeArmed, tool]);
+  const brush = entry.type.shape.geometry === "VertexSet" ? shapes.layer.brush : undefined;
   const { media } = useAnnotationServices();
   // On a volume (or a stack of images), the list shows the shapes on the slice of the current
   // view, the selected one and any in conflict; All lists every shape.
@@ -238,6 +235,30 @@ export function ShapeTaskField({
     const keys = before.filter((item) => item.frame === from).map(({ key }) => key);
     return keys.length > 0 ? { from, keys } : null;
   })();
+  /** A mesh region task's brush: its size, small to big, and the eraser. */
+  const brushControls = brush && (
+    <div className="flex items-center gap-1 pe-1.5" data-guide="shape-brush">
+      <Slider
+        layout="row"
+        label={intl.formatMessage(messages.brushSize)}
+        minValue={1}
+        maxValue={100}
+        value={Math.round(brush.size * 100)}
+        onChange={(value) => shapes.layer.setBrush?.({ size: value / 100 })}
+        className="min-w-0 flex-1 ps-3"
+        data-guide="shape-brush-size"
+      />
+      <ToggleButton
+        className="gap-1.5 px-2 text-xs"
+        isSelected={brush.erase}
+        onChange={(erase) => shapes.layer.setBrush?.({ erase })}
+        data-guide="shape-brush-erase"
+      >
+        <Eraser aria-hidden className="size-3.5" />
+        {intl.formatMessage(messages.erase)}
+      </ToggleButton>
+    </div>
+  );
   /** The reader's shapes, one row each: select, measure, delete; the selected one's edits under it. */
   const shapeList = (dense: boolean) => (
     <ul className="flex flex-col" data-guide="shape-list">
@@ -546,21 +567,7 @@ export function ShapeTaskField({
                 </span>
               )}
             </FieldRow>
-            <div className="flex px-3 py-1">
-              <Button
-                onPress={() => {
-                  if (tool) shapes.place();
-                  else {
-                    shapes.arm(task.id);
-                    setPlaceArmed(true);
-                  }
-                }}
-                data-guide="shape-place"
-              >
-                <Crosshair aria-hidden />
-                {intl.formatMessage(messages.place)}
-              </Button>
-            </div>
+            {brushControls}
             {tool?.hole !== undefined && (
               <PanelNote data-guide="shape-hole-hint">
                 {intl.formatMessage(holeHint, { name: names.get(tool.hole) ?? "" })}
@@ -626,16 +633,11 @@ export function ShapeTaskField({
           <Kbd aria-hidden>{toolKey.toUpperCase()}</Kbd> {entry.type.name}
         </p>
       )}
+      {tool && canWrite && brushControls}
       {tool?.hole !== undefined && (
         <p className="text-xs text-fg-muted" data-guide="shape-hole-hint">
           {intl.formatMessage(holeHint, { name: names.get(tool.hole) ?? "" })}
         </p>
-      )}
-      {tool && canWrite && (
-        <Button className="self-start" onPress={() => shapes.place()} data-guide="shape-place">
-          <Crosshair aria-hidden />
-          {intl.formatMessage(messages.place)}
-        </Button>
       )}
       {copyable && typeof frame === "number" && (
         <Button

@@ -1160,17 +1160,17 @@ const generated = defineMessages({
   "guide.task.meshRegion": {
     id: "guide.task.meshRegion",
     defaultMessage:
-      "{key, select, none {Pick {label}, then paint the region on the mesh: Shift erases, Ctrl starts a new region, [ and ] resize the brush.} other {Pick {label}, then paint the region on the mesh ({key}): Shift erases, Ctrl starts a new region, [ and ] resize the brush.}}",
+      "{key, select, none {Pick {label}, then paint the region on the mesh: the panel sizes the brush and turns it into an eraser (Shift too), Ctrl starts a new region.} other {Pick {label}, then paint the region on the mesh ({key}): the panel sizes the brush and turns it into an eraser (Shift too), Ctrl starts a new region.}}",
   },
   "guide.task.meshShapeEdit": {
     id: "guide.task.meshShapeEdit",
     defaultMessage:
-      "Click a landmark or a region to select it: drag a selected landmark to move it over the surface, paint with a region's label to add to it, and use its row to change its label or delete it. Place in the view, or Enter, places at the centre of the view.",
+      "Click a landmark or a region to select it: drag a selected landmark to move it over the surface, paint with a region's label to add to it, and use its row to change its label or delete it. Enter places at the centre of the view.",
   },
   "guide.task.shapeEdit": {
     id: "guide.task.shapeEdit",
     defaultMessage:
-      "The panel lists the shapes in a compact list: click one to select it and move the view to it, or its bin to delete it; a mark says it still needs an answer. To change the selected shape, click a handle, then where it goes, or press the arrow keys (Shift: further). Its row changes its label. Place in the view, or Enter, draws without a pointer.",
+      "The panel lists the shapes in a compact list: click one to select it and move the view to it, or its bin to delete it; a mark says it still needs an answer. To change the selected shape, click a handle, then where it goes, or press the arrow keys (Shift: further). Its row changes its label. Enter draws at the centre of the view, without a pointer.",
   },
   "guide.task.sliceScope": {
     id: "guide.task.sliceScope",

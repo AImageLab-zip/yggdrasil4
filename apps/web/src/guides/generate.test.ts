@@ -128,7 +128,7 @@ describe("generated tours", () => {
     ]);
     // Then how to change shapes without dragging.
     expect(lines.filter((line) => line.startsWith("shape-labels"))).toEqual([
-      "shape-labels (in task-b) | B | The panel lists the shapes in a compact list: click one to select it and move the view to it, or its bin to delete it; a mark says it still needs an answer. To change the selected shape, click a handle, then where it goes, or press the arrow keys (Shift: further). Its row changes its label. Place in the view, or Enter, draws without a pointer.",
+      "shape-labels (in task-b) | B | The panel lists the shapes in a compact list: click one to select it and move the view to it, or its bin to delete it; a mark says it still needs an answer. To change the selected shape, click a handle, then where it goes, or press the arrow keys (Shift: further). Its row changes its label. Enter draws at the centre of the view, without a pointer.",
     ]);
     const both = readable(workspaceTour({ ...options, manifest }));
     expect(both.filter((line) => line.startsWith("shape-label-"))).toEqual([
