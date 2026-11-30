@@ -67,7 +67,7 @@ async function openRestored(page: Page, state: DrillState): Promise<void> {
   await page.locator('[data-guide="project-workspace"]').click();
   const tree = page.locator('[data-guide="worklist-tree"]');
   await expect(tree).toBeVisible();
-  for (const kind of ["patient", "study"]) {
+  for (const kind of ["patient", "study", "group"]) {
     const collapsed = page.locator(`[data-guide="worklist-${kind}"][aria-expanded="false"]`);
     while ((await collapsed.count()) > 0) await collapsed.first().getByRole("button").click();
   }

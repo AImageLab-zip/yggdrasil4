@@ -111,12 +111,12 @@ test("a CT series: DICOM ingest, the MPR viewer and the task panel", async ({ pa
 
   await page.goto(`/projects/${project.id}/workspace`);
   const tree = page.locator('[data-guide="worklist-tree"]');
-  await tree
-    .getByRole("row", { name: /CSP-001/ })
-    .getByRole("button")
-    .click();
-  await tree.getByRole("row").nth(1).getByRole("button").click();
-  await tree.getByRole("row").nth(2).click();
+  await expect(tree).toBeVisible();
+  for (const kind of ["patient", "study", "group"]) {
+    const collapsed = page.locator(`[data-guide="worklist-${kind}"][aria-expanded="false"]`);
+    while ((await collapsed.count()) > 0) await collapsed.first().getByRole("button").click();
+  }
+  await page.locator('[data-guide="worklist-series"]').first().click();
   // The three planes of the volume viewer, laid out from the decrypted, decoded instances.
   await expect(page.locator('[data-guide="volume-viewer"]')).toHaveAttribute(
     "data-loaded",
