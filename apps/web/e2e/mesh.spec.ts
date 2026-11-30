@@ -223,8 +223,10 @@ test("upload a mesh, place landmarks, paint a region, reload", async ({ page }, 
     await page.getByRole("link", { name: project.title }).click();
     await page.locator('[data-guide="project-workspace"]').click();
     await expect(page.locator('[data-guide="worklist-tree"]')).toBeVisible();
-    for (const kind of ["patient", "study"]) {
-      await page.locator(`[data-guide="worklist-${kind}"]`).first().getByRole("button").click();
+    for (const kind of ["patient", "study", "group"]) {
+      // A patient with one study lists no study; a modality with one series has no folder.
+      const row = page.locator(`[data-guide="worklist-${kind}"][aria-expanded="false"]`).first();
+      if ((await row.count()) > 0) await row.getByRole("button").click();
     }
     await page.locator('[data-guide="worklist-series"]').first().click();
     await expect(page).toHaveURL(/item=/);

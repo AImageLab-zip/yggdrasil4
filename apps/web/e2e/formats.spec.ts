@@ -143,7 +143,7 @@ function brainStudy() {
 /** Expands every patient and study of the worklist. */
 async function expand(page: Page) {
   await expect(page.locator('[data-guide="worklist-tree"]')).toBeVisible();
-  for (const kind of ["patient", "study"]) {
+  for (const kind of ["patient", "study", "group"]) {
     const collapsed = page.locator(`[data-guide="worklist-${kind}"][aria-expanded="false"]`);
     while ((await collapsed.count()) > 0) await collapsed.first().getByRole("button").click();
   }
@@ -329,7 +329,9 @@ test("NIfTI pairs, multi-file and hex NRRD, radiograph letters, 16-bit PNG, link
 
   await test.step("a stack in a linked protocol cell follows and leads navigation", async () => {
     await seriesOf(page, "F-MRN-68");
-    await page.locator('[data-guide="worklist-study"]').first().click();
+    // The patient's one study, in its protocol: the patient's overview opens its layout.
+    await page.locator('[data-guide="worklist-patient"]').first().click();
+    await page.locator('[data-guide="patient-overview-layout"]').click();
     const protocol = page.locator('[data-guide="hanging-protocol"]');
     await expect(protocol).toHaveAttribute("data-protocol", "t1-t1c-t2-flair", { timeout: 30_000 });
     const cells = protocol.locator('[data-guide="hanging-cell"]');

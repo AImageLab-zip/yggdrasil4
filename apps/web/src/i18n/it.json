@@ -4929,6 +4929,7 @@
   "workspace.incomplete.badge": "Incompleta",
   "workspace.incomplete.count": "{count} di {expected, plural, one {# immagine caricata} other {# immagini caricate}}",
   "workspace.item": "Elemento aperto",
+  "workspace.layout": "Disposizione",
   "workspace.loading": "Caricamento del progetto…",
   "workspace.matrix": "Matrice",
   "workspace.millimetres": "{value} mm",

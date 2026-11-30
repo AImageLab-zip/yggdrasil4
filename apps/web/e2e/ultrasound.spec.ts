@@ -217,6 +217,8 @@ test("upload ultrasound stills and cine loops, play them, measure in the region,
     const studies = page.locator('[data-guide="worklist-study"]');
     await expect(studies).toHaveCount(2);
     for (const study of await studies.all()) await study.getByRole("button").click();
+    const folders = page.locator('[data-guide="worklist-group"][aria-expanded="false"]');
+    while ((await folders.count()) > 0) await folders.first().getByRole("button").click();
     const items = page.locator('[data-guide="worklist-series"]');
     await expect(items).toHaveCount(3);
     for (const item of await items.all()) {

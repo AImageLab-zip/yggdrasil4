@@ -85,7 +85,7 @@ async function prepare(page: Page, { decoder = true } = {}) {
 /** Expands every patient and study of the worklist. */
 async function expand(page: Page) {
   await expect(page.locator('[data-guide="worklist-tree"]')).toBeVisible();
-  for (const kind of ["patient", "study"]) {
+  for (const kind of ["patient", "study", "group"]) {
     const collapsed = page.locator(`[data-guide="worklist-${kind}"][aria-expanded="false"]`);
     while ((await collapsed.count()) > 0) await collapsed.first().getByRole("button").click();
   }

@@ -23,33 +23,86 @@ export type WorklistNode =
       readonly entry: StudyEntry;
       readonly children: WorklistNode[];
     }
+  | {
+      /** A folder of one modality entry's series in a patient (or a study): not an item. */
+      readonly kind: "group";
+      readonly id: string;
+      readonly modality: string;
+      readonly children: WorklistNode[];
+    }
   | { readonly kind: "series"; readonly id: string; readonly entry: SeriesEntry };
 
+/** The ID of the folder of `modality`'s series in `container` (a patient or a study). */
+export function groupId(container: string, modality: string): string {
+  return `group:${container}:${modality}`;
+}
+
+/** Whether a tree key is a modality folder's, which no item has. */
+export function isGroupKey(key: unknown): key is string {
+  return typeof key === "string" && key.startsWith("group:");
+}
+
 /**
- * The tree of the patients matching `query`, by pseudonym, with their studies and series. With
- * `keep` (the status filter), a row stays when it matches or a row below it does, and a matching
- * row keeps only the rows below it that match.
+ * Series by modality entry, in `order` (the manifest's) then first seen: a folder for an entry
+ * with several series, the series itself for an entry with one.
+ */
+function byModality(
+  container: string,
+  series: readonly SeriesEntry[],
+  order: readonly string[],
+): WorklistNode[] {
+  const groups = new Map<string, SeriesEntry[]>();
+  for (const entry of series) {
+    const list = groups.get(entry.modality) ?? [];
+    list.push(entry);
+    groups.set(entry.modality, list);
+  }
+  const rank = (modality: string) => {
+    const at = order.indexOf(modality);
+    return at === -1 ? order.length : at;
+  };
+  return [...groups.entries()]
+    .sort(([a], [b]) => rank(a) - rank(b))
+    .map(([modality, list]): WorklistNode => {
+      const nodes = list.map((entry): WorklistNode => ({ kind: "series", id: entry.id, entry }));
+      const [only] = nodes;
+      return only && nodes.length === 1
+        ? only
+        : { kind: "group", id: groupId(container, modality), modality, children: nodes };
+    });
+}
+
+/**
+ * The tree of the patients matching `query`, by pseudonym: a patient with one study lists its
+ * series straight away, one with several lists its studies; either way series are in folders by
+ * modality entry (`order`: the manifest's), a folder only where an entry has several. With `keep`
+ * (the status filter), a row stays when it matches or a row below it does, and a matching row
+ * keeps only the rows below it that match.
  */
 export function worklistTree(
   index: ProjectIndex,
   query: PatientQuery,
   keep?: (id: string) => boolean,
+  order: readonly string[] = [],
 ): WorklistNode[] {
-  const tree: WorklistNode[] = index.searchPatients(query).map((patient) => ({
-    kind: "patient",
-    id: patient.id,
-    entry: patient,
-    children: index.studiesOf(patient.id).map((study) => ({
-      kind: "study",
-      id: study.id,
-      entry: study,
-      children: index.seriesOf(study.id).map((series) => ({
-        kind: "series",
-        id: series.id,
-        entry: series,
-      })),
-    })),
-  }));
+  const tree: WorklistNode[] = index.searchPatients(query).map((patient) => {
+    const studies = index.studiesOf(patient.id);
+    const [single] = studies;
+    return {
+      kind: "patient",
+      id: patient.id,
+      entry: patient,
+      children:
+        single && studies.length === 1
+          ? byModality(patient.id, index.seriesOf(single.id), order)
+          : studies.map((study) => ({
+              kind: "study",
+              id: study.id,
+              entry: study,
+              children: byModality(study.id, index.seriesOf(study.id), order),
+            })),
+    };
+  });
   if (!keep) return tree;
   const prune = (nodes: WorklistNode[]): WorklistNode[] =>
     nodes.flatMap((node): WorklistNode[] => {
@@ -107,10 +160,18 @@ export function locate(index: ProjectIndex, id: string | undefined): Located {
   return patient ? { patient } : {};
 }
 
-/** The IDs to expand so that `located`'s item is visible. */
-export function ancestorKeys(located: Located): string[] {
+/** The IDs to expand so that `located`'s item is visible (with `index`, its modality folder). */
+export function ancestorKeys(located: Located, index?: ProjectIndex): string[] {
   const keys: string[] = [];
-  if (located.patient && (located.study || located.series)) keys.push(located.patient.id);
-  if (located.study && located.series) keys.push(located.study.id);
+  const { patient, study, series } = located;
+  if (patient && (study || series)) keys.push(patient.id);
+  if (!patient || !series) return keys;
+  const several = index ? index.studiesOf(patient.id).length > 1 : true;
+  if (study && several) keys.push(study.id);
+  if (index && study) {
+    const container = several ? study.id : patient.id;
+    const siblings = index.seriesOf(study.id).filter((s) => s.modality === series.modality);
+    if (siblings.length > 1) keys.push(groupId(container, series.modality));
+  }
   return keys;
 }

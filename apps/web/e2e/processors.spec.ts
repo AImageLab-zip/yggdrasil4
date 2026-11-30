@@ -292,7 +292,7 @@ test("processors: register, run on upload and by hand, see the proposal", async 
   await test.step("run it by hand from the workspace with a parameter", async () => {
     await visit(page, project, `/projects/${project.id}/workspace`);
     await expect(page.locator('[data-guide="worklist-tree"]')).toBeVisible();
-    for (const kind of ["patient", "study"]) {
+    for (const kind of ["patient", "study", "group"]) {
       const collapsed = page.locator(`[data-guide="worklist-${kind}"][aria-expanded="false"]`);
       while ((await collapsed.count()) > 0) await collapsed.first().getByRole("button").click();
     }

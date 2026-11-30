@@ -255,22 +255,23 @@ describe("worklist model", () => {
 });
 
 describe("Worklist", () => {
-  test("lists patients → studies → series, and selects", async () => {
+  test("lists patients and their series (a single study is no level), and selects", async () => {
     const { onSelect, tree } = renderWorklist();
     const patients = within(tree).getAllByRole("row");
     expect(patients.map((r) => r.textContent)).toEqual(["BO-002Bologna", "MO-001Modena"]);
     expect(screen.getByText("2 patients")).toBeDefined();
     expect(screen.getByText("1 record hidden (unverified).")).toBeDefined();
 
-    await userEvent.click(within(patients[1] as HTMLElement).getByRole("button"));
-    const study = within(tree).getByRole("row", { name: /Baseline/ });
-    expect(study.textContent).toBe("Baseline2019-03-02");
-    await userEvent.click(within(study).getByRole("button"));
+    // Pressing a patient opens it, as its arrow does.
+    await userEvent.click(patients[1] as HTMLElement);
+    expect(onSelect).toHaveBeenCalledWith("p1");
+    expect(within(tree).queryByRole("row", { name: /Baseline/ })).toBeNull();
+    // Written names stay; the modality is no longer repeated; the count only above one.
     expect(within(tree).getByRole("row", { name: /CT chest/ }).textContent).toBe(
-      "CT chestct · 1212 images",
+      "CT chest1212 images",
     );
     const empty = within(tree).getByRole("row", { name: /MR T1/ });
-    expect(empty.textContent).toBe("MR T1Incomplete: 0 of 3 images uploadedmri · 0No images");
+    expect(empty.textContent).toBe("MR T1Incomplete: 0 of 3 images uploadedNo images");
     await userEvent.click(empty);
     expect(onSelect).toHaveBeenCalledWith("se2");
     await expectNoAxeViolations();
@@ -342,6 +343,35 @@ describe("Worklist", () => {
     await userEvent.click(screen.getByRole("option", { name: "Drafts" }));
     expect(onFilterChange).toHaveBeenCalledWith("draft");
     await expectNoAxeViolations();
+  });
+
+  test("folders by modality: several series of one modality are one folder", async () => {
+    const index = seedIndex();
+    const series = { ...row, siteId: MODENA, studyId: "st1", plugin: "ygg.image2d@1" };
+    index.apply(
+      "series",
+      [1, 2, 3].map((n) => ({
+        ...series,
+        id: `ph${n}`,
+        modality: "intraoral-photo",
+        assetCount: 1,
+        totalBytes: 1,
+        deidReceipt: null,
+      })) as ListedRow[],
+      [1, 2, 3].map((n) => ({
+        id: `ph${n}`,
+        meta: { kind: "series" as const, description: `intraoral_${n}_MO-001` },
+        revision: 0,
+      })),
+    );
+    const { tree, onSelect } = renderWorklist({ index, selected: "p1" });
+    const folder = within(tree).getByRole("row", { name: /intraoral-photo/ });
+    expect(folder.textContent).toBe("intraoral-photo3");
+    await userEvent.click(folder);
+    expect(onSelect).not.toHaveBeenCalledWith(expect.stringMatching(/^group:/));
+    expect(
+      ["1", "2", "3"].map((n) => within(tree).getByRole("row", { name: new RegExp(`^${n}`) })),
+    ).toHaveLength(3);
   });
 
   test("draws each series' thumbnail before its name", () => {

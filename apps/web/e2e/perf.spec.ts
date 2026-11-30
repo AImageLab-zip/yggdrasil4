@@ -93,7 +93,7 @@ test("a large CT series: scan, review, upload, first view", async ({ page }, tes
   await time("first view", async () => {
     await page.goto(`/projects/${project.id}/workspace`);
     await expect(page.locator('[data-guide="worklist-tree"]')).toBeVisible({ timeout: 60_000 });
-    for (const kind of ["patient", "study"]) {
+    for (const kind of ["patient", "study", "group"]) {
       const collapsed = page.locator(`[data-guide="worklist-${kind}"][aria-expanded="false"]`);
       while ((await collapsed.count()) > 0) await collapsed.first().getByRole("button").click();
     }
