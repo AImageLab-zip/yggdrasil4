@@ -597,8 +597,9 @@ test("the seeded brain MR study opens in the four-sequence hanging protocol", as
   await page.addInitScript(enableViewerHooks);
   await signInSeeded(page, ADA);
   await openWorkspace(page);
-  await expand(page, "SEED-003");
-  await worklistRow(page, "brain MRI").click();
+  // The patient's one study, in its protocol: the patient's overview opens its layout.
+  await worklistRow(page, "SEED-003").click();
+  await page.locator('[data-guide="patient-overview-layout"]').click();
   const protocol = page.locator('[data-guide="hanging-protocol"]');
   await expect(protocol).toHaveAttribute("data-protocol", "t1-t1c-t2-flair", { timeout: 30_000 });
   const cells = protocol.locator('[data-guide="hanging-cell"]');
@@ -639,10 +640,10 @@ test("Chiara's worklist is Bologna's only, her photo displays; on a phone the pa
   await expect(worklistRow(page, "SEED-002")).toBeVisible();
   await expect(page.locator('[data-guide="worklist-scope"]')).toHaveText("Site: Bologna");
   await expect(page.locator('[data-guide="worklist-site"]')).toHaveCount(0);
+  // The patient's one study and one photo: the photo sits right under the patient.
   await expand(page, "SEED-002");
-  await tree.getByRole("row").nth(1).getByRole("button").click();
   await expect(worklistRow(page, "Synthetic lesion photo")).toBeVisible();
-  await expect(tree.getByRole("row")).toHaveCount(3);
+  await expect(tree.getByRole("row")).toHaveCount(2);
   await expectNoViolations(page);
 
   // The photo, decoded from memory: the dark lesion in the middle, skin in the corner. No
@@ -692,13 +693,13 @@ async function unlockAgain(page: Page, _email: string): Promise<void> {
 async function openCtSeries(page: Page): Promise<void> {
   await openWorkspace(page);
   await expand(page, "SEED-001");
-  await page
-    .locator('[data-guide="worklist-tree"]')
-    .getByRole("row")
-    .nth(1)
-    .getByRole("button")
-    .click();
-  await worklistRow(page, "Synthetic CT phantom").click();
+  // The CT sits in its modality's folder when the patient has more than one CT series.
+  const ct = worklistRow(page, "Synthetic CT phantom");
+  const folder = page.locator('[data-guide="worklist-group"][aria-expanded="false"]');
+  while ((await ct.count()) === 0 && (await folder.count()) > 0) {
+    await folder.first().getByRole("button").click();
+  }
+  await ct.click();
   await openPanel(page, "info");
   await expect(page.locator('[data-guide="item-summary"]')).toContainText("Synthetic CT phantom");
 }
@@ -986,13 +987,8 @@ test("Ada draws, edits and undoes points and boxes on the CT volume and a polygo
   await expect
     .poll(() => adaStatuses(["finding", ...SHAPE_TASKS]), { timeout: 30_000 })
     .toEqual(["submitted", "submitted", "submitted"]);
+  // The patient's one study and one photo: the photo sits right under the patient.
   await expand(page, "SEED-002");
-  const rows = page.locator('[data-guide="worklist-tree"]').getByRole("row");
-  const patientRow = (await rows.allInnerTexts()).findIndex((text) => text.includes("SEED-002"));
-  await rows
-    .nth(patientRow + 1)
-    .getByRole("button")
-    .click();
   await worklistRow(page, "Synthetic lesion photo").click();
   await openViewer(page);
   await annotate(page);
