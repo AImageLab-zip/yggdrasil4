@@ -170,18 +170,21 @@ def check_bindings(outputs: Sequence[Mapping[str, Any]], entry: Mapping[str, Any
     output it binds to a task or modality entry is bound there by the signed step. The server
     makes the lease from that step, so a difference means it altered the binding; the job then
     writes nothing (a pipeline changed after the context was loaded is reloaded beforehand)."""
+    # An output may be bound to several tasks (one processor's caption into two text tasks): a
+    # lease's binding must be one of them.
     signed = {
-        str(b.get("output")): (b.get("task"), b.get("modality"))
+        (str(b.get("output")), b.get("task"), b.get("modality"))
         for b in entry.get("outputs", [])
         if isinstance(b, Mapping)
     }
     for binding in outputs:
         task = binding.get("task")
         leased = (
+            str(binding.get("output")),
             str(task).rsplit("@", 1)[0] if task is not None else None,
             binding.get("modality"),
         )
-        if signed.get(str(binding.get("output"))) != leased:
+        if leased not in signed:
             raise TrustError(
                 f"the lease binds output {binding.get('output')!r} otherwise than the processor's "
                 "step in the signed pipeline"
