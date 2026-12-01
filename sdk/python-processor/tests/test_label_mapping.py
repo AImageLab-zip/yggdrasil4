@@ -285,6 +285,25 @@ def test_the_lease_binds_outputs_as_the_signed_step() -> None:
         check_bindings([{"output": "pano", "modality": "other", "plugin": "x"}], step)
 
 
+def test_an_output_bound_to_several_tasks_leases_any_of_them() -> None:
+    # The dictation processor's caption goes into two text tasks: a lease for either is the
+    # signed step's, a lease for a third is not.
+    step = {
+        "outputs": [
+            {"output": "caption", "task": "finding"},
+            {"output": "caption", "task": "report"},
+        ]
+    }
+    check_bindings([{"output": "caption", "task": "finding@1"}], step)
+    check_bindings([{"output": "caption", "task": "report@1"}], step)
+    check_bindings(
+        [{"output": "caption", "task": "finding@1"}, {"output": "caption", "task": "report@1"}],
+        step,
+    )
+    with pytest.raises(TrustError, match="otherwise than"):
+        check_bindings([{"output": "caption", "task": "summary@1"}], step)
+
+
 def test_a_lease_that_rebinds_an_output_fails_its_job(tmp_path: Path) -> None:
     fake = FakeApi()
     job_id = fake.add_job(b"abc")
