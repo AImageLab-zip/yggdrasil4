@@ -597,7 +597,9 @@ export function PipelineView({
 
   const addDialog = adding && (
     <AddProcessorDialog
+      project={project}
       offers={offers}
+      steps={steps}
       manifest={published}
       naming={{ manifest: published, verified, states: false }}
       onClose={() => setAdding(false)}

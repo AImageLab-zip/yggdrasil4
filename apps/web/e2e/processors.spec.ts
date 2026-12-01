@@ -767,3 +767,97 @@ test("pipeline: a project admin adds a processor the installation runs and appli
   await testInfo.attach("processor.log", { body: log, contentType: "text/plain" });
   expect(log).toContain("claimed");
 });
+
+test("pipeline: a processor that needs a task adds it, and the settings draft keeps it", async ({
+  page,
+  browser,
+}, testInfo) => {
+  test.setTimeout(240_000);
+  const unique = `needs-${Date.now().toString(36)}`;
+  const descriptor = testInfo.outputPath("needs-descriptor.json");
+  const document = JSON.parse(readFileSync(DESCRIPTOR, "utf8")) as Record<string, unknown>;
+  writeFileSync(
+    descriptor,
+    `${JSON.stringify({ ...document, description: `Run in ${unique}.` }, null, 2)}\n`,
+  );
+  const keysFile = testInfo.outputPath("needs-keys.json");
+  yggProcessor(["keygen", "--keys", keysFile]);
+  const publicKeys = yggProcessor(["public-keys", "--keys", keysFile]).stdout;
+  await offerInCatalog(browser, descriptor, unique, publicKeys);
+
+  // A CT project with a landmark task and no mask task: the threshold's mask has nowhere to go.
+  const manifest = JSON.parse(MANIFEST) as Record<string, unknown>;
+  delete manifest.processors;
+  manifest.tasks = [
+    {
+      id: "landmark",
+      name: "Landmark",
+      type: "ygg.geometry.point@1",
+      level: "series",
+      modality: "ct",
+      config: { labels: [{ id: "apex", name: "Apex", color: "#E5484D" }] },
+    },
+  ];
+  const { project } = await FreshProject.createActive("needstask", JSON.stringify(manifest), [
+    "Modena",
+  ]);
+  await signInWithOtp(page, project.admin.email);
+  await unlockWithDeviceKey(page, project.admin.device);
+  // An unpublished settings draft, as an admin editing the settings leaves one.
+  await visit(page, project, `/projects/${project.id}/setup?step=tasks`);
+  await page.locator('[data-guide="manifest-start-edit"]').click();
+  await expect(page.locator('[data-guide="manifest-to-publish"]')).toContainText(
+    "Publish version 2",
+  );
+
+  await visit(page, project, `/projects/${project.id}/processors`);
+  await page.locator('[data-guide="pipeline-add"]').first().click();
+  const dialog = page.locator('[data-guide="pipeline-add-dialog"]');
+  await dialog.getByRole("textbox", { name: "Search" }).fill(unique);
+  const offer = dialog.locator('[data-guide="pipeline-offer"]');
+  await expect(offer).toHaveCount(1);
+  // Not a dead end: the card says what is missing and offers to add it.
+  await expect(offer.locator('[data-guide="pipeline-offer-need"]')).toContainText("per series");
+  await expect(offer.locator('[data-guide="pipeline-offer-add"]')).toHaveCount(0);
+  await offer.locator('[data-guide="pipeline-offer-add-need"]').click();
+  const need = page.locator('[data-guide="pipeline-need"]');
+  await expect(need).toContainText("settings version 2");
+  const planned = need.locator('[data-guide="pipeline-need-task"]');
+  await expect(planned).toHaveCount(1);
+  await expect(planned).toContainText("Threshold segmentation");
+  await expect(planned.locator('[data-guide="pipeline-need-line"]')).toContainText("CT");
+  await expect(planned.locator('[data-guide="pipeline-need-labels"]')).toHaveText("Foreground");
+  await expect(need).toContainText("The settings draft keeps its other changes");
+  await expectNoViolations(page);
+  await need.locator('[data-guide="pipeline-need-confirm"]').click();
+
+  // Published with the task, and the step bound to it in the pipeline draft.
+  const step = page.locator('[data-guide="pipeline-step"]');
+  await expect(step.locator('[data-guide="pipeline-step-writes"]')).toContainText(
+    "Threshold segmentation",
+    { timeout: 30_000 },
+  );
+  const { api } = project.admin.session;
+  const after = await api.GET("/v1/projects/{project_id}", {
+    params: { path: { project_id: project.id } },
+  });
+  expect(after.data?.manifestVersion).toBe(2);
+  await page.locator('[data-guide="pipeline-apply"]').click();
+  await expect(page.locator('[data-guide="pipeline-draft"]')).toHaveCount(0, { timeout: 60_000 });
+  await expect
+    .poll(async () => {
+      const listed = await api.GET("/v1/projects/{project_id}/processors", {
+        params: { path: { project_id: project.id } },
+      });
+      return listed.data?.map((p) => [p.processor, p.status]);
+    })
+    .toEqual([["threshold", "active"]]);
+
+  // The settings draft has the task and the next version: nothing of it left to publish.
+  await visit(page, project, `/projects/${project.id}/setup?step=tasks`);
+  await expect(page.locator('[data-guide="manifest-to-publish"]')).toContainText(
+    "Publish version 3",
+  );
+  await expect(page.locator('[data-guide="manifest-to-publish-count"]')).toHaveCount(0);
+  await expect(page.getByText("Threshold segmentation").first()).toBeVisible();
+});

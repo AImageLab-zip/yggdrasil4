@@ -119,6 +119,15 @@ export function modalityLabel(naming: Naming, id: string): string {
   return modality ? nameOf(modality.name, id) : id;
 }
 
+/** A task's type and level in words: "Segmentation mask, per file". */
+export function taskLine(intl: IntlShape, type: string, level: string): string {
+  const plugin = registry.annotationType(type);
+  return intl.formatMessage(taskLineMessage, {
+    type: plugin ? typeName(intl, plugin) : type,
+    level,
+  });
+}
+
 export function cardText(intl: IntlShape, naming: Naming, node: PipelineNode): CardText {
   const f = intl.formatMessage;
   switch (node.kind) {
@@ -145,16 +154,10 @@ export function cardText(intl: IntlShape, naming: Naming, node: PipelineNode): C
       };
     case "task": {
       const task = naming.manifest?.tasks.find((t) => t.id === node.task);
-      const plugin = task && registry.annotationType(task.type);
       return {
         kind: f(node.source ? kindMessages.sourceTask : kindMessages.task),
         name: taskName(naming.manifest, node.task),
-        line: task
-          ? f(taskLineMessage, {
-              type: plugin ? typeName(intl, plugin) : task.type,
-              level: task.level,
-            })
-          : node.task,
+        line: task ? taskLine(intl, task.type, task.level) : node.task,
       };
     }
     case "series":
