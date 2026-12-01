@@ -297,6 +297,26 @@ def manifest_problems(project: Project, steps_: list[Json], manifest: Json) -> l
     return problems
 
 
+async def manifest_registration_problems(
+    db: AsyncSession, project: Project, steps_: list[Json], manifest: Json
+) -> list[InvalidParam]:
+    """For a manifest being published once the log has a pipeline record: every active
+    registration's step stays valid under it, its outputs' labels, once mapped, among their
+    tasks' (contracts 1.63.0). A label an output writes under its own ID is not in the step, so
+    ``manifest_problems`` alone would let the manifest drop it and every job of the step fail."""
+    if not project.pipeline_version:
+        return []
+    found = await registration_problems(db, project, {"steps": steps_}, manifest)
+    return [
+        InvalidParam(
+            pointer="/manifest",
+            detail=f"{problem.detail} Change the pipeline first.",
+            code="used-by-pipeline",
+        )
+        for problem in found
+    ]
+
+
 def _used(what: str, step_id: str) -> InvalidParam:
     return InvalidParam(
         pointer="/manifest",

@@ -141,6 +141,14 @@ class FakeApi:
     """The job of each log line and failure details the processor wrote, by object ID."""
     manifest_versions: int = 3
     """Manifest versions the log publishes (signed at the first request); the last is current."""
+    step_outputs: list[dict[str, Any]] = field(
+        default_factory=lambda: [
+            {"output": "mask", "task": "mask"},
+            {"output": "note", "task": "note"},
+        ]
+    )
+    """The output bindings of the processor's step in the current manifest, as leases name them
+    (set before the first request, which signs the manifests)."""
     manifests_signed: int = 0
 
     def __post_init__(self) -> None:
@@ -188,8 +196,15 @@ class FakeApi:
 
     def manifest_document(self, version: int) -> dict[str, Any]:
         """Manifest ``version`` as the admin published it."""
-        tasks = TASKS if version == self.manifest_versions else []
-        return {"manifestVersion": version, "tasks": tasks}
+        if version != self.manifest_versions:
+            return {"manifestVersion": version, "tasks": []}
+        step = {
+            "id": self.entry_id,
+            "trigger": "manual",
+            "access": self.access,
+            "outputs": self.step_outputs,
+        }
+        return {"manifestVersion": version, "tasks": TASKS, "processors": [step]}
 
     def manifest_text(self, version: int) -> str:
         """Its exact text, whose SHA-256 the log's ``manifest`` record carries."""

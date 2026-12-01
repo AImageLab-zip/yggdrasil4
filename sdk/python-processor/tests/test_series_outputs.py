@@ -55,6 +55,7 @@ def bound(fake: FakeApi, job: str) -> None:
     """The lease binds the series output to a modality entry, as the server sends it."""
     lease = next(lease for lease in fake.queue if lease["job"] == job)
     lease["outputs"].append({"output": "pano", "modality": "pano", "plugin": "ygg.image2d@1"})
+    fake.step_outputs.append({"output": "pano", "modality": "pano"})
 
 
 def opened(fake: FakeApi, object_id: str, sealed_key: str, content: str, context: Any) -> Any:

@@ -72,6 +72,7 @@ import { GoToStep, Notice, ReadOnly, Section, type WizardState } from "./parts.t
 import { WorkspacePreview } from "./preview/WorkspacePreview.tsx";
 import { templateNames } from "./TemplateActions.tsx";
 import { TypeHelp } from "./TypeHelp.tsx";
+import { entriesFor, isVideoEntry, videoMaskLevel } from "./taskFit.ts";
 import { STARTER_TEMPLATES } from "./templates.ts";
 
 const messages = defineMessages({
@@ -277,20 +278,6 @@ const CONSENSUS = ["default", "majority-vote", "median", "mean", "staple", "adju
 /** Types the app offers, in registration order: the built-ins, then the catalog's. */
 const types = () => registry.annotationTypes().map((type) => ({ ref: pluginRef(type), type }));
 
-/**
- * Modality entries whose plugin lists the task type, or that a third-party type names
- * (`modalities`); entries of unknown plugins take any type.
- */
-function entriesFor(draft: Draft, type: string) {
-  const named = registry.annotationType(type)?.modalities ?? [];
-  return draft.modalities.filter((entry) => {
-    const plugin = registry.modality(entry.plugin);
-    return (
-      !plugin || plugin.descriptor.annotationTypes.includes(type) || named.includes(entry.plugin)
-    );
-  });
-}
-
 /** Tasks a region task may refine: series- or asset-level geometry or segmentation tasks. */
 function regionTargets(draft: Draft, self: string) {
   return draft.tasks.filter(
@@ -303,33 +290,12 @@ function regionTargets(draft: Draft, self: string) {
   );
 }
 
-/** Whether a modality entry holds videos (its plugin's selectors include media time). */
-function isVideoEntry(draft: Draft, id: string | undefined): boolean {
-  const entry = draft.modalities.find((candidate) => candidate.id === id);
-  const plugin = entry && registry.modality(entry.plugin);
-  return plugin?.descriptor.coordinateSpaces.includes("media-time") ?? false;
-}
-
-/**
- * Masks of videos lie on single frames of the video asset: a labelmap task on a video
- * entry is asset-level (the server refuses the series level, `video-mask-level`).
- */
-function videoMaskLevel(draft: Draft, task: DraftTask): void {
-  if (
-    task.level === "series" &&
-    registry.annotationType(task.type)?.labelmap &&
-    isVideoEntry(draft, task.modality)
-  ) {
-    task.level = "asset";
-  }
-}
-
 /** Moves `task` to `level`, keeping its binding when it still fits and picking one otherwise. */
 function bind(draft: Draft, task: DraftTask, level: TaskLevel): void {
   task.level = level;
   if (level === "series" || level === "asset") {
     delete task.regionOf;
-    const entries = entriesFor(draft, task.type);
+    const entries = entriesFor(draft.modalities, task.type);
     if (!entries.some((e) => e.id === task.modality)) {
       const first = entries[0];
       if (first) task.modality = first.id;
@@ -348,14 +314,14 @@ function bind(draft: Draft, task: DraftTask, level: TaskLevel): void {
     delete task.modality;
     delete task.regionOf;
   }
-  if (!isVideoEntry(draft, task.modality)) delete task.frameRate;
-  videoMaskLevel(draft, task);
+  if (!isVideoEntry(draft.modalities, task.modality)) delete task.frameRate;
+  videoMaskLevel(draft.modalities, task);
 }
 
 /** A new task's level: series with a fitting modality entry if it can, else patient, else any. */
 function firstLevel(draft: Draft, type: AnnotationTypePlugin, ref: string): TaskLevel {
   const levels = type.levels;
-  if (levels.includes("series") && entriesFor(draft, ref).length > 0) return "series";
+  if (levels.includes("series") && entriesFor(draft.modalities, ref).length > 0) return "series";
   if (levels.includes("patient")) return "patient";
   return levels[0] ?? "patient";
 }
@@ -389,7 +355,7 @@ function addExample(draft: Draft, example: DraftTask): void {
     plugin.levels.includes(task.level) &&
       (task.level !== "series" && task.level !== "asset"
         ? true
-        : entriesFor(draft, task.type).length > 0)
+        : entriesFor(draft.modalities, task.type).length > 0)
       ? task.level
       : firstLevel(draft, plugin, task.type),
   );
@@ -581,7 +547,7 @@ function TaskFields({
   const rating = draft.tasks.find((other) => other.confidenceOf === task.id);
   const type = registry.annotationType(task.type);
   const levels = type ? LEVELS.filter((level) => type.levels.includes(level)) : LEVELS;
-  const entries = entriesFor(draft, task.type);
+  const entries = entriesFor(draft.modalities, task.type);
   const targets = regionTargets(draft, task.id);
   return (
     <>
@@ -663,8 +629,8 @@ function TaskFields({
               key !== null &&
               update((t, d) => {
                 t.modality = String(key);
-                if (!isVideoEntry(d, t.modality)) delete t.frameRate;
-                videoMaskLevel(d, t);
+                if (!isVideoEntry(d.modalities, t.modality)) delete t.frameRate;
+                videoMaskLevel(d.modalities, t);
               })
             }
             isRequired
@@ -679,7 +645,7 @@ function TaskFields({
           </Select>
         )}
         {(task.level === "series" || task.level === "asset") &&
-          isVideoEntry(draft, task.modality) && (
+          isVideoEntry(draft.modalities, task.modality) && (
             <NumberField
               label={intl.formatMessage(messages.frameRate)}
               description={intl.formatMessage(messages.frameRateText)}

@@ -8537,6 +8537,18 @@
               }
             ]
           },
+          "pipelineVersion": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project's current pipeline version (contracts 1.64.0), absent before the first: the\nversion `outputs` and the step's label mappings come from. A processor whose verified context\nhas another reloads it, so a changed mapping takes effect on the next job.",
+            "title": "Pipelineversion"
+          },
           "session": {
             "default": false,
             "description": "An interactive session: connect to `\u2026/jobs/{jobId}/session` once the inputs are\nready (`api-v1.md` \u00a76).",

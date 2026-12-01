@@ -439,6 +439,10 @@ class LeaseOut(ApiModel):
     heartbeat_seconds: int
     epoch: int
     manifest_version: int
+    pipeline_version: Annotated[int | None, Field(exclude_if=is_none)] = None
+    """The project's current pipeline version (contracts 1.64.0), absent before the first: the
+    version `outputs` and the step's label mappings come from. A processor whose verified context
+    has another reloads it, so a changed mapping takes effect on the next job."""
     targets: list[JobTarget]
     outputs: list[OutputTask]
     parameters: Annotated[GrantedPayload | None, Field(exclude_if=is_none)] = None
@@ -838,6 +842,7 @@ async def _try_claim(
         heartbeat_seconds=max(1, lease_seconds // 4),
         epoch=project.epoch,
         manifest_version=project.manifest_version or 0,
+        pipeline_version=project.pipeline_version or None,
         targets=[JobTarget.model_validate(target) for target in job.targets],
         outputs=outputs,
         parameters=GrantedPayload.model_validate(job.parameters) if job.parameters else None,

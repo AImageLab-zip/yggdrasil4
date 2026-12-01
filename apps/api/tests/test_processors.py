@@ -632,6 +632,8 @@ async def test_job_lifecycle(bench: Bench) -> None:
     assert (lease["job"], lease["epoch"], lease["manifestVersion"]) == (job["id"], 1, VERSION)
     assert lease["heartbeatSeconds"] == 30
     assert lease["outputs"] == [{"output": "mask", "task": f"mask@{VERSION}"}]
+    # Before the project's first pipeline version, a lease names none (1.64.0).
+    assert "pipelineVersion" not in lease
     assert lease["targets"] == job["targets"]
     kinds = {obj["id"]: obj for obj in lease["objects"]}
     assert set(kinds) == {series, *assets}

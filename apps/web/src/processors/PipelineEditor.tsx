@@ -5,6 +5,8 @@
  * screen: what a processor does is its name, its modalities and its labels; the technical parts
  * (access, descriptor, tokens) are superadmins'.
  */
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import type { Manifest, PipelineStep, ProcessorDescriptor } from "@yggdrasil/specs";
 import {
   Badge,
@@ -18,20 +20,34 @@ import {
   ToggleButton,
   ToggleButtonGroup,
 } from "@yggdrasil/ui";
-import { ArrowRight, Plus, Puzzle, Trash2 } from "lucide-react";
+import { ArrowRight, ListPlus, Plus, Puzzle, Settings2, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { errorMessage } from "../errors.ts";
+import { registry } from "../plugins.ts";
+import { modalityName, typeName } from "../pluginText.ts";
+import type { Project } from "../projects/data.ts";
+import { draftQuery } from "../wizard/draft.ts";
+import {
+  addNeededTasks,
+  type Need,
+  NeedRefused,
+  needOf,
+  plannedLabels,
+  remoteDraft,
+} from "./neededTasks.ts";
 import { parameterForm } from "./parameters.ts";
 import {
   guessMapping,
   inputLabels,
   type LabelRef,
   type Offer,
+  offers as offersFor,
   outputLabels,
   taskLabels,
   writableTasks,
 } from "./pipelineDraft.ts";
-import { modalityLabel, type Naming, taskLabel } from "./pipelineText.ts";
+import { modalityLabel, type Naming, taskLabel, taskLine } from "./pipelineText.ts";
 
 const messages = defineMessages({
   add: { id: "pipelineEditor.add", defaultMessage: "Add processor" },
@@ -40,7 +56,17 @@ const messages = defineMessages({
   all: { id: "pipelineEditor.all", defaultMessage: "All" },
   modality: { id: "pipelineEditor.modality", defaultMessage: "Modality" },
   none: { id: "pipelineEditor.none", defaultMessage: "Nothing fits this project's data yet." },
-  needsTask: { id: "pipelineEditor.needsTask", defaultMessage: "Needs a task in setup" },
+  inSettings: { id: "pipelineEditor.inSettings", defaultMessage: "Add it in Settings" },
+  back: { id: "pipelineEditor.back", defaultMessage: "Back" },
+  confirmNeed: {
+    id: "pipelineEditor.confirmNeed",
+    defaultMessage: "Add task and processor",
+  },
+  fromDraft: { id: "pipelineEditor.fromDraft", defaultMessage: "From the settings draft" },
+  draftKept: {
+    id: "pipelineEditor.draftKept",
+    defaultMessage: "The settings draft keeps its other changes and gets this too.",
+  },
   addThis: { id: "pipelineEditor.addThis", defaultMessage: "Add" },
   when: { id: "pipelineEditor.when", defaultMessage: "When" },
   onUpload: { id: "pipelineEditor.onUpload", defaultMessage: "On upload" },
@@ -57,20 +83,72 @@ const messages = defineMessages({
   unsaved: { id: "pipelineEditor.unsaved", defaultMessage: "Unsaved changes" },
 });
 
+const needActionMessage = defineMessage<{ count: number }>({
+  id: "pipelineEditor.needAction",
+  defaultMessage:
+    "{count, plural, =0 {Add what it needs} one {Add the task it needs} other {Add the # tasks it needs}}",
+});
+
+const needLineMessage = defineMessage<{ tasks: string }>({
+  id: "pipelineEditor.needLine",
+  defaultMessage: "Needs {tasks}",
+});
+
+const needModalityMessage = defineMessage<{ modality: string }>({
+  id: "pipelineEditor.needModality",
+  defaultMessage: "Needs a {modality} modality",
+});
+
+const needTypeMessage = defineMessage<{ type: string }>({
+  id: "pipelineEditor.needType",
+  defaultMessage: "Needs a task of type {type}",
+});
+
+const needTitleMessage = defineMessage<{ name: string }>({
+  id: "pipelineEditor.needTitle",
+  defaultMessage: "Add {name}",
+});
+
+const needIntroMessage = defineMessage<{ count: number; version: number }>({
+  id: "pipelineEditor.needIntro",
+  defaultMessage:
+    "{count, plural, =0 {This publishes settings version {version} with what it needs, then adds the processor.} one {It needs a task this project does not have. This publishes settings version {version} with it, then adds the processor.} other {It needs # tasks this project does not have. This publishes settings version {version} with them, then adds the processor.}}",
+});
+
+const needEntryMessage = defineMessage<{ modality: string }>({
+  id: "pipelineEditor.needEntry",
+  defaultMessage: "Also publishes the modality {modality} from the settings draft.",
+});
+
+const needRoleMessage = defineMessage<{ role: string; binding: string }>({
+  id: "pipelineEditor.needRole",
+  defaultMessage:
+    "{role, select, output {Writes its results ({binding}) here} other {Reads it ({binding})}}",
+});
+
 const outputsMessage = defineMessage<{ count: number }>({
   id: "pipelineEditor.outputLabels",
   defaultMessage: "{count, plural, one {# label} other {# labels}}",
 });
 
-/** The dialog that lists what the installation offers, by modality, to add one. */
+/**
+ * The dialog that lists what the installation offers, by modality, to add one. A processor
+ * that needs a task the project lacks (or that only the settings draft has) offers to add it:
+ * the dialog then says what it adds and, once confirmed, publishes it and adds the processor.
+ */
 export function AddProcessorDialog({
+  project,
   offers,
+  steps,
   manifest,
   naming,
   onAdd,
   onClose,
 }: {
+  project: Project;
   offers: readonly Offer[];
+  /** The draft's steps, which a processor's new step ID must not reuse. */
+  steps: readonly PipelineStep[];
   manifest: Manifest | undefined;
   naming: Naming;
   onAdd: (offer: Offer) => void;
@@ -79,6 +157,12 @@ export function AddProcessorDialog({
   const intl = useIntl();
   const [query, setQuery] = useState("");
   const [modality, setModality] = useState<string>("all");
+  const [confirming, setConfirming] = useState<{
+    item: Offer;
+    need: Extract<Need, { kind: "tasks" }>;
+  } | null>(null);
+  const settings = useQuery(draftQuery(project.id, remoteDraft(project)));
+  const draftText = settings.data?.manifest;
   const modalities = manifest?.modalities ?? [];
   const shown = offers.filter(({ offer }) => {
     const descriptor = offer.parsed.descriptor;
@@ -87,6 +171,30 @@ export function AddProcessorDialog({
     const text = `${descriptor.name} ${descriptor.description ?? ""}`.toLowerCase();
     return text.includes(query.trim().toLowerCase());
   });
+  if (confirming && manifest) {
+    return (
+      <Modal isOpen isDismissable onOpenChange={(open) => !open && onClose()}>
+        <Dialog
+          title={intl.formatMessage(needTitleMessage, {
+            name: confirming.item.offer.parsed.descriptor.name,
+          })}
+          className="max-w-2xl"
+        >
+          <NeedConfirm
+            project={project}
+            item={confirming.item}
+            need={confirming.need}
+            manifest={manifest}
+            steps={steps}
+            naming={naming}
+            hasDraft={!!settings.data}
+            onBack={() => setConfirming(null)}
+            onAdd={onAdd}
+          />
+        </Dialog>
+      </Modal>
+    );
+  }
   return (
     <Modal isOpen isDismissable onOpenChange={(open) => !open && onClose()}>
       <Dialog title={intl.formatMessage(messages.addTitle)} className="max-w-2xl">
@@ -129,10 +237,17 @@ export function AddProcessorDialog({
               {shown.map((item) => (
                 <OfferCard
                   key={item.offer.id}
+                  project={project}
                   item={item}
                   manifest={manifest}
+                  need={
+                    settings.isPending
+                      ? undefined
+                      : needOf(item.offer.parsed.descriptor, manifest, draftText)
+                  }
                   naming={naming}
                   onAdd={() => onAdd(item)}
+                  onAddNeed={(need) => setConfirming({ item, need })}
                 />
               ))}
             </ul>
@@ -143,16 +258,180 @@ export function AddProcessorDialog({
   );
 }
 
-function OfferCard({
+/** A planned task's modality entry, named: the published one's, else the draft's. */
+function entryLabel(
+  naming: Naming,
+  need: Extract<Need, { kind: "tasks" }>,
+  id: string | undefined,
+): string | undefined {
+  if (id === undefined) return undefined;
+  const drafted = need.modalities.find((m) => m.id === id);
+  if (drafted) return typeof drafted.name === "string" ? drafted.name : id;
+  return modalityLabel(naming, id);
+}
+
+/** What adding a processor's tasks publishes, for the admin to confirm. */
+function NeedConfirm({
+  project,
   item,
+  need,
   manifest,
+  steps,
   naming,
+  hasDraft,
+  onBack,
   onAdd,
 }: {
+  project: Project;
+  item: Offer;
+  need: Extract<Need, { kind: "tasks" }>;
+  manifest: Manifest;
+  steps: readonly PipelineStep[];
+  naming: Naming;
+  hasDraft: boolean;
+  onBack: () => void;
+  onAdd: (offer: Offer) => void;
+}) {
+  const intl = useIntl();
+  const queryClient = useQueryClient();
+  const add = useMutation({
+    mutationFn: async () => {
+      const next = await addNeededTasks(queryClient, project, manifest, need);
+      const [offer] = offersFor([item.offer], next, steps);
+      if (!offer) throw new Error("The processor no longer fits the project.");
+      return offer;
+    },
+    onSuccess: onAdd,
+  });
+  const version = (project.manifestVersion ?? 0) + 1;
+  return (
+    <div className="flex flex-col gap-3" data-guide="pipeline-need">
+      <p className="text-sm">
+        {intl.formatMessage(needIntroMessage, { count: need.tasks.length, version })}
+      </p>
+      <ul className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">
+        {need.tasks.map(({ task, role, binding, fromDraft }) => {
+          const labels = plannedLabels(task);
+          const entry = entryLabel(naming, need, task.modality);
+          return (
+            <li
+              key={task.id}
+              className="flex flex-col gap-1.5 rounded-panel border border-line bg-surface px-3 py-2"
+              data-guide="pipeline-need-task"
+            >
+              <span className="flex flex-wrap items-center gap-2">
+                <span className="font-medium">
+                  {typeof task.name === "string" ? task.name : task.id}
+                </span>
+                {fromDraft && <Badge tone="info">{intl.formatMessage(messages.fromDraft)}</Badge>}
+              </span>
+              <span className="text-xs text-fg-muted" data-guide="pipeline-need-line">
+                {[taskLine(intl, task.type, task.level), entry].filter(Boolean).join(" · ")}
+              </span>
+              <span className="text-xs text-fg-muted">
+                {intl.formatMessage(needRoleMessage, {
+                  role,
+                  binding: binding || task.type,
+                })}
+              </span>
+              {labels.length > 0 && (
+                <ul
+                  className="flex max-h-32 flex-wrap gap-1 overflow-y-auto"
+                  aria-label={intl.formatMessage(messages.labels)}
+                  data-guide="pipeline-need-labels"
+                >
+                  {labels.map((label, i) => {
+                    const color = (task.config as { labels?: { color?: string }[] } | undefined)
+                      ?.labels?.[i]?.color;
+                    return (
+                      <li
+                        key={label.id}
+                        className="flex items-center gap-1 rounded-control border border-line px-1.5 py-0.5 text-xs"
+                      >
+                        <span
+                          aria-hidden
+                          className="size-2.5 shrink-0 rounded-full"
+                          style={color ? { backgroundColor: color } : undefined}
+                        />
+                        {label.name}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {need.modalities.map((entry) => (
+        <p key={entry.id} className="text-sm">
+          {intl.formatMessage(needEntryMessage, {
+            modality: typeof entry.name === "string" ? entry.name : entry.id,
+          })}
+        </p>
+      ))}
+      {hasDraft && (
+        <p className="text-xs text-fg-muted">
+          <FormattedMessage {...messages.draftKept} />
+        </p>
+      )}
+      {add.isError && (
+        <p role="alert" className="text-sm text-error-fg">
+          {add.error instanceof NeedRefused
+            ? add.error.details.join("; ")
+            : errorMessage(intl, add.error)}
+        </p>
+      )}
+      <div className="flex justify-end gap-2">
+        <Button variant="ghost" onPress={onBack} isDisabled={add.isPending}>
+          <FormattedMessage {...messages.back} />
+        </Button>
+        <Button
+          variant="primary"
+          onPress={() => add.mutate()}
+          isPending={add.isPending}
+          data-guide="pipeline-need-confirm"
+        >
+          <FormattedMessage {...messages.confirmNeed} />
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** The link to a step of Settings, where what the page cannot add is added. */
+function SettingsLink({ project, step }: { project: Project; step: "modalities" | "tasks" }) {
+  return (
+    <Link
+      to="/projects/$projectId/setup"
+      params={{ projectId: project.id }}
+      search={{ step }}
+      className="inline-flex items-center gap-1 rounded-control text-xs underline underline-offset-2 outline-none focus-visible:focus-ring"
+      data-guide="pipeline-offer-settings"
+    >
+      <Settings2 aria-hidden className="size-3.5" />
+      <FormattedMessage {...messages.inSettings} />
+    </Link>
+  );
+}
+
+function OfferCard({
+  project,
+  item,
+  manifest,
+  need,
+  naming,
+  onAdd,
+  onAddNeed,
+}: {
+  project: Project;
   item: Offer;
   manifest: Manifest | undefined;
+  /** What it lacks (null: nothing; undefined: not known yet). */
+  need: Need | null | undefined;
   naming: Naming;
   onAdd: () => void;
+  onAddNeed: (need: Extract<Need, { kind: "tasks" }>) => void;
 }) {
   const intl = useIntl();
   const descriptor = item.offer.parsed.descriptor;
@@ -166,9 +445,17 @@ function OfferCard({
         ? output.modality
         : (output.type ?? output.id),
   );
+  const pluginName = (ref: string) => {
+    const plugin = registry.modality(ref);
+    return plugin ? modalityName(intl, plugin) : ref;
+  };
+  const typeLabel = (ref: string) => {
+    const type = registry.annotationType(ref);
+    return type ? typeName(intl, type) : ref;
+  };
   return (
     <li
-      className="flex items-center gap-3 rounded-panel border border-line bg-surface px-3 py-2"
+      className="flex flex-wrap items-center gap-3 rounded-panel border border-line bg-surface px-3 py-2"
       data-guide="pipeline-offer"
     >
       <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -187,14 +474,45 @@ function OfferCard({
             </Badge>
           ))}
         </span>
+        {need?.kind === "tasks" && need.tasks.length > 0 && (
+          <span className="text-xs text-fg-muted" data-guide="pipeline-offer-need">
+            {intl.formatMessage(needLineMessage, {
+              tasks: intl.formatList(
+                need.tasks.map(({ task }) => taskLine(intl, task.type, task.level)),
+                { type: "conjunction" },
+              ),
+            })}
+          </span>
+        )}
       </div>
-      {item.needsTask.length > 0 ? (
-        <span className="text-xs text-fg-muted">{intl.formatMessage(messages.needsTask)}</span>
-      ) : (
+      {need === undefined ? null : need === null ? (
         <Button variant="secondary" onPress={onAdd} data-guide="pipeline-offer-add">
           <Plus aria-hidden />
           <FormattedMessage {...messages.addThis} />
         </Button>
+      ) : need.kind === "tasks" ? (
+        <Button
+          variant="secondary"
+          onPress={() => onAddNeed(need)}
+          data-guide="pipeline-offer-add-need"
+        >
+          <ListPlus aria-hidden />
+          {intl.formatMessage(needActionMessage, { count: need.tasks.length })}
+        </Button>
+      ) : (
+        <span className="flex flex-col items-end gap-1 text-end" data-guide="pipeline-offer-need">
+          <span className="text-xs text-fg-muted">
+            {need.kind === "modality"
+              ? intl.formatMessage(needModalityMessage, {
+                  modality: intl.formatList(need.plugins.map(pluginName), { type: "disjunction" }),
+                })
+              : intl.formatMessage(needTypeMessage, { type: typeLabel(need.type) })}
+          </span>
+          <SettingsLink
+            project={project}
+            step={need.kind === "modality" ? "modalities" : "tasks"}
+          />
+        </span>
       )}
     </li>
   );
@@ -328,24 +646,18 @@ export function StepPanel({
   const intl = useIntl();
   const triggers = descriptor?.triggers ?? [step.trigger];
   const taskName = (id: string) => taskLabel(naming, id);
-  const setOutput = (
-    index: number,
-    change: Partial<NonNullable<PipelineStep["outputs"]>[number]>,
-  ) => {
+  // Each replaces the whole binding: one without `labels` has no mapping any more (merging it
+  // into the current binding would keep the old mapping).
+  const setOutput = (index: number, binding: NonNullable<PipelineStep["outputs"]>[number]) => {
     const outputs = [...(step.outputs ?? [])];
-    const current = outputs[index];
-    if (!current) return;
-    outputs[index] = { ...current, ...change };
+    if (!outputs[index]) return;
+    outputs[index] = binding;
     onChange({ ...step, outputs: outputs as NonNullable<PipelineStep["outputs"]> });
   };
-  const setInput = (
-    index: number,
-    change: Partial<NonNullable<PipelineStep["inputs"]>[number]>,
-  ) => {
+  const setInput = (index: number, binding: NonNullable<PipelineStep["inputs"]>[number]) => {
     const inputs = [...(step.inputs ?? [])];
-    const current = inputs[index];
-    if (!current) return;
-    inputs[index] = { ...current, ...change };
+    if (!inputs[index]) return;
+    inputs[index] = binding;
     onChange({ ...step, inputs: inputs as NonNullable<PipelineStep["inputs"]> });
   };
   const form = descriptor ? parameterForm(descriptor.parameters) : undefined;

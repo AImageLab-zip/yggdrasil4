@@ -641,7 +641,10 @@ async def publish_manifest(
     # Imported here: the pipeline module reads manifests through ``tasks``.
     from ygg_api.processors import pipeline
 
-    problems += pipeline.manifest_problems(project, await pipeline.steps(db, project), document)
+    steps = await pipeline.steps(db, project)
+    bound = pipeline.manifest_problems(project, steps, document)
+    # What the steps name first; then what the processors write under their own label IDs.
+    problems += bound or await pipeline.manifest_registration_problems(db, project, steps, document)
     if problems:
         raise _invalid(problems)
     digest = hashlib.sha256(data).digest()
