@@ -117,6 +117,35 @@ export async function publish(
   migration?: Schemas["Migration"],
   note?: string,
 ): Promise<string[]> {
+  await publishManifest(queryClient, projectId, draft, version, encryptText, {
+    migration,
+    note,
+    afterPublish: () => deleteDraft(queryClient, projectId),
+  });
+  return [];
+}
+
+/**
+ * Publishes `text` as `publish` does, keeping the settings draft: the Processors page publishes
+ * the tasks a processor needs this way, then adds them to the draft (`processors/neededTasks.ts`).
+ */
+export async function publishManifest(
+  queryClient: QueryClient,
+  projectId: string,
+  draft: string,
+  version: number,
+  encryptText: boolean,
+  {
+    migration,
+    note,
+    afterPublish,
+  }: {
+    migration?: Schemas["Migration"] | undefined;
+    note?: string | undefined;
+    /** Runs once the version is published, before the page's queries refresh. */
+    afterPublish?: () => Promise<void>;
+  } = {},
+): Promise<void> {
   // The worker needs the current epoch's key, which a cached read from before keying lacks.
   await queryClient.fetchQuery({ ...projectKeysQuery(projectId), staleTime: 0 });
   // Uploads de-identify with it; creating it now means it exists before any data.
@@ -148,7 +177,7 @@ export async function publish(
       }),
     );
   });
-  await deleteDraft(queryClient, projectId);
+  await afterPublish?.();
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: ["projects", projectId] }),
     queryClient.invalidateQueries({ queryKey: projectKeysQuery(projectId).queryKey }),
@@ -156,7 +185,6 @@ export async function publish(
     ...(migration ? [queryClient.invalidateQueries({ queryKey: [...KEYED, projectId] })] : []),
   ]);
   await queryClient.invalidateQueries({ queryKey: processorsQuery(projectId).queryKey });
-  return [];
 }
 
 export { escrowKeyQuery } from "../projects/members.ts";
