@@ -19,7 +19,8 @@ import { adminsQuery, resetTrust } from "./trust.ts";
 const messages = defineMessages({
   awaitingWrap: {
     id: "project.awaitingWrap",
-    defaultMessage: "Waiting for an admin to let you in. Admins were emailed.",
+    defaultMessage:
+      "Waiting for an admin to let you in: it happens when an admin next opens Yggdrasil.",
   },
   alertAdvice: {
     id: "project.alertAdvice",
