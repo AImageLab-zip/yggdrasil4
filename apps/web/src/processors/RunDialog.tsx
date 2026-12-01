@@ -266,6 +266,8 @@ function RunDialog({
       return runJob(queryClient, project.id, processor, [target], values, scope.data);
     },
     onSuccess: (job) => {
+      // The workspace's processor light shows it at once, not at its next poll.
+      void queryClient.invalidateQueries({ queryKey: ["projects", project.id, "jobs", "list"] });
       toasts.add(
         {
           title: intl.formatMessage(messages.queued),
@@ -572,6 +574,11 @@ export function RunProcessorButton({
     if (check?.status === "verified") verified.set(processor.id, check.descriptor);
   });
   const [open, setOpen] = useState(false);
+  // Whether each processor picks up jobs is read again on opening: the list may be old.
+  const openDialog = () => {
+    setOpen(true);
+    void processors.refetch();
+  };
   const runnable = manualProcessors(processors.data ?? [], manifest, verified).filter(
     (p) => targetOf(p.descriptor, located) !== undefined,
   );
@@ -582,12 +589,12 @@ export function RunProcessorButton({
         <ToolAction
           icon={Cpu}
           label={intl.formatMessage(messages.open)}
-          onPress={() => setOpen(true)}
+          onPress={openDialog}
           data-guide="run-processor-open"
         />
       ) : (
         <Button
-          onPress={() => setOpen(true)}
+          onPress={openDialog}
           data-guide="run-processor-open"
           aria-label={intl.formatMessage(messages.open)}
         >

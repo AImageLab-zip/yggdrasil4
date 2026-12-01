@@ -1086,7 +1086,7 @@ const generated = defineMessages({
   "guide.task.frameMasks": {
     id: "guide.task.frameMasks",
     defaultMessage:
-      "Each annotated frame of the video has its own mask: paint on the frame on screen. The frames you masked are listed here; pick one to go back to it.",
+      "Each annotated frame of the video has its own mask: paint on the frame on screen. Here you see how many frames have a mask, and the arrows step to the previous or next of them.",
   },
   "guide.task.required": {
     id: "guide.task.required",

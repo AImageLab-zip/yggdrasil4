@@ -181,6 +181,13 @@ const DRAFT_DELAY_MS = 300;
 /** First retry delay after a failed save; it doubles up to `MAX_RETRY_MS`. */
 const RETRY_MS = 5000;
 const MAX_RETRY_MS = 60_000;
+/**
+ * Masks encoded and uploaded at once: a propagation started on hundreds of frames saves them a
+ * few at a time, in the background, rather than all at once or one after the other.
+ */
+const UPLOADS_AT_ONCE = 4;
+/** A propagation's frames whose copies are started at once (their masks read side by side). */
+const START_AT_ONCE = 6;
 
 /** A labelmap task's type, resolved: its labelmap tool and checked config. */
 export interface LabelmapTask {
@@ -371,6 +378,9 @@ export class LabelmapStore {
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly draftTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly inflight = new Map<string, Promise<void>>();
+  /** Uploads under way, and those waiting for one to end (`UPLOADS_AT_ONCE`). */
+  private uploads = 0;
+  private readonly waitingUploads: (() => void)[] = [];
   /** Slots whose saved mask could not be read, with the reason. */
   private readonly failed = new Map<string, string>();
   private readonly listeners = new Set<() => void>();
@@ -744,8 +754,25 @@ export class LabelmapStore {
     from: OpenedAnnotation,
     geometry: VolumeGeometry,
   ): Promise<void> {
+    await this.begin(key, seriesId, entry, from, geometry);
+    await this.save(key);
+  }
+
+  /**
+   * `start` without waiting for the save: the copy is the slot's working copy once this
+   * resolves, kept on the device and saved in the background (the sync cloud shows it). A
+   * proposal's mask read only for this is not kept afterwards.
+   */
+  async begin(
+    key: string,
+    seriesId: string,
+    entry: LabelmapTask,
+    from: OpenedAnnotation,
+    geometry: VolumeGeometry,
+  ): Promise<void> {
     const body = from.body as never;
     const mask = entry.type.labelmap.mask(body);
+    const held = this.masks.has(mask);
     const loaded = await new Promise<Loaded>((resolve) => {
       const check = () => {
         const now = this.mask(mask, seriesId, geometry);
@@ -759,24 +786,25 @@ export class LabelmapStore {
       });
     });
     if ("error" in loaded) throw new Error(loaded.error);
+    if (!held) this.masks.delete(mask);
     const values = new Map(
       entry.type.labelmap
         .segments(body)
         .map(({ value, label }): [number, number] => [value, valueOfLabel(entry, label)])
         .filter(([, value]) => value > 0),
     );
-    const held = this.working.get(key);
+    const working = this.working.get(key);
     const copy = loaded.labelmap.mapped(values, entry.labels.length);
     this.working.set(key, {
-      ...this.fresh(copy, seriesId, held?.saved, [from.row.id]),
+      ...this.fresh(copy, seriesId, working?.saved, [from.row.id]),
       dirty: true,
       edits: 1,
-      draftId: held?.draftId,
-      draftAsset: held?.draftAsset,
+      draftId: working?.draftId,
+      draftAsset: working?.draftAsset,
     });
     this.notify();
     this.scheduleDraft(key);
-    await this.save(key);
+    this.schedule(key, this.timing.saveMs);
   }
 
   /**
@@ -930,14 +958,18 @@ export class LabelmapStore {
     this.notify();
     try {
       const { labelmap } = held;
-      const segments: LabelmapSegmentRef[] = [...labelmap.counts()].flatMap(([value, voxels]) => {
-        const label = entry.labels[value - 1];
-        return label ? [{ value, label: label.id, voxels }] : [];
+      // Its segments and file are taken once it may upload: strokes made while it waited are in.
+      let segments: LabelmapSegmentRef[] = [];
+      const stored = await this.uploading(async () => {
+        segments = [...labelmap.counts()].flatMap(([value, voxels]) => {
+          const label = entry.labels[value - 1];
+          return label ? [{ value, label: label.id, voxels }] : [];
+        });
+        // The device draft's file when it holds every edit, else the copy written now.
+        const kept = held.draftFile;
+        const plaintext = kept?.edits === held.edits ? kept.bytes : await writeLabelmap(labelmap);
+        return this.io.write(held.seriesId, assetId, plaintext);
       });
-      // The device draft's file when it holds every edit, else the copy written now.
-      const kept = held.draftFile;
-      const plaintext = kept?.edits === edits ? kept.bytes : await writeLabelmap(labelmap);
-      const stored = await this.io.write(held.seriesId, assetId, plaintext);
       if (generation !== this.generation) return;
       held.retries = 0;
       const now = this.session.get(key);
@@ -971,6 +1003,20 @@ export class LabelmapStore {
         }
         this.cleanUp(key, held);
       }
+    }
+  }
+
+  /** Runs an upload once fewer than `UPLOADS_AT_ONCE` are under way. */
+  private async uploading<T>(run: () => Promise<T>): Promise<T> {
+    while (this.uploads >= UPLOADS_AT_ONCE) {
+      await new Promise<void>((resolve) => this.waitingUploads.push(resolve));
+    }
+    this.uploads++;
+    try {
+      return await run();
+    } finally {
+      this.uploads--;
+      this.waitingUploads.shift()?.();
     }
   }
 
@@ -1203,11 +1249,13 @@ export interface WorkspaceLabelmaps {
    */
   interpolateFrames(key: string, from: string, label: string): Promise<PaintResult>;
   /**
-   * Starts the reader's masks of video frame slots from proposals (a propagation), one after the
-   * other, as one undoable change: undone, those masks are empty again.
+   * Starts the reader's masks of video frame slots from proposals (a propagation), as one
+   * undoable change: undone, those masks are empty again. Resolves once every copy is held;
+   * they are saved in the background. `progress` hears how many are held so far.
    */
   startFrames(
     items: readonly { readonly key: string; readonly proposal: OpenedAnnotation }[],
+    progress?: (done: number) => void,
   ): Promise<void>;
   /**
    * Paints label `labelId` on the reader's masks of video `assetId`'s frames for task `taskId` (a
@@ -2028,31 +2076,48 @@ export function useWorkspaceLabelmaps({
       for (const { key: slot } of changes) setVisible(slot, true);
       return "painted";
     },
-    startFrames: async (items) => {
+    startFrames: async (items, progress) => {
       const changes: { key: string; diff: LabelmapDiff }[] = [];
-      try {
-        for (const { key, proposal } of items) {
-          const state = session.get(key);
-          const entry = state && tasks.get(state.info.taskId);
-          const on = state && geometryOf(state.info.target);
-          if (!state || !entry || !on || !seriesId || !paintedOn(state.info.target)) continue;
-          await store.start(key, seriesId, entry, proposal, on);
-          // The change from an empty mask to the started one, for the undo stack.
-          const labelmap = store.labelmap(key);
-          if (!labelmap) continue;
-          const edit = new LabelmapEdit(labelmap);
-          labelmap.voxels.forEach((value, index) => {
-            if (value !== 0) edit.set(index, 0);
-          });
-          const cleared = edit.finish();
-          if (!cleared) continue;
-          applyDiff(labelmap, cleared, "before");
-          // Its "before" is the started mask: swap sides, so undo clears it.
-          changes.push({
-            key,
-            diff: { indices: cleared.indices, before: cleared.after, after: cleared.before },
-          });
+      let done = 0;
+      /** Starts one frame's copy and keeps the change from an empty mask to it, for undo. */
+      const startOne = async ({ key, proposal }: (typeof items)[number]) => {
+        const state = session.get(key);
+        const entry = state && tasks.get(state.info.taskId);
+        const on = state && geometryOf(state.info.target);
+        if (!state || !entry || !on || !seriesId || !paintedOn(state.info.target)) return;
+        await store.begin(key, seriesId, entry, proposal, on);
+        const labelmap = store.labelmap(key);
+        if (!labelmap) return;
+        const edit = new LabelmapEdit(labelmap);
+        labelmap.voxels.forEach((value, index) => {
+          if (value !== 0) edit.set(index, 0);
+        });
+        const cleared = edit.finish();
+        if (!cleared) return;
+        applyDiff(labelmap, cleared, "before");
+        // Its "before" is the started mask: swap sides, so undo clears it.
+        changes.push({
+          key,
+          diff: { indices: cleared.indices, before: cleared.after, after: cleared.before },
+        });
+      };
+      // A few frames at a time: their masks download side by side, and none waits for a save.
+      // A frame that fails does not stop the others; the first failure is thrown at the end.
+      const queue = [...items];
+      let failure: unknown;
+      const worker = async () => {
+        for (let item = queue.shift(); item; item = queue.shift()) {
+          try {
+            await startOne(item);
+          } catch (error) {
+            failure ??= error;
+          }
+          progress?.(++done);
         }
+      };
+      try {
+        await Promise.all(Array.from({ length: Math.min(START_AT_ONCE, queue.length) }, worker));
+        if (failure !== undefined) throw failure;
       } finally {
         if (changes.length > 0) {
           const label = intl.formatMessage(startFramesMessage, { count: changes.length });
