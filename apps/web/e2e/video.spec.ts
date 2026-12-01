@@ -586,11 +586,10 @@ test("upload a video, step through its frames, draw at one frame per second, mar
       "Annotated frames only (Page Up/Down).",
     );
     await expect.poll(() => maskAlpha(page, [48, 32])).toBe(0);
-    await expect(tissue.locator('[data-guide="labelmap-frame-seek"]')).toHaveText([
-      "Frame 11",
-      "Frame 21",
-    ]);
-    await tissue.locator('[data-guide="labelmap-frame-seek"]').first().click();
+    await expect(tissue.locator('[data-guide="labelmap-frame-count"]')).toHaveText(
+      "2 frames with a mask",
+    );
+    await tissue.locator('[data-guide="labelmap-frame-previous"]').click();
     await expectFrame(page, 10);
     await expect.poll(() => maskAlpha(page, [48, 32])).toBeGreaterThan(50);
     await expectSynced(page);
@@ -672,11 +671,13 @@ test("upload a video, step through its frames, draw at one frame per second, mar
     await expectFrame(page, stepped);
     // The masks came back on their frames (view mode: every task shows).
     const tissue = page.locator('[data-guide="task-tissue"]');
-    await expect(tissue.locator('[data-guide="labelmap-frame-seek"]')).toHaveText([
-      "Frame 11",
-      "Frame 21",
-    ]);
-    await tissue.locator('[data-guide="labelmap-frame-seek"]').last().click();
+    await expect(tissue.locator('[data-guide="labelmap-frame-count"]')).toHaveText(
+      "2 frames with a mask",
+    );
+    // From between the two, the next frame with a mask is the second.
+    await viewerHook(page, series).setIndex(12);
+    await expectFrame(page, 12);
+    await tissue.locator('[data-guide="labelmap-frame-next"]').click();
     await expectFrame(page, 20);
     await expect.poll(() => maskAlpha(page, [16, 16])).toBeGreaterThan(50);
     await expect.poll(() => maskAlpha(page, [48, 32])).toBe(0);
@@ -964,8 +965,9 @@ test("a box followed through the video, and a mask copied from the previous fram
     await expect(vessels.locator('[data-guide="labelmap-note"]')).toHaveText(
       "Frames interpolated.",
     );
-    await expect(vessels.locator('[data-guide="labelmap-frame-seek"]')).toHaveText(
-      [23, 24, 25, 26, 27, 28, 29].map((frame) => `Frame ${frame}`),
+    // Frames 23 to 29.
+    await expect(vessels.locator('[data-guide="labelmap-frame-count"]')).toHaveText(
+      "7 frames with a mask",
     );
     await viewerHook(page, series).setIndex(25);
     await expectFrame(page, 25);
@@ -1032,7 +1034,8 @@ test("a propagation's masks start the reader's on every frame at once", async ({
     await viewerHook(page, series).setIndex(0);
     await expectFrame(page, 0);
     await expect(organs.locator('[data-guide="labelmap-frame"]')).toHaveText("Mask of frame 1");
-    await expect(startFrames).toHaveText("Start from job masks (2 frames)");
+    await expect(startFrames).toHaveAccessibleName("Use on all 2 frames without a mask");
+    await expect(startFrames).toHaveText("2");
     // The job's masks show by default: hidden, so that undo shows the frames empty again.
     const show = organs.locator('[data-guide="proposal"] [data-guide="labelmap-proposal-show"]');
     await expect(show).toHaveAttribute("aria-pressed", "true");
@@ -1040,11 +1043,9 @@ test("a propagation's masks start the reader's on every frame at once", async ({
     await expect(show).toHaveAttribute("aria-pressed", "false");
     await startFrames.click();
     await expect(startFrames).toHaveCount(0);
-    await expect(organs.locator('[data-guide="labelmap-frame-seek"]')).toHaveText([
-      "Frame 1",
-      "Frame 11",
-      "Frame 21",
-    ]);
+    await expect(organs.locator('[data-guide="labelmap-frame-count"]')).toHaveText(
+      "3 frames with a mask",
+    );
     await expect.poll(() => maskAlpha(page, [32, 8])).toBeGreaterThan(50);
     // One undo step clears every frame started, and redo starts them again.
     await page.locator('[data-guide="workspace-viewer"]').hover();

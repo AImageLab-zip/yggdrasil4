@@ -10,12 +10,14 @@ export async function expectNoViolations(page: Page) {
     // Switching schemes starts colour transitions; axe must see the settled colours.
     // A cancelled animation rejects `finished`; it has settled all the same. Chrome does not
     // advance animations inside a subtree it skips (a closed <details>, content-visibility:
-    // hidden), so those never finish: axe does not check what is not rendered either.
+    // hidden), so those never finish: axe does not check what is not rendered either. A looping
+    // animation (a pulse saying something works) never finishes either: it is not waited for.
     await page.evaluate(() =>
       Promise.all(
         document
           .getAnimations()
           .filter((a) => {
+            if (a.effect?.getTiming().iterations === Number.POSITIVE_INFINITY) return false;
             const target = (a.effect as KeyframeEffect | null)?.target;
             return !target || target.checkVisibility();
           })

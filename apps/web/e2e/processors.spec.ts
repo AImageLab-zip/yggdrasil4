@@ -316,6 +316,16 @@ test("processors: register, run on upload and by hand, see the proposal", async 
     await expect
       .poll(async () => (await jobs()).filter((j) => j.status === "queued").length)
       .toBe(1);
+    // The top bar's processor light says a job waits on the series, without leaving the page.
+    const light = page.locator('[data-guide="item-jobs"]');
+    await expect(light).toHaveAttribute("data-state", "running");
+    await light.click();
+    const listed = page.locator('[data-guide="item-jobs-details"] [data-guide="item-job"]');
+    await expect(listed).toHaveCount(1);
+    await expect(listed).toHaveAttribute("data-status", "queued");
+    await expect(listed).toContainText("Threshold");
+    await expectNoViolations(page);
+    await page.keyboard.press("Escape");
   });
 
   await test.step("the processor runs the job; its log decrypts in the jobs list", async () => {

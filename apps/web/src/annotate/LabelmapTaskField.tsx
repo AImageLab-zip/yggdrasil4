@@ -16,7 +16,15 @@
  */
 import { useAnnotationServices } from "@yggdrasil/plugin-api";
 import type { Name, Task } from "@yggdrasil/specs";
-import { Button, Checkbox, NumberField, Slider, ToggleButton, Tooltip } from "@yggdrasil/ui";
+import {
+  Button,
+  Checkbox,
+  IconButton,
+  NumberField,
+  Slider,
+  ToggleButton,
+  Tooltip,
+} from "@yggdrasil/ui";
 import {
   growTolerance,
   type RangeBound,
@@ -25,7 +33,17 @@ import {
   ToolButton,
   toleranceStep,
 } from "@yggdrasil/viewer-shell";
-import { Box, Copy, Eye, EyeOff, Pipette } from "lucide-react";
+import {
+  Box,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  CopyCheck,
+  Eye,
+  EyeOff,
+  Layers,
+  Pipette,
+} from "lucide-react";
 import { type ReactNode, useRef, useState, useSyncExternalStore } from "react";
 import { Input, NumberField as RACNumberField } from "react-aria-components";
 import { defineMessage, defineMessages, type IntlShape, useIntl } from "react-intl";
@@ -105,14 +123,14 @@ const messages = defineMessages({
     id: "labelmap.offFrame",
     defaultMessage: "Annotated frames only (Page Up/Down).",
   },
-  frames: { id: "labelmap.frames", defaultMessage: "Frames with a mask" },
-  noFrames: { id: "labelmap.noFrames", defaultMessage: "No frame has a mask yet." },
+  frames: { id: "labelmap.frames", defaultMessage: "Frames" },
   opacity: { id: "labelmap.opacity", defaultMessage: "Mask opacity" },
   noSegments: { id: "labelmap.noSegments", defaultMessage: "Nothing segmented." },
   unknownLabel: { id: "labelmap.unknownLabel", defaultMessage: "Unknown label" },
   none: { id: "labelmap.none", defaultMessage: "No mask yet." },
   show: { id: "labelmap.show", defaultMessage: "Show" },
   edit: { id: "labelmap.edit", defaultMessage: "Use" },
+  useFrame: { id: "labelmap.useFrame", defaultMessage: "Use on this frame" },
   changed: {
     id: "labelmap.conflict.changed",
     defaultMessage: "Mask changed elsewhere.",
@@ -166,9 +184,18 @@ const onFrame = defineMessage<{ frame: number }>({
   id: "labelmap.onFrame",
   defaultMessage: "Mask of frame {frame}",
 });
-const frameButton = defineMessage<{ frame: number }>({
-  id: "labelmap.frameButton",
-  defaultMessage: "Frame {frame}",
+const maskedCount = defineMessage<{ count: number }>({
+  id: "labelmap.maskedCount",
+  defaultMessage:
+    "{count, plural, =0 {no frame has a mask yet} one {# frame with a mask} other {# frames with a mask}}",
+});
+const previousMasked = defineMessage({
+  id: "labelmap.previousMasked",
+  defaultMessage: "Previous frame with a mask",
+});
+const nextMasked = defineMessage({
+  id: "labelmap.nextMasked",
+  defaultMessage: "Next frame with a mask",
 });
 const copyFrame = defineMessage<{ frame: number }>({
   id: "labelmap.copyFrame",
@@ -188,7 +215,11 @@ const interpolatedFrames = defineMessage<{ label: string; frame: number }>({
 });
 const startFramesMessage = defineMessage<{ count: number }>({
   id: "labelmap.startFrames",
-  defaultMessage: "Start from job masks ({count, plural, one {# frame} other {# frames}})",
+  defaultMessage: "Use on {count, plural, one {# frame} other {all # frames}} without a mask",
+});
+const startingFramesMessage = defineMessage<{ done: number; total: number }>({
+  id: "labelmap.startingFrames",
+  defaultMessage: "{done} / {total}",
 });
 const clearLabel = defineMessage<{ name: string }>({
   id: "labelmap.clearLabel",
@@ -312,7 +343,6 @@ export function LabelmapTaskField({
   heading,
 }: LabelmapTaskFieldProps) {
   const intl = useIntl();
-  const { media } = useAnnotationServices();
   const framed = frame !== undefined;
   const proposer = useProposerName();
   const [note, setNote] = useState<string | null>(null);
@@ -363,17 +393,17 @@ export function LabelmapTaskField({
       ? frames.filter((item) => item.frame < frame).at(-1)
       : undefined;
   const [copying, setCopying] = useState(false);
-  // Frames of a propagation being started, one after the other.
-  const [startingFrames, setStartingFrames] = useState(false);
+  // A propagation's frames being started: how many of how many are held so far.
+  const [starting, setStarting] = useState<{ done: number; total: number } | null>(null);
   const startFrames = async (items: readonly JobFrame[]) => {
     setStartError(null);
-    setStartingFrames(true);
+    setStarting({ done: 0, total: items.length });
     try {
-      await labelmaps.startFrames(items);
+      await labelmaps.startFrames(items, (done) => setStarting({ done, total: items.length }));
     } catch (error: unknown) {
       setStartError(errorMessage(intl, error));
     } finally {
-      setStartingFrames(false);
+      setStarting(null);
     }
   };
   /** A body's segments with the task's colours and names. */
@@ -436,20 +466,23 @@ export function LabelmapTaskField({
       // A propagation: its masks start the reader's on every frame they have none of, at
       // once, when that is more than the frame on screen.
       const others = canPaint && jobFrames ? jobFrames(proposal) : [];
+      const shown = labelmaps.shown.has(proposal.row.id);
       return (
         <>
-          <ToggleButton
-            isSelected={labelmaps.shown.has(proposal.row.id)}
+          <ToolButton
+            icon={shown ? Eye : EyeOff}
+            label={intl.formatMessage(showProposal, { name })}
+            isSelected={shown}
             onChange={() => labelmaps.toggle(proposal.row.id)}
             isDisabled={!on || proposal.body === undefined}
-            aria-label={intl.formatMessage(showProposal, { name })}
-            className="px-2 text-xs"
+            className="size-control [&_svg]:size-4"
             data-guide="labelmap-proposal-show"
-          >
-            {intl.formatMessage(messages.show)}
-          </ToggleButton>
+          />
           {writable && state?.value === undefined && !working?.dirty && (
-            <Button
+            <IconButton
+              variant="primary"
+              icon={CopyCheck}
+              label={intl.formatMessage(framed ? messages.useFrame : messages.edit)}
               onPress={() => {
                 setStartError(null);
                 labelmaps
@@ -458,18 +491,23 @@ export function LabelmapTaskField({
               }}
               isDisabled={proposal.body === undefined}
               data-guide="labelmap-proposal-edit"
-            >
-              {intl.formatMessage(messages.edit)}
-            </Button>
+            />
           )}
-          {others.some((item) => item.key !== slotKey) && (
-            <Button
-              onPress={() => void startFrames(others)}
-              isDisabled={startingFrames}
-              data-guide="labelmap-proposal-frames"
-            >
-              {intl.formatMessage(startFramesMessage, { count: others.length })}
-            </Button>
+          {(starting !== null || others.some((item) => item.key !== slotKey)) && (
+            <Tooltip content={intl.formatMessage(startFramesMessage, { count: others.length })}>
+              <Button
+                className="px-2 tabular-nums"
+                onPress={() => void startFrames(others)}
+                isDisabled={starting !== null}
+                aria-label={intl.formatMessage(startFramesMessage, { count: others.length })}
+                data-guide="labelmap-proposal-frames"
+              >
+                <Layers aria-hidden />
+                {starting === null
+                  ? intl.formatNumber(others.length)
+                  : intl.formatMessage(startingFramesMessage, starting)}
+              </Button>
+            </Tooltip>
           )}
         </>
       );
@@ -678,36 +716,7 @@ export function LabelmapTaskField({
         {framed && (
           <PanelSection title={intl.formatMessage(messages.frames)} data-guide="labelmap-frames">
             <div className="flex flex-col gap-1.5 px-3">
-              {frame !== null && (
-                <p className="wrap-break-word text-xs font-medium" data-guide="labelmap-frame">
-                  {intl.formatMessage(onFrame, { frame: frame + 1 })}
-                </p>
-              )}
-              {frames.length === 0 ? (
-                <p className="wrap-break-word text-xs text-fg-muted">
-                  {intl.formatMessage(messages.noFrames)}
-                </p>
-              ) : (
-                <ul
-                  className="flex flex-wrap gap-1"
-                  aria-label={intl.formatMessage(messages.frames)}
-                >
-                  {frames.map((item) => (
-                    <li key={item.key}>
-                      <Button
-                        className="px-2 font-mono text-xs tabular-nums"
-                        isDisabled={!media}
-                        aria-current={item.frame === frame || undefined}
-                        onPress={() => media?.seek(item.frame)}
-                        data-guide="labelmap-frame-seek"
-                        data-frame={item.frame}
-                      >
-                        {intl.formatMessage(frameButton, { frame: item.frame + 1 })}
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              <MaskedFrames frame={frame} frames={frames} />
               {previous && (
                 <Button
                   className="self-start text-xs"
@@ -902,31 +911,7 @@ export function LabelmapTaskField({
       )}
       {framed && (
         <div className="flex flex-col gap-1" data-guide="labelmap-frames">
-          {frame !== null && (
-            <p className="text-xs font-medium" data-guide="labelmap-frame">
-              {intl.formatMessage(onFrame, { frame: frame + 1 })}
-            </p>
-          )}
-          {frames.length === 0 ? (
-            <p className="text-xs text-fg-muted">{intl.formatMessage(messages.noFrames)}</p>
-          ) : (
-            <ul className="flex flex-wrap gap-1" aria-label={intl.formatMessage(messages.frames)}>
-              {frames.map((item) => (
-                <li key={item.key}>
-                  <Button
-                    className="px-2 text-xs"
-                    isDisabled={!media}
-                    aria-current={item.frame === frame || undefined}
-                    onPress={() => media?.seek(item.frame)}
-                    data-guide="labelmap-frame-seek"
-                    data-frame={item.frame}
-                  >
-                    {intl.formatMessage(frameButton, { frame: item.frame + 1 })}
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          )}
+          <MaskedFrames frame={frame} frames={frames} />
           {previous && (
             <Button
               className="self-start text-xs"
@@ -1359,5 +1344,67 @@ function OptionToggle({
         <Icon aria-hidden />
       </ToggleButton>
     </Tooltip>
+  );
+}
+
+/**
+ * A video task's frames with a mask, in one line whatever their number: the frame on screen,
+ * how many frames have one, and a step to the previous or next of them.
+ */
+function MaskedFrames({
+  frame,
+  frames,
+}: {
+  frame: number | null | undefined;
+  frames: readonly { readonly frame: number; readonly key: string }[];
+}) {
+  const intl = useIntl();
+  const { media } = useAnnotationServices();
+  // Where the player is, read when a step is pressed (it may be between annotated frames).
+  const here = () => media?.position()?.frame ?? frame ?? 0;
+  const step = (direction: -1 | 1) => {
+    const at = here();
+    const to =
+      direction < 0
+        ? frames.filter((item) => item.frame < at).at(-1)
+        : frames.find((item) => item.frame > at);
+    if (to) media?.seek(to.frame);
+  };
+  const before = frame === null || frame === undefined || frames.some((i) => i.frame < frame);
+  const after = frame === null || frame === undefined || frames.some((i) => i.frame > frame);
+  return (
+    <div className="flex min-w-0 items-center gap-1" data-guide="labelmap-masked-frames">
+      <p className="min-w-0 flex-1 wrap-break-word text-xs">
+        {frame !== null && frame !== undefined && (
+          <span className="font-medium" data-guide="labelmap-frame">
+            {intl.formatMessage(onFrame, { frame: frame + 1 })}
+          </span>
+        )}
+        {frame !== null && frame !== undefined && " · "}
+        <span className="text-fg-muted" data-guide="labelmap-frame-count">
+          {intl.formatMessage(maskedCount, { count: frames.length })}
+        </span>
+      </p>
+      {frames.length > 0 && (
+        <>
+          <IconButton
+            icon={ChevronLeft}
+            label={intl.formatMessage(previousMasked)}
+            className="size-6.5 rtl:-scale-x-100 [&_svg]:size-3.5"
+            isDisabled={!media || !before}
+            onPress={() => step(-1)}
+            data-guide="labelmap-frame-previous"
+          />
+          <IconButton
+            icon={ChevronRight}
+            label={intl.formatMessage(nextMasked)}
+            className="size-6.5 rtl:-scale-x-100 [&_svg]:size-3.5"
+            isDisabled={!media || !after}
+            onPress={() => step(1)}
+            data-guide="labelmap-frame-next"
+          />
+        </>
+      )}
+    </div>
   );
 }
