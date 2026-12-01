@@ -36,7 +36,6 @@ CATALOG_NAMES = {
     "project-request",
     "export-ready",
     "invitation",
-    "key-waiting",
     "join-request",
     "superadmin-alerts",
     "plugin-enabled",

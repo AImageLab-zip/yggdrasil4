@@ -89,7 +89,7 @@ const messages = defineMessages({
   awaitingKeyText: {
     id: "projects.awaitingKeyShort",
     defaultMessage:
-      "Waiting for an admin to let you in; the admins were emailed. This page updates by itself.",
+      "Waiting for an admin to let you in: it happens when an admin next opens Yggdrasil. This page updates by itself.",
   },
   safetyCodes: {
     id: "projects.safetyCodes",
