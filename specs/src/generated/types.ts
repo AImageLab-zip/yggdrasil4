@@ -3398,6 +3398,10 @@ export interface Lease {
   epoch: Epoch;
   manifestVersion: ManifestVersion;
   /**
+   * The project's current pipeline version (since 1.64.0), from which `outputs` and the step's label mappings come; absent before the project's first pipeline version. A processor whose verified context has another version reloads the context before running the job, so a changed binding or label mapping takes effect on the next job.
+   */
+  pipelineVersion?: number;
+  /**
    * @minItems 1
    */
   targets: [Target, ...Target[]];

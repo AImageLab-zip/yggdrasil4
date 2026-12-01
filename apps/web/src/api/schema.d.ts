@@ -8912,6 +8912,13 @@ export interface components {
             outputs: components["schemas"]["OutputTask"][];
             parameters?: components["schemas"]["GrantedPayload"] | null;
             /**
+             * Pipelineversion
+             * @description The project's current pipeline version (contracts 1.64.0), absent before the first: the
+             *     version `outputs` and the step's label mappings come from. A processor whose verified context
+             *     has another reloads it, so a changed mapping takes effect on the next job.
+             */
+            pipelineVersion?: number | null;
+            /**
              * Session
              * @description An interactive session: connect to `…/jobs/{jobId}/session` once the inputs are
              *     ready (`api-v1.md` §6).

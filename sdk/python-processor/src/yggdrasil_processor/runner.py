@@ -23,7 +23,16 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Iterable, Iterator
+from collections.abc import (
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Coroutine,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -156,6 +165,29 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
+def check_bindings(outputs: Sequence[Mapping[str, Any]], entry: Mapping[str, Any]) -> None:
+    """A lease's output bindings (its ``outputs``) against the processor's verified step: each
+    output it binds to a task or modality entry is bound there by the signed step. The server
+    makes the lease from that step, so a difference means it altered the binding; the job then
+    writes nothing (a pipeline changed after the context was loaded is reloaded beforehand)."""
+    signed = {
+        str(b.get("output")): (b.get("task"), b.get("modality"))
+        for b in entry.get("outputs", [])
+        if isinstance(b, Mapping)
+    }
+    for binding in outputs:
+        task = binding.get("task")
+        leased = (
+            str(task).rsplit("@", 1)[0] if task is not None else None,
+            binding.get("modality"),
+        )
+        if signed.get(str(binding.get("output"))) != leased:
+            raise TrustError(
+                f"the lease binds output {binding.get('output')!r} otherwise than the processor's "
+                "step in the signed pipeline"
+            )
+
+
 @dataclass
 class Context:
     """The verified context: what outputs are sealed to and the epoch keys of full access."""
@@ -184,6 +216,11 @@ class Context:
     def manifest(self) -> dict[str, Any]:
         """The current manifest as the signed log publishes it (checked by its SHA-256)."""
         return self.verified.manifest
+
+    @property
+    def pipeline_version(self) -> int | None:
+        """The verified pipeline's version; None before the project's first (YGG1 1.14)."""
+        return self.verified.pipeline["pipelineVersion"] if self.verified.pipeline else None
 
     def seal(
         self,
@@ -717,6 +754,9 @@ class _Run:
         bound = {o["output"]: o["task"] for o in self.lease["outputs"] if "task" in o}
         # This processor's step, from the pipeline (or manifest) the signed log publishes.
         entry = context.verified.step()
+        # The lease's bindings are the server's word: each must be the signed step's, so the
+        # label mappings applied below are the ones the admin signed for that very task.
+        check_bindings(self.lease["outputs"], entry)
         output_labels = {
             str(b["output"]): dict(b["labels"]) for b in entry.get("outputs", []) if b.get("labels")
         }
@@ -1350,7 +1390,13 @@ class Runner:
     async def handle(self, lease: dict[str, Any]) -> None:
         """Runs one claimed job to its end: completed, failed, or stopped."""
         context = self.context
-        if lease["epoch"] != context.epoch or lease["manifestVersion"] != context.manifest_version:
+        # A newer pipeline (contracts 1.64.0) may bind the outputs elsewhere or map their labels
+        # anew: the job runs under the one the lease was made from.
+        if (
+            lease["epoch"] != context.epoch
+            or lease["manifestVersion"] != context.manifest_version
+            or lease.get("pipelineVersion", context.pipeline_version) != context.pipeline_version
+        ):
             await self.refresh()
         with tempfile.TemporaryDirectory(prefix="ygg-job-", dir=self.work_dir) as work:
             run = _Run(self, lease, Path(work))

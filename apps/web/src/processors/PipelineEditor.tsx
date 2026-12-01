@@ -328,24 +328,18 @@ export function StepPanel({
   const intl = useIntl();
   const triggers = descriptor?.triggers ?? [step.trigger];
   const taskName = (id: string) => taskLabel(naming, id);
-  const setOutput = (
-    index: number,
-    change: Partial<NonNullable<PipelineStep["outputs"]>[number]>,
-  ) => {
+  // Each replaces the whole binding: one without `labels` has no mapping any more (merging it
+  // into the current binding would keep the old mapping).
+  const setOutput = (index: number, binding: NonNullable<PipelineStep["outputs"]>[number]) => {
     const outputs = [...(step.outputs ?? [])];
-    const current = outputs[index];
-    if (!current) return;
-    outputs[index] = { ...current, ...change };
+    if (!outputs[index]) return;
+    outputs[index] = binding;
     onChange({ ...step, outputs: outputs as NonNullable<PipelineStep["outputs"]> });
   };
-  const setInput = (
-    index: number,
-    change: Partial<NonNullable<PipelineStep["inputs"]>[number]>,
-  ) => {
+  const setInput = (index: number, binding: NonNullable<PipelineStep["inputs"]>[number]) => {
     const inputs = [...(step.inputs ?? [])];
-    const current = inputs[index];
-    if (!current) return;
-    inputs[index] = { ...current, ...change };
+    if (!inputs[index]) return;
+    inputs[index] = binding;
     onChange({ ...step, inputs: inputs as NonNullable<PipelineStep["inputs"]> });
   };
   const form = descriptor ? parameterForm(descriptor.parameters) : undefined;
