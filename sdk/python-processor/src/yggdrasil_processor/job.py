@@ -574,12 +574,46 @@ class Job:
         derived_from: Iterable[str] = (),
         method: Literal["automatic", "semi-automatic"] = "automatic",
         frame: int | None = None,
-    ) -> str:
+    ) -> str | None:
         """A result of ``output`` on ``target``; ``assets`` are output assets its body references;
         ``frame`` is the video frame of a mask of one (the selector's ``frame`` too).
         Returns the annotation's ID. Raises
         :class:`~yggdrasil_processor.payloads.PayloadError` when the body (or the selector) is
-        not valid for the output's type; the runner checks every payload again before posting."""
+        not valid for the output's type; the runner checks every payload again before posting.
+
+        The label IDs of a shape's, temporal or signal body (a shape's ``label``; the ``label``
+        of each of its ``intervals``, ``events``, ``tags`` or ``markers``) are the processor's:
+        the pipeline's mapping of ``output`` turns them into the bound task's (contracts 1.63.0),
+        which must define them. A shape whose label the mapping leaves out, or a body whose every
+        item it leaves out, is not written: returns None. Masks go through :meth:`add_labelmap`
+        or :meth:`add_frame_mask`, which map their segments."""
+        relabelled = self._relabelled(output, body)
+        if relabelled is None:
+            return None
+        return self._annotate(
+            output,
+            target,
+            relabelled,
+            selector=selector,
+            assets=assets,
+            derived_from=derived_from,
+            method=method,
+            frame=frame,
+        )
+
+    def _annotate(
+        self,
+        output: str,
+        target: Targetable,
+        body: Mapping[str, Any],
+        *,
+        selector: Mapping[str, Any] | None = None,
+        assets: Iterable[str] = (),
+        derived_from: Iterable[str] = (),
+        method: Literal["automatic", "semi-automatic"] = "automatic",
+        frame: int | None = None,
+    ) -> str:
+        """:meth:`add_annotation` of a body already in the task's label IDs."""
         self.task(output)
         payload: dict[str, Any] = {"body": dict(body)}
         if selector is not None:
@@ -643,7 +677,7 @@ class Job:
             if isinstance(series, Asset)
             else {"space": "voxel", "frameOfReference": "series"}
         )
-        return self.add_annotation(output, series, body, selector=selector, assets=[asset])
+        return self._annotate(output, series, body, selector=selector, assets=[asset])
 
     def add_frame_mask(
         self,
@@ -676,7 +710,7 @@ class Job:
         counts = _voxel_counts(labelmap)
         asset = self.add_asset(target, labelmap if isinstance(labelmap, Path) else bytes(labelmap))
         body = _mask_body(asset, counts, pairs)
-        return self.add_annotation(
+        return self._annotate(
             output,
             target,
             body,
@@ -685,6 +719,60 @@ class Job:
             derived_from=derived_from,
             frame=frame,
         )
+
+    def _relabelled(self, output: str, body: Mapping[str, Any]) -> dict[str, Any] | None:
+        """``body`` in the bound task's label IDs under the pipeline's mapping of ``output``, or
+        None when the mapping leaves out all it says (see :meth:`add_annotation`)."""
+        kind = self.output_type(output)
+        mapping = self.output_labels.get(output, {})
+        if kind == "ygg.segmentation.labelmap@1":
+            segments = body.get("segments")
+            named = (
+                {s.get("label") for s in segments if isinstance(s, Mapping)}
+                if isinstance(segments, list)
+                else set()
+            )
+            if any(label in mapping and mapping[label] != label for label in named):
+                raise ValueError(
+                    f"output {output!r} has a label mapping: write its masks with add_labelmap "
+                    "or add_frame_mask, which map them"
+                )
+            return dict(body)
+        if not kind.startswith(_LABELLED_TYPES):
+            return dict(body)
+
+        def to(label: Any) -> Any:
+            return mapping.get(label, label) if isinstance(label, str) else label
+
+        relabelled = dict(body)
+        found: set[str] = set()
+        if "label" in relabelled:
+            label = to(relabelled["label"])
+            if label is None:
+                return None
+            relabelled["label"] = label
+            found.add(label)
+        for key in _LABELLED_ITEMS:
+            items = relabelled.get(key)
+            if not isinstance(items, list):
+                continue
+            kept: list[Any] = []
+            for item in items:
+                if isinstance(item, Mapping) and "label" in item:
+                    label = to(item["label"])
+                    if label is None:
+                        continue
+                    item = {**item, "label": label}
+                    found.add(label)
+                kept.append(item)
+            if items and not kept:
+                return None
+            relabelled[key] = kept
+        task = self.task(output)
+        labels = {label.get("id") for label in task.get("config", {}).get("labels", [])}
+        if unknown := sorted(found - labels):
+            raise ValueError(f"task {task['id']!r} has no labels {unknown}")
+        return relabelled
 
     def _mapped(
         self,
@@ -714,6 +802,12 @@ class Job:
             return labelmap, mapped
         source = labelmap.read_bytes() if isinstance(labelmap, Path) else bytes(labelmap)
         return _remap_voxels(source, remap), mapped
+
+
+_LABELLED_TYPES = ("ygg.geometry.", "ygg.temporal.", "ygg.signal.")
+"""Types whose bodies name labels of their task (``config.labels``) outside masks."""
+_LABELLED_ITEMS = ("intervals", "events", "tags", "markers")
+"""The lists of a temporal or signal body whose items each name a label."""
 
 
 def _remap_voxels(labelmap: bytes, remap: Mapping[int, int]) -> bytes:
