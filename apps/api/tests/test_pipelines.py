@@ -16,8 +16,10 @@ from signing import Identity, b64
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from test_annotations import (
+    TASKS,
     Lab,
     lab,  # noqa: F401
+    manifest_text,
 )
 from test_data import (
     Data,
@@ -36,11 +38,15 @@ from test_processors import (
     bench,  # noqa: F401
     processors_manifest,
     superadmin_of,
+    valid,
 )
 from test_projects import problem_type
 
+from ygg_api.errors import ProblemError
 from ygg_api.processors import autorun
 from ygg_api.processors.models import Job, JobInput
+from ygg_api.processors.pipeline import rule_problems
+from ygg_api.processors.registration import check_step
 from ygg_api.projects.models import Project
 from ygg_api.settings import Settings
 from yggdrasil_processor.crypto import (
@@ -127,6 +133,17 @@ async def test_a_pipeline_takes_over_the_manifests_processors(bench: Bench) -> N
     assert any(e["code"] == "processors-moved" for e in moved.json()["errors"])
     await ring.resync()
 
+    # Nor a label a registered processor writes under its own ID: unmapped, `foreground` must
+    # stay on the task its output is bound to.
+    without_foreground = manifest_text(VERSION + 1, TASKS)
+    dropped = await ring.admin.post(
+        f"{ring.url}/manifests", json=publication(ring.setup, without_foreground)
+    )
+    assert (dropped.status_code, problem_type(dropped)) == (422, "manifest-invalid"), dropped.text
+    [problem] = dropped.json()["errors"]
+    assert problem["code"] == "used-by-pipeline" and "foreground" in problem["detail"]
+    await ring.resync()
+
     # A mapping that drops the label the task lacks keeps the step valid.
     mapped = [
         {
@@ -137,6 +154,82 @@ async def test_a_pipeline_takes_over_the_manifests_processors(bench: Bench) -> N
     ]
     again = await publish_pipeline(ring, 2, mapped)
     assert again.status_code == 201, again.text
+
+    # A lease names the pipeline version its bindings come from (1.64.0), so a processor whose
+    # context has another reloads it before applying the step's label mappings.
+    series, assets = await bench.series_with_assets()
+    created = await bench.create(bench.job(proc, [series], [series, *assets]))
+    assert created.status_code == 201, created.text
+    lease = await proc.claim()
+    assert lease is not None
+    valid("lease", lease)
+    assert lease["pipelineVersion"] == 2
+    assert lease["outputs"] == [{"output": "mask", "task": f"mask@{VERSION}"}]
+
+    # Mapped out of the step, the label may leave the task.
+    published = await ring.admin.post(
+        f"{ring.url}/manifests", json=publication(ring.setup, without_foreground)
+    )
+    assert published.status_code == 201, published.text
+
+
+# --- Output label mappings: a processor's fixed labels onto a project's task ----------------
+
+SURGERY: dict[str, Any] = {
+    "manifestVersion": 1,
+    "modalities": [{"id": "video", "plugin": "ygg.video@1"}],
+    "tasks": [
+        {
+            "id": "tools",
+            "type": "ygg.segmentation.labelmap@1",
+            "config": {"labels": [{"id": "grabber"}, {"id": "liver"}]},
+        }
+    ],
+}
+ATLAS: dict[str, Any] = {
+    "access": "per-job",
+    "triggers": ["manual"],
+    "inputs": {"level": "asset", "modalities": ["ygg.video@1"]},
+    "outputs": [
+        {
+            "id": "anatomy",
+            "type": "ygg.segmentation.labelmap@1",
+            "labels": ["tools-camera", "tools-grasper", "liver", "fat"],
+        }
+    ],
+}
+
+
+def atlas_step(labels: dict[str, str | None] | None = None) -> dict[str, Any]:
+    binding: dict[str, Any] = {"output": "anatomy", "task": "tools"}
+    if labels is not None:
+        binding["labels"] = labels
+    return {"id": "atlas", "trigger": "manual", "access": "per-job", "outputs": [binding]}
+
+
+def refusal(labels: dict[str, str | None] | None) -> str | None:
+    try:
+        check_step(atlas_step(labels), SURGERY, ATLAS, "per-job")
+    except ProblemError as error:
+        return error.slug
+    return None
+
+
+def test_output_labels_must_be_on_the_task_once_mapped() -> None:
+    # Unmapped, the processor's IDs must be the task's.
+    assert refusal(None) == "missing-labels"
+    # Several onto one, one left out (null), one passing under its own ID.
+    tools = {"tools-camera": "grabber", "tools-grasper": "grabber", "fat": None}
+    assert refusal(tools) is None
+    # A label still missing once mapped.
+    assert refusal({"tools-camera": "grabber", "tools-grasper": "grabber"}) == "missing-labels"
+    # A mapping names labels the output writes, nothing else.
+    assert refusal({**tools, "spleen": "liver"}) == "invalid-label-mapping"
+    # Onto a label the task lacks: the pipeline's own reference rule.
+    pipeline = {"pipelineVersion": 1, "steps": [atlas_step({**tools, "liver": "kidney"})]}
+    found = {(p.pointer, p.code) for p in rule_problems(pipeline, SURGERY, 0)}
+    assert found == {("/pipeline/steps/0/outputs/0/labels/liver", "reference")}
+    assert rule_problems({**pipeline, "steps": [atlas_step(tools)]}, SURGERY, 0) == []
 
 
 async def test_project_admins_add_only_what_the_catalog_offers(
