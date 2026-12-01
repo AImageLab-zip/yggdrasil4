@@ -389,8 +389,10 @@ test("upload ultrasound stills and cine loops, play them, measure in the region,
     expect((await drawnShapes(page, "stack")).shapes).toEqual([]);
     await showTask(page, "Organ");
     const organ = page.locator('[data-guide="task-organ"]');
-    await expect(organ.locator('[data-guide="labelmap-frame-seek"]')).toHaveText(["Frame 6"]);
-    await organ.locator('[data-guide="labelmap-frame-seek"]').click();
+    await expect(organ.locator('[data-guide="labelmap-frame-count"]')).toHaveText(
+      "1 frame with a mask",
+    );
+    await organ.locator('[data-guide="labelmap-frame-next"]').click();
     await expectFrame(page, series.cine, 5);
     await expect
       .poll(async () => (await drawnShapes(page, "stack")).shapes.map((s) => s.selector.frame))

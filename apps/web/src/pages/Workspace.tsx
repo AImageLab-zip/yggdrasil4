@@ -110,6 +110,7 @@ import { useGuideUntaken, usePageGuide, useStartGuide } from "../guides/GuideCon
 import { workspaceTour } from "../guides/generate.ts";
 import { useTourOptions } from "../guides/hooks.ts";
 import { registry } from "../plugins.ts";
+import { ItemJobs } from "../processors/ItemJobs.tsx";
 import { FullAccessBadges } from "../processors/ProcessorBadges.tsx";
 import { RunProcessorButton } from "../processors/RunDialog.tsx";
 import { useChaining } from "../processors/useChaining.ts";
@@ -914,6 +915,7 @@ function TopBar({
   manifest,
   index,
   located,
+  assetId,
   next,
   sync,
   viewOnly = false,
@@ -922,6 +924,8 @@ function TopBar({
   manifest: Manifest | undefined;
   index: ProjectIndex | undefined;
   located: Located;
+  /** The image or video on screen, when one is. */
+  assetId: string | undefined;
   /** "Next item", for readers who annotate. */
   next: ReactNode;
   /** The sync cloud: where the reader's work stands. */
@@ -1008,6 +1012,9 @@ function TopBar({
           (annotation mode has it in the task panel). */}
       {next}
       {sync}
+      {!isVisitor(project) && (
+        <ItemJobs projectId={project.id} located={located} assetId={assetId} />
+      )}
       <RunProcessorButton project={project} manifest={manifest} located={located} iconOnly />
       <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-line" />
       <ModeSwitch />
@@ -1938,6 +1945,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                           manifest={manifest}
                           index={index.data}
                           located={located}
+                          assetId={asset}
                           viewOnly={!canWrite && closed === undefined}
                           sync={
                             canWrite &&

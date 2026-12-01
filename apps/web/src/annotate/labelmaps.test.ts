@@ -554,6 +554,57 @@ describe("LabelmapStore, 2D masks on an image's pixel grid", () => {
 });
 
 describe("LabelmapStore, masks of video frames", () => {
+  it("starts many frames from proposals at once, saving them a few at a time behind", async () => {
+    const { session, io, store, entry, assets, frameSlots } = await setUp(new Map(), {
+      image: true,
+      frame: 0,
+    });
+    const frames = Array.from({ length: 10 }, (_, n) => n);
+    session.load(frameSlots(frames), new Map(), []);
+    // Uploads wait until released: how many run at once is seen.
+    let running = 0;
+    let most = 0;
+    const release: (() => void)[] = [];
+    io.write.mockImplementation(async (_series, id, plaintext) => {
+      running++;
+      most = Math.max(most, running);
+      await new Promise<void>((resolve) => release.push(resolve));
+      running--;
+      assets.set(id, plaintext);
+      return id;
+    });
+    const started = await Promise.all(
+      frames.map(async (frame) => {
+        const voxels = new Uint8Array(7 * 5);
+        voxels[frame] = 4;
+        const mask = uuidv7();
+        assets.set(mask, await writeLabelmap({ geometry: grid, voxels }));
+        const key = frameKey("tumour", imageId, frame);
+        const proposal = {
+          row: { id: uuidv7() } as never,
+          body: {
+            mask: { asset: mask, encoding: "nifti+gzip" },
+            segments: [{ value: 4, label: "edema" }],
+          },
+        };
+        await store.begin(key, seriesId, entry, proposal, grid);
+        return key;
+      }),
+    );
+    // Every copy is held before any upload ended.
+    for (const [frame, key] of started.entries()) {
+      expect(store.labelmap(key)?.voxels[frame]).toBe(2);
+    }
+    await vi.waitFor(() => expect(running).toBe(4));
+    while (io.write.mock.calls.length < frames.length || running > 0) {
+      release.shift()?.();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    expect(most).toBe(4);
+    expect(io.write).toHaveBeenCalledTimes(frames.length);
+    for (const key of started) expect(session.get(key)?.value).toBeDefined();
+  });
+
   it("gives wanted frames slots until the page closes, once each", async () => {
     const { store } = await setUp(new Map(), { image: true, frame: 3 });
     let notified = 0;
