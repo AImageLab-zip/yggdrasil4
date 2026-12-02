@@ -473,9 +473,7 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
     if (!copy || !original) throw new Error("no copy of the proposal");
     expect(copy.row.provenance.derivedFrom).toEqual([proposal]);
     const body = copy.payload.body as { mask: { asset: string }; segments: unknown };
-    expect(body.mask.asset).toBe(
-      (original.payload.body as { mask: { asset: string } }).mask.asset,
-    );
+    expect(body.mask.asset).toBe((original.payload.body as { mask: { asset: string } }).mask.asset);
     expect(body.segments).toEqual([{ value: 5, label: "lung" }]);
     const { voxels: copied } = await maskVoxels(await project.readAsset(body.mask.asset));
     expect(copied.length).toBeGreaterThan(0);
