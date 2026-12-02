@@ -208,11 +208,11 @@ test("SAM 2 carries a reader's mask through a real video", async ({ page }, test
     const [first] = report.frames as number[];
     await viewerHook(page, series).setIndex(first ?? 1);
     const objects = page.locator('[data-guide="task-objects"]');
-    const start = objects.locator('[data-guide="labelmap-proposal-frames"]');
+    const start = objects.locator('[data-guide="labelmap-proposal-accept"]');
     await expect(start).toBeVisible({ timeout: 120_000 });
     await start.click();
-    // One frame after the other: a while for a long propagation.
-    await expect(start).toHaveCount(0, { timeout: 600_000 });
+    // Every frame at once: no frame is left to accept.
+    await expect(start).toHaveCount(0, { timeout: 60_000 });
     await expectSynced(page);
     const mine = (await project.annotations(series)).filter(
       ({ row }) => row.provenance.actor.kind === "user" && row.frame !== null,

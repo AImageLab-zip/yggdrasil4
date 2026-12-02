@@ -458,20 +458,29 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
     await expect.poll(async () => (await maskAt(page, seriesId, ANTERIOR))[1]).toBeGreaterThan(150);
     await expectNoViolations(page);
 
-    await item.locator('[data-guide="labelmap-proposal-edit"]').click();
+    // Its classes, all ticked: Accept keeps them.
+    await expect(
+      item.locator('[data-guide="labelmap-proposal-classes"] [data-label="lung"] input'),
+    ).toBeChecked();
+    await item.locator('[data-guide="labelmap-proposal-accept"]').click();
     await expectSynced(page);
-    // The reader's own copy: the lung label, made from the proposal.
-    const [copy] = (await project.annotations(seriesId)).filter(
+    // The reader's own mask: the proposal's own file, the lung label, nothing uploaded.
+    const annotations = await project.annotations(seriesId);
+    const [copy] = annotations.filter(
       ({ row }) => row.task === "organ@1" && row.provenance.actor.kind === "user",
     );
-    if (!copy) throw new Error("no copy of the proposal");
+    const original = annotations.find(({ row }) => row.id === proposal);
+    if (!copy || !original) throw new Error("no copy of the proposal");
     expect(copy.row.provenance.derivedFrom).toEqual([proposal]);
     const body = copy.payload.body as { mask: { asset: string }; segments: unknown };
+    expect(body.mask.asset).toBe(
+      (original.payload.body as { mask: { asset: string } }).mask.asset,
+    );
+    expect(body.segments).toEqual([{ value: 5, label: "lung" }]);
     const { voxels: copied } = await maskVoxels(await project.readAsset(body.mask.asset));
     expect(copied.length).toBeGreaterThan(0);
-    expect(body.segments).toEqual([{ value: 1, label: "lung", voxels: copied.length }]);
     for (const { value, world } of copied) {
-      expect(value).toBe(1);
+      expect(value).toBe(5);
       expect(orientationPhantomValue(world)).toBe(ORIENTATION_PHANTOM.anterior);
     }
   });
