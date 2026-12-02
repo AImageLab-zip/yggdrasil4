@@ -962,3 +962,36 @@ describe("second readings", () => {
     expect(backend.local.has(second.id)).toBe(true);
   });
 });
+
+describe("many slots at once", () => {
+  it("changes them together, then saves them a few at a time", async () => {
+    const infos = Array.from({ length: 20 }, (_, n): SlotInfo => ({ ...info, taskId: `t${n}` }));
+    session.load(infos, new Map(), []);
+    let heard = 0;
+    session.subscribe(() => heard++);
+    let sending = 0;
+    let most = 0;
+    const create = backend.create.bind(backend);
+    backend.create = async (...args: Parameters<FakeBackend["create"]>) => {
+      sending++;
+      most = Math.max(most, sending);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      sending--;
+      return create(...args);
+    };
+    session.changeMany(
+      infos.map((slot) => ({
+        key: slotKey(slot.taskId, slot.target.id),
+        value: { choice: "lesion" },
+        derivedFrom: ["proposal"],
+      })),
+    );
+    // One notice for the twenty slots.
+    expect(heard).toBe(1);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(backend.server.size).toBe(20);
+    expect(most).toBeLessThanOrEqual(6);
+    expect(most).toBeGreaterThan(1);
+    expect([...backend.derived.values()].every((from) => from?.[0] === "proposal")).toBe(true);
+  });
+});

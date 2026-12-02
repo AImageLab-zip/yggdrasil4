@@ -274,8 +274,9 @@ test("2D labelmaps: a processor's mask and the reader's on a PNG, segments, opac
       "aria-pressed",
       "true",
     );
-    const segments = first.locator('[data-guide="labelmap-proposal-segments"] li');
-    await expect(segments).toHaveText(["Lesion", "Scar"]);
+    // Its classes, to keep or leave out when accepting it.
+    const classes = first.locator('[data-guide="labelmap-proposal-classes"] li');
+    await expect(classes).toHaveText(["Lesion", "Scar"]);
     // Others' masks: 0.55 × 0.8 of full opacity.
     await expectMask(page, series, RED, LESION, 112);
     await expectMask(page, series, BLUE, SCAR, 112);
@@ -564,7 +565,7 @@ test("2D labelmaps: paint, within a range, erase, undo, reload; start from a pro
     await showTask(page, "Outline");
     const outline = page.locator('[data-guide="task-outline"]');
     const row = outline.locator(`[data-proposal="${proposal.annotationId}"]`);
-    await row.locator('[data-guide="labelmap-proposal-edit"]').click();
+    await row.locator('[data-guide="labelmap-proposal-accept"]').click();
     await expectSynced(page);
     await expectMask(page, series, RED, LESION, OWN);
     // Edit: erase a corner of it, paint a pixel outside it.

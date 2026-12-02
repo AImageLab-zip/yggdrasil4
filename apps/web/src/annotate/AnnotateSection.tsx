@@ -920,21 +920,21 @@ export function AnnotateSection({
                   compact
                   {...(!shows && { heading: taskName(task) })}
                   {...(isFramed(task) && {
-                    // A propagation's other frames the reader has no mask of yet: its masks
-                    // there start theirs (never one they have).
+                    // A propagation's masks on every frame; Accept gives them to the frames
+                    // the reader has no mask of yet (never replacing one they have).
                     jobFrames: (proposal: OpenedAnnotation) =>
-                      jobFrames(annotations, proposal).flatMap((item) => {
+                      jobFrames(annotations, proposal).map((item) => {
                         const at = item.row.frame ?? 0;
                         const frameSlot = frameKey(task.id, section.target.id, at);
                         const state = slots.get(frameSlot);
                         const held = labelmaps.store.state(frameSlot);
-                        return state &&
+                        const free =
+                          state !== undefined &&
                           state.value === undefined &&
                           editable(state) &&
                           !held?.dirty &&
-                          !held?.saving
-                          ? [{ frame: at, key: frameSlot, proposal: item }]
-                          : [];
+                          !held?.saving;
+                        return { frame: at, key: frameSlot, proposal: item, free };
                       }),
                     frame: section.frames?.get(task.id) ?? null,
                     // Frames with a mask: saved, or strokes not saved yet.

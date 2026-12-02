@@ -10,7 +10,7 @@ import { parseTimePosition } from "@yggdrasil/plugin-api";
 import { Menu, MenuItem, MenuTrigger, Tooltip } from "@yggdrasil/ui";
 import { annotationFrames, frameAt, timecode, useShortcut } from "@yggdrasil/viewer-shell";
 import { Gauge, Hash, LocateFixed, Pause, Play, Repeat, StepBack, StepForward } from "lucide-react";
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { type RefObject, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   Input,
   Button as RACButton,
@@ -50,6 +50,7 @@ const messages = defineMessages({
     id: "video.playLocked",
     defaultMessage: "Annotation mode holds the frame: play in view mode (Esc).",
   },
+  playHint: { id: "video.playHint", defaultMessage: "Esc to play" },
 });
 const where = defineMessage<{ time: string; duration: string; frame: number; frames: number }>({
   id: "video.where",
@@ -108,6 +109,61 @@ export interface VideoBarProps {
   readonly locked?: boolean;
 }
 
+/** How long the bar stays after a touch on the video (no pointer hovers there). */
+const TOUCH_AWAKE_MS = 3000;
+/** How far above the bar the pointer already brings it up, in CSS pixels. */
+const WAKE_MARGIN = 16;
+
+/**
+ * Whether the bar shows: while the mouse is over it (or just above it), while it holds the
+ * focus (keys, the go-to field), and for a moment after a touch on the video. Otherwise it fades
+ * out so the frame's bottom is not covered; it still takes its keys.
+ */
+function useAwake(
+  bar: RefObject<HTMLFieldSetElement | null>,
+  shown: boolean,
+  held: boolean,
+): boolean {
+  const [near, setNear] = useState(false);
+  const [touched, setTouched] = useState(false);
+  const [focused, setFocused] = useState(false);
+  useEffect(() => {
+    const element = bar.current;
+    const viewer = element?.parentElement;
+    if (!element || !viewer) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const move = (event: PointerEvent) => {
+      if (event.pointerType !== "mouse") {
+        setTouched(true);
+        clearTimeout(timer);
+        timer = setTimeout(() => setTouched(false), TOUCH_AWAKE_MS);
+        return;
+      }
+      const top = element.getBoundingClientRect().top - WAKE_MARGIN;
+      setNear(event.clientY >= top);
+    };
+    const leave = () => setNear(false);
+    const focusIn = () => setFocused(true);
+    const focusOut = (event: FocusEvent) => {
+      if (!element.contains(event.relatedTarget as Node | null)) setFocused(false);
+    };
+    viewer.addEventListener("pointermove", move);
+    viewer.addEventListener("pointerdown", move);
+    viewer.addEventListener("pointerleave", leave);
+    element.addEventListener("focusin", focusIn);
+    element.addEventListener("focusout", focusOut);
+    return () => {
+      clearTimeout(timer);
+      viewer.removeEventListener("pointermove", move);
+      viewer.removeEventListener("pointerdown", move);
+      viewer.removeEventListener("pointerleave", leave);
+      element.removeEventListener("focusin", focusIn);
+      element.removeEventListener("focusout", focusOut);
+    };
+  }, [bar, shown]);
+  return near || touched || focused || held;
+}
+
 export function VideoBar({
   seriesId,
   times,
@@ -126,6 +182,8 @@ export function VideoBar({
 
   const [typing, setTyping] = useState<string | null>(null);
   const [invalid, setInvalid] = useState(false);
+  const bar = useRef<HTMLFieldSetElement>(null);
+  const awake = useAwake(bar, controls, typing !== null);
   /** Shows the frame at `time` seconds, within the video. */
   const seekTime = (time: number) =>
     void playback.seek(frameAt(times, Math.min(Math.max(0, time), duration)));
@@ -275,8 +333,10 @@ export function VideoBar({
   const time = times[frame] ?? 0;
   return (
     <fieldset
-      className="absolute inset-x-0 bottom-0 z-10 m-0 flex min-w-0 flex-col gap-1 border-0 bg-black/70 px-2 pt-1 pb-1.5 text-white"
+      ref={bar}
+      className={`absolute inset-x-0 bottom-0 z-10 m-0 flex min-w-0 flex-col gap-1 border-0 bg-black/70 px-2 pt-1 pb-1.5 text-white transition-opacity duration-200 motion-reduce:transition-none ${awake ? "opacity-100" : "opacity-0"}`}
       data-guide="video-bar"
+      data-awake={awake}
       aria-label={group}
     >
       <PhaseTimeline
@@ -338,6 +398,11 @@ export function VideoBar({
             )}
           </RACButton>
         </Tooltip>
+        {locked && (
+          <span className="px-1 text-xs text-white/80" data-guide="video-play-hint">
+            {intl.formatMessage(messages.playHint)}
+          </span>
+        )}
         {(["-10", "-1"] as const).map((seconds) => (
           <RACButton
             key={seconds}

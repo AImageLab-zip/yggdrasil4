@@ -114,9 +114,10 @@ const interpolateMessage = defineMessage<{ label: string }>({
   id: "labelmaps.undo.interpolate",
   defaultMessage: "Interpolate {label}",
 });
-const startFramesMessage = defineMessage<{ count: number }>({
-  id: "labelmaps.undo.startFrames",
-  defaultMessage: "Start {count, plural, one {# frame} other {# frames}} from proposals",
+const acceptMessage = defineMessage<{ count: number }>({
+  id: "labelmaps.undo.accept",
+  defaultMessage:
+    "Accept {count, plural, one {a proposal's mask} other {a proposal's masks on # frames}}",
 });
 
 /** How long an interpolation waits for the slots and masks of the frames it fills. */
@@ -182,12 +183,12 @@ const DRAFT_DELAY_MS = 300;
 const RETRY_MS = 5000;
 const MAX_RETRY_MS = 60_000;
 /**
- * Masks encoded and uploaded at once: a propagation started on hundreds of frames saves them a
- * few at a time, in the background, rather than all at once or one after the other.
+ * Masks encoded and uploaded at once: masks changed on hundreds of frames together (an
+ * interpolation, smart segment through a video) save a few at a time, in the background.
  */
 const UPLOADS_AT_ONCE = 4;
-/** A propagation's frames whose copies are started at once (their masks read side by side). */
-const START_AT_ONCE = 6;
+/** The most masks read (others', proposals) kept in memory, the least recently wanted going first. */
+const MASKS_KEPT = 64;
 
 /** A labelmap task's type, resolved: its labelmap tool and checked config. */
 export interface LabelmapTask {
@@ -443,9 +444,20 @@ export class LabelmapStore {
   /** A mask asset of series `seriesId` read on `geometry`; undefined while it loads. */
   mask(assetId: string, seriesId: string, geometry: VolumeGeometry): Loaded | undefined {
     const known = this.masks.get(assetId);
-    if (known) return known.loaded;
+    if (known) {
+      // The most recently wanted last, so the oldest go first (`MASKS_KEPT`).
+      this.masks.delete(assetId);
+      this.masks.set(assetId, known);
+      return known.loaded;
+    }
     const entry: { seriesId: string; loaded?: Loaded } = { seriesId };
     this.masks.set(assetId, entry);
+    // Read masks not wanted for a while go: a video's frames' masks, read as they come on
+    // screen, would otherwise all stay in memory.
+    for (const [id, old] of this.masks) {
+      if (this.masks.size <= MASKS_KEPT) break;
+      if (old.loaded) this.masks.delete(id);
+    }
     const generation = this.generation;
     void this.io
       .read(assetId)
@@ -1215,6 +1227,8 @@ export interface WorkspaceLabelmaps {
   /** Another annotation's mask shown in the viewer, or hidden. */
   readonly shown: ReadonlySet<string>;
   toggle(annotationId: string): void;
+  /** Shows or hides several annotations' masks at once (a processor's on every frame). */
+  setShown(annotationIds: readonly string[], shown: boolean): void;
   /** Whether the reader's own mask of slot `key` is drawn (it is unless they hid it). */
   visible(key: string): boolean;
   setVisible(key: string, visible: boolean): void;
@@ -1249,14 +1263,16 @@ export interface WorkspaceLabelmaps {
    */
   interpolateFrames(key: string, from: string, label: string): Promise<PaintResult>;
   /**
-   * Starts the reader's masks of video frame slots from proposals (a propagation), as one
-   * undoable change: undone, those masks are empty again. Resolves once every copy is held;
-   * they are saved in the background. `progress` hears how many are held so far.
+   * Accepts processor proposals as the reader's masks of slots with none yet (a video's frames,
+   * all at once): each takes its proposal's own mask file, kept to the labels `labelIds` (the
+   * others read as background), so nothing is read, copied or uploaded, only the annotations
+   * written, a few at a time in the background. One undoable change; returns how many slots
+   * took a mask.
    */
-  startFrames(
+  accept(
     items: readonly { readonly key: string; readonly proposal: OpenedAnnotation }[],
-    progress?: (done: number) => void,
-  ): Promise<void>;
+    labelIds: ReadonlySet<string>,
+  ): number;
   /**
    * Paints label `labelId` on the reader's masks of video `assetId`'s frames for task `taskId` (a
    * per-frame labelmap task), as one undoable change named `label`: smart segment's object through
@@ -1638,6 +1654,15 @@ export function useWorkspaceLabelmaps({
       if (!on || body === undefined) continue;
       const entry = tasks.get(row.task.split("@")[0] ?? "");
       if (!entry) continue;
+      // A video frame's mask is read only while its frame is on screen: a processor's masks of
+      // every frame are not all downloaded when the video opens.
+      if (
+        entry.framed &&
+        typeof row.frame === "number" &&
+        !onScreen.has(`${entry.task.id}=${row.frame}`)
+      ) {
+        continue;
+      }
       const loaded = store.mask(entry.type.labelmap.mask(body as never), seriesId, on);
       const actor = row.provenance.actor;
       const selector = payload?.selector;
@@ -2019,6 +2044,12 @@ export function useWorkspaceLabelmaps({
     },
     toggle: (annotationId) =>
       setChosen((previous) => new Map(previous).set(annotationId, !shown.has(annotationId))),
+    setShown: (annotationIds, on) =>
+      setChosen((previous) => {
+        const next = new Map(previous);
+        for (const id of annotationIds) next.set(id, on);
+        return next;
+      }),
     start: async (key, from) => {
       const state = session.get(key);
       const entry = state && tasks.get(state.info.taskId);
@@ -2076,62 +2107,43 @@ export function useWorkspaceLabelmaps({
       for (const { key: slot } of changes) setVisible(slot, true);
       return "painted";
     },
-    startFrames: async (items, progress) => {
-      const changes: { key: string; diff: LabelmapDiff }[] = [];
-      let done = 0;
-      /** Starts one frame's copy and keeps the change from an empty mask to it, for undo. */
-      const startOne = async ({ key, proposal }: (typeof items)[number]) => {
+    accept: (items, labelIds) => {
+      const changes: { key: string; value: unknown; derivedFrom: readonly string[] }[] = [];
+      for (const { key, proposal } of items) {
         const state = session.get(key);
         const entry = state && tasks.get(state.info.taskId);
-        const on = state && geometryOf(state.info.target);
-        if (!state || !entry || !on || !seriesId || !paintedOn(state.info.target)) return;
-        await store.begin(key, seriesId, entry, proposal, on);
-        const labelmap = store.labelmap(key);
-        if (!labelmap) return;
-        const edit = new LabelmapEdit(labelmap);
-        labelmap.voxels.forEach((value, index) => {
-          if (value !== 0) edit.set(index, 0);
-        });
-        const cleared = edit.finish();
-        if (!cleared) return;
-        applyDiff(labelmap, cleared, "before");
-        // Its "before" is the started mask: swap sides, so undo clears it.
+        const body = proposal.body as never;
+        if (!state || !entry || !editable(state) || state.value !== undefined) continue;
+        if (!paintedOn(state.info.target) || proposal.body === undefined) continue;
+        if (store.state(key)?.dirty) continue;
+        // The proposal's own mask file, kept to the chosen labels the task has: the others'
+        // voxels read as background. Nothing is read, copied or uploaded.
+        const segments = entry.type.labelmap
+          .segments(body)
+          .filter(({ label }) => labelIds.has(label) && valueOfLabel(entry, label) > 0);
+        if (segments.length === 0) continue;
         changes.push({
           key,
-          diff: { indices: cleared.indices, before: cleared.after, after: cleared.before },
+          value: entry.type.labelmap.body(entry.type.labelmap.mask(body), segments),
+          derivedFrom: [proposal.row.id],
         });
-      };
-      // A few frames at a time: their masks download side by side, and none waits for a save.
-      // A frame that fails does not stop the others; the first failure is thrown at the end.
-      const queue = [...items];
-      let failure: unknown;
-      const worker = async () => {
-        for (let item = queue.shift(); item; item = queue.shift()) {
-          try {
-            await startOne(item);
-          } catch (error) {
-            failure ??= error;
-          }
-          progress?.(++done);
-        }
-      };
-      try {
-        await Promise.all(Array.from({ length: Math.min(START_AT_ONCE, queue.length) }, worker));
-        if (failure !== undefined) throw failure;
-      } finally {
-        if (changes.length > 0) {
-          const label = intl.formatMessage(startFramesMessage, { count: changes.length });
-          const apply = (side: "before" | "after") => {
-            for (const { key, diff } of changes) {
-              const labelmap = store.labelmap(key);
-              if (!labelmap) continue;
-              applyDiff(labelmap, diff, side);
-              store.edited(key);
-            }
-          };
-          undo.push({ label, undo: () => apply("before"), redo: () => apply("after") });
-        }
       }
+      if (changes.length === 0) return 0;
+      const apply = () => {
+        session.changeMany(changes);
+        for (const { key } of changes) setVisible(key, true);
+      };
+      apply();
+      undo.push({
+        label: intl.formatMessage(acceptMessage, { count: changes.length }),
+        undo: () => {
+          // The copies made from those masks go with them, so nothing of them stays drawn.
+          for (const { key } of changes) store.discard(key);
+          session.changeMany(changes.map(({ key }) => ({ key, value: undefined })));
+        },
+        redo: apply,
+      });
+      return changes.length;
     },
     paintFrames: async (taskId, labelId, assetId, frames, label) => {
       const entry = tasks.get(taskId);

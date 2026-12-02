@@ -41,14 +41,12 @@ import {
   CopyCheck,
   Eye,
   EyeOff,
-  Layers,
   Pipette,
 } from "lucide-react";
 import { type ReactNode, useRef, useState, useSyncExternalStore } from "react";
 import { Input, NumberField as RACNumberField } from "react-aria-components";
 import { defineMessage, defineMessages, type IntlShape, useIntl } from "react-intl";
 import { errorMessage } from "../errors.ts";
-import { useProposerName } from "../processors/names.tsx";
 import type { OpenedAnnotation, Target } from "./api.ts";
 import { useAssist } from "./assist.ts";
 import { BRUSH_ICONS, BRUSH_MODE_MESSAGES as modeNames } from "./brushModes.ts";
@@ -130,12 +128,13 @@ const messages = defineMessages({
   none: { id: "labelmap.none", defaultMessage: "No mask yet." },
   show: { id: "labelmap.show", defaultMessage: "Show" },
   edit: { id: "labelmap.edit", defaultMessage: "Use" },
-  useFrame: { id: "labelmap.useFrame", defaultMessage: "Use on this frame" },
+  hide: { id: "labelmap.hide", defaultMessage: "Hide" },
+  accept: { id: "labelmap.accept", defaultMessage: "Accept" },
+  acceptClasses: { id: "labelmap.acceptClasses", defaultMessage: "Classes to accept" },
   changed: {
     id: "labelmap.conflict.changed",
     defaultMessage: "Mask changed elsewhere.",
   },
-  reader: { id: "labelmap.reader", defaultMessage: "a reader" },
   deleted: {
     id: "labelmap.conflict.deleted",
     defaultMessage: "Mask deleted elsewhere.",
@@ -213,13 +212,10 @@ const interpolatedFrames = defineMessage<{ label: string; frame: number }>({
   id: "labelmap.undo.interpolateFrames",
   defaultMessage: "Interpolate {label} from frame {frame}",
 });
-const startFramesMessage = defineMessage<{ count: number }>({
-  id: "labelmap.startFrames",
-  defaultMessage: "Use on {count, plural, one {# frame} other {all # frames}} without a mask",
-});
-const startingFramesMessage = defineMessage<{ done: number; total: number }>({
-  id: "labelmap.startingFrames",
-  defaultMessage: "{done} / {total}",
+const acceptTip = defineMessage<{ count: number }>({
+  id: "labelmap.acceptTip",
+  defaultMessage:
+    "Use its masks of the ticked classes as yours {count, plural, one {here} other {on all # frames without a mask}}",
 });
 const clearLabel = defineMessage<{ name: string }>({
   id: "labelmap.clearLabel",
@@ -246,11 +242,6 @@ const volumeMessage = defineMessage<{ value: number; unit: string }>({
   id: "labelmap.volume",
   defaultMessage: "{value, number, ::.#} {unit}",
 });
-const showProposal = defineMessage<{ name: string }>({
-  id: "labelmap.showProposal",
-  defaultMessage: "Show {name}'s proposal",
-});
-
 /** A label's voxels as a volume (mm³, cm³ from 1000), an area on an image, or a count of pixels. */
 function sizeText(
   intl: IntlShape,
@@ -303,8 +294,8 @@ export interface LabelmapTaskFieldProps {
   /** With `frame`: the frames the reader has masks of, with their slot keys, in order. */
   frames?: readonly { readonly frame: number; readonly key: string }[];
   /**
-   * With `frame`: a processor proposal's job's masks on the frames the reader has none of yet
-   * (a propagation), each with the slot it would start.
+   * With `frame`: a processor proposal's job's masks on the video's frames (a propagation), each
+   * with the reader's slot of its frame, and whether that slot has no mask yet (Accept fills it).
    */
   jobFrames?: (proposal: OpenedAnnotation) => readonly JobFrame[];
   /** Annotation mode's switcher shows the task alone and names it: the field is leaner. */
@@ -313,12 +304,16 @@ export interface LabelmapTaskFieldProps {
   heading?: string;
 }
 
-/** A propagation's mask on a frame, and the reader's slot of that frame it would start. */
+/** A propagation's mask on a frame, and the reader's slot of that frame. */
 export interface JobFrame {
   readonly frame: number;
   readonly key: string;
   readonly proposal: OpenedAnnotation;
+  /** The slot has no mask yet and the reader may write it: Accept gives it this mask. */
+  readonly free: boolean;
 }
+
+const NONE: ReadonlySet<string> = new Set();
 
 export function LabelmapTaskField({
   projectId,
@@ -344,7 +339,6 @@ export function LabelmapTaskField({
 }: LabelmapTaskFieldProps) {
   const intl = useIntl();
   const framed = frame !== undefined;
-  const proposer = useProposerName();
   const [note, setNote] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
   // Smart segment, when it is armed on the task: the label buttons pick its label.
@@ -393,18 +387,27 @@ export function LabelmapTaskField({
       ? frames.filter((item) => item.frame < frame).at(-1)
       : undefined;
   const [copying, setCopying] = useState(false);
-  // A propagation's frames being started: how many of how many are held so far.
-  const [starting, setStarting] = useState<{ done: number; total: number } | null>(null);
-  const startFrames = async (items: readonly JobFrame[]) => {
-    setStartError(null);
-    setStarting({ done: 0, total: items.length });
-    try {
-      await labelmaps.startFrames(items, (done) => setStarting({ done, total: items.length }));
-    } catch (error: unknown) {
-      setStartError(errorMessage(intl, error));
-    } finally {
-      setStarting(null);
+  // The classes the reader unticked, by proposal group (a job's masks, or one proposal).
+  const [unticked, setUnticked] = useState<ReadonlyMap<string, ReadonlySet<string>>>(new Map());
+  const groupOf = (proposal: OpenedAnnotation) => proposal.row.provenance.job ?? proposal.row.id;
+  /**
+   * A processor proposal's masks: its job's on every frame of a video, else the proposal
+   * alone on this slot.
+   */
+  const masksOf = (proposal: OpenedAnnotation): readonly JobFrame[] => {
+    const all = framed && jobFrames ? jobFrames(proposal) : [];
+    if (all.length > 0) return all;
+    const free = writable && state?.value === undefined && !working?.dirty && !working?.saving;
+    return [{ frame: frame ?? 0, key: slotKey, proposal, free }];
+  };
+  /** The task's labels the masks hold, in the task's order. */
+  const classesOf = (items: readonly JobFrame[]) => {
+    const held = new Set<string>();
+    for (const { proposal } of items) {
+      if (proposal.body === undefined) continue;
+      for (const { label } of entry.type.labelmap.segments(proposal.body as never)) held.add(label);
     }
+    return entry.labels.filter(({ id }) => held.has(id));
   };
   /** A body's segments with the task's colours and names. */
   const segmentsOf = (body: object | undefined) =>
@@ -457,79 +460,142 @@ export function LabelmapTaskField({
     );
   };
 
-  /** Each proposal's controls: Show, Use, a propagation's frames, its segments. */
+  /** Each proposal's controls: a processor's Show and Accept with its classes; a reader's Show and Use. */
   const proposalControls: Pick<ProposalsProps, "actions" | "details"> = {
     actions: (proposal) => {
-      const actor = proposal.row.provenance.actor;
-      const name =
-        actor.kind === "processor" ? proposer(proposal) : intl.formatMessage(messages.reader);
-      // A propagation: its masks start the reader's on every frame they have none of, at
-      // once, when that is more than the frame on screen.
-      const others = canPaint && jobFrames ? jobFrames(proposal) : [];
       const shown = labelmaps.shown.has(proposal.row.id);
+      if (proposal.row.provenance.actor.kind !== "processor") {
+        // A reader's mask the reader corrects: shown, or copied to start theirs.
+        return (
+          <>
+            <ToolButton
+              icon={shown ? Eye : EyeOff}
+              label={intl.formatMessage(shown ? messages.hide : messages.show)}
+              isSelected={shown}
+              onChange={() => labelmaps.toggle(proposal.row.id)}
+              isDisabled={!on || proposal.body === undefined}
+              className="size-control [&_svg]:size-4"
+              data-guide="labelmap-proposal-show"
+            />
+            {writable && state?.value === undefined && !working?.dirty && (
+              <IconButton
+                variant="primary"
+                icon={CopyCheck}
+                label={intl.formatMessage(messages.edit)}
+                onPress={() => {
+                  setStartError(null);
+                  labelmaps
+                    .start(slotKey, proposal)
+                    .catch((error: unknown) => setStartError(errorMessage(intl, error)));
+                }}
+                isDisabled={proposal.body === undefined}
+                data-guide="labelmap-proposal-edit"
+              />
+            )}
+          </>
+        );
+      }
+      // A processor's: its masks on every frame (a video), shown or hidden and accepted at once.
+      const items = masksOf(proposal);
+      const free = canPaint ? items.filter((item) => item.free) : [];
+      const off = unticked.get(groupOf(proposal)) ?? NONE;
+      const keep = new Set(
+        classesOf(items)
+          .map(({ id }) => id)
+          .filter((id) => !off.has(id)),
+      );
       return (
         <>
           <ToolButton
             icon={shown ? Eye : EyeOff}
-            label={intl.formatMessage(showProposal, { name })}
+            label={intl.formatMessage(shown ? messages.hide : messages.show)}
             isSelected={shown}
-            onChange={() => labelmaps.toggle(proposal.row.id)}
+            onChange={() =>
+              labelmaps.setShown(
+                items.map((item) => item.proposal.row.id),
+                !shown,
+              )
+            }
             isDisabled={!on || proposal.body === undefined}
             className="size-control [&_svg]:size-4"
             data-guide="labelmap-proposal-show"
           />
-          {writable && state?.value === undefined && !working?.dirty && (
-            <IconButton
-              variant="primary"
-              icon={CopyCheck}
-              label={intl.formatMessage(framed ? messages.useFrame : messages.edit)}
-              onPress={() => {
-                setStartError(null);
-                labelmaps
-                  .start(slotKey, proposal)
-                  .catch((error: unknown) => setStartError(errorMessage(intl, error)));
-              }}
-              isDisabled={proposal.body === undefined}
-              data-guide="labelmap-proposal-edit"
-            />
-          )}
-          {(starting !== null || others.some((item) => item.key !== slotKey)) && (
-            <Tooltip content={intl.formatMessage(startFramesMessage, { count: others.length })}>
+          {free.length > 0 && (
+            <Tooltip content={intl.formatMessage(acceptTip, { count: free.length })}>
               <Button
-                className="px-2 tabular-nums"
-                onPress={() => void startFrames(others)}
-                isDisabled={starting !== null}
-                aria-label={intl.formatMessage(startFramesMessage, { count: others.length })}
-                data-guide="labelmap-proposal-frames"
+                variant="primary"
+                className="px-2"
+                onPress={() => labelmaps.accept(free, keep)}
+                isDisabled={keep.size === 0}
+                data-guide="labelmap-proposal-accept"
               >
-                <Layers aria-hidden />
-                {starting === null
-                  ? intl.formatNumber(others.length)
-                  : intl.formatMessage(startingFramesMessage, starting)}
+                <CopyCheck aria-hidden />
+                {intl.formatMessage(messages.accept)}
               </Button>
             </Tooltip>
           )}
         </>
       );
     },
-    details: (proposal) => (
-      <>
-        {labelmaps.shown.has(proposal.row.id) &&
-          proposal.body !== undefined &&
-          segmentList(proposal.body, "labelmap-proposal-segments")}
-        {labelmaps.unreadable(proposal.row.id) && (
-          <p
-            role="alert"
-            className="text-xs text-error-fg"
-            data-guide="labelmap-proposal-unreadable"
-          >
-            {intl.formatMessage(unreadable, {
-              code: labelmaps.unreadable(proposal.row.id) ?? "",
-            })}
-          </p>
-        )}
-      </>
-    ),
+    details: (proposal) => {
+      const processor = proposal.row.provenance.actor.kind === "processor";
+      const items = processor ? masksOf(proposal) : [];
+      // Before Accept: the classes to keep, all ticked at first.
+      const choosing = canPaint && items.some((item) => item.free);
+      const group = groupOf(proposal);
+      const off = unticked.get(group) ?? NONE;
+      return (
+        <>
+          {choosing ? (
+            <ul
+              className="flex flex-wrap gap-x-3 gap-y-1"
+              aria-label={intl.formatMessage(messages.acceptClasses)}
+              data-guide="labelmap-proposal-classes"
+            >
+              {classesOf(items).map((label) => (
+                <li key={label.id}>
+                  <Checkbox
+                    className="text-xs"
+                    isSelected={!off.has(label.id)}
+                    onChange={(selected) =>
+                      setUnticked((previous) => {
+                        const next = new Set(previous.get(group) ?? NONE);
+                        if (selected) next.delete(label.id);
+                        else next.add(label.id);
+                        return new Map(previous).set(group, next);
+                      })
+                    }
+                    data-label={label.id}
+                  >
+                    <span
+                      aria-hidden
+                      className="inline-block size-2.5 shrink-0 rounded-full"
+                      style={{ backgroundColor: label.color }}
+                    />
+                    {text(label.name)}
+                  </Checkbox>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            labelmaps.shown.has(proposal.row.id) &&
+            proposal.body !== undefined &&
+            segmentList(proposal.body, "labelmap-proposal-segments")
+          )}
+          {labelmaps.unreadable(proposal.row.id) && (
+            <p
+              role="alert"
+              className="text-xs text-error-fg"
+              data-guide="labelmap-proposal-unreadable"
+            >
+              {intl.formatMessage(unreadable, {
+                code: labelmaps.unreadable(proposal.row.id) ?? "",
+              })}
+            </p>
+          )}
+        </>
+      );
+    },
   };
 
   if (compact) {
