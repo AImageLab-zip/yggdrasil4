@@ -400,6 +400,12 @@ function logEdit(
   });
 }
 
+/**
+ * The most writes sent to the server at once: a processor's masks of hundreds of video frames
+ * accepted together save a few at a time, not all in one burst.
+ */
+const SENDS_AT_ONCE = 6;
+
 export class AnnotationSession {
   private slots = new Map<string, SlotState>();
   private snapshot: ReadonlyMap<string, SlotState> = this.slots;
@@ -412,6 +418,9 @@ export class AnnotationSession {
     string,
     { readonly value: unknown; readonly status: "draft" | "submitted" }
   >();
+  /** Writes being sent now, and those waiting for a place (`SENDS_AT_ONCE`). */
+  private sends = 0;
+  private readonly waitingSends: (() => void)[] = [];
   /** Saves in flight, so a flush can wait for them. */
   private readonly inflight = new Map<string, Promise<void>>();
   /** Device writes in flight, so `keepLocal` can wait for them. */
@@ -703,26 +712,59 @@ export class AnnotationSession {
     value: unknown,
     { derivedFrom }: { derivedFrom?: readonly string[] } = {},
   ): void {
-    const state = this.slots.get(key);
-    if (!state || !editable(state)) return;
-    logEdit(state.info, state.id, value === undefined ? "remove" : "change", derivedFrom);
-    // A shape deleted before it reached the server: nothing to tell the server.
-    if (state.info.shape !== undefined && value === undefined && !state.server && !state.saving) {
-      this.drop(key, state.id);
-      return;
+    this.changeMany([{ key, value, derivedFrom }]);
+  }
+
+  /**
+   * `change` of several slots at once (a processor's masks of a video's frames accepted
+   * together): the listeners hear of it once, not once per slot.
+   */
+  changeMany(
+    changes: readonly {
+      readonly key: string;
+      readonly value: unknown;
+      readonly derivedFrom?: readonly string[] | undefined;
+    }[],
+  ): void {
+    const changed: { key: string; dirty: boolean }[] = [];
+    let slots: Map<string, SlotState> | undefined;
+    for (const { key, value, derivedFrom } of changes) {
+      const state = (slots ?? this.slots).get(key);
+      if (!state || !editable(state)) continue;
+      logEdit(state.info, state.id, value === undefined ? "remove" : "change", derivedFrom);
+      // A shape deleted before it reached the server: nothing to tell the server.
+      if (state.info.shape !== undefined && value === undefined && !state.server && !state.saving) {
+        // What is changed so far goes in first: `drop` works on the session's map.
+        if (slots) {
+          this.slots = slots;
+          this.snapshot = slots;
+          slots = undefined;
+        }
+        this.drop(key, state.id);
+        continue;
+      }
+      const dirty = !sameValue(value, state.server?.body);
+      slots ??= new Map(this.slots);
+      // A failure stays shown until a save gets through: an edit does not clear it, so a refused
+      // slot does not leave the list at every stroke and come back with the next refusal.
+      slots.set(key, {
+        ...state,
+        value,
+        dirty,
+        recovered: false,
+        ...(derivedFrom && { derivedFrom }),
+      });
+      changed.push({ key, dirty });
     }
-    const dirty = !sameValue(value, state.server?.body);
-    // A failure stays shown until a save gets through: an edit does not clear it, so a refused
-    // slot does not leave the list at every stroke and come back with the next refusal.
-    this.set(key, {
-      ...state,
-      value,
-      dirty,
-      recovered: false,
-      ...(derivedFrom && { derivedFrom }),
-    });
-    this.scheduleLocal(key);
-    if (dirty) this.scheduleServer(key);
+    if (slots) {
+      this.slots = slots;
+      this.snapshot = slots;
+      this.notify();
+    }
+    for (const { key, dirty } of changed) {
+      this.scheduleLocal(key);
+      if (dirty) this.scheduleServer(key);
+    }
   }
 
   private scheduleLocal(key: string): void {
@@ -860,6 +902,7 @@ export class AnnotationSession {
       }
     }
     this.update(key, { saving: true, waiting: false });
+    await this.turn();
     try {
       let server: ServerAnnotation | null;
       let id = state.id;
@@ -924,7 +967,18 @@ export class AnnotationSession {
       }
     } catch (error) {
       await this.failed(key, error, { value, status });
+    } finally {
+      this.sends--;
+      this.waitingSends.shift()?.();
     }
+  }
+
+  /** Waits until fewer than `SENDS_AT_ONCE` writes are being sent, and takes a place. */
+  private async turn(): Promise<void> {
+    while (this.sends >= SENDS_AT_ONCE) {
+      await new Promise<void>((resolve) => this.waitingSends.push(resolve));
+    }
+    this.sends++;
   }
 
   private async failed(

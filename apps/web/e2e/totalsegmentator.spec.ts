@@ -206,7 +206,7 @@ test("TotalSegmentator on a real CT: run and show its proposal", async ({ page }
       if ((await show.getAttribute("aria-pressed")) !== "true") await show.click();
       await expect(show).toHaveAttribute("aria-pressed", "true", { timeout: 5_000 });
     }).toPass({ timeout: 300_000 });
-    await expect(item.locator('[data-guide="labelmap-proposal-segments"]')).toBeVisible();
+    await expect(item.locator('[data-guide="labelmap-proposal-classes"]')).toBeVisible();
     await page.waitForTimeout(3_000);
     await page.screenshot({ path: testInfo.outputPath("proposal.png") });
     const [result] = (await project.annotations(seriesId)).filter(

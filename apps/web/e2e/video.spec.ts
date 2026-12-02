@@ -336,7 +336,13 @@ test("upload a video, step through its frames, draw at one frame per second, mar
   await test.step("play from the start, then pause", async () => {
     // The previous step ended on the first frame.
     await expectFrame(page, 0);
+    // The bar shows while the mouse is over it, and fades out away from it.
+    const bar = page.locator('[data-guide="video-bar"]');
+    await page.locator('[data-guide="workspace-viewer"]').hover({ position: { x: 20, y: 20 } });
+    await expect(bar).toHaveAttribute("data-awake", "false");
     const play = page.locator('[data-guide="video-play"]');
+    await play.hover();
+    await expect(bar).toHaveAttribute("data-awake", "true");
     await play.click();
     await expect(play).toHaveAccessibleName("Pause");
     // Pause well before the 3 s video ends: once it has stopped on its last frame, the press would
@@ -356,6 +362,7 @@ test("upload a video, step through its frames, draw at one frame per second, mar
     // Annotation mode pauses the player and holds its frame: no playing, stepping still moves.
     await annotate(page);
     await expect(page.locator('[data-guide="video-play"]')).toBeDisabled();
+    await expect(page.locator('[data-guide="video-play-hint"]')).toHaveText("Esc to play");
     await viewerHook(page, series).setIndex(4);
     await expectFrame(page, 4);
     await showTask(page, "Instruments");
@@ -1015,7 +1022,7 @@ test("a propagation's masks start the reader's on every frame at once", async ({
   await annotate(page);
   await showTask(page, "Organs");
   const organs = page.locator('[data-guide="task-organs"]');
-  const startFrames = organs.locator('[data-guide="labelmap-proposal-frames"]');
+  const accept = organs.locator('[data-guide="labelmap-proposal-accept"]');
 
   await test.step("the reader paints frame 21 first", async () => {
     await viewerHook(page, series).setIndex(20);
@@ -1030,19 +1037,22 @@ test("a propagation's masks start the reader's on every frame at once", async ({
     await expectSynced(page);
   });
 
-  await test.step("the job's masks start the other frames' at once", async () => {
+  await test.step("the job's masks are accepted on the other frames at once", async () => {
     await viewerHook(page, series).setIndex(0);
     await expectFrame(page, 0);
     await expect(organs.locator('[data-guide="labelmap-frame"]')).toHaveText("Mask of frame 1");
-    await expect(startFrames).toHaveAccessibleName("Use on all 2 frames without a mask");
-    await expect(startFrames).toHaveText("2");
-    // The job's masks show by default: hidden, so that undo shows the frames empty again.
+    await expect(accept).toHaveText("Accept");
+    await expect(
+      organs.locator('[data-guide="labelmap-proposal-classes"] [data-label="gallbladder"] input'),
+    ).toBeChecked();
+    // The job's masks show by default: hidden on every frame, so that undo shows the frames
+    // empty again.
     const show = organs.locator('[data-guide="proposal"] [data-guide="labelmap-proposal-show"]');
     await expect(show).toHaveAttribute("aria-pressed", "true");
     await show.click();
     await expect(show).toHaveAttribute("aria-pressed", "false");
-    await startFrames.click();
-    await expect(startFrames).toHaveCount(0);
+    await accept.click();
+    await expect(accept).toHaveCount(0);
     await expect(organs.locator('[data-guide="labelmap-frame-count"]')).toHaveText(
       "3 frames with a mask",
     );
@@ -1088,9 +1098,13 @@ test("a propagation's masks start the reader's on every frame at once", async ({
     await viewerHook(page, series).setIndex(20);
     await expectFrame(page, 20);
     await expect.poll(() => maskAlpha(page, [50, 20])).toBeGreaterThan(50);
-    // The job's mask of frame 21 shows as a proposal: hidden, the reader's mask has none of it.
+    // The job's mask of frame 21 is a proposal still, hidden with the job's others: the
+    // reader's mask has none of it. Shown, it is drawn; hidden again, it goes.
     const show = organs.locator('[data-guide="proposal"] [data-guide="labelmap-proposal-show"]');
-    await expect(show).toHaveAttribute("aria-pressed", "true");
+    await expect(show).toHaveAttribute("aria-pressed", "false");
+    await expect.poll(() => maskAlpha(page, [32, 8])).toBe(0);
+    await show.click();
+    await expect.poll(() => maskAlpha(page, [32, 8])).toBeGreaterThan(50);
     await show.click();
     await expect.poll(() => maskAlpha(page, [32, 8])).toBe(0);
   });

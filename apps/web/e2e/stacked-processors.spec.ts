@@ -230,7 +230,7 @@ test("stacked processors: a confirmed segmentation starts the classifier that re
     const proposal = page.locator('[data-guide="task-teeth"] [data-guide="proposal"]');
     await expect(proposal).toContainText("Threshold segmentation 1.0.0", { timeout: 30_000 });
     // The member's own mask, a copy of the proposal, submitted on leaving annotation mode.
-    await proposal.locator('[data-guide="labelmap-proposal-edit"]').click();
+    await proposal.locator('[data-guide="labelmap-proposal-accept"]').click();
     await expect(page.locator('[data-guide="labelmap-painted"]')).toBeVisible({
       timeout: 30_000,
     });
