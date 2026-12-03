@@ -252,6 +252,19 @@ const statisticsRoute = createRoute({
   component: gatedPage(() => import("./pages/Statistics.tsx"), "StatisticsPage", "statistics"),
 });
 
+/**
+ * A project's data: its patients in the worklist, inside the project's pages, and the picked
+ * patient's studies and series (`item`, kept in the address for the way back from the workspace).
+ */
+const dataRoute = createRoute({
+  staticData: { title: "data" },
+  getParentRoute: () => keysRoute,
+  path: "projects/$projectId/data",
+  validateSearch: (search: Record<string, unknown>): { item?: string } =>
+    typeof search.item === "string" ? { item: search.item } : {},
+  component: gatedPage(() => import("./pages/Data.tsx"), "DataPage", "data"),
+});
+
 /** The former Archive page's address: the Releases page's archive. */
 const archiveRoute = createRoute({
   getParentRoute: () => keysRoute,
@@ -669,6 +682,7 @@ const routeTree = rootRoute.addChildren([
       exportRoute,
       snapshotsRoute,
       statisticsRoute,
+      dataRoute,
       archiveRoute,
       workspaceRoute,
       uploadRoute,

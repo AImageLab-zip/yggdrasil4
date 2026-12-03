@@ -7,6 +7,8 @@ Annotators answer a project's **tasks** in the workspace: the worklist on the le
 
 ## Annotation mode
 
+The project's menu on the left has **Data**: every patient of the project in the same list as the workspace's, with its search and filters, and beside it the picked patient's studies and series with their thumbnails. Click a series to open it in the workspace, or **Continue** to open the next item of your queue, ready to annotate. In the workspace, the folder icon at the top left comes back to **Data**, on the patient you had open.
+
 The workspace opens in **view mode**: browse the worklist, use every viewer tool, and read the answers. To answer, switch the top bar's **View | Annotate** to **Annotate** (or press **Shift+A**); **View** or **Esc** leaves. Annotation mode puts the task panel in the worklist's place and adds the tools of the task shown (the brush modes, the drawing tools, smart segment) to the toolbar above the image; on a video the player pauses and stays on its frame.
 
 The task panel shows **one task at a time**: pick it at the top of the panel. A segmentation or shape task is shown alone, an item's questions together. At the foot of the panel, a small bar shows how many of the item's tasks are done, and **Next task** moves to the next one; on the last one it becomes **Next item**. The panel holds only what the task needs: its labels (a picker under a card of the current label when there are more than five; the label you used last stays current on the next item) and the settings of the armed tool. Only the task shown has its tools in the toolbar. Hover over a tool for its name and key; the guide explains each one.
