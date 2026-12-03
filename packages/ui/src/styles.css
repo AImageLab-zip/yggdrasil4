@@ -143,6 +143,29 @@
 }
 
 @layer base {
+  /* What takes a click shows the hand, as on the web; what is disabled shows it is not. */
+  button,
+  summary,
+  a[href],
+  [role="button"],
+  [role="link"],
+  [role="tab"],
+  [role="switch"],
+  [role="radio"],
+  [role="checkbox"],
+  [role="option"],
+  [role="menuitem"],
+  [role="menuitemradio"],
+  [role="menuitemcheckbox"],
+  [role="row"][data-href],
+  label:has(> input:is([type="checkbox"], [type="radio"])) {
+    cursor: pointer;
+  }
+  :is(button, [role]):is(:disabled, [aria-disabled="true"]),
+  label:has(> input:disabled) {
+    cursor: not-allowed;
+  }
+
   html {
     background-color: var(--ygg-canvas);
     font-family: var(--ygg-font-sans);

@@ -61,4 +61,23 @@ test("a NIfTI series offers no stack layout and opens in MPR", async ({ page }) 
     .toEqual(["Three planes", "One plane", "Three planes and 3D", "3D"]);
   await expect(page.locator('[data-guide="stack-viewer"]')).toHaveCount(0);
   await expect(page.getByText(/Unsupported format/)).toHaveCount(0);
+
+  // A button shows the hand. Switching layout leaves the layouts' buttons where they are (the
+  // one plane's Axial, Sagittal and Coronal come after them): the pointer stays on the button.
+  const layoutsAt = () =>
+    layouts
+      .getByRole("radio")
+      .evaluateAll((radios) => radios.map((radio) => radio.getBoundingClientRect().left));
+  const button = page.locator('[data-guide="viewer-layout-plane"]');
+  expect(await button.evaluate((element) => getComputedStyle(element).cursor)).toBe("pointer");
+  const before = await layoutsAt();
+  for (const [key, layout] of [
+    ["Shift+S", "plane"],
+    ["Shift+T", "mpr-3d"],
+    ["Shift+M", "mpr"],
+  ] as const) {
+    await page.keyboard.press(key);
+    await expect(viewer).toHaveAttribute("data-layout", layout);
+    expect(await layoutsAt(), layout).toEqual(before);
+  }
 });

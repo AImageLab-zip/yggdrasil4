@@ -234,6 +234,26 @@ describe("Tooltip", () => {
     await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
   });
 
+  test("closes once its control moves or leaves the page, not left where it was", async () => {
+    const user = userEvent.setup();
+    render(
+      <Tooltip content="Three planes">
+        <Button>Layout</Button>
+      </Tooltip>,
+    );
+    const button = screen.getByRole("button", { name: "Layout" });
+    let left = 100;
+    button.getBoundingClientRect = () => new DOMRect(left, 10, 32, 32);
+    await user.tab();
+    await screen.findByRole("tooltip");
+    // A frame later it is still there: the control has not moved.
+    await act(() => new Promise((resolve) => requestAnimationFrame(() => resolve(null))));
+    expect(screen.queryByRole("tooltip")).not.toBeNull();
+    // The toolbar is laid out again: the control is elsewhere.
+    left = 240;
+    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+  });
+
   test("an IconButton shows its label as a tooltip, unless told not to", async () => {
     const user = userEvent.setup();
     render(

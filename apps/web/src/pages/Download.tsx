@@ -289,7 +289,7 @@ function Index({ token, index, code }: { token: string; index: LinkIndex; code: 
               <span className="text-fg-muted">{formatBytes(intl, part.size)}</span>
               <PartDownload url={part.url} code={code} />
               <details className="basis-full text-xs text-fg-muted" data-guide="download-verify">
-                <summary className="cursor-default rounded-control outline-none hover:text-fg focus-visible:focus-ring">
+                <summary className="rounded-control outline-none hover:text-fg focus-visible:focus-ring">
                   <FormattedMessage {...messages.verify} />
                 </summary>
                 <p className="mt-1 break-all font-mono">

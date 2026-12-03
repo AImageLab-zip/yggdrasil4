@@ -473,7 +473,7 @@ function VolumeSelector({
                 key={index}
                 id={index}
                 textValue={name}
-                className="flex h-8 cursor-default items-center rounded-control px-2 text-sm text-fg outline-none data-focused:bg-subtle data-selected:font-semibold"
+                className="flex h-8 items-center rounded-control px-2 text-sm text-fg outline-none data-focused:bg-subtle data-selected:font-semibold"
                 data-guide="volume-option"
               >
                 {name}
@@ -1437,17 +1437,10 @@ function VolumeViews({
     onApply: applyPreset,
     invert: () => invert(!inverted),
   });
+  // The crosshairs stay in the toolbar (disabled) in one plane and 3D: a layout switch does not
+  // move the buttons after them from under the pointer.
   const tools: [Tool, typeof Contrast, keyof typeof messages, string][] = [
-    ...(mpr
-      ? [
-          ["crosshairs", Crosshair, "crosshairs", "X"] as [
-            Tool,
-            typeof Contrast,
-            "crosshairs",
-            string,
-          ],
-        ]
-      : []),
+    ["crosshairs", Crosshair, "crosshairs", "X"],
     ["window-level", Contrast, "windowLevel", "W"],
     ["pan", Hand, "pan", "H"],
     ["zoom", ZoomIn, "zoom", "Z"],
@@ -1499,31 +1492,40 @@ function VolumeViews({
                 icon={Icon}
                 label={intl.formatMessage(messages[label])}
                 keys={key}
+                isDisabled={id === "crosshairs" && !mpr}
                 {...(id === "zoom" && { note: intl.formatMessage(messages.zoomNote) })}
                 data-guide={`volume-tool-${id}`}
               />
             ))}
           </ToggleButtonGroup>
-          {!mpr && (
-            <ToggleButtonGroup
-              aria-label={intl.formatMessage(messages.planes)}
-              selectionMode="single"
-              disallowEmptySelection
-              selectedKeys={[plane]}
-              onSelectionChange={(selected) => {
-                const [next] = selected;
-                if (typeof next === "string" && next !== plane) showPlane(next as Plane);
-              }}
-              className="ms-1 flex"
-              data-guide="volume-planes"
-            >
-              {PLANES.map((id) => (
-                <ToggleButton key={id} id={id} className="px-2 text-xs">
-                  {intl.formatMessage(planeNames[id])}
-                </ToggleButton>
-              ))}
-            </ToggleButtonGroup>
-          )}
+        </ToolbarGroup>
+      )}
+      {/* The plane shown, in one plane: after the layouts, so switching layout does not move
+          their buttons from under the pointer. */}
+      {controls && slices && !mpr && (
+        <ToolbarGroup
+          label={intl.formatMessage(messages.planes)}
+          section="view"
+          data-guide="volume-plane-picker"
+        >
+          <ToggleButtonGroup
+            aria-label={intl.formatMessage(messages.planes)}
+            selectionMode="single"
+            disallowEmptySelection
+            selectedKeys={[plane]}
+            onSelectionChange={(selected) => {
+              const [next] = selected;
+              if (typeof next === "string" && next !== plane) showPlane(next as Plane);
+            }}
+            className="flex"
+            data-guide="volume-planes"
+          >
+            {PLANES.map((id) => (
+              <ToggleButton key={id} id={id} className="px-2 text-xs">
+                {intl.formatMessage(planeNames[id])}
+              </ToggleButton>
+            ))}
+          </ToggleButtonGroup>
         </ToolbarGroup>
       )}
       {controls && (
