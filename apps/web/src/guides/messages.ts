@@ -58,7 +58,7 @@ const pageTours = defineMessages({
   "guide.project.needs": {
     id: "guide.project.needs",
     defaultMessage:
-      "What waits for you in this project: people waiting for access, failed jobs, items ready for consensus, releases and your drafts. Shown only when something waits.",
+      "What waits for you in this project: people waiting for access, items ready for consensus, releases and your drafts. Shown only when something waits.",
   },
   "guide.project.workspace": {
     id: "guide.project.workspace",

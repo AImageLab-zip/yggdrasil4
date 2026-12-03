@@ -3569,28 +3569,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/projects/{project_id}/jobs:mark-seen": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Mark Jobs Seen
-         * @description Mark failed (and expired) jobs seen, so that the failed-job warnings stop counting them;
-         *     other jobs and those already seen are left as they are. Each job marked is audited
-         *     (`job.seen`).
-         */
-        post: operations["jobs_mark_jobs_seen"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/projects/{project_id}/join-requests": {
         parameters: {
             query?: never;
@@ -8555,11 +8533,6 @@ export interface components {
              */
             processor: string;
             /**
-             * Seenat
-             * @description When an admin marked the failed job seen; the failed-job warnings no longer count it.
-             */
-            seenAt: string | null;
-            /**
              * Session
              * @description An interactive session (`api-v1.md` §6).
              * @default false
@@ -8774,36 +8747,6 @@ export interface components {
          * @enum {string}
          */
         JobTrigger: "manual" | "on-upload";
-        /** JobsSeen */
-        JobsSeen: {
-            /**
-             * Marked
-             * @description Jobs this request marked seen; those already seen are not counted again.
-             */
-            marked: number;
-            /**
-             * More
-             * @description Failed jobs not seen yet are left over (`allFailed` only): send it again.
-             */
-            more: boolean;
-        };
-        /**
-         * JobsSeenRequest
-         * @description Exactly one of `jobIds` and `allFailed`.
-         */
-        JobsSeenRequest: {
-            /**
-             * Allfailed
-             * @description Every failed or expired job not seen yet, up to 1000 a request (`more` says whether
-             *     others are left).
-             */
-            allFailed?: true | null;
-            /**
-             * Jobids
-             * @description These jobs, where failed or expired; the others are left as they are.
-             */
-            jobIds?: string[] | null;
-        };
         /** JoinRequestOut */
         JoinRequestOut: {
             /** Affiliation */
@@ -10437,11 +10380,6 @@ export interface components {
              */
             processor: string;
             /**
-             * Seenat
-             * @description When an admin marked the failed job seen; the failed-job warnings no longer count it.
-             */
-            seenAt: string | null;
-            /**
              * Session
              * @description An interactive session (`api-v1.md` §6).
              * @default false
@@ -10496,11 +10434,6 @@ export interface components {
              * @description The caller's own drafts of the current manifest's tasks.
              */
             drafts?: number | null;
-            /**
-             * Failedjobs
-             * @description Jobs that failed, created at or after `since`, that no admin marked seen.
-             */
-            failedJobs?: number | null;
             /**
              * Projectid
              * Format: uuid
@@ -10856,11 +10789,6 @@ export interface components {
              * @description Live annotations, of every status.
              */
             annotations: number;
-            /**
-             * Jobsfailed7D
-             * @description Jobs that failed or expired in the last 7 days and that no admin marked seen.
-             */
-            jobsFailed7d: number;
             /**
              * Lastactivityat
              * @description The time of the project's latest audit event.
@@ -14576,7 +14504,7 @@ export interface operations {
                 /** @description Only these projects. */
                 ids?: string[] | null;
                 /** @description The column to sort by. */
-                sort?: "title" | "slug" | "created" | "status" | "storage" | "patients" | "studies" | "series" | "annotations" | "members" | "lastActivity" | "jobsFailed" | "recovery";
+                sort?: "title" | "slug" | "created" | "status" | "storage" | "patients" | "studies" | "series" | "annotations" | "members" | "lastActivity" | "recovery";
                 order?: "asc" | "desc";
                 offset?: number;
                 limit?: number;
@@ -16735,10 +16663,7 @@ export interface operations {
     };
     me_list_needs: {
         parameters: {
-            query?: {
-                /** @description Failed jobs created at or after this time; default 7 days ago. */
-                since?: string | null;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
@@ -21030,8 +20955,6 @@ export interface operations {
                 createdFrom?: string | null;
                 /** @description Only jobs created before this time. */
                 createdTo?: string | null;
-                /** @description Only jobs an admin marked seen (true), or only the others (false). */
-                seen?: boolean | null;
                 /** @description `next` of the previous page. */
                 after?: string | null;
                 limit?: number;
@@ -21222,50 +21145,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobOut"];
-                };
-            };
-            /** @description Client error */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Server error */
-            "5XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    jobs_mark_jobs_seen: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["JobsSeenRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["JobsSeen"];
                 };
             };
             /** @description Client error */

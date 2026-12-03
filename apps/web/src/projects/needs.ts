@@ -1,7 +1,8 @@
 /**
  * What waits for the user across their projects, for the "Needs you" box on Home: people whose
- * keys wait for an admin, failed jobs of the last week, releases ready to download, items whose
- * readers are done and that wait for a consensus, the user's own drafts, and unfinished setups.
+ * keys wait for an admin, releases ready to download, items whose readers are done and that wait
+ * for a consensus, the user's own drafts, and unfinished setups. Failed jobs are not listed: they
+ * show only in the processors page's jobs list (owner, 3 Dec 2026).
  *
  * One request, `GET /v1/me/needs`, gives the counts from plaintext columns, each where the user's
  * role allows it; nothing is decrypted. Only whether a waiting person needs a human confirmation
@@ -18,15 +19,7 @@ type AnnotationRow = Schemas["AnnotationOut"];
 type TaskProgress = Schemas["TaskProgress"];
 
 /** Kinds of items, in the order the box lists them. */
-export const NEED_KINDS = [
-  "keys",
-  "jobs",
-  "consensus",
-  "release",
-  "drafts",
-  "queue",
-  "setup",
-] as const;
+export const NEED_KINDS = ["keys", "consensus", "release", "drafts", "queue", "setup"] as const;
 export type NeedKind = (typeof NEED_KINDS)[number];
 
 /** One line of the box: what, in which project, how many, and where to act. */
@@ -57,13 +50,6 @@ const can = (project: Project, permission: Schemas["Permission"]) =>
 /** Projects that still need their setup are set up by their admins in the wizard. */
 export function canSetUp(project: Project): boolean {
   return needsSetup(project) && can(project, "manifest.edit");
-}
-
-/** Midnight a week ago, local time, as an instant; and its calendar day for the jobs filter. */
-export function weekAgo(now = new Date()): { instant: string; day: string } {
-  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7);
-  const day = `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, "0")}-${String(start.getDate()).padStart(2, "0")}`;
-  return { instant: start.toISOString(), day };
 }
 
 /**
@@ -198,10 +184,10 @@ export function sortNeeds(needs: readonly Need[], locale: string): Need[] {
 const path = (projectId: string) => ({ path: { project_id: projectId } });
 
 /** Every project's counts at once: `GET /v1/me/needs`. */
-export const needsQuery = (since: string) =>
+export const needsQuery = () =>
   queryOptions({
-    queryKey: ["me", "needs", since],
-    queryFn: async () => unwrap(await api.GET("/v1/me/needs", { params: { query: { since } } })),
+    queryKey: ["me", "needs"],
+    queryFn: async () => unwrap(await api.GET("/v1/me/needs")),
     staleTime: STALE,
   });
 
@@ -248,8 +234,7 @@ export function useNeeds(
   projects: readonly Project[],
   { queue = false }: { readonly queue?: boolean } = {},
 ): { needs: Need[]; loading: boolean } {
-  const since = useMemo(() => weekAgo().instant, []);
-  const found = useQuery(needsQuery(since));
+  const found = useQuery(needsQuery());
   const byId = useMemo(() => new Map(projects.map((p) => [p.id, p] as const)), [projects]);
   const rows = (found.data ?? []).flatMap((row) => {
     const project = byId.get(row.projectId);
@@ -278,7 +263,6 @@ export function useNeeds(
       const name = only && (memberName(only) ?? only.email);
       needs.push({ kind: "keys", project, count: confirm.length, ...(name && { name }) });
     }
-    if (row.failedJobs != null) needs.push({ kind: "jobs", project, count: row.failedJobs });
     if (row.consensus != null) {
       const item = row.consensusItem ?? undefined;
       needs.push({ kind: "consensus", project, count: row.consensus, ...(item && { item }) });

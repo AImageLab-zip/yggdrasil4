@@ -247,12 +247,6 @@ class Job(IdMixin, TimestampMixin, Base):
     processor with the same parameters, opaque to the server (an HMAC under a key of the
     project's members). The job's results carry it (`Annotation.run`)."""
 
-    seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    """When an admin marked the failed job seen (plaintext, spec §4): the failed-job warnings
-    no longer count it."""
-    seen_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
-    """Who marked it seen."""
-
     @property
     def statement_hash(self) -> bytes | None:
         """`H(statement)`, which the processor's version 2 output signatures bind (§6.2)."""

@@ -1309,9 +1309,7 @@ const JOBS_MANIFEST = JSON.stringify({
   ],
 });
 
-test("an admin sees a failed job of the week in Needs you and opens the failed jobs", async ({
-  page,
-}) => {
+test("a failed job warns nowhere: only its row in the jobs list says so", async ({ page }) => {
   test.setTimeout(120_000);
   const { project, sites } = await FreshProject.createActive("needs", JOBS_MANIFEST, ["Modena"]);
   await project.registerProcessor("threshold", THRESHOLD);
@@ -1327,16 +1325,18 @@ test("an admin sees a failed job of the week in Needs you and opens the failed j
 
   await signInWithOtp(page, project.admin.email);
   await unlockWithDeviceKey(page, project.admin.device);
+  // Owner, 3 Dec 2026: no "Needs you" line and no badge on the Jobs tab (its name is "Jobs"
+  // alone); the failure shows beside the job in the jobs list and nowhere else.
   const needs = page.locator('[data-guide="needs-you"]');
-  const failed = needs.locator(`[data-guide="needs-jobs"][data-project="${project.id}"]`);
-  await expect(failed).toContainText("1 failed job this week");
-  await expect(failed).toContainText(project.title);
-  await expect(needs.locator('[data-guide="needs-you-nothing"]')).toHaveCount(0);
-  await expectNoViolations(page);
+  await expect(needs.locator('[data-guide="needs-you-nothing"]')).toBeVisible();
+  await expect(needs).not.toContainText(/failed/i);
 
-  await failed.getByRole("link", { name: "Review" }).click();
-  await expect(page).toHaveURL(/\/processors\?.*status=failed/);
-  const rows = page.locator('[data-guide="job-row"]');
-  await expect(rows).toHaveCount(1);
-  await expect(rows.first()).toHaveAttribute("data-job", jobId);
+  await page.goto(`/projects/${project.id}/processors`);
+  const jobsTab = page.getByRole("tab", { name: "Jobs", exact: true });
+  await expect(jobsTab).toBeVisible();
+  await jobsTab.click();
+  const row = page.locator(`[data-guide="job-row"][data-job="${jobId}"]`);
+  await expect(row.locator('[data-guide="job-status"]')).toHaveAttribute("data-status", "failed");
+  await expect(page.getByRole("button", { name: /seen/i })).toHaveCount(0);
+  await expectNoViolations(page);
 });

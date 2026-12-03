@@ -236,7 +236,8 @@ async def test_projects_table_and_detail(
     assert usage["annotations"] == 2
     # The creator, the second admin and the lab's four annotators.
     assert (usage["members"], usage["pendingMembers"]) == (6, 0)
-    assert (usage["processors"], usage["jobsFailed7d"]) == (2, 1)
+    assert usage["processors"] == 2
+    assert "jobsFailed7d" not in usage
     assert usage["lastActivityAt"] is not None
     assert row["recovery"] == {"mode": "re-share", "adminsWithKey": 2}
     assert row["quotas"] == {"storageBytes": 100 * 2**30, "members": 50, "processors": 5}
@@ -251,7 +252,7 @@ async def test_projects_table_and_detail(
     only_shells = await superadmin.get("/v1/admin/projects", params={"status": "shell"})
     assert [item["id"] for item in only_shells.json()["items"]] == [str(shell.id)]
     # Each page's figures are the same as on a page of their own.
-    for sort in ("storage", "patients", "members", "jobsFailed", "recovery"):
+    for sort in ("storage", "patients", "members", "recovery"):
         page = await superadmin.get(
             "/v1/admin/projects", params={"sort": sort, "order": "desc", "limit": 1}
         )
@@ -313,13 +314,6 @@ async def test_projects_table_and_detail(
     assert len(narrow.json()["activity"]) == 1
     missing = await superadmin.get(f"/v1/admin/projects/{uuid.uuid7()}")
     assert (missing.status_code, problem_type(missing)) == (404, "not-found")
-
-    # A failed job an admin marked seen leaves the figure (still counted by status).
-    seen = await team.admin.post(f"{team.url}/jobs:mark-seen", json={"allFailed": True})
-    assert seen.json() == {"marked": 1, "more": False}
-    again = await superadmin.get("/v1/admin/projects")
-    [after] = [item for item in again.json()["items"] if item["id"] == row["id"]]
-    assert after["usage"]["jobsFailed7d"] == 0
 
     # Member routes still treat the superadmin as a stranger.
     for path in ("", "/patients", "/annotations", "/wrap", "/secrets", "/audit"):

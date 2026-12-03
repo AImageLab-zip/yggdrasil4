@@ -101,11 +101,6 @@ const nearQuota = defineMessage<{ percent: number }>({
   defaultMessage: "Storage at {percent, number, ::percent} of its quota",
 });
 
-const failedJobs = defineMessage<{ count: number }>({
-  id: "admin.overview.failedJobs",
-  defaultMessage: "{count, plural, one {# failed job} other {# failed jobs}}, 7 days",
-});
-
 const projectsLine = defineMessage<{ active: number; setup: number }>({
   id: "admin.overview.projectsLine",
   defaultMessage: "{active, number} active · {setup, number} being set up",
@@ -278,7 +273,6 @@ export function troubles(
   intl: ReturnType<typeof useIntl>,
   health: Parameters<typeof healthWarnings>[0] | undefined,
   storage: readonly AdminProject[],
-  jobs: readonly AdminProject[],
 ): Trouble[] {
   const out: Trouble[] = [];
   if (health) {
@@ -304,14 +298,6 @@ export function troubles(
       project,
     });
   }
-  for (const project of jobs) {
-    if (project.usage.jobsFailed7d === 0) continue;
-    out.push({
-      key: `jobs-${project.id}`,
-      text: intl.formatMessage(failedJobs, { count: project.usage.jobsFailed7d }),
-      project,
-    });
-  }
   return out;
 }
 
@@ -319,9 +305,8 @@ function Attention() {
   const intl = useIntl();
   const health = useQuery(healthQuery);
   const storage = useQuery(worstProjects("storage", "desc"));
-  const jobs = useQuery(worstProjects("jobsFailed", "desc"));
-  const loaded = health.data && storage.data && jobs.data;
-  const items = troubles(intl, health.data, storage.data ?? [], jobs.data ?? []);
+  const loaded = health.data && storage.data;
+  const items = troubles(intl, health.data, storage.data ?? []);
   return (
     <Panel
       title={<FormattedMessage {...messages.attention} />}

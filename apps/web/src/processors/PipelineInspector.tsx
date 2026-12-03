@@ -31,7 +31,7 @@ import { StepPanel } from "./PipelineEditor.tsx";
 import { AccessBadge, TriggerBadge } from "./ProcessorBadges.tsx";
 import { DescriptorCheck, ProposalRuns, ShareKey } from "./ProcessorsPanel.tsx";
 import { parameterForm } from "./parameters.ts";
-import type { CheckStatus, JobCounts, Pipeline, PipelineNode, ProcessorState } from "./pipeline.ts";
+import type { CheckStatus, Pipeline, PipelineNode, ProcessorState } from "./pipeline.ts";
 import { stepsOf } from "./pipelineDraft.ts";
 import { cardText, modalityLabel, type Naming, stateMessages } from "./pipelineText.ts";
 import { entryProblemText, RegisterDialog } from "./RegisterDialog.tsx";
@@ -47,7 +47,6 @@ const messages = defineMessages({
   readersSee: { id: "processors.inspector.readersSee", defaultMessage: "Readers see" },
   recentJobs: { id: "processors.inspector.recentJobs", defaultMessage: "Recent jobs" },
   allJobs: { id: "processors.inspector.allJobs", defaultMessage: "All its jobs" },
-  failedJobs: { id: "processors.inspector.failedJobs", defaultMessage: "Its failed jobs" },
   noJobs: { id: "processors.inspector.noJobs", defaultMessage: "No jobs yet." },
   connected: { id: "processors.inspector.connected", defaultMessage: "Connected" },
   data: { id: "processors.inspector.data", defaultMessage: "Data" },
@@ -163,10 +162,6 @@ const fieldMessage = defineMessage<{ label: string; value: string }>({
 const oneRunMessage = defineMessage<{ proposals: number }>({
   id: "processors.inspector.oneRun",
   defaultMessage: "Proposals from one run ({proposals, plural, one {#} other {#}})",
-});
-const failedMessage = defineMessage<{ count: number }>({
-  id: "processors.inspector.failed",
-  defaultMessage: "{count, plural, one {# job} other {# jobs}} failed (7 days).",
 });
 const chainPendingMessage = defineMessage<{ count: number }>({
   id: "processors.inspector.chainPending",
@@ -284,9 +279,8 @@ export interface PipelineInspectorProps {
   node: PipelineNode;
   naming: Naming;
   checks: ReadonlyMap<string, CheckStatus>;
-  counts: ReadonlyMap<string, JobCounts>;
   onSelect: (id: string) => void;
-  onShowJobs: (registration: string, failed?: boolean) => void;
+  onShowJobs: (registration: string) => void;
   onShowConnections: () => void;
   /** For admins: the editor's draft of the steps (owner decision of 29 November 2026). */
   editing?: PipelineEditing | undefined;
@@ -539,7 +533,7 @@ function ProcessorDetails(
   props: PipelineInspectorProps & { node: Extract<PipelineNode, { kind: "processor" }> },
 ) {
   const intl = useIntl();
-  const { project, manifest, pipeline, node, naming, counts } = props;
+  const { project, manifest, pipeline, node, naming } = props;
   const links = useLinks(props);
   const processors = useQuery(processorsQuery(project.id));
   const canManage =
@@ -554,7 +548,6 @@ function ProcessorDetails(
   const descriptor = node.registration ? naming.verified.get(node.registration) : undefined;
   const entry = manifest?.processors?.find((e) => e.id === node.entry);
   const isActive = registration?.status === "active";
-  const failed = node.registration ? (counts.get(node.registration)?.failed ?? 0) : 0;
 
   const into = pipeline.edges.filter((e) => e.to === node.id);
   const out = pipeline.edges.filter((e) => e.from === node.id);
@@ -750,7 +743,6 @@ function ProcessorDetails(
         <RecentJobs
           project={project}
           registration={registration.id}
-          failed={failed}
           onShowJobs={props.onShowJobs}
         />
       )}
@@ -807,15 +799,12 @@ function ProcessorDetails(
 function RecentJobs({
   project,
   registration,
-  failed,
   onShowJobs,
 }: {
   project: Project;
   registration: string;
-  failed: number;
-  onShowJobs: (registration: string, failed?: boolean) => void;
+  onShowJobs: (registration: string) => void;
 }) {
-  const intl = useIntl();
   const jobs = useInfiniteQuery(jobsQuery(project.id, { processor: registration }, 5));
   const index = useQuery(projectIndexQuery(project.id));
   const items = jobs.data?.pages[0]?.items ?? [];
@@ -837,19 +826,6 @@ function RecentJobs({
         )
       }
     >
-      {failed > 0 && (
-        <p className="flex flex-wrap items-center gap-x-2 text-sm text-error-fg">
-          {intl.formatMessage(failedMessage, { count: failed })}
-          <Button
-            variant="ghost"
-            className="h-6 px-1.5 text-xs"
-            onPress={() => onShowJobs(registration, true)}
-            data-guide="pipeline-failed-jobs"
-          >
-            <FormattedMessage {...messages.failedJobs} />
-          </Button>
-        </p>
-      )}
       {items.length === 0 ? (
         <p className="text-sm text-fg-muted">
           <FormattedMessage {...messages.noJobs} />

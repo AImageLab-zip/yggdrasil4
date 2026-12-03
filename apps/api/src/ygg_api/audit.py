@@ -185,7 +185,8 @@ class AuditAction(StrEnum):
     JOB_REQUEUE = "job.requeue"
     JOB_EXPIRE = "job.expire"
     JOB_SEEN = "job.seen"
-    """An admin marked a failed or expired job seen: the failed-job warnings no longer count it."""
+    """An admin marked a failed or expired job seen. Past entries only: failed jobs carry no
+    warnings since 3 December 2026 (migration 0080), so nothing marks them seen any more."""
     EXPORT_CREATE = "export.create"
     EXPORT_OPERATOR_VISIBLE = "export.operator-visible"
     EXPORT_GRANT = "export.grant"
