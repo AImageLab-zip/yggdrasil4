@@ -503,6 +503,15 @@ export function assetLoader(projectId: string): AssetLoader {
   return loader;
 }
 
+/** An asset's plaintext size from its container's (none for a row that is not a container). */
+export function plaintextSize(row: Parameters<typeof assetGeometry>[0]): { size?: number } {
+  try {
+    return { size: assetGeometry(row).plaintextLength };
+  } catch {
+    return {};
+  }
+}
+
 export interface SeriesAsset {
   readonly row: AssetRow;
   readonly meta: AssetMeta;
