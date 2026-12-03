@@ -94,7 +94,7 @@ import { storeTransform, transformOf } from "../annotate/transform.ts";
 import { HelpButton } from "../assistant/HelpDialog.tsx";
 import { meQuery } from "../auth/session.ts";
 import { onLock } from "../crypto/keys.ts";
-import { assetGeometry, assetLoader, seriesAssetsQuery } from "../data/assets.ts";
+import { assetLoader, plaintextSize, seriesAssetsQuery } from "../data/assets.ts";
 import type { ProjectIndex, StudyEntry } from "../data/projectIndex.ts";
 import { projectIndexQuery } from "../data/sync.ts";
 import { errorMessage } from "../errors.ts";
@@ -890,15 +890,6 @@ function TopBar({
       </div>
     </>
   );
-}
-
-/** An asset's plaintext size from its container's (none for a row that is not a container). */
-function plaintextSize(row: Parameters<typeof assetGeometry>[0]): { size?: number } {
-  try {
-    return { size: assetGeometry(row).plaintextLength };
-  } catch {
-    return {};
-  }
 }
 
 type WorkspaceSearch = {

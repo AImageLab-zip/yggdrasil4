@@ -69,6 +69,9 @@ function Data({ project }: { project: Project }) {
   const annotates =
     project.status === "active" && (permissions.includes("annotations.write") || visitor);
   const tracksWork = annotates && !visitor;
+  // Series shown without a thumbnail get one from members who may upload (`data/thumbnails.ts`).
+  const makeThumbnails =
+    project.status === "active" && !visitor && permissions.includes("data.upload");
   const work = useRowWork(project, tracksWork);
   const [view, setView] = useState<WorklistView | null>(null);
   const [filter, setFilter] = useState<StatusFilter | undefined>();
@@ -200,7 +203,9 @@ function Data({ project }: { project: Project }) {
             entries={entries}
             syncing={index.isFetching}
             onRefresh={() => void index.refetch()}
-            thumbnail={(id) => <SeriesThumbnail projectId={project.id} seriesId={id} />}
+            thumbnail={(id) => (
+              <SeriesThumbnail projectId={project.id} seriesId={id} make={makeThumbnails} />
+            )}
             {...(tracksWork && {
               status: {
                 work: (id) => work.get(id),
@@ -245,6 +250,7 @@ function Data({ project }: { project: Project }) {
                     patientId={patient.id}
                     entries={entries}
                     onOpenItem={(id) => open(id)}
+                    makeThumbnails={makeThumbnails}
                   />
                 </div>
               </>
