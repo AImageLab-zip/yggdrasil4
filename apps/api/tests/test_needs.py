@@ -35,7 +35,9 @@ async def test_needs_count_what_waits_by_role(lab: Lab, sign_in: SignIn) -> None
     admin = await needs_of(lab.admin, project_id)
     assert admin["awaitingKey"] == 1
     assert (admin["consensus"], admin["consensusItem"]) == (1, waiting.series[0])
-    assert admin["failedJobs"] == 0 and admin["readyReleases"] == 0
+    assert admin["readyReleases"] == 0
+    # Failed jobs warn nowhere (owner, 3 Dec 2026): Home does not count them.
+    assert "failedJobs" not in admin
 
     annotator = await needs_of(lab.annotator.http, project_id)
     assert (annotator["drafts"], annotator["draftItem"]) == (1, drafted.series[0])
@@ -46,7 +48,7 @@ async def test_needs_count_what_waits_by_role(lab: Lab, sign_in: SignIn) -> None
     assert todo and annotator["queue"] == len(todo)
     assert admin["queue"] is not None
     # Figures an annotator's role does not allow are null.
-    for key in ("awaitingKey", "failedJobs", "readyReleases", "consensus"):
+    for key in ("awaitingKey", "readyReleases", "consensus"):
         assert annotator.get(key) is None, key
 
     # An invitee waiting for the key has no needs yet.

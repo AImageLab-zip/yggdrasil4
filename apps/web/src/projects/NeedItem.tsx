@@ -12,14 +12,12 @@ import {
   Scale,
   Settings2,
   ShieldCheck,
-  TriangleAlert,
 } from "lucide-react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
-import { type Need, type NeedKind, weekAgo } from "./needs.ts";
+import type { Need, NeedKind } from "./needs.ts";
 
 const messages = defineMessages({
   needSetup: { id: "projects.need.setup", defaultMessage: "Not set up yet" },
-  actionReview: { id: "projects.need.review", defaultMessage: "Review" },
   actionConfirm: { id: "projects.need.confirm", defaultMessage: "Confirm" },
   actionOpen: { id: "projects.need.open", defaultMessage: "Open" },
   actionReleases: { id: "projects.need.releases", defaultMessage: "Open releases" },
@@ -34,11 +32,6 @@ const needKeys = defineMessage<{ count: number }>({
 const needKey = defineMessage<{ name: string }>({
   id: "projects.need.confirmPerson",
   defaultMessage: "Confirm it's really {name}",
-});
-
-const needJobs = defineMessage<{ count: number }>({
-  id: "projects.need.jobs",
-  defaultMessage: "{count, plural, one {# failed job} other {# failed jobs}} this week",
 });
 
 const needConsensus = defineMessage<{ count: number }>({
@@ -75,7 +68,6 @@ const expires = defineMessage<{ date: Date }>({
 
 const NEED_ICONS: Record<NeedKind, LucideIcon> = {
   keys: ShieldCheck,
-  jobs: TriangleAlert,
   consensus: Scale,
   release: Download,
   drafts: FilePen,
@@ -86,8 +78,7 @@ const NEED_ICONS: Record<NeedKind, LucideIcon> = {
 const linkClasses = `${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`;
 
 /**
- * The page a line's action opens, with its name: the failed jobs of the week, the waiting
- * consensus item or the first draft in annotation mode, the releases, the setup.
+ * The page a line's action opens, with its name: the waiting consensus item or the first draft in annotation mode, the releases, the setup.
  */
 function NeedAction({ need }: { need: Need }) {
   const projectId = need.project.id;
@@ -96,17 +87,6 @@ function NeedAction({ need }: { need: Need }) {
       return (
         <Link to="/projects/$projectId/people" params={{ projectId }} className={linkClasses}>
           <FormattedMessage {...messages.actionConfirm} />
-        </Link>
-      );
-    case "jobs":
-      return (
-        <Link
-          to="/projects/$projectId/processors"
-          params={{ projectId }}
-          search={{ view: "jobs", status: "failed", from: weekAgo().day }}
-          className={linkClasses}
-        >
-          <FormattedMessage {...messages.actionReview} />
         </Link>
       );
     case "consensus":
@@ -175,7 +155,6 @@ export function NeedItem({ need, inProject = false }: { need: Need; inProject?: 
       need.name
         ? intl.formatMessage(needKey, { name: need.name })
         : intl.formatMessage(needKeys, values),
-    jobs: () => intl.formatMessage(needJobs, values),
     consensus: () => intl.formatMessage(needConsensus, values),
     release: () => intl.formatMessage(needRelease, values),
     drafts: () => intl.formatMessage(needDrafts, values),
@@ -196,10 +175,7 @@ export function NeedItem({ need, inProject = false }: { need: Need; inProject?: 
     >
       <Icon
         aria-hidden
-        className={cn(
-          "size-4 shrink-0",
-          need.kind === "jobs" || need.kind === "keys" ? "text-warn-fg" : "text-fg-muted",
-        )}
+        className={cn("size-4 shrink-0", need.kind === "keys" ? "text-warn-fg" : "text-fg-muted")}
       />
       <div className="flex min-w-0 flex-1 flex-col">
         <span className="wrap-break-word text-sm font-medium">{text}</span>

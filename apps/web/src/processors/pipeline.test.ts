@@ -325,7 +325,7 @@ describe("neighbourhood and countJobs", () => {
     expect(neighbourhood(pipeline, null).edges.size).toBe(0);
   });
 
-  it("counts open and failed jobs by registration", () => {
+  it("counts open jobs by registration, not failures", () => {
     const counts = countJobs([
       { processor: "a", status: "queued" },
       { processor: "a", status: "claimed" },
@@ -335,7 +335,7 @@ describe("neighbourhood and countJobs", () => {
       { processor: "a", status: "succeeded" },
       { processor: "b", status: "cancelled" },
     ]);
-    expect(counts.get("a")).toEqual({ queued: 2, running: 2, failed: 1 });
+    expect(counts.get("a")).toEqual({ queued: 2, running: 2 });
     expect(counts.has("b")).toBe(false);
   });
 });

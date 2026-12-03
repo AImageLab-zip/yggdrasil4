@@ -10,7 +10,7 @@ function project(id: string, over: Partial<AdminProject["usage"]>): AdminProject
     id,
     slug: id,
     quotas: { storageBytes: 100, members: 10, processors: 1 },
-    usage: { storageBytes: 0, jobsFailed7d: 0, ...over },
+    usage: { storageBytes: 0, ...over },
   } as unknown as AdminProject;
 }
 
@@ -26,7 +26,7 @@ const healthy = {
 
 describe("needs attention", () => {
   it("is empty when all is well", () => {
-    expect(troubles(intl, healthy, [project("a", {})], [project("a", {})])).toEqual([]);
+    expect(troubles(intl, healthy, [project("a", {})])).toEqual([]);
   });
 
   it("lists services, then projects near trouble", () => {
@@ -35,16 +35,13 @@ describe("needs attention", () => {
       status: "degraded",
       exportWorker: { status: "not-seen" },
     } as InstanceHealth;
-    const found = troubles(
-      intl,
-      health,
-      [project("full", { storageBytes: 95 }), project("half", { storageBytes: 50 })],
-      [project("jobs", { jobsFailed7d: 3 })],
-    );
+    const found = troubles(intl, health, [
+      project("full", { storageBytes: 95 }),
+      project("half", { storageBytes: 50 }),
+    ]);
     expect(found.map((t) => [t.project?.slug ?? null, t.text])).toEqual([
       [null, "The export worker is not running"],
       ["full", "Storage at 95% of its quota"],
-      ["jobs", "3 failed jobs, 7\u00a0days"],
     ]);
   });
 });

@@ -7,7 +7,6 @@ import {
   pendingConsensus,
   sortNeeds,
   waitingForKey,
-  weekAgo,
 } from "./needs.ts";
 
 type Row = Parameters<typeof pendingConsensus>[0][number];
@@ -150,12 +149,6 @@ describe("the other items", () => {
     const unpublished = { ...project("d", "active", ["manifest.edit"]), manifestVersion: null };
     expect(canSetUp(unpublished)).toBe(true);
   });
-
-  it("starts the week at local midnight seven days ago", () => {
-    const { day, instant } = weekAgo(new Date(2026, 10, 19, 15, 30));
-    expect(day).toBe("2026-11-12");
-    expect(new Date(instant).getHours()).toBe(0);
-  });
 });
 
 describe("sortNeeds", () => {
@@ -169,8 +162,8 @@ describe("sortNeeds", () => {
       [
         need("setup", "Zeta"),
         need("drafts", "Alpha"),
-        need("jobs", "Beta"),
-        need("jobs", "Alpha"),
+        need("consensus", "Beta"),
+        need("consensus", "Alpha"),
         need("keys", "Gamma", 0),
         need("keys", "Delta"),
       ],
@@ -178,8 +171,8 @@ describe("sortNeeds", () => {
     );
     expect(sorted.map((n) => `${n.kind}:${n.project.title}`)).toEqual([
       "keys:Delta",
-      "jobs:Alpha",
-      "jobs:Beta",
+      "consensus:Alpha",
+      "consensus:Beta",
       "drafts:Alpha",
       "setup:Zeta",
     ]);

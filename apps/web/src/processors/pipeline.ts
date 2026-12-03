@@ -452,31 +452,28 @@ export function neighbourhood(
   return { edges, nodes };
 }
 
-/** Each processor entry's registered processor's open and failed jobs. */
+/** Each processor entry's registered processor's open jobs. */
 export interface JobCounts {
   readonly queued: number;
   readonly running: number;
-  readonly failed: number;
 }
 
 /**
- * Jobs counted by registration: queued (or claimed), running (or uploading results) and failed,
- * from the lists the page already holds.
+ * Open jobs counted by registration: queued (or claimed) and running (or uploading results), from
+ * the list the page already holds. Failures are not counted: they show only in the jobs list.
  */
 export function countJobs(
   jobs: readonly { readonly processor: string; readonly status: string }[],
 ): Map<string, JobCounts> {
   const counts = new Map<string, JobCounts>();
   for (const job of jobs) {
-    const was = counts.get(job.processor) ?? { queued: 0, running: 0, failed: 0 };
+    const was = counts.get(job.processor) ?? { queued: 0, running: 0 };
     const key =
       job.status === "queued" || job.status === "claimed"
         ? "queued"
         : job.status === "running" || job.status === "uploading"
           ? "running"
-          : job.status === "failed"
-            ? "failed"
-            : undefined;
+          : undefined;
     if (key) counts.set(job.processor, { ...was, [key]: was[key] + 1 });
   }
   return counts;

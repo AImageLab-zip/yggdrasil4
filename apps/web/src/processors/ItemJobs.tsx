@@ -2,8 +2,9 @@
  * The workspace's processor light (spec §10), beside the sync cloud: whether a processor job is
  * queued or running on the item on screen (its patient, study, series or the image shown), kept
  * current without leaving the page. Pressing it lists those jobs with their state and a way to
- * the job's page. A job that ends while the item is open says so for a while (a failure until
- * the list is opened), and its proposals are fetched at once, so they appear in the task panel.
+ * the job's page. A job that succeeds while the item is open says so for a while, and its
+ * proposals are fetched at once, so they appear in the task panel. A failure raises no light: it
+ * shows only in the processors page's jobs list (owner, 3 Dec 2026).
  *
  * Interactive sessions (smart tools) are not jobs the reader waits for: they are left out.
  */
@@ -11,7 +12,7 @@ import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-quer
 import { Link } from "@tanstack/react-router";
 import { Popover, PopoverTrigger } from "@yggdrasil/ui";
 import { ToolAction } from "@yggdrasil/viewer-shell";
-import { CircleAlert, CircleCheck, Cpu, type LucideIcon } from "lucide-react";
+import { CircleCheck, Cpu, type LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { KEYED } from "../crypto/keys.ts";
@@ -27,7 +28,6 @@ const messages = defineMessages({
     id: "processors.itemJobs.succeeded",
     defaultMessage: "Processor finished: its proposals are in the task panel.",
   },
-  failed: { id: "processors.itemJobs.failed", defaultMessage: "A processor job did not finish." },
   unknown: { id: "processors.itemJobs.unknown", defaultMessage: "Unknown processor" },
   view: { id: "processors.itemJobs.view", defaultMessage: "View job" },
 });
@@ -49,18 +49,16 @@ const IDLE_POLL_MS = 15_000;
 /** How long a job that succeeded stays shown. */
 const DONE_MS = 10_000;
 
-type Light = "running" | "succeeded" | "failed";
+type Light = "running" | "succeeded";
 
 const icons: Record<Light, LucideIcon> = {
   running: Cpu,
   succeeded: CircleCheck,
-  failed: CircleAlert,
 };
 
 const tones: Record<Light, string> = {
   running: "text-ash-600 motion-safe:animate-pulse",
   succeeded: "text-ok-fg",
-  failed: "text-error-fg",
 };
 
 /** Whether a job works on the item: one of its targets is the item or the image shown. */
@@ -109,7 +107,7 @@ export function ItemJobs({
     () => (open.data?.pages ?? []).flatMap((page) => page.items).filter((job) => onItem(job, ids)),
     [open.data, ids],
   );
-  // Jobs seen open on this item that are no longer: their end, and when it was seen.
+  // Jobs seen open on this item that have since succeeded, and when that was seen.
   const [ended, setEnded] = useState<readonly { job: Job; at: number }[]>([]);
   const seen = useRef(new Map<string, Job>());
   useEffect(() => {
@@ -128,33 +126,28 @@ export function ItemJobs({
     for (const job of gone) {
       void queryClient
         .fetchQuery({ ...jobQuery(projectId, job.id), staleTime: 0 })
-        .then((detail) =>
+        .then((detail) => {
+          if (detail.status !== "succeeded") return;
           setEnded((list) => [
             ...list.filter((item) => item.job.id !== job.id),
             { job: detail, at: Date.now() },
-          ]),
-        )
+          ]);
+        })
         .catch(() => {});
     }
   }, [open.data, jobs, projectId, queryClient]);
-  // Successes leave after a while; failures stay until the list is opened.
+  // Successes leave after a while.
   useEffect(() => {
-    const done = ended.filter((item) => item.job.status === "succeeded");
-    if (done.length === 0) return;
-    const first = Math.min(...done.map((item) => item.at));
+    if (ended.length === 0) return;
+    const first = Math.min(...ended.map((item) => item.at));
     const timer = setTimeout(
-      () =>
-        setEnded((list) =>
-          list.filter((item) => item.job.status !== "succeeded" || Date.now() - item.at < DONE_MS),
-        ),
+      () => setEnded((list) => list.filter((item) => Date.now() - item.at < DONE_MS)),
       Math.max(0, first + DONE_MS - Date.now()),
     );
     return () => clearTimeout(timer);
   }, [ended]);
 
-  const failed = ended.some((item) => item.job.status !== "succeeded");
-  const light: Light | null =
-    jobs.length > 0 ? "running" : failed ? "failed" : ended.length > 0 ? "succeeded" : null;
+  const light: Light | null = jobs.length > 0 ? "running" : ended.length > 0 ? "succeeded" : null;
   if (light === null) return null;
   const label =
     light === "running"
@@ -162,7 +155,7 @@ export function ItemJobs({
           count: jobs.length,
           name: name(jobs[0]?.processor),
         })
-      : intl.formatMessage(light === "failed" ? messages.failed : messages.succeeded);
+      : intl.formatMessage(messages.succeeded);
   const listed = [...jobs, ...ended.map((item) => item.job)];
   return (
     <>

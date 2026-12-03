@@ -3,11 +3,10 @@ one request instead of a dozen per project.
 
 Every figure is read from plaintext columns (spec §4) and each is given only where the caller's
 role allows it, as the project's own routes would: people waiting for the project key
-(`members.manage` and `usage.read`), failed jobs not marked seen since a time
-(`processors.manage`), ready releases nobody downloaded (`data.export`), items waiting for a
-consensus (`annotations.consensus`, active projects), the caller's drafts (`annotations.write`)
-and the items left in their queue (`annotations.write`, active projects), within the caller's
-site scope. Nothing is decrypted.
+(`members.manage` and `usage.read`), ready releases nobody downloaded (`data.export`), items
+waiting for a consensus (`annotations.consensus`, active projects), the caller's drafts
+(`annotations.write`) and the items left in their queue (`annotations.write`, active projects),
+within the caller's site scope. Nothing is decrypted.
 
 Which waiting person needs a human confirmation stays the client's to decide, on its verified
 log: the server only counts those whose keys are set, so the client reviews only the projects
@@ -16,10 +15,10 @@ where someone waits.
 
 import uuid
 from collections.abc import Sequence
-from datetime import UTC, datetime, timedelta
-from typing import Annotated, Any
+from datetime import UTC, datetime
+from typing import Any
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -36,7 +35,6 @@ from ygg_api.auth.models import User
 from ygg_api.auth.sessions import CurrentAuth
 from ygg_api.db import Session
 from ygg_api.exports.models import Export, ExportStatus
-from ygg_api.processors.models import Job, JobStatus
 from ygg_api.projects.authz import Permission, Role, flags_of, permissions_of
 from ygg_api.projects.models import Membership, MembershipState, Project, ProjectStatus
 from ygg_api.schema import ApiModel
@@ -57,8 +55,6 @@ class ProjectNeeds(ApiModel):
     project_id: uuid.UUID
     awaiting_key: int | None = None
     """People whose keys are set and who wait for an admin's app to share the project key."""
-    failed_jobs: int | None = None
-    """Jobs that failed, created at or after `since`, that no admin marked seen."""
     ready_releases: int | None = None
     """Ready releases nobody downloaded yet that have not expired."""
     release_expires: datetime | None = None
@@ -89,22 +85,6 @@ async def _awaiting_key(db: AsyncSession, project: Project) -> int:
                 Membership.project_id == project.id,
                 Membership.state == MembershipState.AWAITING_KEY,
                 User.x25519_public.is_not(None),
-            )
-        )
-        or 0
-    )
-
-
-async def _failed_jobs(db: AsyncSession, project: Project, since: datetime) -> int:
-    return int(
-        await db.scalar(
-            select(func.count())
-            .select_from(Job)
-            .where(
-                Job.project_id == project.id,
-                Job.status == JobStatus.FAILED,
-                Job.seen_at.is_(None),
-                Job.created_at >= since,
             )
         )
         or 0
@@ -229,15 +209,10 @@ def _waiting(rows: Sequence[Any], readers: int) -> list[tuple[TargetKind, uuid.U
 async def list_needs(
     auth: CurrentAuth,
     db: Session,
-    since: Annotated[
-        datetime | None,
-        Query(description="Failed jobs created at or after this time; default 7 days ago."),
-    ] = None,
 ) -> list[ProjectNeeds]:
     """What waits for the caller in each project they are an active member of (but suspended
     ones), each figure where their role allows it."""
     now = datetime.now(UTC)
-    since = since or now - timedelta(days=7)
     rows = await db.execute(
         select(Project, Membership)
         .join(Membership, Membership.project_id == Project.id)
@@ -256,8 +231,6 @@ async def list_needs(
         needs = ProjectNeeds(project_id=project.id)
         if {Permission.MEMBERS_MANAGE, Permission.USAGE_READ} <= held:
             needs.awaiting_key = await _awaiting_key(db, project)
-        if has_data and Permission.PROCESSORS_MANAGE in held:
-            needs.failed_jobs = await _failed_jobs(db, project, since)
         if has_data and Permission.DATA_EXPORT in held:
             needs.ready_releases, needs.release_expires = await _releases(db, project, now)
         document = None
