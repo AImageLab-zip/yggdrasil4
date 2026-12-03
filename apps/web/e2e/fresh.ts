@@ -1234,7 +1234,7 @@ export class FreshProject {
       format: "png",
       mediaType: "image/png",
     },
-    role: "source" | "derived" = "source",
+    role: "source" | "derived" | "thumbnail" = "source",
   ): Promise<string> {
     const { api } = this.admin.session;
     const assetId = uuidv7();
@@ -1256,7 +1256,7 @@ export class FreshProject {
             {
               id: assetId,
               seriesId,
-              ...(role === "derived" && { role }),
+              ...(role !== "source" && { role }),
               size: container.length,
               chunkSize: 65536,
               sha256: createHash("sha256").update(container).digest("base64"),

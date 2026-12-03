@@ -74,6 +74,7 @@ const ROUTES = [
   "projects/$projectId/export",
   "projects/$projectId/snapshots",
   "projects/$projectId/statistics",
+  "projects/$projectId/data",
   "projects/$projectId/archive",
   "projects/$projectId/workspace",
   "projects/$projectId/upload",
@@ -220,6 +221,11 @@ for (const language of LANGUAGES) {
         await page.locator(`[data-guide="stats-tab-${tab}"]`).click();
         await expectNoViolations(page);
       }
+      await visit(
+        page,
+        `${base}/data?item=${patient}`,
+        page.locator('[data-guide="data-patient"]'),
+      );
       await visit(page, `${base}/workspace?item=${patient}`, page.locator('[data-guide="rail"]'));
       // The side bar's panels: what is open, then the answers.
       await openPanel(page, "info");

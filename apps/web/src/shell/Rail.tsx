@@ -49,7 +49,7 @@ const messages = defineMessages({
   console: { id: "shell.console", defaultMessage: "Console" },
   project: { id: "shell.nav.project", defaultMessage: "Project" },
   overview: { id: "shell.nav.overview", defaultMessage: "Overview" },
-  workspace: { id: "shell.nav.workspace", defaultMessage: "Workspace" },
+  data: { id: "shell.nav.data", defaultMessage: "Data" },
   setUp: { id: "shell.nav.setUp", defaultMessage: "Set up" },
   upload: { id: "shell.nav.upload", defaultMessage: "Upload" },
   members: { id: "shell.nav.members", defaultMessage: "People" },
@@ -246,11 +246,11 @@ function ProjectNav({ project, collapsed }: { project: Project; collapsed: boole
         />
         {hasData(project) && (
           <Item
-            to="/projects/$projectId/workspace"
+            to="/projects/$projectId/data"
             params={params}
             icon={PanelsTopLeft}
-            label={messages.workspace}
-            guide="nav-workspace"
+            label={messages.data}
+            guide="nav-data"
             collapsed={collapsed}
           />
         )}
