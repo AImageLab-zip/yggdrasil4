@@ -180,7 +180,7 @@ export function SecurityPage() {
           </p>
         )}
         <details className="group text-sm" data-guide="security-details">
-          <summary className="cursor-default rounded-control text-xs text-fg-muted outline-none hover:text-fg focus-visible:focus-ring">
+          <summary className="rounded-control text-xs text-fg-muted outline-none hover:text-fg focus-visible:focus-ring">
             <FormattedMessage {...messages.details} />
           </summary>
           <div className="mt-2 flex flex-col gap-1">

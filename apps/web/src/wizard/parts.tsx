@@ -138,7 +138,7 @@ export function HelpTip({ topic, children }: { topic: string; children: ReactNod
             role="button"
             tabIndex={0}
             aria-label={label}
-            className="inline-flex size-7 shrink-0 cursor-default items-center justify-center rounded-control text-fg-muted outline-none hover:bg-subtle hover:text-fg focus-visible:focus-ring [&_svg]:size-4"
+            className="inline-flex size-7 shrink-0 items-center justify-center rounded-control text-fg-muted outline-none hover:bg-subtle hover:text-fg focus-visible:focus-ring [&_svg]:size-4"
           >
             <CircleHelp aria-hidden />
           </span>

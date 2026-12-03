@@ -10,7 +10,7 @@ import { Tooltip } from "./Tooltip.tsx";
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
 
 const base =
-  "inline-flex shrink-0 items-center justify-center gap-1.5 h-control rounded-control border text-sm font-medium whitespace-nowrap select-none cursor-default outline-none transition-[color,background-color,border-color] data-focus-visible:focus-ring data-disabled:opacity-50 data-disabled:cursor-not-allowed [&_svg]:size-4 [&_svg]:shrink-0";
+  "inline-flex shrink-0 items-center justify-center gap-1.5 h-control rounded-control border text-sm font-medium whitespace-nowrap select-none outline-none transition-[color,background-color,border-color] data-focus-visible:focus-ring data-disabled:opacity-50 data-disabled:cursor-not-allowed [&_svg]:size-4 [&_svg]:shrink-0";
 
 const variants: Record<ButtonVariant, string> = {
   // Disabled filled buttons turn neutral: at half opacity they still read as a bright button.

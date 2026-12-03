@@ -62,7 +62,7 @@ export function MenuItem<T extends object>({
       className={withClassName(
         className,
         cn(
-          "flex h-control items-center gap-2 rounded-control px-control-x text-sm outline-none cursor-default data-focused:bg-subtle data-disabled:opacity-50 [&_svg]:size-4",
+          "flex h-control items-center gap-2 rounded-control px-control-x text-sm outline-none data-focused:bg-subtle data-disabled:opacity-50 [&_svg]:size-4",
           danger ? "text-error-fg" : "text-fg",
         ),
       )}

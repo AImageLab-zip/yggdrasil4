@@ -341,7 +341,7 @@ export function Unlock({ bundle, nested = false }: { bundle: StoredBundle; neste
       {!asking &&
         (staleDevice ? (
           <details className="group text-sm" data-guide="unlock-more">
-            <summary className="cursor-default rounded-control text-xs text-fg-muted outline-none hover:text-fg focus-visible:focus-ring">
+            <summary className="rounded-control text-xs text-fg-muted outline-none hover:text-fg focus-visible:focus-ring">
               <FormattedMessage {...messages.more} />
             </summary>
             <StartOver bundle={bundle} />

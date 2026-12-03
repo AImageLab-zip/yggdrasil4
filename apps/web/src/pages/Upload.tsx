@@ -1752,7 +1752,7 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
                         >
                           {/* Each reason folds its files away, every one with its path. */}
                           <details className="group">
-                            <summary className="cursor-default rounded-control outline-none focus-visible:focus-ring">
+                            <summary className="rounded-control outline-none focus-visible:focus-ring">
                               {rejection.reason === "plugin"
                                 ? intl.formatMessage(pluginRejectMessage, {
                                     count: rejection.files.length,

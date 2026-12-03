@@ -517,7 +517,7 @@ function StepDetails(
       )}
       {superadmin && (
         <details className="flex flex-col gap-2.5" data-guide="pipeline-step-details">
-          <summary className="cursor-default text-xs font-semibold text-fg-muted uppercase">
+          <summary className="text-xs font-semibold text-fg-muted uppercase">
             <FormattedMessage {...messages.details} />
           </summary>
           <ProcessorDetails {...props} node={node} />

@@ -202,7 +202,7 @@ export function ModeSwitch() {
   const closedId = useId();
   if (!mode) return null;
   const segment =
-    "inline-flex h-6.5 cursor-default items-center gap-1.5 rounded-[5px] px-2.5 text-[0.8125rem] font-medium whitespace-nowrap text-fg-muted outline-none data-focus-visible:focus-ring data-hovered:text-fg data-selected:bg-ash-600 data-selected:text-on-fill [&_svg]:size-[0.9375rem]";
+    "inline-flex h-6.5 items-center gap-1.5 rounded-[5px] px-2.5 text-[0.8125rem] font-medium whitespace-nowrap text-fg-muted outline-none data-focus-visible:focus-ring data-hovered:text-fg data-selected:bg-ash-600 data-selected:text-on-fill [&_svg]:size-[0.9375rem]";
   return (
     <ToggleButtonGroup
       aria-label={intl.formatMessage(messages.mode)}

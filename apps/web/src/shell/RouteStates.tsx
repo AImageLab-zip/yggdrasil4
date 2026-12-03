@@ -118,7 +118,7 @@ export function RouteError({ error }: ErrorComponentProps) {
         }
         details={
           <details className="text-xs text-fg-muted">
-            <summary className="cursor-default rounded-control focus-visible:focus-ring">
+            <summary className="rounded-control focus-visible:focus-ring">
               <FormattedMessage {...messages.details} />
             </summary>
             <pre className="mt-1 overflow-auto whitespace-pre-wrap break-words font-mono">

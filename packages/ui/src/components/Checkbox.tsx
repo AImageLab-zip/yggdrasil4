@@ -16,7 +16,7 @@ export function Checkbox({ className, children, ...props }: CheckboxProps) {
         className,
         // `relative`: React Aria's visually hidden input is absolutely positioned; without a
         // positioned label it escapes every scrolling pane and makes the document scroll.
-        "group relative inline-flex items-center gap-2 text-sm text-fg cursor-default data-disabled:opacity-50",
+        "group relative inline-flex items-center gap-2 text-sm text-fg data-disabled:opacity-50",
       )}
     >
       {composeRenderProps(children, (children, { isSelected, isIndeterminate }) => (
