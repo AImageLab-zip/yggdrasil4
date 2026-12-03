@@ -11,9 +11,9 @@ import {
   Tree,
   TreeItem,
 } from "@yggdrasil/ui";
-import { ToolAction, useShell } from "@yggdrasil/viewer-shell";
+import { ShellContext, ToolAction } from "@yggdrasil/viewer-shell";
 import { Filter, RefreshCw, Search, UserCheck } from "lucide-react";
-import { type ReactNode, useId, useMemo } from "react";
+import { type ReactNode, useContext, useId, useMemo } from "react";
 import { Collection, Input, type Key, SearchField } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import type { Schemas } from "../api/client.ts";
@@ -256,7 +256,8 @@ export function Worklist({
   status,
 }: WorklistProps) {
   const intl = useIntl();
-  const { dismissPanels } = useShell();
+  // In the workspace a pick closes the panels on a phone; the Data page has none.
+  const shell = useContext(ShellContext);
   const current = view ?? {
     text: "",
     siteId: "",
@@ -458,7 +459,7 @@ export function Worklist({
           />
           <Input
             placeholder={intl.formatMessage(messages.search)}
-            className="h-7.5 w-full min-w-0 rounded-control border border-line-strong/50 bg-bark-950/50 ps-8 pe-2 text-[0.8125rem] text-fg outline-none placeholder:text-fg-muted data-focused:border-ash-600 [&::-webkit-search-cancel-button]:hidden"
+            className="h-7.5 w-full min-w-0 rounded-control border border-line-strong/50 bg-[light-dark(var(--ygg-surface),color-mix(in_oklab,var(--ygg-bark-950)_50%,transparent))] ps-8 pe-2 text-[0.8125rem] text-fg outline-none placeholder:text-fg-muted data-focused:border-ash-600 [&::-webkit-search-cancel-button]:hidden"
           />
         </SearchField>
         {controls.length > 0 && form && (
@@ -578,7 +579,7 @@ export function Worklist({
           }
           if (isGroupKey(id)) return;
           onSelect(id);
-          dismissPanels();
+          shell?.dismissPanels();
         }}
         expandedKeys={expanded}
         onExpandedChange={(keys) => update({ expanded: keys })}

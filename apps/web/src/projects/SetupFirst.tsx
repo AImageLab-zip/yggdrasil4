@@ -29,6 +29,10 @@ const messages = defineMessages({
 
 /** Each gated page's title while it waits for the setup. */
 const pageTitles = defineMessages({
+  data: {
+    id: "setupFirst.page.data",
+    defaultMessage: "The data opens once the project is set up",
+  },
   workspace: {
     id: "setupFirst.page.workspace",
     defaultMessage: "The workspace opens once the project is set up",
