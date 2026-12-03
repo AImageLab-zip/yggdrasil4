@@ -41,6 +41,7 @@ export function PatientOverview({
   entries,
   onOpenItem,
   studyId,
+  makeThumbnails = false,
 }: {
   projectId: string;
   index: ProjectIndex;
@@ -49,6 +50,8 @@ export function PatientOverview({
   onOpenItem: (id: string) => void;
   /** One study of the patient only (a study whose series no layout shows). */
   studyId?: string;
+  /** Series without a thumbnail get one made (`data/thumbnails.ts`): the Data page's tiles. */
+  makeThumbnails?: boolean;
 }) {
   const intl = useIntl();
   const studies = index
@@ -121,7 +124,11 @@ export function PatientOverview({
                         onPress={() => onOpenItem(series.id)}
                         data-guide="patient-overview-series"
                       >
-                        <SeriesTile projectId={projectId} seriesId={series.id} />
+                        <SeriesTile
+                          projectId={projectId}
+                          seriesId={series.id}
+                          make={makeThumbnails}
+                        />
                         <span className="flex items-center gap-1.5">
                           <span className="min-w-0 flex-1 wrap-break-word text-[0.8125rem]">
                             {placedSeriesName(
