@@ -885,7 +885,7 @@ export function PipelineView({
                         aria-label={optionLabel(node, text)}
                         style={style}
                         className={cn(
-                          "absolute rounded-panel border border-line-strong px-3 py-2 outline-none transition-[border-color,box-shadow] cursor-default data-hovered:border-ash-600 data-focus-visible:focus-ring data-selected:border-2 data-selected:border-ash-600 data-selected:px-[0.6875rem] data-selected:py-[0.4375rem] data-selected:shadow-[0_0_0_4px_color-mix(in_oklab,var(--ygg-ash-600)_18%,transparent)]",
+                          "absolute cursor-pointer rounded-panel border border-line-strong px-3 py-2 outline-none transition-[border-color,box-shadow] data-hovered:border-ash-600 data-focus-visible:focus-ring data-selected:border-2 data-selected:border-ash-600 data-selected:px-[0.6875rem] data-selected:py-[0.4375rem] data-selected:shadow-[0_0_0_4px_color-mix(in_oklab,var(--ygg-ash-600)_18%,transparent)]",
                           CARD_LOOKS[node.kind],
                           related && "border-ash-600",
                         )}

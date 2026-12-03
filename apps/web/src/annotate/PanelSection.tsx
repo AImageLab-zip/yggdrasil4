@@ -103,7 +103,7 @@ export function PanelNote({
 export const SEGMENTED_CLASSES =
   "flex shrink-0 gap-0.5 rounded-[6px] border border-line-strong/50 bg-bark-950/50 p-0.5";
 export const SEGMENT_CLASSES =
-  "inline-flex h-5.5 cursor-default items-center gap-1 rounded-[4px] px-2 text-xs whitespace-nowrap text-fg-muted outline-none data-disabled:opacity-50 data-focus-visible:focus-ring data-hovered:text-fg data-selected:bg-bark-200 data-selected:text-fg [&_svg]:size-3.5";
+  "inline-flex h-5.5 items-center gap-1 rounded-[4px] px-2 text-xs whitespace-nowrap text-fg-muted outline-none data-disabled:opacity-50 data-focus-visible:focus-ring data-hovered:text-fg data-selected:bg-bark-200 data-selected:text-fg [&_svg]:size-3.5";
 
 /** A small segmented choice of a few words (a tool's mode, a list's scope). */
 export function Segmented<K extends string>({

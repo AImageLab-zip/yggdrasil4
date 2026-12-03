@@ -47,7 +47,7 @@ export function Column({ className, children, ...props }: ColumnProps) {
       {...props}
       className={withClassName(
         className,
-        "px-3 py-2 text-start font-medium outline-none data-allows-sorting:cursor-default data-focus-visible:focus-ring",
+        "px-3 py-2 text-start font-medium outline-none data-allows-sorting:cursor-pointer data-focus-visible:focus-ring",
       )}
     >
       {(renderProps) => {

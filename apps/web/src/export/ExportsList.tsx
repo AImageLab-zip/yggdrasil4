@@ -355,7 +355,7 @@ function FailureDetails({
       )}
       {entry && (
         <details className="text-xs text-fg-muted" data-guide="export-failure-details">
-          <summary className="cursor-default rounded-control outline-none hover:text-fg focus-visible:focus-ring">
+          <summary className="rounded-control outline-none hover:text-fg focus-visible:focus-ring">
             <FormattedMessage {...messages.failed} />
           </summary>
           <p className="mt-1 font-mono wrap-anywhere" translate="no">

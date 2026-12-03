@@ -347,7 +347,7 @@ function JobDetails({ project, job, userId }: { project: Project; job: Job; user
             <FormattedMessage {...messages.failureNext} />
           </p>
           <details className="max-w-full text-xs text-fg-muted" data-guide="job-error-details">
-            <summary className="cursor-default rounded-control outline-none hover:text-fg focus-visible:focus-ring">
+            <summary className="rounded-control outline-none hover:text-fg focus-visible:focus-ring">
               <FormattedMessage {...messages.failure} />
             </summary>
             <p className="mt-1 font-mono whitespace-pre-wrap wrap-anywhere" translate="no">

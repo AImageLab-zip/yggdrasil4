@@ -174,7 +174,7 @@ export function TaskSwitcher({
           className="min-w-0 flex-1"
           data-guide="task-switcher"
         >
-          <RACButton className="flex min-h-7.5 w-full min-w-0 cursor-default items-center gap-2 rounded-control border border-line-strong/50 bg-bark-950/50 px-2 text-start outline-none data-disabled:opacity-100 data-focus-visible:focus-ring data-hovered:border-line-strong">
+          <RACButton className="flex min-h-7.5 w-full min-w-0 items-center gap-2 rounded-control border border-line-strong/50 bg-bark-950/50 px-2 text-start outline-none data-disabled:opacity-100 data-focus-visible:focus-ring data-hovered:border-line-strong">
             <span className="shrink-0 font-mono text-[0.6875rem] whitespace-nowrap text-fg-muted tabular-nums">
               {n} / {pages.length}
             </span>
@@ -201,7 +201,7 @@ export function TaskSwitcher({
                   key={page.id}
                   id={page.id}
                   textValue={page.name}
-                  className="flex min-h-8.5 cursor-default items-center gap-2.5 rounded-control px-2 text-[0.8125rem] text-fg outline-none data-focused:bg-subtle data-selected:bg-ash-600/12"
+                  className="flex min-h-8.5 items-center gap-2.5 rounded-control px-2 text-[0.8125rem] text-fg outline-none data-focused:bg-subtle data-selected:bg-ash-600/12"
                   data-guide="task-page"
                 >
                   <span

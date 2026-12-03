@@ -428,7 +428,7 @@ export function LabelList<L extends ChooserLabel>({
                 key={item.id}
                 id={item.id}
                 style={room}
-                className="relative flex min-h-[max(2rem,var(--ygg-control-height))] w-full cursor-default items-center gap-2.5 ps-3 text-start text-[0.8125rem] text-fg outline-none before:absolute before:inset-y-0 before:start-0 before:w-0.5 data-disabled:opacity-60 data-focus-visible:focus-ring data-hovered:bg-subtle data-selected:bg-ash-600/12 data-selected:before:bg-ash-600"
+                className="relative flex min-h-[max(2rem,var(--ygg-control-height))] w-full items-center gap-2.5 ps-3 text-start text-[0.8125rem] text-fg outline-none before:absolute before:inset-y-0 before:start-0 before:w-0.5 data-disabled:opacity-60 data-focus-visible:focus-ring data-hovered:bg-subtle data-selected:bg-ash-600/12 data-selected:before:bg-ash-600"
                 data-guide={`${guide}-label-${item.id}`}
                 data-label={item.id}
                 // A label something is painted or drawn of (what it measures shows).

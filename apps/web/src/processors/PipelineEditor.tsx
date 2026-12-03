@@ -752,7 +752,7 @@ export function StepPanel({
             </Select>
             {from.length > 0 && (
               <details open={!!binding.labels} className="flex flex-col gap-1.5">
-                <summary className="cursor-default text-xs font-semibold text-fg-muted uppercase">
+                <summary className="text-xs font-semibold text-fg-muted uppercase">
                   <FormattedMessage {...messages.labels} />
                 </summary>
                 <LabelMapping
@@ -773,7 +773,7 @@ export function StepPanel({
       })}
       {defaults.length > 0 && (
         <details className="flex flex-col gap-1">
-          <summary className="cursor-default text-xs font-semibold text-fg-muted uppercase">
+          <summary className="text-xs font-semibold text-fg-muted uppercase">
             <FormattedMessage {...messages.settings} />
           </summary>
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-sm">

@@ -56,7 +56,7 @@ export function TreeItem<T extends object>({
       {...props}
       className={withClassName(
         className,
-        "group flex cursor-default items-center rounded-control text-fg outline-none data-hovered:bg-subtle data-selected:bg-ash-50 data-selected:shadow-[inset_2px_0_0_var(--ygg-ash-600)] data-focus-visible:focus-ring data-disabled:opacity-50",
+        "group flex cursor-pointer items-center rounded-control text-fg outline-none data-hovered:bg-subtle data-selected:bg-ash-50 data-selected:shadow-[inset_2px_0_0_var(--ygg-ash-600)] data-focus-visible:focus-ring data-disabled:opacity-50",
       )}
     >
       <TreeItemContent>
@@ -65,7 +65,7 @@ export function TreeItem<T extends object>({
             {hasChildItems ? (
               <Button
                 slot="chevron"
-                className="flex size-6 shrink-0 cursor-default items-center justify-center rounded-control text-fg-muted outline-none data-hovered:text-fg data-focus-visible:focus-ring"
+                className="flex size-6 shrink-0 items-center justify-center rounded-control text-fg-muted outline-none data-hovered:text-fg data-focus-visible:focus-ring"
               >
                 <ChevronRight
                   aria-hidden
