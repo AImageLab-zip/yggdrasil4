@@ -727,39 +727,3 @@ export async function cancelJob(
   );
   await queryClient.invalidateQueries({ queryKey: ["projects", projectId, "jobs"] });
 }
-
-/** Jobs the failed-job warnings count until an admin marks them seen. */
-export const FAILED_JOBS: ReadonlySet<JobStatus> = new Set(["failed", "expired"]);
-
-/** A failure no admin marked seen yet: its row offers "Mark as seen". */
-export const unseenFailure = (job: Pick<Job, "status" | "seenAt">): boolean =>
-  FAILED_JOBS.has(job.status) && !job.seenAt;
-
-/**
- * Marks failed jobs seen (`processors.manage`): `jobIds`, or every failure of the project not
- * seen yet (asked again while the server says more are left). The warnings that count them
- * (Home's needs, the console's projects) are refetched at once. Returns the jobs marked.
- */
-export async function markJobsSeen(
-  queryClient: QueryClient,
-  projectId: string,
-  jobs: readonly string[] | "all",
-): Promise<number> {
-  let marked = 0;
-  for (;;) {
-    const result = unwrap(
-      await api.POST("/v1/projects/{project_id}/jobs:mark-seen", {
-        params: path(projectId),
-        body: jobs === "all" ? { allFailed: true } : { jobIds: [...jobs] },
-      }),
-    );
-    marked += result.marked;
-    if (!result.more || result.marked === 0) break;
-  }
-  await Promise.all([
-    queryClient.invalidateQueries({ queryKey: ["projects", projectId, "jobs"] }),
-    queryClient.invalidateQueries({ queryKey: ["me", "needs"] }),
-    queryClient.invalidateQueries({ queryKey: ["admin", "projects"] }),
-  ]);
-  return marked;
-}

@@ -6,15 +6,15 @@
  */
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { Badge, cn, PageHeader, Tab, TabList, TabPanel, Tabs } from "@yggdrasil/ui";
+import { cn, PageHeader, Tab, TabList, TabPanel, Tabs } from "@yggdrasil/ui";
 import { ListChecks, Plug, Workflow } from "lucide-react";
-import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { meQuery } from "../auth/session.ts";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
 import { JobsPanel } from "../processors/JobsPanel.tsx";
-import { PipelineView, useJobCounts } from "../processors/PipelineView.tsx";
+import { PipelineView } from "../processors/PipelineView.tsx";
 import { FullAccessBadges } from "../processors/ProcessorBadges.tsx";
 import { ProcessorsPanel } from "../processors/ProcessorsPanel.tsx";
 import { PROCESSOR_VIEWS, type ProcessorView } from "../processors/search.ts";
@@ -31,23 +31,6 @@ const messages = defineMessages({
   jobs: { id: "processorsPage.jobs", defaultMessage: "Jobs" },
   connections: { id: "processorsPage.connections", defaultMessage: "Connections" },
 });
-
-const failedMessage = defineMessage<{ count: number }>({
-  id: "processorsPage.failed",
-  defaultMessage: "{count, plural, one {# failed} other {# failed}} in 7 days",
-});
-
-/** The jobs tab's mark: the last week's failures, when there are any. */
-function FailedBadge({ projectId }: { projectId: string }) {
-  const { counts } = useJobCounts(projectId);
-  const failed = [...counts.values()].reduce((sum, c) => sum + c.failed, 0);
-  if (failed === 0) return null;
-  return (
-    <Badge tone="error" data-guide="processors-jobs-failed">
-      <FormattedMessage {...failedMessage} values={{ count: failed }} />
-    </Badge>
-  );
-}
 
 function Page({ projectId }: { projectId: string }) {
   const project = useQuery(projectQuery(projectId));
@@ -114,7 +97,6 @@ function Page({ projectId }: { projectId: string }) {
           <Tab id="jobs" data-guide="processors-view-jobs">
             <ListChecks aria-hidden />
             <FormattedMessage {...messages.jobs} />
-            <FailedBadge projectId={projectId} />
           </Tab>
           {technical && (
             <Tab id="connections" data-guide="processors-view-connections">
@@ -130,9 +112,7 @@ function Page({ projectId }: { projectId: string }) {
           <PipelineView
             project={project.data}
             manifest={manifest}
-            onShowJobs={(processor, failed) =>
-              show("jobs", { processor, ...(failed && { status: "failed" }) })
-            }
+            onShowJobs={(processor) => show("jobs", { processor })}
             onShowConnections={() => show("connections")}
           />
         </TabPanel>

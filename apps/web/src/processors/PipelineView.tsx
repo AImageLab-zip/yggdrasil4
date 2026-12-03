@@ -51,7 +51,7 @@ import { errorMessage } from "../errors.ts";
 import { formatDateTime } from "../i18n/DateTime.tsx";
 import { isVisitor, type Project } from "../projects/data.ts";
 import { withPipeline } from "../projects/published.ts";
-import { descriptorCheckQuery, type Job, jobsQuery, OPEN_JOBS, processorsQuery } from "./api.ts";
+import { descriptorCheckQuery, jobsQuery, OPEN_JOBS, processorsQuery } from "./api.ts";
 import { projectOffersQuery } from "./catalog.ts";
 import { AddProcessorButton, AddProcessorDialog, DraftBar } from "./PipelineEditor.tsx";
 import { PipelineInspector } from "./PipelineInspector.tsx";
@@ -136,19 +136,15 @@ const liveMessages = {
     id: "processors.pipeline.card.queued",
     defaultMessage: "{count} queued",
   }),
-  failed: defineMessage<{ count: number }>({
-    id: "processors.pipeline.card.failed",
-    defaultMessage: "{count} failed",
-  }),
 };
 const idleMessage = defineMessage({
   id: "processors.pipeline.card.idle",
-  defaultMessage: "No open jobs, no failures",
+  defaultMessage: "No open jobs",
 });
 
-/** "1 running · 4 queued · 2 failed", the parts that are not zero. */
+/** "1 running · 4 queued", the parts that are not zero. */
 function liveText(intl: IntlShape, counts: JobCounts): string {
-  const parts = (["running", "queued", "failed"] as const)
+  const parts = (["running", "queued"] as const)
     .filter((key) => counts[key] > 0)
     .map((key) => intl.formatMessage(liveMessages[key], { count: counts[key] }));
   return parts.length === 0 ? intl.formatMessage(idleMessage) : parts.join(" · ");
@@ -191,10 +187,6 @@ const neverSeenAttention = defineMessage<{ name: string; count: number }>({
   id: "processors.pipeline.attention.neverSeen",
   defaultMessage:
     "{name} has never connected. {count, plural, =0 {Is it running?} one {# job waits.} other {# jobs wait.}}",
-});
-const failedAttention = defineMessage<{ name: string; count: number }>({
-  id: "processors.pipeline.attention.failed",
-  defaultMessage: "{name}: {count, plural, one {# job failed} other {# jobs failed}} (7 days).",
 });
 const showMessage = defineMessage({ id: "processors.pipeline.show", defaultMessage: "Show" });
 
@@ -240,29 +232,15 @@ function useSize(): [(element: HTMLElement | null) => void, { width: number; hei
 /** The app's frame (`frame:` in the design system): the canvas has the height left to it. */
 const FRAME_QUERY = "(min-width: 64rem) and (min-height: 700px)";
 
-/** Midnight seven days ago, stable through a day so the query key holds. */
-function weekAgo(): string {
-  const now = new Date();
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7).toISOString();
-}
-
-/** The open jobs and the last week's failures, counted by registration. */
-export function useJobCounts(projectId: string): {
+/** The open jobs, counted by registration. */
+function useJobCounts(projectId: string): {
   counts: ReadonlyMap<string, JobCounts>;
   ready: boolean;
 } {
-  const since = useMemo(weekAgo, []);
   const open = useInfiniteQuery(jobsQuery(projectId, { status: [...OPEN_JOBS] }, 1000));
-  const failed = useInfiniteQuery(
-    jobsQuery(projectId, { status: ["failed"], createdFrom: since }, 1000),
-  );
-  const jobs: Job[] = [
-    ...(open.data?.pages[0]?.items ?? []),
-    ...(failed.data?.pages[0]?.items ?? []),
-  ];
   return {
-    counts: countJobs(jobs),
-    ready: open.isSuccess && failed.isSuccess,
+    counts: countJobs(open.data?.pages[0]?.items ?? []),
+    ready: open.isSuccess,
   };
 }
 
@@ -456,13 +434,7 @@ function Card({
         {text.name}
       </span>
       {isProcessor && live && counts !== undefined && state !== "silent" ? (
-        <span
-          className={cn(
-            "wrap-break-word text-xs",
-            counts.failed > 0 ? "text-error-fg" : "text-fg-muted",
-          )}
-          data-guide="pipeline-live-counts"
-        >
+        <span className="wrap-break-word text-xs text-fg-muted" data-guide="pipeline-live-counts">
           {liveText(intl, counts)}
         </span>
       ) : (
@@ -493,7 +465,7 @@ export interface PipelineViewProps {
   project: Project;
   manifest: Manifest | undefined;
   /** Opens the jobs list on one registration's jobs, failed ones only when `failed`. */
-  onShowJobs: (registration: string, failed?: boolean) => void;
+  onShowJobs: (registration: string) => void;
   /** Opens the registrations, where tokens, revoking and removing live. */
   onShowConnections: () => void;
 }
@@ -672,13 +644,6 @@ export function PipelineView({
               count: waiting,
             })
           : intl.formatMessage(neverSeenAttention, { name, count: waiting }),
-      });
-    }
-    const failed = node.registration ? (jobs.counts.get(node.registration)?.failed ?? 0) : 0;
-    if (failed > 0) {
-      items.push({
-        id: node.id,
-        text: intl.formatMessage(failedAttention, { name, count: failed }),
       });
     }
     return items;
@@ -899,11 +864,7 @@ export function PipelineView({
                           text={text}
                           counts={
                             node.kind === "processor" && node.registration
-                              ? (jobs.counts.get(node.registration) ?? {
-                                  queued: 0,
-                                  running: 0,
-                                  failed: 0,
-                                })
+                              ? (jobs.counts.get(node.registration) ?? { queued: 0, running: 0 })
                               : undefined
                           }
                           live={live}
@@ -946,7 +907,6 @@ export function PipelineView({
             node={selectedNode}
             naming={naming}
             checks={checks}
-            counts={jobs.counts}
             onSelect={select}
             onShowJobs={onShowJobs}
             onShowConnections={onShowConnections}

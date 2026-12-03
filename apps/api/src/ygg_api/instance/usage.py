@@ -11,7 +11,6 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query
-from pydantic import Field
 from sqlalchemy import (
     Date,
     ScalarSelect,
@@ -39,7 +38,6 @@ from ygg_api.db import Session
 from ygg_api.errors import ProblemError
 from ygg_api.exports.models import Destination, Export, ExportChunk, ExportPart
 from ygg_api.processors.models import (
-    FAILURES,
     Deployment,
     Job,
     JobStatus,
@@ -64,7 +62,6 @@ from ygg_api.schema import ApiModel
 router = APIRouter(prefix="/admin/projects", tags=["admin"])
 
 PENDING_MEMBERS = (MembershipState.INVITED, MembershipState.AWAITING_KEY)
-FAILED_JOBS_WINDOW = timedelta(days=7)
 RECENT_JOBS = 50
 ACTIVE_WINDOWS = (7, 30)
 """Days over which a project's active users are counted."""
@@ -93,8 +90,6 @@ class ProjectUsage(ApiModel):
     """Invited, or waiting for a key."""
     processors: int
     """Active processors."""
-    jobs_failed_7d: Annotated[int, Field(alias="jobsFailed7d")]
-    """Jobs that failed or expired in the last 7 days and that no admin marked seen."""
     last_activity_at: datetime | None
     """The time of the project's latest audit event."""
 
@@ -158,7 +153,6 @@ SortKey = Literal[
     "annotations",
     "members",
     "lastActivity",
-    "jobsFailed",
     "recovery",
 ]
 
@@ -249,7 +243,7 @@ def _last_activity() -> ScalarSelect[datetime]:
     )
 
 
-def _metrics(now: datetime, scope: Scope) -> dict[str, list[Subquery]]:
+def _metrics(scope: Scope) -> dict[str, list[Subquery]]:
     """The aggregates behind each figure, by name (several are summed: storage)."""
     return {
         "storage": _storage_parts(scope),
@@ -265,15 +259,6 @@ def _metrics(now: datetime, scope: Scope) -> dict[str, list[Subquery]]:
                 scope,
                 Processor.status == ProcessorStatus.ACTIVE,
                 Processor.kind == ProcessorKind.PROCESSOR,
-            )
-        ],
-        "jobsFailed": [
-            _count(
-                Job,
-                scope,
-                Job.status.in_(FAILURES),
-                Job.seen_at.is_(None),
-                Job.updated_at >= now - FAILED_JOBS_WINDOW,
             )
         ],
         "recovery": [_admins_with_key(scope)],
@@ -299,7 +284,6 @@ FIGURES = (
     "members",
     "pending",
     "processors",
-    "jobsFailed",
 )
 
 
@@ -336,7 +320,6 @@ def _project_out(
             members=figures["members"],
             pending_members=figures["pending"],
             processors=figures["processors"],
-            jobs_failed_7d=figures["jobsFailed"],
             last_activity_at=last,
         ),
         recovery=RecoveryState(mode="re-share", admins_with_key=figures["recovery"]),
@@ -351,7 +334,7 @@ async def admin_projects(db: AsyncSession, ids: Sequence[uuid.UUID]) -> list[Adm
     names = [*FIGURES, "recovery"]
     query: Select[Any] = select(Project)
     columns: list[Any] = []
-    metrics = _metrics(_now(), ids)
+    metrics = _metrics(ids)
     for name in names:
         query, value = _joined(query, metrics[name])
         columns.append(value)
@@ -393,7 +376,7 @@ def _sort_column(key: SortKey, query: Select[Any]) -> tuple[Select[Any], Any]:
         case "lastActivity":
             return query, _last_activity()
         case _:
-            return _joined(query, _metrics(_now(), None)[key])
+            return _joined(query, _metrics(None)[key])
 
 
 @router.get("")
