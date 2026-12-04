@@ -20,6 +20,7 @@ import { IconButton } from "@yggdrasil/ui";
 import { ToolButton } from "@yggdrasil/viewer-shell";
 import {
   Archive,
+  Check,
   CopyCheck,
   Cpu,
   Crosshair,
@@ -129,6 +130,12 @@ export interface ProposalsProps {
   details?: (proposal: OpenedAnnotation) => ReactNode;
   /** Annotation mode's panel: a section of compact cards, edge to edge with the others. */
   compact?: boolean;
+  /**
+   * Shape tasks: a source's label (name and colour). Given, the compact panel lists the sources
+   * as one row each ("● Tooth 16 · Show · Use") under a header per author with its "Use all",
+   * instead of a card each with the body drawn as a field (a shape's body is only its label).
+   */
+  shapeLabel?: (item: OpenedAnnotation) => { name: string; color?: string } | undefined;
 }
 
 /**
@@ -289,6 +296,7 @@ export function Proposals({
   actions,
   details,
   compact = false,
+  shapeLabel,
 }: ProposalsProps) {
   const intl = useIntl();
   const proposer = useProposerName();
@@ -333,11 +341,10 @@ export function Proposals({
     correcting
       ? intl.formatMessage(readerLabel, { n: authors.indexOf(authorOf(item)) + 1 })
       : proposer(item);
-  const useAll =
-    onAdoptAll &&
-    withBodies &&
-    canWrite &&
-    adoptableByAuthor(proposals, { correcting, taken }).map((items) => (
+  const adoptable =
+    onAdoptAll && withBodies && canWrite ? adoptableByAuthor(proposals, { correcting, taken }) : [];
+  const useAllOf = (items: OpenedAnnotation[]) =>
+    onAdoptAll && (
       <IconButton
         key={authorOf(items[0] as OpenedAnnotation)}
         variant="primary"
@@ -349,7 +356,9 @@ export function Proposals({
         onPress={() => onAdoptAll(items)}
         data-guide="proposals-adopt-all"
       />
-    ));
+    );
+  // Rows (shape tasks) put each author's "Use all" in its own header; cards, in the panel's.
+  const useAll = shapeLabel ? [] : adoptable.map(useAllOf);
   const headerActions =
     (useAll && useAll.length > 0) || hideAll ? (
       <>
@@ -409,6 +418,104 @@ export function Proposals({
       data-guide="proposals-dismissed"
     />
   );
+  if (compact && shapeLabel) {
+    const groups = authors
+      .map((author) => proposals.filter((item) => authorOf(item) === author))
+      .filter((items) => items.length > 0);
+    return (
+      <PanelSection
+        title={title}
+        icon={correcting ? PencilLine : Sparkles}
+        actions={headerActions}
+        className={collapsed ? undefined : "pb-3"}
+        data-guide={correcting ? "corrections" : "proposals"}
+      >
+        <div className="flex flex-col gap-2 px-3 empty:hidden">
+          {groups.map((items) => {
+            const first = items[0] as OpenedAnnotation;
+            const author = authorName(first);
+            const group = adoptable.find((all) => all.some((item) => item.row.id === first.row.id));
+            return (
+              <section
+                key={authorOf(first)}
+                className="flex flex-col rounded-panel border border-line-strong/50 bg-bark-950/50 py-1.5 ps-2.5 pe-1.5"
+                data-guide="proposal-group"
+              >
+                <div className="flex min-w-0 items-center gap-2 pb-1 text-[0.8125rem]">
+                  {correcting ? (
+                    <PencilLine aria-hidden className="size-3.5 shrink-0 text-fg-muted" />
+                  ) : (
+                    <Cpu aria-hidden className="size-3.5 shrink-0 text-fg-muted" />
+                  )}
+                  <span
+                    className="min-w-0 flex-1 wrap-break-word font-medium"
+                    title={author}
+                    data-guide="proposal-author"
+                  >
+                    {author}
+                  </span>
+                  {correcting && <AuthorBadge item={first} />}
+                  {group && useAllOf(group)}
+                </div>
+                <ul className="flex flex-col">
+                  {items.map((item) => {
+                    const id = item.row.id;
+                    const unreadable =
+                      item.body === undefined || (correcting && authorUnverified(item));
+                    const label = unreadable ? undefined : shapeLabel(item);
+                    return (
+                      <li
+                        key={id}
+                        className="flex min-h-control min-w-0 items-center gap-1.5 text-[0.8125rem]"
+                        data-guide="proposal"
+                        data-proposal={id}
+                      >
+                        {unreadable ? (
+                          <span
+                            className="min-w-0 flex-1 wrap-break-word text-xs text-error-fg"
+                            data-guide="proposal-unverifiable"
+                          >
+                            <FormattedMessage {...messages.unreadable} />
+                          </span>
+                        ) : (
+                          <>
+                            <span
+                              aria-hidden
+                              className="inline-block size-2.5 shrink-0 rounded-full"
+                              style={{ backgroundColor: label?.color }}
+                            />
+                            <span
+                              className={`min-w-0 flex-1 wrap-break-word ${taken?.has(id) ? "text-fg-muted" : ""}`}
+                              data-guide="field-answer"
+                            >
+                              {label?.name ?? "?"}
+                            </span>
+                          </>
+                        )}
+                        <PublishedBadge item={item} />
+                        {taken?.has(id) && (
+                          <Check
+                            role="img"
+                            aria-label={intl.formatMessage(messages.taken)}
+                            className="size-3.5 shrink-0 text-fg-muted"
+                            data-guide="proposal-taken"
+                          />
+                        )}
+                        {show(item)}
+                        {dismiss(item)}
+                        {adopt(item, unreadable)}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            );
+          })}
+        </div>
+        {dismissedLine && <div className="flex px-3 pt-2">{dismissedLine}</div>}
+      </PanelSection>
+    );
+  }
   if (compact) {
     return (
       <PanelSection
