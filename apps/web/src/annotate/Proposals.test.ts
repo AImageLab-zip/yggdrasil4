@@ -2,7 +2,7 @@ import { uuidv7 } from "@yggdrasil/crypto";
 import type { Task } from "@yggdrasil/specs";
 import { describe, expect, it } from "vitest";
 import type { Annotation, ItemStage, OpenedAnnotation } from "./api.ts";
-import { correctable, jobFrames } from "./Proposals.tsx";
+import { correctable, derivesAny, jobFrames } from "./Proposals.tsx";
 
 const video = uuidv7();
 // Annotation IDs in the order made (UUIDv7s of one millisecond need not sort so).
@@ -138,5 +138,34 @@ describe("the readers' annotations to correct", () => {
     expect(
       correctable(one, split, "s1", "me", undefined, stage({ stage: "reader", corrects: false })),
     ).toEqual([]);
+  });
+});
+
+describe("community correction (derive: any)", () => {
+  const shapes = {
+    id: "grade",
+    name: "Teeth",
+    type: "ygg.geometry.polygon@1",
+    level: "asset",
+    independent: false,
+    derive: "any",
+  } as unknown as Task;
+
+  it("offers every other member's submitted work at once, never their drafts or one's own", () => {
+    const rows = [
+      reading("a1", "u1"),
+      reading("a2", "u2", { status: "draft" }),
+      reading("mine", "me"),
+      reading("c1", "u3", { correction: true }),
+    ];
+    expect(derivesAny(shapes)).toBe(true);
+    // No readers to wait for, and holding one's own work does not hide the others'.
+    expect(correctable(rows, shapes, "s1", "me").map(({ row }) => row.id)).toEqual(["a1"]);
+  });
+
+  it("only on tasks that are not independent", () => {
+    const independent = { ...shapes, independent: true } as Task;
+    expect(derivesAny(independent)).toBe(false);
+    expect(correctable([reading("a1", "u1")], independent, "s1", "me")).toEqual([]);
   });
 });

@@ -1,7 +1,8 @@
 /**
  * What a reader corrects, in the task panel (spec §6, §10): processors' proposals for a task on
  * the section's target and, in a task's correction stage, the readers' submitted annotations of
- * it. For answers a form shows, "Use" makes one the start of the reader's own
+ * it, or on a task that derives from any annotation (`derive: "any"`) the other members'
+ * submitted ones. For answers a form shows, "Use" makes one the start of the reader's own
  * annotation (its provenance names it in `derivedFrom`; kept unchanged, it confirms it); for
  * geometry tasks, a new shape of the reader's, while the proposal itself is drawn dashed in the
  * viewer until taken over.
@@ -42,6 +43,11 @@ import { setProposalsHidden, useProposalsHidden } from "./proposalsHidden.ts";
 const messages = defineMessages({
   title: { id: "proposals.title", defaultMessage: "Processor proposals" },
   correctTitle: { id: "proposals.correctTitle", defaultMessage: "To correct" },
+  othersTitle: { id: "proposals.othersTitle", defaultMessage: "Others' work" },
+  othersHelp: {
+    id: "proposals.othersHelp",
+    defaultMessage: "Start from one and improve it: theirs stays as it is.",
+  },
   correctHelp: {
     id: "proposals.correctHelp",
     defaultMessage: "Start from one and correct it.",
@@ -176,6 +182,7 @@ export function correctable(
   frame?: number,
   stage?: ItemStage,
 ): OpenedAnnotation[] {
+  if (derivesAny(task)) return othersWork(annotations, task, targetId, userId, frame);
   if (!task.correction) return [];
   if (task.split && (stage === undefined || !stage.corrects || stage.readers === 0)) return [];
   const here = annotations.filter(
@@ -194,6 +201,42 @@ export function correctable(
   const readers = new Set(readings.map(({ row }) => row.provenance.actor.id));
   const needed = task.split && stage ? stage.readers : (task.readers ?? 1);
   return readers.size >= needed ? readings : [];
+}
+
+/**
+ * Whether the task's annotators start from any other member's submitted annotation (manifest
+ * `derive: "any"`, specs 1.65.0): community correction, on tasks that are not independent.
+ */
+export function derivesAny(task: Task): boolean {
+  return task.derive === "any" && task.independent === false;
+}
+
+/**
+ * Other members' submitted annotations of `task` on `targetId` (on `frame`, for a video's
+ * masks), to start from on a task that derives from any annotation: each a reading of theirs,
+ * never a consensus, a correction or a known answer. Taking one over makes a new annotation of
+ * the reader's naming it; the original stays its author's.
+ */
+export function othersWork(
+  annotations: readonly OpenedAnnotation[],
+  task: Task,
+  targetId: string,
+  userId: string,
+  frame?: number,
+): OpenedAnnotation[] {
+  return annotations.filter(
+    ({ row }) =>
+      row.deletedAt === null &&
+      row.target.id === targetId &&
+      row.task.split("@")[0] === task.id &&
+      (frame === undefined || row.frame === frame) &&
+      row.provenance.actor.kind === "user" &&
+      row.provenance.actor.id !== userId &&
+      row.status === "submitted" &&
+      !row.consensus &&
+      !row.correction &&
+      !row.reference,
+  );
 }
 
 export function Proposals({
@@ -229,11 +272,14 @@ export function Proposals({
       : all.filter((item) => !hidden.includes(item));
   if (all.length === 0) return null;
   const count = all.length - hidden.length;
-  const title = correcting
-    ? intl.formatMessage(messages.correctTitle)
-    : count > 1
-      ? intl.formatMessage(titleCount, { count })
-      : intl.formatMessage(messages.title);
+  const building = correcting && derivesAny(task);
+  const title = building
+    ? intl.formatMessage(messages.othersTitle)
+    : correcting
+      ? intl.formatMessage(messages.correctTitle)
+      : count > 1
+        ? intl.formatMessage(titleCount, { count })
+        : intl.formatMessage(messages.title);
   const hideAll = switchable && (
     <ToolButton
       icon={allHidden ? EyeOff : Eye}
@@ -392,7 +438,7 @@ export function Proposals({
       </h4>
       {correcting && canWrite && (
         <p className="text-xs text-fg-muted">
-          <FormattedMessage {...messages.correctHelp} />
+          <FormattedMessage {...(building ? messages.othersHelp : messages.correctHelp)} />
         </p>
       )}
       <ul className="flex flex-col gap-2 empty:hidden">

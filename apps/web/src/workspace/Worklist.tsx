@@ -12,7 +12,7 @@ import {
   TreeItem,
 } from "@yggdrasil/ui";
 import { ShellContext, ToolAction } from "@yggdrasil/viewer-shell";
-import { Filter, RefreshCw, Search, UserCheck } from "lucide-react";
+import { Filter, RefreshCw, Search, UserCheck, Users } from "lucide-react";
 import { type ReactNode, useContext, useId, useMemo } from "react";
 import { Collection, Input, type Key, SearchField } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
@@ -68,6 +68,18 @@ const filterWords = defineMessages({
   draft: { id: "workspace.worklist.filter.draft", defaultMessage: "Drafts" },
   done: { id: "workspace.worklist.filter.done", defaultMessage: "Done" },
   consensus: { id: "workspace.worklist.filter.consensus", defaultMessage: "Needs consensus" },
+  others: { id: "workspace.worklist.filter.others", defaultMessage: "Annotated by others" },
+  nobody: { id: "workspace.worklist.filter.nobody", defaultMessage: "Not annotated by anyone" },
+});
+/** Other members' work on an item (tasks that are not independent), never who. */
+const othersMessage = defineMessage<{ count: number }>({
+  id: "workspace.worklist.others",
+  defaultMessage: "{count, plural, one {# other} other {# others}}",
+});
+const othersLabel = defineMessage<{ count: number; when: string }>({
+  id: "workspace.worklist.othersLabel",
+  defaultMessage:
+    "{count, plural, one {Another member worked on it} other {# other members worked on it}}, last saved {when}",
 });
 const STATUS_TONE: Record<keyof typeof statusWords, string> = {
   todo: "text-fg-muted",
@@ -206,6 +218,21 @@ function StatusMarks({
         <span className="flex shrink-0 text-fg-muted" title={intl.formatMessage(messages.assigned)}>
           <UserCheck aria-hidden className="size-3.5" />
           <span className="sr-only">{intl.formatMessage(messages.assigned)}</span>
+        </span>
+      )}
+      {work && work.others > 0 && (
+        <span
+          className="flex shrink-0 items-center gap-0.5 text-[0.6875rem] text-fg-muted tabular-nums"
+          title={intl.formatMessage(othersLabel, {
+            count: work.others,
+            when: work.othersSavedAt
+              ? intl.formatDate(work.othersSavedAt, { dateStyle: "medium", timeStyle: "short" })
+              : "—",
+          })}
+          data-guide="worklist-others"
+        >
+          <Users aria-hidden className="size-3.5" />
+          {intl.formatMessage(othersMessage, { count: work.others })}
         </span>
       )}
       {counts && work && work.total > 0 && (

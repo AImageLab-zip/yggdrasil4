@@ -252,6 +252,37 @@ describe("worklist model", () => {
     expect(tree[0]?.kind === "patient" && tree[0].children).toEqual([]);
     expect(itemsInOrder(seedIndex(), (id) => id === "se2" || id === "p2")).toEqual(["p2", "se2"]);
   });
+
+  test("others' work on an item: the most members of any target, the latest save", () => {
+    const work = rowWork([
+      {
+        patientId: "p1",
+        studyId: "st1",
+        seriesId: "se1",
+        status: null,
+        others: 1,
+        othersSavedAt: "2026-12-01T10:00:00Z",
+      },
+      {
+        patientId: "p1",
+        studyId: "st1",
+        seriesId: "se1",
+        status: "todo",
+        others: 2,
+        othersSavedAt: "2026-12-02T10:00:00Z",
+      },
+      { patientId: "p1", studyId: "st1", seriesId: "se2", status: "todo" },
+      { patientId: "p1", studyId: "st1", seriesId: "se3", status: "submitted" },
+    ]);
+    expect(work.get("se1")).toMatchObject({ others: 2, othersSavedAt: "2026-12-02T10:00:00Z" });
+    // A study row tells of its own item only.
+    expect(work.get("st1")).toMatchObject({ others: 0 });
+    const keep = (filter: "others" | "nobody") => (id: string) =>
+      matches(filter, work.get(id), undefined);
+    expect(["se1", "se2", "se3"].filter(keep("others"))).toEqual(["se1"]);
+    // Nobody's: no other member's work and none of the caller's own.
+    expect(["se1", "se2", "se3"].filter(keep("nobody"))).toEqual(["se2"]);
+  });
 });
 
 describe("Worklist", () => {

@@ -16094,7 +16094,7 @@
             "description": "Live annotations of the task."
           },
           "completed": {
-            "description": "Targets with at least `readers` submitted annotations (with a split, one of each of the\nitem's readers) and, for a task with a correction stage, a submitted correction.",
+            "description": "Targets with at least `readers` members' submitted annotations (with a split, one of each\nof the item's readers) and, for a task with a correction stage, a submitted correction.\nSince 1.65.0 processors' outputs taken as they are (`autoAccept`) no longer count, as in the\nqueue: they show in `byStatus`.",
             "title": "Completed",
             "type": "integer"
           },
@@ -16869,6 +16869,12 @@
             ],
             "title": "Manifestversion"
           },
+          "others": {
+            "default": false,
+            "description": "Since 1.65.0: whether some task of the manifest is not independent, so that the items\nsay how many other members worked on them (`WorkItem.others`).",
+            "title": "Others",
+            "type": "boolean"
+          },
           "truncated": {
             "description": "More rows than `WORK_LIMIT`: the list is cut.",
             "title": "Truncated",
@@ -16891,6 +16897,25 @@
             "description": "Present (true) when a split names the caller among the target's readers or correctors.",
             "title": "Assigned",
             "type": "boolean"
+          },
+          "others": {
+            "default": 0,
+            "description": "Since 1.65.0, on tasks that are not independent (`independent: false`) only: how many\nother members hold a live annotation (draft or submitted) of the task on the target. Absent\nwhen none, and always on independent tasks, whose readings stay blind. No names.",
+            "title": "Others",
+            "type": "integer"
+          },
+          "othersSavedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the latest of those annotations was saved (with `others`).",
+            "title": "Otherssavedat"
           },
           "patientId": {
             "format": "uuid",
@@ -26439,7 +26464,7 @@
     },
     "/v1/projects/{project_id}/annotations/work": {
       "get": {
-        "description": "The caller's own work per task and target, for the worklist's status marks and filter\n(spec \u00a712): open work as the queue has it, their annotations' status, their assignments.\nPlaintext columns only (spec \u00a74); other readers' answers are never involved.",
+        "description": "The caller's own work per task and target, for the worklist's status marks and filter\n(spec \u00a712): open work as the queue has it, their annotations' status, their assignments,\nand on tasks that are not independent how many other members worked on each target.\nPlaintext columns only (spec \u00a74); other readers' answers are never involved.",
         "operationId": "annotations_get_work",
         "parameters": [
           {

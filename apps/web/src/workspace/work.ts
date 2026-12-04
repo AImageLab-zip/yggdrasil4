@@ -34,7 +34,15 @@ export interface RowWork {
   readonly done: number;
   /** A split assigns the member something at or below the row. */
   readonly assigned: boolean;
+  /** Other members with work on the row's own item (tasks that are not independent only). */
+  readonly others: number;
+  /** When the latest of their work there was saved. */
+  readonly othersSavedAt: string | undefined;
 }
+
+/** The later of two ISO times. */
+const later = (a: string | undefined, b: string | undefined) =>
+  a === undefined ? b : b === undefined ? a : Date.parse(b) > Date.parse(a) ? b : a;
 
 const RANK: Record<ItemStatus, number> = { done: 0, todo: 1, draft: 2 };
 const stronger = (a: ItemStatus | undefined, b: ItemStatus | undefined) =>
@@ -51,9 +59,17 @@ export const itemOf = (row: Pick<WorkItem, "patientId" | "studyId" | "seriesId">
 export function rowWork(
   items: readonly (Pick<WorkItem, "patientId" | "studyId" | "seriesId" | "status"> & {
     readonly assigned?: boolean;
+    readonly others?: number;
+    readonly othersSavedAt?: string | null;
   })[],
 ): ReadonlyMap<string, RowWork> {
-  type Own = { status: ItemStatus | undefined; assigned: boolean; parents: string[] };
+  type Own = {
+    status: ItemStatus | undefined;
+    assigned: boolean;
+    parents: string[];
+    others: number;
+    savedAt: string | undefined;
+  };
   const own = new Map<string, Own>();
   for (const row of items) {
     const id = itemOf(row);
@@ -72,15 +88,32 @@ export function rowWork(
             ? "todo"
             : (held.status ?? status);
       held.assigned ||= !!row.assigned;
+      // Members per target: across an item's targets, the most of any.
+      held.others = Math.max(held.others, row.others ?? 0);
+      held.savedAt = later(held.savedAt, row.othersSavedAt ?? undefined);
     } else {
-      own.set(id, { status, assigned: !!row.assigned, parents });
+      own.set(id, {
+        status,
+        assigned: !!row.assigned,
+        parents,
+        others: row.others ?? 0,
+        savedAt: row.othersSavedAt ?? undefined,
+      });
     }
   }
   const rows = new Map<string, { -readonly [K in keyof RowWork]: RowWork[K] }>();
   const row = (id: string) => {
     let found = rows.get(id);
     if (!found) {
-      found = { status: undefined, own: undefined, total: 0, done: 0, assigned: false };
+      found = {
+        status: undefined,
+        own: undefined,
+        total: 0,
+        done: 0,
+        assigned: false,
+        others: 0,
+        othersSavedAt: undefined,
+      };
       rows.set(id, found);
     }
     return found;
@@ -88,7 +121,11 @@ export function rowWork(
   for (const [id, item] of own) {
     for (const target of [id, ...item.parents]) {
       const into = row(target);
-      if (target === id) into.own = item.status;
+      if (target === id) {
+        into.own = item.status;
+        into.others = item.others;
+        into.othersSavedAt = item.savedAt;
+      }
       into.status = stronger(into.status, item.status);
       into.assigned ||= item.assigned;
       if (item.status !== undefined) {
@@ -115,6 +152,11 @@ export function matches(
       return work?.own === "draft";
     case "done":
       return work?.own === "done";
+    // Others' work, on tasks that are not independent (`useWorkShowsOthers`).
+    case "others":
+      return (work?.others ?? 0) > 0;
+    case "nobody":
+      return (work?.others ?? 0) === 0 && work?.own !== "draft" && work?.own !== "done";
     case "consensus":
       return consensus !== undefined;
   }
@@ -131,6 +173,15 @@ export const workQuery = (projectId: string) =>
       ),
     staleTime: 15_000,
   });
+
+/**
+ * Whether the work summary says how many others worked on each item: some task of the manifest
+ * is not independent. Only then are the "others" filters offered.
+ */
+export function useWorkShowsOthers(project: Project, enabled: boolean): boolean {
+  const query = useQuery({ ...workQuery(project.id), enabled });
+  return query.data?.others ?? false;
+}
 
 /** The member's work per worklist row; empty for a member who does not annotate. */
 export function useRowWork(project: Project, enabled: boolean): ReadonlyMap<string, RowWork> {

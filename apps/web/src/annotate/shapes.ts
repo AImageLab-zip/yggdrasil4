@@ -480,8 +480,9 @@ export function useWorkspaceShapes({
       const proposal = actor.kind === "processor";
       const shown = proposal
         ? !proposalsOff && (opinions || !taken.has(row.id))
-        : // Others' drafts are theirs alone; their submitted work shows among the opinions.
-          own || (opinions && row.status !== "draft");
+        : // Others' drafts are theirs alone; their submitted work shows among the opinions,
+          // until the reader builds on it (`derive: "any"`): then their own copy stands for it.
+          own || (opinions && row.status !== "draft" && !taken.has(row.id));
       if (!shown) continue;
       const label = labelInfo(entry, labelOf(entry, payload));
       const byReader = opinions && (entry.task.readers ?? 1) > 1 && !isConsensus(row);

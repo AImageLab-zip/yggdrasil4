@@ -2805,7 +2805,8 @@ export interface paths {
         /**
          * Get Work
          * @description The caller's own work per task and target, for the worklist's status marks and filter
-         *     (spec §12): open work as the queue has it, their annotations' status, their assignments.
+         *     (spec §12): open work as the queue has it, their annotations' status, their assignments,
+         *     and on tasks that are not independent how many other members worked on each target.
          *     Plaintext columns only (spec §4); other readers' answers are never involved.
          */
         get: operations["annotations_get_work"];
@@ -12663,8 +12664,10 @@ export interface components {
             byStatus: components["schemas"]["StatusCounts"];
             /**
              * Completed
-             * @description Targets with at least `readers` submitted annotations (with a split, one of each of the
-             *     item's readers) and, for a task with a correction stage, a submitted correction.
+             * @description Targets with at least `readers` members' submitted annotations (with a split, one of each
+             *     of the item's readers) and, for a task with a correction stage, a submitted correction.
+             *     Since 1.65.0 processors' outputs taken as they are (`autoAccept`) no longer count, as in the
+             *     queue: they show in `byStatus`.
              */
             completed: number;
             /** Level */
@@ -13042,6 +13045,13 @@ export interface components {
             /** Manifestversion */
             manifestVersion: number | null;
             /**
+             * Others
+             * @description Since 1.65.0: whether some task of the manifest is not independent, so that the items
+             *     say how many other members worked on them (`WorkItem.others`).
+             * @default false
+             */
+            others: boolean;
+            /**
              * Truncated
              * @description More rows than `WORK_LIMIT`: the list is cut.
              */
@@ -13055,6 +13065,19 @@ export interface components {
              * @default false
              */
             assigned: boolean;
+            /**
+             * Others
+             * @description Since 1.65.0, on tasks that are not independent (`independent: false`) only: how many
+             *     other members hold a live annotation (draft or submitted) of the task on the target. Absent
+             *     when none, and always on independent tasks, whose readings stay blind. No names.
+             * @default 0
+             */
+            others: number;
+            /**
+             * Otherssavedat
+             * @description When the latest of those annotations was saved (with `others`).
+             */
+            othersSavedAt?: string | null;
             /**
              * Patientid
              * Format: uuid
