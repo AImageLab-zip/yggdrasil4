@@ -25,6 +25,7 @@ import {
   Crosshair,
   Eye,
   EyeOff,
+  ListChecks,
   PencilLine,
   Sparkles,
   Undo2,
@@ -92,6 +93,11 @@ const showAllMessage = defineMessage({
   defaultMessage: "Show the processor proposals",
 });
 
+const adoptAllMessage = defineMessage<{ author: string; count: number }>({
+  id: "proposals.adoptAll",
+  defaultMessage: "Use all from {author} ({count})",
+});
+
 const readerLabel = defineMessage<{ n: number }>({
   id: "proposals.reader",
   defaultMessage: "Reader {n}",
@@ -106,6 +112,11 @@ export interface ProposalsProps {
   withBodies: boolean;
   canWrite: boolean;
   onAdopt: (proposal: OpenedAnnotation) => void;
+  /**
+   * Takes over every usable source of one author at once (geometry: a processor's or a member's
+   * whole outline set of the image). Given, the header offers it per author with two or more.
+   */
+  onAdoptAll?: (proposals: readonly OpenedAnnotation[]) => void;
   /** The readers' annotations of a correction stage, rather than processors' proposals. */
   correcting?: boolean;
   /** Proposals the reader already took over (geometry: one shape each). */
@@ -239,6 +250,30 @@ export function othersWork(
   );
 }
 
+/** Who wrote a source: a processor's or a member's ID, kind included. */
+function authorOf(item: OpenedAnnotation): string {
+  return `${item.row.provenance.actor.kind}:${item.row.provenance.actor.id}`;
+}
+
+/**
+ * What "Use all" takes over, one group per author in order of appearance: the sources that open,
+ * that the reader has not taken yet and (when correcting) whose author is verified. Only authors
+ * with two or more such sources get a group; one is taken with its own "Use".
+ */
+export function adoptableByAuthor(
+  sources: readonly OpenedAnnotation[],
+  { correcting = false, taken }: { correcting?: boolean; taken?: ReadonlySet<string> } = {},
+): OpenedAnnotation[][] {
+  const groups = new Map<string, OpenedAnnotation[]>();
+  for (const item of sources) {
+    if (item.body === undefined || taken?.has(item.row.id)) continue;
+    if (correcting && authorUnverified(item)) continue;
+    const key = authorOf(item);
+    groups.set(key, [...(groups.get(key) ?? []), item]);
+  }
+  return [...groups.values()].filter((items) => items.length >= 2);
+}
+
 export function Proposals({
   projectId,
   task,
@@ -247,6 +282,7 @@ export function Proposals({
   withBodies,
   canWrite,
   onAdopt,
+  onAdoptAll,
   correcting = false,
   taken,
   onShow,
@@ -290,6 +326,37 @@ export function Proposals({
       data-guide="proposals-hide-all"
     />
   );
+  // Readers are numbered per member (a member's shapes are several annotations), in order of
+  // appearance; processors are named.
+  const authors = [...new Set(all.map(authorOf))];
+  const authorName = (item: OpenedAnnotation) =>
+    correcting
+      ? intl.formatMessage(readerLabel, { n: authors.indexOf(authorOf(item)) + 1 })
+      : proposer(item);
+  const useAll =
+    onAdoptAll &&
+    withBodies &&
+    canWrite &&
+    adoptableByAuthor(proposals, { correcting, taken }).map((items) => (
+      <IconButton
+        key={authorOf(items[0] as OpenedAnnotation)}
+        variant="primary"
+        icon={ListChecks}
+        label={intl.formatMessage(adoptAllMessage, {
+          author: authorName(items[0] as OpenedAnnotation),
+          count: items.length,
+        })}
+        onPress={() => onAdoptAll(items)}
+        data-guide="proposals-adopt-all"
+      />
+    ));
+  const headerActions =
+    (useAll && useAll.length > 0) || hideAll ? (
+      <>
+        {useAll}
+        {hideAll}
+      </>
+    ) : undefined;
   // Icons, as every control of the workspace: their names are in their tooltips.
   /** Dismiss (or bring back) a processor's proposal: kept on the server, for the statistics. */
   const dismiss = (item: OpenedAnnotation) =>
@@ -347,17 +414,15 @@ export function Proposals({
       <PanelSection
         title={title}
         icon={correcting ? PencilLine : Sparkles}
-        actions={hideAll}
+        actions={headerActions}
         className={collapsed ? undefined : "pb-3"}
         data-guide={correcting ? "corrections" : "proposals"}
       >
         <ul className="flex flex-col gap-2 px-3 empty:hidden">
-          {proposals.map((item, index) => {
+          {proposals.map((item) => {
             const id = item.row.id;
             const unreadable = item.body === undefined || (correcting && authorUnverified(item));
-            const author = correcting
-              ? intl.formatMessage(readerLabel, { n: index + 1 })
-              : proposer(item);
+            const author = authorName(item);
             return (
               <li
                 key={id}
@@ -434,7 +499,7 @@ export function Proposals({
           <Cpu aria-hidden className="size-3.5" />
         )}
         <span className="flex-1">{title}</span>
-        {hideAll}
+        {headerActions}
       </h4>
       {correcting && canWrite && (
         <p className="text-xs text-fg-muted">
@@ -442,7 +507,7 @@ export function Proposals({
         </p>
       )}
       <ul className="flex flex-col gap-2 empty:hidden">
-        {proposals.map((item, index) => {
+        {proposals.map((item) => {
           const id = item.row.id;
           return (
             <li
@@ -453,7 +518,7 @@ export function Proposals({
             >
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="min-w-0 flex-1 wrap-break-word" data-guide="proposal-author">
-                  {correcting ? intl.formatMessage(readerLabel, { n: index + 1 }) : proposer(item)}
+                  {authorName(item)}
                 </span>
                 {correcting && <AuthorBadge item={item} />}
                 <PublishedBadge item={item} />
