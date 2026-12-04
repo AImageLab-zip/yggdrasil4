@@ -64,6 +64,7 @@ const READER = uuidv7();
 
 /** A workspace without labelmap tasks. */
 const noLabelmaps = (session: AnnotationSession): WorkspaceLabelmaps => ({
+  ready: async () => {},
   layer: {
     labelmaps: [],
     opacity: 0.55,
@@ -443,6 +444,35 @@ describe("AnnotateSection", () => {
     await waitFor(() => expect(api.create).toHaveBeenCalled());
     const finding = api.create.mock.calls.find((call) => call[0].taskId === "finding");
     expect(finding?.[4]).toEqual([proposalId]);
+    session.dispose();
+  });
+
+  it("hides every processor proposal with one switch, remembered on this device", async () => {
+    const api = backend();
+    const session = new AnnotationSession(api);
+    session.load(slotsOf(manifest, [section]), new Map(), []);
+    const proposal = (version: string) =>
+      ({
+        row: {
+          id: uuidv7(),
+          task: "finding@1",
+          target: section.target,
+          status: "proposal",
+          deletedAt: null,
+          provenance: { actor: { kind: "processor", id: "classifier", version } },
+        },
+        body: { choice: "lesion" },
+      }) as unknown as OpenedAnnotation;
+    renderSection(session, { annotations: [proposal("1.0.0"), proposal("2.0.0")] });
+    const user = userEvent.setup();
+
+    expect(screen.getByText("Processor proposals (2)")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Hide all processor proposals" }));
+    expect(screen.queryByText("Processor classifier 2.0.0")).toBeNull();
+    expect(localStorage.getItem("ygg-proposals-hidden")).toBe("1");
+    await user.click(screen.getByRole("button", { name: "Show the processor proposals" }));
+    expect(screen.getByText("Processor classifier 2.0.0")).toBeTruthy();
+    expect(localStorage.getItem("ygg-proposals-hidden")).toBeNull();
     session.dispose();
   });
 

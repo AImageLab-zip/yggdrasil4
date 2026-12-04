@@ -49,6 +49,7 @@ const point = (x: number): Selector => ({
 
 /** A workspace without labelmap tasks. */
 const noLabelmaps = (session: AnnotationSession): WorkspaceLabelmaps => ({
+  ready: async () => {},
   layer: {
     labelmaps: [],
     opacity: 0.55,

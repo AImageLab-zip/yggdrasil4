@@ -231,6 +231,10 @@ interface ViewState {
 
 let viewports = 0;
 
+/** How long the player waits for what the host draws over a frame (`VideoLayer.ready`). */
+const READY_WAIT_MS = 1000;
+const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
 /** The stack viewer; "Try again" on a failed load opens it afresh. */
 export default function StackViewer(props: ViewerProps) {
   const [attempt, setAttempt] = useState(0);
@@ -825,8 +829,8 @@ function StackView({
     });
   }, [ready, overlay.index, overlay.count, shownWidth, shownCenter, looping, zoom, panX, panY]);
   const start = onScreen ? firstImageOf(assets, onScreen.assetId) : 0;
-  const cineRef = useRef({ cine, start });
-  cineRef.current = { cine, start };
+  const cineRef = useRef({ cine, start, seriesId: target.id });
+  cineRef.current = { cine, start, seriesId: target.id };
 
   // The player of the cine loop on screen: it plays, and every jump (the bar's, the arrow keys',
   // the workspace's) pauses it first and lands on its frame.
@@ -841,6 +845,9 @@ function StackView({
           const viewport = viewportRef.current;
           const index = cineRef.current.start + frame;
           if (!viewport || viewport.getCurrentImageIdIndex() === index) return;
+          // The frame shows with what the host draws over it (its masks), once that is ready.
+          const ready = videoLayerRef.current?.ready?.(cineRef.current.seriesId, frame);
+          if (ready) await Promise.race([ready, delay(READY_WAIT_MS)]);
           await viewport.setImageIdIndex(index);
         },
       }),

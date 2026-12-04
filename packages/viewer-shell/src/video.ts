@@ -32,6 +32,12 @@ export interface VideoLayer {
   /** The player of the open series shows another frame. */
   onFrame?(position: VideoPosition): void;
   /**
+   * Resolves once what the host draws over frame `frame` of series `seriesId` (its masks) is
+   * ready: the player shows the frame after it, so a frame never shows without them. The player
+   * waits a moment at most.
+   */
+  ready?(seriesId: string, frame: number): Promise<void>;
+  /**
    * The frame is held (annotation mode, spec §12): the player pauses and does not play. Stepping
    * and the workspace's jumps still move it, paused.
    */

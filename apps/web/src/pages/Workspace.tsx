@@ -1495,6 +1495,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     series?.modality,
     shapes.tool?.taskId ?? labelmaps.tool?.taskId,
   );
+  const labelmapsReady = labelmaps.ready;
   const videoLayer = useMemo(
     (): VideoLayer => ({
       // Annotation frames (the bar's marks, steps and note) only where something is annotated.
@@ -1506,10 +1507,13 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
         player.set(position);
         followFrame(position.frame);
       },
+      // A frame shows with its masks: the player waits for them.
+      ready: (onSeries, frame) =>
+        onSeries === seriesId ? labelmapsReady(frame) : Promise.resolve(),
       // Annotation mode holds a video's frame (spec §12).
       ...(annotating && { locked: true }),
     }),
-    [frameRate, seek, player, annotating],
+    [frameRate, seek, player, annotating, seriesId, labelmapsReady],
   );
   // Background sync: every device draft of the project reaches the server, after unlocking (the
   // workspace mounts with the keys) and when the connection comes back.
