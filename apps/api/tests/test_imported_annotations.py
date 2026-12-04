@@ -38,7 +38,8 @@ async def imported(lab: Lab, series: str, **extra: Any) -> dict[str, Any]:  # no
         lab.admin, "finding", "series", series, status="submitted", dataset=DATASET, **extra
     )
     assert response.status_code == 201, response.text
-    return response.json()
+    made: dict[str, Any] = response.json()
+    return made
 
 
 async def finding_progress(lab: Lab) -> tuple[int, int]:  # noqa: F811
@@ -53,7 +54,8 @@ async def listed(lab: Lab, member: Any, series: str) -> list[dict[str, Any]]:  #
         f"{lab.url}/annotations", params={"targetId": series, "task": "finding"}
     )
     assert response.status_code == 200, response.text
-    return response.json()["items"]
+    items: list[dict[str, Any]] = response.json()["items"]
+    return items
 
 
 async def test_only_members_who_may_import_import(lab: Lab) -> None:  # noqa: F811
