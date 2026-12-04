@@ -24,7 +24,7 @@ import type {
   SeriesMeta,
   VolumeGeometry,
 } from "@yggdrasil/specs";
-import { authorUnverified, type OpenedAnnotation, taskIdOf } from "../annotate/api.ts";
+import { authorUnverified, isImported, type OpenedAnnotation, taskIdOf } from "../annotate/api.ts";
 import { isConsensus, readerKey, ruleOf } from "../annotate/consensus.ts";
 import { isConfidenceTask, isSecondReading } from "../annotate/research.ts";
 import type { ProjectIndex } from "../data/projectIndex.ts";
@@ -107,6 +107,9 @@ export function statsOpinion(
     row.correction ||
     // A known answer is no reader's opinion (statistics measure readers against it apart).
     row.reference ||
+    // Nor is a dataset's imported answer (`ygg annotate`), nor what an import superseded.
+    isImported(row) ||
+    row.superseded ||
     // Nor is a second reading (readers are measured against themselves with it apart).
     isSecondReading(row) ||
     body === undefined ||

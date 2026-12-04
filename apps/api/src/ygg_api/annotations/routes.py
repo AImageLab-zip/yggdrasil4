@@ -8,7 +8,10 @@
 - **delete** (`annotations.write`, the author), recorded with the annotation session it was
   deleted in (`annotation_deletions`);
 - **undelete** (`annotations.write`, the author): an annotation deleted in an annotation session
-  comes back with a new revision, when deleting that session or restoring an earlier one.
+  comes back with a new revision, when deleting that session or restoring an earlier one;
+- **import** (`annotations.import`): a create naming a `dataset` brings in that dataset's own
+  annotation (`ygg annotate`): submitted, no reading, derived from nothing; any member who may
+  import revises or deletes it.
 
 There is no review: a member's annotation derived from other members' submitted annotations of
 the same task and target is a **correction** (`correction`, the task's second stage), and one
@@ -90,8 +93,14 @@ Viewer = Annotated[ProjectAccess, allowed(Permission.DATA_READ, visitors=True)]
 (`published`) under pseudonyms."""
 Publisher = Annotated[ProjectAccess, allowed(Permission.MEMBERS_MANAGE, lock=True)]
 Annotator = Annotated[ProjectAccess, allowed(Permission.ANNOTATIONS_WRITE, lock=True)]
+Importer = Annotated[ProjectAccess, allowed(Permission.ANNOTATIONS_IMPORT, lock=True)]
 
 REVISABLE = frozenset({AnnotationStatus.DRAFT, AnnotationStatus.SUBMITTED})
+
+DatasetName = Annotated[
+    str, Field(min_length=1, max_length=120, pattern=r"^[^\x00-\x1f\x7f]*\S[^\x00-\x1f\x7f]*$")
+]
+"""An imported annotation's dataset (`Annotation.dataset`): printable, not blank."""
 
 
 # --- Bodies -----------------------------------------------------------------------------------
@@ -131,6 +140,10 @@ class AnnotationIn(ApiModel):
     """2: the caller's second reading of a hidden repeat item (manifest `repeat`), once their
     first reading of it is submitted; also the confidence rating (`confidenceOf`) asked again
     with it."""
+    dataset: DatasetName | None = None
+    """Imports the annotation as the named dataset's own (`annotations.import`, `ygg annotate`):
+    submitted, no reading, derived from nothing; the task's `importedVisibility` says when
+    annotators see it."""
 
 
 class RevisionIn(ApiModel):
@@ -188,6 +201,14 @@ class Provenance(ApiModel):
     migrated_by: Annotated[uuid.UUID | None, Field(exclude_if=_is_none)] = None
     """The admin whose client wrote this revision while publishing a manifest version that
     renamed or merged IDs its body names; the actor stays the author."""
+
+
+class Superseded(ApiModel):
+    """Who replaced a processor's annotation, and when (`ygg annotate --supersede`)."""
+
+    by: str
+    """The dataset whose import superseded it."""
+    at: datetime
 
 
 class Archive(ApiModel):
@@ -253,6 +274,12 @@ class AnnotationOut(_Revision):
     reference: Annotated[bool, Field(exclude_if=_is_false)] = False
     """Present (true) on a known answer: an admin's annotation of a task with known answers
     (spec §6), which annotators never see."""
+    dataset: Annotated[str | None, Field(exclude_if=_is_none)] = None
+    """Present on an imported annotation (`ygg annotate`): the dataset it comes from, which
+    clients show as its author; the actor is the member who imported it."""
+    superseded: Annotated[Superseded | None, Field(exclude_if=_is_none)] = None
+    """Present on a processor's annotation a dataset's import superseded: clients leave it out;
+    it stays, and comes back when the supersession is restored."""
     published: Annotated[bool, Field(exclude_if=_is_false)] = False
     """Present (true) on an annotation an admin published to a demo project's visitors
     (spec §9)."""
@@ -338,6 +365,12 @@ def annotation_out(row: Annotation, current: AnnotationRevision) -> AnnotationOu
             "archived": archive_of(row),
             "correction": row.correction,
             "reference": row.reference,
+            "dataset": row.dataset,
+            "superseded": (
+                Superseded(by=row.superseded_by, at=row.superseded_at.astimezone(UTC))
+                if row.superseded_by is not None and row.superseded_at is not None
+                else None
+            ),
             "published": row.published,
             "reading": row.reading,
             "updated_at": row.updated_at,
@@ -414,9 +447,13 @@ def _members_derive(payload: Payload) -> None:
 
 
 def _author_only(row: Annotation, auth: CurrentAuth, access: ProjectAccess) -> None:
-    """Only the author changes an annotation; any admin changes a consensus."""
+    """Only the author changes an annotation; any admin changes a consensus, and any member who
+    may import an imported annotation."""
     if row.consensus is not None:
         access.demand(Permission.ANNOTATIONS_CONSENSUS)
+        return
+    if row.dataset is not None:
+        access.demand(Permission.ANNOTATIONS_IMPORT)
         return
     if row.author_user_id != auth.user.id:
         raise ProblemError(403, "not-author", "Only the author changes this annotation.")
@@ -557,7 +594,131 @@ async def _append_revision(
     return session
 
 
+def _check_import(body: AnnotationIn, access: ProjectAccess) -> None:
+    """An imported annotation is a dataset's finished answer: submitted, no consensus, no second
+    reading, derived from nothing (422 `invalid-import`)."""
+    access.demand(Permission.ANNOTATIONS_IMPORT)
+    if (
+        body.status is not AnnotationStatus.SUBMITTED
+        or body.consensus is not None
+        or body.reading != 1
+        or body.provenance.derived_from
+        or body.target.kind == TargetKind.ANNOTATION
+    ):
+        raise ProblemError(
+            422,
+            "invalid-import",
+            "An imported annotation is submitted, on an image, series, study or patient, and"
+            " derived from nothing.",
+        )
+
+
+async def _import(
+    db: AsyncSession,
+    access: ProjectAccess,
+    auth: CurrentAuth,
+    body: AnnotationIn,
+    version: int,
+    session: AnnotationSession | None,
+) -> AnnotationOut:
+    """Creates an imported annotation: the task must exist in the current manifest (422
+    `unknown-task`); assignments, splits, known answers and correction do not apply, since it is
+    no reading."""
+    task_id, _ = tasks.parse_ref(body.task)
+    if await _current_task(db, access, task_id) is None:
+        raise ProblemError(422, "unknown-task", f"The manifest has no task {task_id!r}.")
+    row, _ = await service.insert(
+        db,
+        _scope(access),
+        annotation_id=body.id,
+        task_ref=body.task,
+        type_=body.type,
+        target=body.target,
+        author=Author(user_id=auth.user.id),
+        content=_content(body, version),
+        frame=body.frame,
+        dataset=body.dataset,
+    )
+    await service.check_member_signature(
+        db,
+        access.project,
+        writer=auth.user.id,
+        author=auth.user.id,
+        annotation_id=body.id,
+        revision=1,
+        target=body.target,
+        task_ref=body.task,
+        consensus=None,
+        derived_from=[],
+        payload=body.payload,
+    )
+    await _record(db, audit.AuditAction.ANNOTATION_IMPORT, auth, row)
+    await sessions.after_write(db, session)
+    await db.commit()
+    await db.refresh(row)
+    return await _out(db, row)
+
+
 router = APIRouter(prefix="/projects/{project_id}/annotations", tags=["annotations"])
+
+
+class SupersedeIn(ApiModel):
+    processor: Annotated[str, Field(min_length=1, max_length=64)]
+    """The processor's manifest entry whose annotations are superseded."""
+    dataset: DatasetName
+    """The dataset whose import replaces them."""
+    targets: Annotated[list[uuid.UUID], Field(min_length=1, max_length=1000)]
+    """The targets (images, series) the import covers."""
+    dry_run: bool = False
+    """Count only."""
+    restore: bool = False
+    """Bring back what this dataset superseded of the processor's on the targets."""
+
+
+class SupersedeOut(ApiModel):
+    count: int
+    """How many annotations were (with `dryRun`, would be) superseded or restored."""
+
+
+@router.post("/supersede")
+async def supersede(
+    body: SupersedeIn, access: Importer, auth: CurrentAuth, db: Session
+) -> SupersedeOut:
+    """Supersedes a processor's live annotations on the targets of a dataset's import
+    (`annotations.import`, `ygg annotate --supersede`): kept and exported, but clients leave them
+    out, so an image does not show the processor's answers beside the dataset's. Nothing is
+    deleted; `restore` brings them back. Audited once per call (`annotation.supersede`)."""
+    query = scoped(Annotation, access).where(
+        Annotation.author_processor == body.processor,
+        Annotation.target_id.in_(body.targets),
+        Annotation.deleted_at.is_(None),
+    )
+    if body.restore:
+        query = query.where(Annotation.superseded_by == body.dataset)
+    else:
+        query = query.where(Annotation.superseded_at.is_(None))
+    rows = list(await db.scalars(query))
+    if not body.dry_run and rows:
+        moment = await locked_now(db)
+        for row in rows:
+            row.superseded_by = None if body.restore else body.dataset
+            row.superseded_at = None if body.restore else moment
+        verb = "restored" if body.restore else "superseded"
+        # One event per site: an annotation's events name its site.
+        by_site: dict[uuid.UUID, int] = {}
+        for row in rows:
+            by_site[row.site_id] = by_site.get(row.site_id, 0) + 1
+        for site_id, count in by_site.items():
+            await audit.append(
+                db,
+                audit.AuditAction.ANNOTATION_SUPERSEDE,
+                actor_id=auth.user.id,
+                project_id=access.project.id,
+                site_id=site_id,
+                note=f"{count} of {body.processor} {verb} by {body.dataset}",
+            )
+        await db.commit()
+    return SupersedeOut(count=len(rows))
 
 
 # --- Writes -----------------------------------------------------------------------------------
@@ -574,6 +735,8 @@ async def create_annotation(
     _members_derive(body.payload)
     if body.consensus is not None:
         access.demand(Permission.ANNOTATIONS_CONSENSUS)
+    if body.dataset is not None:
+        _check_import(body, access)
     found = await db.get(Annotation, body.id)
     if found is not None:
         first = await db.get(AnnotationRevision, (found.id, 1))
@@ -589,6 +752,7 @@ async def create_annotation(
             or found.consensus != body.consensus
             or found.frame != body.frame
             or found.reading != body.reading
+            or found.dataset != body.dataset
         ):
             # One answer whatever project or site holds the ID (as `rows.existing`).
             raise ProblemError(409, "id-taken", "Another object uses this ID.")
@@ -596,6 +760,8 @@ async def create_annotation(
         return await _out(db, found)
     task_id, version = tasks.parse_ref(body.task)
     session = await sessions.check_for_write(db, access, auth.user.id, body.session)
+    if body.dataset is not None:
+        return await _import(db, access, auth, body, version, session)
     task = await _current_task(db, access, task_id) if body.consensus is None else None
     # A known answer is no reading: the split and the assignment do not apply to it.
     reference = await research.gives_known_answer(db, access, task, auth.user.id)

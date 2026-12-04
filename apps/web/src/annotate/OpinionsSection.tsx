@@ -15,7 +15,7 @@ import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-
 import { FieldRenderer } from "../fields/FieldRenderer.tsx";
 import { useProposerName } from "../processors/names.tsx";
 import { AuthorBadge, AuthorProblem, PublishedBadge } from "./Authorship.tsx";
-import { type OpenedAnnotation, taskIdOf } from "./api.ts";
+import { isImported, type OpenedAnnotation, taskIdOf } from "./api.ts";
 import { ConsensusCard, OpinionPick } from "./ConsensusCard.tsx";
 import {
   agreementOf,
@@ -170,7 +170,7 @@ export function OpinionsSection({
   const proposer = useProposerName();
   const author = (item: OpenedAnnotation): string => {
     const actor = item.row.provenance.actor;
-    if (actor.kind === "processor") return proposer(item);
+    if (actor.kind === "processor" || isImported(item.row)) return proposer(item);
     if (actor.id === userId) return intl.formatMessage(messages.you);
     return (
       names.get(actor.id) ?? intl.formatMessage(readerLabel, { n: readers.get(actor.id) ?? 0 })

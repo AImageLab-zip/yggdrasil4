@@ -1676,6 +1676,21 @@
             ],
             "description": "Creates a consensus with this rule (admins): `provenance.derivedFrom` names the\nreaders' annotations of the same task and target it combines."
           },
+          "dataset": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "pattern": "^[^\\x00-\\x1f\\x7f]*\\S[^\\x00-\\x1f\\x7f]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Imports the annotation as the named dataset's own (`annotations.import`, `ygg annotate`):\nsubmitted, no reading, derived from nothing; the task's `importedVisibility` says when\nannotators see it.",
+            "title": "Dataset"
+          },
           "frame": {
             "anyOf": [
               {
@@ -1927,6 +1942,18 @@
             "title": "Created",
             "type": "string"
           },
+          "dataset": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Present on an imported annotation (`ygg annotate`): the dataset it comes from, which\nclients show as its author; the actor is the member who imported it.",
+            "title": "Dataset"
+          },
           "deletedAt": {
             "anyOf": [
               {
@@ -2059,6 +2086,17 @@
               }
             ],
             "title": "Studyid"
+          },
+          "superseded": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Superseded"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Present on a processor's annotation a dataset's import superseded: clients leave it out;\nit stays, and comes back when the supersession is restored."
           },
           "target": {
             "$ref": "#/components/schemas/Target"
@@ -2934,6 +2972,8 @@
           "banner.upload",
           "banner.delete",
           "annotation.create",
+          "annotation.import",
+          "annotation.supersede",
           "annotation.revise",
           "annotation.submit",
           "annotation.accept",
@@ -10964,6 +11004,7 @@
           "data.upload",
           "annotations.write",
           "annotations.consensus",
+          "annotations.import",
           "processors.manage",
           "jobs.run",
           "data.export"
@@ -15990,6 +16031,93 @@
           "superadmin"
         ],
         "title": "SuperadminChange",
+        "type": "object"
+      },
+      "SupersedeIn": {
+        "additionalProperties": false,
+        "properties": {
+          "dataset": {
+            "description": "The dataset whose import replaces them.",
+            "maxLength": 120,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f]*\\S[^\\x00-\\x1f\\x7f]*$",
+            "title": "Dataset",
+            "type": "string"
+          },
+          "dryRun": {
+            "default": false,
+            "description": "Count only.",
+            "title": "Dryrun",
+            "type": "boolean"
+          },
+          "processor": {
+            "description": "The processor's manifest entry whose annotations are superseded.",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Processor",
+            "type": "string"
+          },
+          "restore": {
+            "default": false,
+            "description": "Bring back what this dataset superseded of the processor's on the targets.",
+            "title": "Restore",
+            "type": "boolean"
+          },
+          "targets": {
+            "description": "The targets (images, series) the import covers.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "title": "Targets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "processor",
+          "dataset",
+          "targets"
+        ],
+        "title": "SupersedeIn",
+        "type": "object"
+      },
+      "SupersedeOut": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "description": "How many annotations were (with `dryRun`, would be) superseded or restored.",
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "title": "SupersedeOut",
+        "type": "object"
+      },
+      "Superseded": {
+        "additionalProperties": false,
+        "description": "Who replaced a processor's annotation, and when (`ygg annotate --supersede`).",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "description": "The dataset whose import superseded it.",
+            "title": "By",
+            "type": "string"
+          }
+        },
+        "required": [
+          "by",
+          "at"
+        ],
+        "title": "Superseded",
         "type": "object"
       },
       "Support": {
@@ -26457,6 +26585,70 @@
           }
         },
         "summary": "Get Stages",
+        "tags": [
+          "annotations"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/annotations/supersede": {
+      "post": {
+        "description": "Supersedes a processor's live annotations on the targets of a dataset's import\n(`annotations.import`, `ygg annotate --supersede`): kept and exported, but clients leave them\nout, so an image does not show the processor's answers beside the dataset's. Nothing is\ndeleted; `restore` brings them back. Audited once per call (`annotation.supersede`).",
+        "operationId": "annotations_supersede",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupersedeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupersedeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Supersede",
         "tags": [
           "annotations"
         ]

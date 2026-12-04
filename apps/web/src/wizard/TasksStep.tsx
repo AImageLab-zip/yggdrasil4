@@ -145,6 +145,21 @@ const messages = defineMessages({
     defaultMessage:
       "Community correction: annotators see each other's work and start from it (theirs stays)",
   },
+  imported: { id: "wizard.tasks.imported", defaultMessage: "Imported ground truth" },
+  importedHelp: {
+    id: "wizard.tasks.importedHelp",
+    defaultMessage: "When annotators see a dataset's own annotations brought in with ygg annotate.",
+  },
+  importedDefault: {
+    id: "wizard.tasks.importedDefault",
+    defaultMessage: "Default (after submitting on independent tasks, else always)",
+  },
+  importedAlways: { id: "wizard.tasks.importedAlways", defaultMessage: "Always" },
+  importedAfter: {
+    id: "wizard.tasks.importedAfter",
+    defaultMessage: "After submitting their own answer",
+  },
+  importedNever: { id: "wizard.tasks.importedNever", defaultMessage: "Never (admins only)" },
   research: { id: "wizard.tasks.research", defaultMessage: "Research options" },
   researchText: {
     id: "wizard.tasks.researchText",
@@ -913,6 +928,28 @@ function TaskFields({
           >
             <FormattedMessage {...messages.independent} />
           </Checkbox>
+        )}
+        {task.level !== "region" && (
+          <Select
+            label={intl.formatMessage(messages.imported)}
+            description={intl.formatMessage(messages.importedHelp)}
+            value={task.importedVisibility ?? "default"}
+            onChange={(key) =>
+              update((t) => {
+                if (key === null || key === "default") delete t.importedVisibility;
+                else t.importedVisibility = key as NonNullable<DraftTask["importedVisibility"]>;
+              })
+            }
+            className="min-w-64"
+            data-guide="task-imported-visibility"
+          >
+            <SelectItem id="default">{intl.formatMessage(messages.importedDefault)}</SelectItem>
+            <SelectItem id="always">{intl.formatMessage(messages.importedAlways)}</SelectItem>
+            <SelectItem id="after-submitting">
+              {intl.formatMessage(messages.importedAfter)}
+            </SelectItem>
+            <SelectItem id="never">{intl.formatMessage(messages.importedNever)}</SelectItem>
+          </Select>
         )}
       </div>
       <fieldset className="flex flex-col gap-2" data-guide="task-research">

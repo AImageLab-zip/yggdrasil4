@@ -2,7 +2,13 @@ import { uuidv7 } from "@yggdrasil/crypto";
 import type { Task } from "@yggdrasil/specs";
 import { describe, expect, it } from "vitest";
 import type { Annotation, ItemStage, OpenedAnnotation } from "./api.ts";
-import { adoptableByAuthor, correctable, derivesAny, jobFrames } from "./Proposals.tsx";
+import {
+  adoptableByAuthor,
+  correctable,
+  derivesAny,
+  jobFrames,
+  processorProposals,
+} from "./Proposals.tsx";
 
 const video = uuidv7();
 // Annotation IDs in the order made (UUIDv7s of one millisecond need not sort so).
@@ -208,5 +214,34 @@ describe("use all (one author's whole outline set)", () => {
     expect(ids(adoptableByAuthor(sources, { correcting: true }))).toEqual([["a1", "a2"]]);
     // One left untaken: nothing to take at once.
     expect(adoptableByAuthor(sources, { correcting: true, taken: new Set(["a1"]) })).toEqual([]);
+  });
+});
+
+describe("imported annotations (ygg annotate)", () => {
+  const imported = (id: string) => reading(id, "importer", { dataset: "CholecSeg8k" });
+
+  it("are offered as the processors' proposals are, to start from", () => {
+    const rows = [imported("gt"), reading("a1", "u1")];
+    expect(processorProposals(rows, "grade", "s1").map(({ row }) => row.id)).toEqual(["gt"]);
+  });
+
+  it("are taken all at once by dataset, whoever imported them", () => {
+    const rows = [
+      reading("g1", "importer", { dataset: "A" }),
+      reading("g2", "other", { dataset: "A" }),
+      reading("g3", "importer", { dataset: "B" }),
+    ];
+    expect(adoptableByAuthor(rows).map((group) => group.map(({ row }) => row.id))).toEqual([
+      ["g1", "g2"],
+    ]);
+  });
+
+  it("are no reading to correct, nor others' work", () => {
+    const solo = { ...task, readers: 1 } as Task;
+    expect(correctable([imported("gt")], solo, "s1", "me")).toEqual([]);
+    const open = { ...task, correction: false, independent: false, derive: "any" } as Task;
+    expect(
+      correctable([imported("gt"), reading("a1", "u1")], open, "s1", "me").map(({ row }) => row.id),
+    ).toEqual(["a1"]);
   });
 });

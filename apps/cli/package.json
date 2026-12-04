@@ -8,6 +8,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@yggdrasil/cornerstone": "workspace:*",
     "@yggdrasil/crypto": "workspace:*",
     "@yggdrasil/deid": "workspace:*",
     "@yggdrasil/ingest": "workspace:*",

@@ -64,7 +64,7 @@ import { toasts } from "../toasts.ts";
 import type { AssetParent } from "../upload/sealing.ts";
 import { AnnotateSection, type TaskStatus } from "./AnnotateSection.tsx";
 import { assignmentsQuery } from "./Assignments.tsx";
-import { type OpenedAnnotation, patientAnnotationsQuery } from "./api.ts";
+import { isImported, type OpenedAnnotation, patientAnnotationsQuery } from "./api.ts";
 import { useAssist } from "./assist.ts";
 import { serverAnnotation } from "./backend.ts";
 import { BRUSH_ICONS, BRUSH_MODE_MESSAGES } from "./brushModes.ts";
@@ -628,8 +628,15 @@ export function TaskPanel({
     const frameRefs: FrameRef[] = [];
     for (const opened of annotations.data ?? []) {
       const actor = opened.row.provenance.actor;
-      // A consensus a reviewer wrote is no reading of theirs.
-      if (actor.kind !== "user" || actor.id !== userId || opened.row.consensus) continue;
+      // A consensus a reviewer wrote is no reading of theirs, nor a dataset they imported.
+      if (
+        actor.kind !== "user" ||
+        actor.id !== userId ||
+        opened.row.consensus ||
+        isImported(opened.row)
+      ) {
+        continue;
+      }
       const taskId = opened.row.task.split("@")[0] ?? "";
       const targetId = opened.row.target.id;
       // Second readings' slots have keys of their own (`keyOfSlot`).
@@ -673,7 +680,7 @@ export function TaskPanel({
     (): FrameRef[] =>
       (annotations.data ?? []).flatMap(({ row }) =>
         row.deletedAt === null &&
-        row.provenance.actor.kind === "processor" &&
+        (row.provenance.actor.kind === "processor" || isImported(row)) &&
         typeof row.frame === "number"
           ? [{ taskId: row.task.split("@")[0] ?? "", targetId: row.target.id, frame: row.frame }]
           : [],
@@ -1262,6 +1269,7 @@ export function TaskPanel({
         actor.kind === "user" &&
         actor.id !== userId &&
         !row.consensus &&
+        !isImported(row) &&
         !numbers.has(actor.id)
       ) {
         numbers.set(actor.id, numbers.size + 1);

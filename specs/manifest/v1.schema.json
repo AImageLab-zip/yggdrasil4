@@ -315,6 +315,10 @@
           "enum": ["proposals", "any"],
           "default": "proposals"
         },
+        "importedVisibility": {
+          "description": "Since 1.66.0: when annotators of this task see its imported annotations (a dataset's own annotations brought in with `ygg annotate`, envelope `dataset`). `always`: every annotator sees them, as a reference to start from. `after-submitting`: an annotator sees them on an item once they have submitted their own answer there. `never`: no annotator sees them (admins and members who do not annotate still do), for studies that measure readers against them. Absent: `after-submitting` on an independent task, `always` otherwise.",
+          "enum": ["always", "after-submitting", "never"]
+        },
         "consensus": {
           "description": "How the consensus of several readers' annotations is computed (a derived annotation naming its inputs, never replacing them). Absent: the annotation type's rule (`majority-vote` for choices, `median` for numbers, `staple` for masks). `adjudicator`: an admin picks one annotation.",
           "$ref": "urn:ygg:schema:common:1#/$defs/consensusRule"
