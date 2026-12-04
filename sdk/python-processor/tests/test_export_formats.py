@@ -1583,3 +1583,29 @@ def test_csv_cells_that_look_like_formulas_stay_text() -> None:
     assert _csv_cell(-1.5, "number") == "-1.5"
     assert _csv_cell(-3, "integer") == "-3"
     assert _csv_cell([-1, 2], "json") == "[-1,2]"
+
+
+def test_an_imported_annotation_is_named_by_its_dataset() -> None:
+    """Imported annotations (`ygg annotate`, specs 1.66.0) keep their envelope's `dataset`, and
+    their masks go in a folder of the dataset's, not of the member who imported them."""
+    from yggdrasil_processor.export.native import annotation_document
+    from yggdrasil_processor.export.worker import _Export
+
+    importer = str(uuid7())
+    envelope = {
+        "id": str(uuid7()),
+        "task": "grade@2",
+        "type": "ygg.classification.single@1",
+        "target": {"kind": "patient", "id": str(uuid7())},
+        "provenance": {"actor": {"kind": "user", "id": importer}, "method": "manual"},
+        "status": "submitted",
+        "revision": 1,
+        "created": "2026-12-04T10:00:00Z",
+        "dataset": "CholecSeg8k",
+    }
+    document = annotation_document(
+        envelope, {"body": {"choice": "high"}}, target_path=None, assets={}
+    )
+    assert document["dataset"] == "CholecSeg8k"
+    assert document["creator"]["id"] == f"urn:uuid:{importer}"
+    assert _Export.reader(envelope) == "dataset-CholecSeg8k"

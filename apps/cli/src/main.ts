@@ -14,6 +14,15 @@ import {
   parseMapping,
   serializeMapping,
 } from "@yggdrasil/upload/mapping";
+import { seriesName } from "@yggdrasil/upload/naming";
+import {
+  filesUnder,
+  ImportPlanError,
+  type ImportTargets,
+  loadPlan,
+  type Matched,
+  match,
+} from "./annotate.ts";
 import { ApiError, type Schemas, Session, serverOrigin, unwrap } from "./api.ts";
 import { toBase64 } from "./bytes.ts";
 import {
@@ -25,6 +34,7 @@ import {
   writePrivate,
 } from "./config.ts";
 import { listFiles } from "./files.ts";
+import { ImportState, runImport } from "./importRun.ts";
 import { BUILT_IN, IngestHost } from "./ingest.ts";
 import {
   approveThisDevice,
@@ -49,6 +59,7 @@ Usage:
   ygg whoami
   ygg projects
   ygg upload <folder> --project <slug> --mapping <file.csv> [options]
+  ygg annotate <folder> --project <slug> --plan <plan.json> [--dry-run] [--restart]
 
 Upload options:
   --site <name>        the site to upload to (needed when you may upload to several)
@@ -63,6 +74,20 @@ Upload options:
   --batch <n>          assets sealed and sent per batch (default 32)
   --name-series        keep each file's name (without its extension) as its series' description,
                        encrypted like the rest (DICOM series keep their own)
+  --annotations <plan> once the files are stored, import the dataset's masks the plan names
+                       from the same folder, as \`ygg annotate\` does ({source} in its patterns is
+                       the name of the file each series came from)
+
+Annotate (a dataset's own masks, its ground truth; needs annotations.import, admins):
+  --plan <file>        the import plan (JSON, as the SDK importer's): "dataset", and "outputs"
+                       each with "task", "file" (a pattern under the folder: {patient},
+                       {study}, {series}, {frame}, * and ?) and "labels" (file value -> label)
+  --dry-run            match and check every mask; nothing is sent
+  --restart            forget what earlier runs of this import stored and start over
+  --supersede <entry>  once a target's files are imported, supersede that processor entry's
+                       annotations on it: kept and exported, but out of sight, so an image shows
+                       one set; reversible (--restore-superseded). Counted in --dry-run
+  --restore-superseded bring back what --supersede <entry> superseded for this dataset
 
 Common options:
   --server <url>       the Yggdrasil web address (default: the last one signed in to)
@@ -88,6 +113,10 @@ const OPTIONS = {
   restart: { type: "boolean" },
   batch: { type: "string" },
   "name-series": { type: "boolean" },
+  annotations: { type: "string" },
+  supersede: { type: "string" },
+  "restore-superseded": { type: "boolean" },
+  plan: { type: "string" },
   forget: { type: "boolean" },
   verbose: { type: "boolean" },
   help: { type: "boolean", short: "h" },
@@ -521,6 +550,16 @@ async function upload(folder: string | undefined, values: Values, out: Terminal)
         ? `Uploaded ${plural(sent, "series", "series")}.${already}`
         : `Nothing new to upload:${already}`,
     );
+    if (values.annotations) {
+      // `{source}`: the file each series of this upload came from, by its row.
+      const sources = new Map<string, string>();
+      for (const item of series) {
+        const seriesId = run.uploaded.get(item.key)?.seriesId;
+        const name = seriesName(item.scanned.label);
+        if (seriesId && name) sources.set(seriesId, name);
+      }
+      return await annotate(folder, values.annotations, values, out, sources);
+    }
     return 0;
   } catch (error) {
     if (controller.signal.aborted) {
@@ -529,6 +568,206 @@ async function upload(folder: string | undefined, values: Values, out: Terminal)
       return 130;
     }
     await save().catch(() => undefined);
+    throw error;
+  } finally {
+    process.off("SIGINT", interrupt);
+    process.off("SIGTERM", interrupt);
+  }
+}
+
+/** The project's rows as `match` reads them; `sources` names each uploaded series' file. */
+function importTargets(
+  project: Project,
+  manifest: Manifest,
+  index: Awaited<ReturnType<Project["index"]>>,
+  sources?: ReadonlyMap<string, string>,
+): ImportTargets {
+  return {
+    manifest,
+    patients: [...index.patients.values()].map(({ id, meta }) => ({
+      id,
+      pseudonym: meta.pseudonym,
+    })),
+    studies: [...index.studies.values()].map(({ id, patientId, meta }) => ({
+      id,
+      patientId,
+      ...(meta.description !== undefined && { description: meta.description }),
+    })),
+    series: [...index.series.values()].map(({ id, studyId, modality, meta }) => ({
+      id,
+      studyId,
+      modality,
+      ...(meta.description !== undefined && { description: meta.description }),
+      ...(meta.geometry !== undefined && { geometry: meta.geometry }),
+    })),
+    assetsOf: (seriesId) => project.storedAssets(seriesId),
+    ...(sources && { sources }),
+  };
+}
+
+/**
+ * Supersedes (or with `restore` brings back) processor entry `processor`'s annotations on
+ * `targets` for `dataset`, in calls of at most 1000 targets; returns how many.
+ */
+async function supersedeOn(
+  project: Project,
+  processor: string,
+  dataset: string,
+  targets: readonly string[],
+  { dryRun = false, restore = false }: { dryRun?: boolean; restore?: boolean } = {},
+): Promise<number> {
+  let count = 0;
+  for (let at = 0; at < targets.length; at += 1000) {
+    const answer = unwrap(
+      await project.session.api.POST("/v1/projects/{project_id}/annotations/supersede", {
+        params: { path: { project_id: project.id } },
+        body: {
+          processor,
+          dataset,
+          targets: targets.slice(at, at + 1000),
+          dryRun,
+          restore,
+        },
+      }),
+    );
+    count += answer.count;
+  }
+  return count;
+}
+
+function report(matched: Matched, out: Terminal): void {
+  for (const problem of matched.problems) out.info(`  ${problem}`);
+  if (matched.unmatched.length > 0) {
+    out.info(`${plural(matched.unmatched.length, "file")} match no patient, series or image:`);
+    for (const file of matched.unmatched.slice(0, 20)) out.info(`  ${file}`);
+    if (matched.unmatched.length > 20) out.info("  …");
+  }
+}
+
+/**
+ * `ygg annotate`: a dataset's own masks as imported annotations (`annotate.ts`). Also run by
+ * `ygg upload --annotations` once the upload is done, with `sources`.
+ */
+async function annotate(
+  folder: string | undefined,
+  planPath: string | undefined,
+  values: Values,
+  out: Terminal,
+  sources?: ReadonlyMap<string, string>,
+): Promise<number> {
+  if (!folder) throw new UsageError("Name the folder of the masks: ygg annotate <folder> …");
+  if (!values.project) throw new UsageError("Name the project: --project <slug>.");
+  if (!planPath) throw new UsageError("Name the import plan: --plan <plan.json>.");
+  const root = resolve(folder);
+  let plan: Awaited<ReturnType<typeof loadPlan>>["plan"];
+  try {
+    plan = (await loadPlan(planPath)).plan;
+  } catch (error) {
+    if (error instanceof ImportPlanError) throw new UsageError(`The plan: ${error.message}.`);
+    throw error;
+  }
+  for (const task of plan.skipped) {
+    out.info(`Task ${task}: only masks are imported for now; its output is left out.`);
+  }
+  const { account, session, identity } = await signedIn(values, out);
+  const project = await Project.open(
+    session,
+    account.server,
+    account.userId,
+    identity,
+    values.project,
+  );
+  if (!project.summary.membership?.permissions.includes("annotations.import")) {
+    throw new UsageError("Importing annotations needs annotations.import (project admins).");
+  }
+  const manifest = await project.manifest();
+  const index = await project.index();
+  out.info(`Reading ${root} …`);
+  const matched = await match(
+    plan,
+    importTargets(project, manifest, index, sources),
+    await filesUnder(root),
+  );
+  report(matched, out);
+  const { candidates } = matched;
+  out.info(
+    `${project.summary.slug}: ${plural(candidates.length, "file")} of ${plan.dataset} to import.`,
+  );
+  const processor = values.supersede;
+  if (values["restore-superseded"] && !processor) {
+    throw new UsageError("Name the processor entry: --supersede <entry> --restore-superseded.");
+  }
+  const targets = [...new Set(candidates.map(({ target }) => target.id))];
+  if (processor && values["restore-superseded"]) {
+    const count = await supersedeOn(project, processor, plan.dataset, targets, {
+      restore: true,
+      dryRun: values["dry-run"] === true,
+    });
+    out.info(`${plural(count, "annotation")} of ${processor} brought back.`);
+    return 0;
+  }
+  if (candidates.length === 0) return matched.problems.length > 0 ? 1 : 0;
+
+  const state = await ImportState.of(
+    identity,
+    account.userId,
+    account.server,
+    project.id,
+    plan.dataset,
+    root,
+  );
+  if (values.restart) await state.discard();
+  else await state.load();
+  const controller = new AbortController();
+  const interrupt = () => controller.abort(new DOMException("Interrupted", "AbortError"));
+  process.once("SIGINT", interrupt);
+  process.once("SIGTERM", interrupt);
+  try {
+    const dryRun = values["dry-run"] === true;
+    const { failed, done, already, imported } = await runImport(
+      candidates,
+      {
+        project,
+        folder: root,
+        dataset: plan.dataset,
+        manifestVersion: manifest.manifestVersion,
+        state,
+        dryRun,
+        signal: controller.signal,
+      },
+      {
+        done: (candidate) => out.debug(`${candidate.file}: ${dryRun ? "checked" : "imported"}`),
+        already: (candidate) => out.debug(`${candidate.file}: already imported`),
+        failed: (candidate, error) => out.info(`${candidate.file}: failed: ${describe(error)}`),
+      },
+    );
+    if (dryRun) {
+      out.info(`Dry run: ${plural(done, "file")} checked, nothing was sent.`);
+      if (processor) {
+        const count = await supersedeOn(project, processor, plan.dataset, targets, {
+          dryRun: true,
+        });
+        out.info(`--supersede would retire ${plural(count, "annotation")} of ${processor}.`);
+      }
+      return failed > 0 || matched.problems.length > 0 ? 1 : 0;
+    }
+    const before = already > 0 ? ` ${plural(already, "file")} already imported.` : "";
+    out.info(`Imported ${plural(done, "file")} of ${plan.dataset}.${before}`);
+    if (processor && imported.size > 0) {
+      // Only on targets whose every file is stored: a failed one keeps the processor's answers.
+      const count = await supersedeOn(project, processor, plan.dataset, [...imported]);
+      out.info(`${plural(count, "annotation")} of ${processor} superseded.`);
+    }
+    if (failed > 0) {
+      out.info(`${plural(failed, "file")} failed. Run the same command again to retry them.`);
+      return 1;
+    }
+    return 0;
+  } catch (error) {
+    if (controller.signal.aborted) {
+      out.info("Interrupted. Run the same command again to resume.");
+      return 130;
+    }
     throw error;
   } finally {
     process.off("SIGINT", interrupt);
@@ -580,6 +819,8 @@ export async function main(argv: readonly string[]): Promise<number> {
         return 0;
       case "upload":
         return await upload(rest[0], values, out);
+      case "annotate":
+        return await annotate(rest[0], values.plan, values, out);
       default:
         throw new UsageError(`Unknown command ${command}.`);
     }

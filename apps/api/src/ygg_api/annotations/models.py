@@ -33,6 +33,13 @@ task with known answers, the admin not being one of its assignees: a gold item's
 reading it takes the admin's one place per task and target; no reader count includes it, and
 annotators never see it.
 
+An **imported annotation** (`dataset` set, spec §6, since contracts 1.66.0) is a dataset's own
+annotation that a member with `annotations.import` brought in with `ygg annotate` (a ground
+truth): submitted, authored by the importing member and named by its dataset (`dataset`), it is
+no reading. The reader indexes leave it out and a task, target, dataset and frame have at most
+one live imported annotation of the single types; no reader count includes it, and the task's
+`importedVisibility` says when annotators see it (`independence`).
+
 A **second reading** (`reading` 2, manifest `repeat`, spec §6) is a reader's second, independent
 annotation of a hidden repeat item: the reader index includes `reading`, so the reader keeps one
 annotation per task, target and reading. No reader count includes it, and only its author, admins
@@ -180,6 +187,16 @@ class Annotation(ScopedRow, Base):
             " AND NOT correction AND NOT reference)",
             name="reading",
         ),
+        CheckConstraint(
+            "dataset IS NULL OR (author_user_id IS NOT NULL AND consensus IS NULL"
+            " AND NOT correction AND NOT reference AND reading = 1)",
+            name="imported_by_member",
+        ),
+        CheckConstraint(
+            "(superseded_by IS NULL) = (superseded_at IS NULL)"
+            " AND (superseded_by IS NULL OR author_processor IS NOT NULL)",
+            name="superseded",
+        ),
         one_of("consensus", ConsensusRule),
         CheckConstraint("frame IS NULL OR frame >= 0", name="frame"),
         CheckConstraint(
@@ -209,7 +226,19 @@ class Annotation(ScopedRow, Base):
             unique=True,
             postgresql_where=text(
                 "deleted_at IS NULL AND author_user_id IS NOT NULL AND consensus IS NULL"
-                f" AND {SINGLE_PREDICATE}"
+                f" AND dataset IS NULL AND {SINGLE_PREDICATE}"
+            ),
+        ),
+        Index(
+            "uq_annotations_imported",
+            "task_id",
+            "target_id",
+            "dataset",
+            "frame",
+            postgresql_nulls_not_distinct=True,
+            unique=True,
+            postgresql_where=text(
+                f"deleted_at IS NULL AND dataset IS NOT NULL AND {SINGLE_PREDICATE}"
             ),
         ),
         Index(
@@ -270,6 +299,16 @@ class Annotation(ScopedRow, Base):
     published: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     """Published to a demo project's visitors by an admin (spec §9): a known answer or a
     reference reading they see, unless it is a draft."""
+    dataset: Mapped[str | None] = mapped_column(String(120))
+    """For an imported annotation (`ygg annotate`): the name of the dataset it comes from, which
+    clients show as its author ("Ground truth: <dataset>"); null for every other annotation.
+    Plaintext metadata (spec §4), fixed when it is created."""
+    superseded_by: Mapped[str | None] = mapped_column(String(120))
+    """For a processor's annotation a dataset's import replaced (`ygg annotate --supersede`): that
+    dataset. Clients leave it out, so an image does not show two sets of the same answers; it is
+    kept, exported marked, and restored by clearing it (`annotations/supersede`, `restore`)."""
+    superseded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """When it was superseded, with ``superseded_by``."""
     reading: Mapped[int] = mapped_column(SmallInteger, default=1, server_default=text("1"))
     """2 on a reader's second reading of a hidden repeat item (spec §6, manifest `repeat`), 1
     otherwise; fixed when it is created."""

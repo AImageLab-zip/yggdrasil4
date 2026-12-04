@@ -269,7 +269,7 @@ function patientIdOf(patient: PlanPatient, run: UploadRun, index: ProjectIndex):
  * Seals a new asset under the current epoch, for `transferAssets`: its header, size and SHA-256
  * now, its container's ranges on demand from `plaintext`, which the source alone holds.
  */
-async function sealSource(
+export async function sealSource(
   project: Project,
   parent: { readonly seriesId: string },
   plaintext: Uint8Array,

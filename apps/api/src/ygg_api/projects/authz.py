@@ -45,6 +45,9 @@ class Permission(StrEnum):
     ANNOTATIONS_CONSENSUS = "annotations.consensus"
     """Record and revise a consensus of readers' annotations, an adjudicator's pick included
     (admins; spec §6)."""
+    ANNOTATIONS_IMPORT = "annotations.import"
+    """Bring in a dataset's own annotations as imported annotations (`ygg annotate`, admins;
+    spec §6)."""
     PROCESSORS_MANAGE = "processors.manage"
     """Authorize processors."""
     JOBS_RUN = "jobs.run"
@@ -91,6 +94,7 @@ DATA_WRITES = frozenset(
         Permission.DATA_UPLOAD,
         Permission.ANNOTATIONS_WRITE,
         Permission.ANNOTATIONS_CONSENSUS,
+        Permission.ANNOTATIONS_IMPORT,
         Permission.JOBS_RUN,
     }
 )

@@ -1,0 +1,232 @@
+"""Imported annotations (`ygg annotate`, specs 1.66.0): a dataset's own annotations, brought in
+by a member with `annotations.import` as submitted annotations named by their dataset. They are
+no reading (progress, the queue and the reader index leave them out), annotators may start from
+them, the task's `importedVisibility` says when annotators see them, and exports mark them."""
+
+import hashlib
+import os
+import uuid
+from typing import Any
+
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from test_annotations import TASKS, TYPES, Lab, lab  # noqa: F401
+from test_data import _bucket_configured, data  # noqa: F401 (fixtures)
+from test_projects import problem_type
+
+from ygg_api.annotations.models import Method
+from ygg_api.annotations.service import Payload, Target, insert_processor_result
+from ygg_api.data.models import KeyMode
+from ygg_api.projects.models import Project
+from yggdrasil_processor.crypto import SEALED_KEY_BYTES
+
+DATASET = "CholecSeg8k"
+
+
+def tasks_with(**finding: Any) -> list[dict[str, Any]]:
+    """The lab's tasks, `finding` (a series-level single choice) changed."""
+    changed = []
+    for task in TASKS:
+        task = {**task}
+        if task["id"] == "finding":
+            task.update(finding)
+        changed.append(task)
+    return changed
+
+
+async def imported(lab: Lab, series: str, **extra: Any) -> dict[str, Any]:  # noqa: F811
+    response = await lab.create(
+        lab.admin, "finding", "series", series, status="submitted", dataset=DATASET, **extra
+    )
+    assert response.status_code == 201, response.text
+    made: dict[str, Any] = response.json()
+    return made
+
+
+async def finding_progress(lab: Lab) -> tuple[int, int]:  # noqa: F811
+    """`finding`'s completed items and submitted readings."""
+    progress = (await lab.admin.get(f"{lab.url}/annotations/progress")).json()
+    finding = {entry["task"]: entry for entry in progress["tasks"]}["finding"]
+    return finding["completed"], finding["byStatus"]["submitted"]
+
+
+async def listed(lab: Lab, member: Any, series: str) -> list[dict[str, Any]]:  # noqa: F811
+    response = await member.get(
+        f"{lab.url}/annotations", params={"targetId": series, "task": "finding"}
+    )
+    assert response.status_code == 200, response.text
+    items: list[dict[str, Any]] = response.json()["items"]
+    return items
+
+
+async def test_only_members_who_may_import_import(lab: Lab) -> None:  # noqa: F811
+    tree = await lab.tree()
+    series = tree.series[0]
+    refused = await lab.create(
+        lab.annotator.http, "finding", "series", series, status="submitted", dataset=DATASET
+    )
+    assert refused.status_code == 403, refused.text
+
+    made = await imported(lab, series)
+    assert made["dataset"] == DATASET
+    assert made["status"] == "submitted"
+    assert made["provenance"]["actor"]["kind"] == "user"
+    actions = [event["action"] for event in (await lab.admin.get(f"{lab.url}/audit")).json()]
+    assert "annotation.import" in actions
+
+    # A retry returns it; one dataset holds one answer of a single type per task and target.
+    again = await lab.admin.post(
+        f"{lab.url}/annotations",
+        json={
+            **lab.signed_body(
+                lab.admin,
+                {
+                    **lab.body("finding", "series", series),
+                    "status": "submitted",
+                    "dataset": DATASET,
+                },
+            )
+        },
+    )
+    assert (again.status_code, problem_type(again)) == (409, "annotation-exists")
+
+
+async def test_an_import_is_a_finished_answer_derived_from_nothing(lab: Lab) -> None:  # noqa: F811
+    tree = await lab.tree()
+    series = tree.series[0]
+    draft = await lab.create(lab.admin, "finding", "series", series, dataset=DATASET)
+    assert (draft.status_code, problem_type(draft)) == (422, "invalid-import")
+    reading = await lab.annotate(
+        lab.annotator.http, "finding", "series", series, status="submitted"
+    )
+    derived = await lab.create(
+        lab.admin,
+        "finding",
+        "series",
+        series,
+        status="submitted",
+        dataset=DATASET,
+        provenance={"method": "manual", "derivedFrom": [reading["id"]]},
+    )
+    assert (derived.status_code, problem_type(derived)) == (422, "invalid-import")
+    blank = await lab.create(
+        lab.admin, "finding", "series", series, status="submitted", dataset="  "
+    )
+    assert blank.status_code == 422, blank.text
+
+
+async def test_an_import_is_no_reading(lab: Lab) -> None:  # noqa: F811
+    tree = await lab.tree()
+    series = tree.series[0]
+    await imported(lab, series)
+    # The importer still reads the item themself: the reader index leaves the import out.
+    own = await lab.create(lab.admin, "finding", "series", series, status="submitted")
+    assert own.status_code == 201, own.text
+
+    # The task wants two readers: the admin's reading is one, the dataset's answer none.
+    assert await finding_progress(lab) == (0, 1)
+
+    # Annotators start from it as from a proposal: a reading of theirs, not a correction.
+    source = next(item for item in await listed(lab, lab.admin, series) if item.get("dataset"))
+    started = await lab.create(
+        lab.other.http,
+        "finding",
+        "series",
+        series,
+        status="submitted",
+        provenance={"method": "manual", "derivedFrom": [source["id"]]},
+    )
+    assert started.status_code == 201, started.text
+    assert started.json()["correction"] is False
+    assert started.json()["provenance"]["derivedFrom"] == [source["id"]]
+    assert await finding_progress(lab) == (1, 2)
+
+
+async def test_annotators_see_imports_as_the_task_says(lab: Lab) -> None:  # noqa: F811
+    # Not independent and unset: always shown.
+    tree = await lab.tree()
+    series = tree.series[0]
+    await imported(lab, series)
+    assert [item.get("dataset") for item in await listed(lab, lab.annotator.http, series)] == [
+        DATASET
+    ]
+
+    # Independent and unset: after submitting.
+    published = await lab.publish(3, tasks_with(independent=True))
+    assert published.status_code == 201, published.text
+    assert await listed(lab, lab.annotator.http, series) == []
+    await lab.annotate(
+        lab.annotator.http, "finding", "series", series, version=3, status="submitted"
+    )
+    shown = [item.get("dataset") for item in await listed(lab, lab.annotator.http, series)]
+    assert DATASET in shown
+
+    # Independent, shown always.
+    published = await lab.publish(4, tasks_with(independent=True, importedVisibility="always"))
+    assert published.status_code == 201, published.text
+    assert [item.get("dataset") for item in await listed(lab, lab.other.http, series)] == [DATASET]
+
+    # Never: no annotator sees it, the admin does.
+    published = await lab.publish(5, tasks_with(importedVisibility="never"))
+    assert published.status_code == 201, published.text
+    assert not any(item.get("dataset") for item in await listed(lab, lab.annotator.http, series))
+    assert any(item.get("dataset") for item in await listed(lab, lab.admin, series))
+
+    # Not independent, after submitting.
+    published = await lab.publish(6, tasks_with(importedVisibility="after-submitting"))
+    assert published.status_code == 201, published.text
+    assert not any(item.get("dataset") for item in await listed(lab, lab.other.http, series))
+    assert any(item.get("dataset") for item in await listed(lab, lab.annotator.http, series))
+
+
+async def test_an_import_supersedes_a_processors_answers_and_restores_them(
+    lab: Lab,  # noqa: F811
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    tree = await lab.tree()
+    series = tree.series[0]
+    sealed = Payload(
+        enc=os.urandom(64), epoch=1, key_mode=KeyMode.SEALED, sealed_key=bytes(SEALED_KEY_BYTES)
+    )
+    async with sessionmaker() as db:
+        project = await db.get_one(Project, lab.data.ring.setup.id)
+        await insert_processor_result(
+            db,
+            project,
+            annotation_id=uuid.uuid7(),
+            processor="threshold",
+            processor_version="1.2.0",
+            job_id=uuid.uuid7(),
+            parameters_hash=hashlib.sha256(b"").digest(),
+            method=Method.AUTOMATIC,
+            task_ref="finding@2",
+            type_=TYPES["finding"],
+            target=Target.model_validate({"kind": "series", "id": series}),
+            payload=sealed,
+            assets=[],
+        )
+        await db.commit()
+    body = {"processor": "threshold", "dataset": DATASET, "targets": [series]}
+    refused = await lab.annotator.http.post(f"{lab.url}/annotations/supersede", json=body)
+    assert refused.status_code == 403, refused.text
+
+    # A dry run counts, changes nothing.
+    counted = await lab.admin.post(
+        f"{lab.url}/annotations/supersede", json={**body, "dryRun": True}
+    )
+    assert counted.json() == {"count": 1}
+    assert not any(item.get("superseded") for item in await listed(lab, lab.admin, series))
+
+    done = await lab.admin.post(f"{lab.url}/annotations/supersede", json=body)
+    assert done.json() == {"count": 1}
+    marked = [item for item in await listed(lab, lab.admin, series) if item.get("superseded")]
+    assert [item["superseded"]["by"] for item in marked] == [DATASET]
+    again = await lab.admin.post(f"{lab.url}/annotations/supersede", json=body)
+    assert again.json() == {"count": 0}
+    actions = [event["action"] for event in (await lab.admin.get(f"{lab.url}/audit")).json()]
+    assert actions.count("annotation.supersede") == 1
+
+    restored = await lab.admin.post(
+        f"{lab.url}/annotations/supersede", json={**body, "restore": True}
+    )
+    assert restored.json() == {"count": 1}
+    assert not any(item.get("superseded") for item in await listed(lab, lab.admin, series))

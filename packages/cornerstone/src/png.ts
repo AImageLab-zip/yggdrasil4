@@ -37,7 +37,7 @@ const COLOUR_TYPES = new Map([
   [6, { channels: 4, depths: [8, 16] }],
 ]);
 
-interface Header {
+export interface Header {
   readonly width: number;
   readonly height: number;
   readonly bitDepth: number;
@@ -88,13 +88,22 @@ function passesOf({ width, height, interlaced }: Header) {
   }));
 }
 
-interface Samples {
+export interface Samples {
   readonly header: Header;
   readonly channels: number;
   /** Every pixel's samples in row-major order, unscaled (indices for palette images). */
   readonly samples: Uint16Array;
   /** PLTE's entries as RGB triples (palette images). */
   readonly palette?: Uint8Array;
+}
+
+/**
+ * A PNG's samples as stored: grey values, palette indices or RGB(A) at the file's bit depth,
+ * unfiltered and de-interlaced, with its palette. Masks need them as they are (`ygg annotate`
+ * reads a dataset's mask values, which a palette or a scale would change).
+ */
+export async function pngSamples(bytes: Uint8Array): Promise<Samples> {
+  return readSamples(bytes);
 }
 
 /** Reads, inflates, unfilters and de-interlaces a PNG's samples. */

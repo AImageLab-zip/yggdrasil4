@@ -2795,6 +2795,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects/{project_id}/annotations/supersede": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Supersede
+         * @description Supersedes a processor's live annotations on the targets of a dataset's import
+         *     (`annotations.import`, `ygg annotate --supersede`): kept and exported, but clients leave them
+         *     out, so an image does not show the processor's answers beside the dataset's. Nothing is
+         *     deleted; `restore` brings them back. Audited once per call (`annotation.supersede`).
+         */
+        post: operations["annotations_supersede"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects/{project_id}/annotations/work": {
         parameters: {
             query?: never;
@@ -5566,6 +5589,13 @@ export interface components {
              */
             consensus?: components["schemas"]["ConsensusRule"] | null;
             /**
+             * Dataset
+             * @description Imports the annotation as the named dataset's own (`annotations.import`, `ygg annotate`):
+             *     submitted, no reading, derived from nothing; the task's `importedVisibility` says when
+             *     annotators see it.
+             */
+            dataset?: string | null;
+            /**
              * Frame
              * @description For a mask of a video, required there: the zero-based frame its payload's `pixel`
              *     selector names. A reader keeps one such mask per task, target and frame.
@@ -5705,6 +5735,12 @@ export interface components {
              */
             created: string;
             /**
+             * Dataset
+             * @description Present on an imported annotation (`ygg annotate`): the dataset it comes from, which
+             *     clients show as its author; the actor is the member who imported it.
+             */
+            dataset?: string | null;
+            /**
              * Deletedat
              * @description Set on tombstones, which only lists with `updatedSince` return; archived annotations are
              *     tombstones too.
@@ -5779,6 +5815,11 @@ export interface components {
             status: components["schemas"]["AnnotationStatus"];
             /** Studyid */
             studyId: string | null;
+            /**
+             * @description Present on a processor's annotation a dataset's import superseded: clients leave it out;
+             *     it stays, and comes back when the supersession is restored.
+             */
+            superseded?: components["schemas"]["Superseded"] | null;
             target: components["schemas"]["Target"];
             /**
              * Task
@@ -6154,7 +6195,7 @@ export interface components {
          * AuditAction
          * @enum {string}
          */
-        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.open" | "project.escrow-signer" | "project.demo" | "project.public-tasks" | "join.request" | "join.dismiss" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "project.end-notice" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "pipeline.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "patient.migrate" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "series.chain" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "banner.upload" | "banner.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "annotation.undelete" | "annotation.publish" | "annotation.dismiss" | "annotation.restore" | "annotation.archive" | "annotation.migrate" | "annotation-session.start" | "annotation-session.end" | "annotation-session.discard" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "processor.claim" | "processor.offer" | "processor.pairing-create" | "processor.pairing-redeem" | "processor.pairing-complete" | "processor.pairing-cancel" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "job.seen" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "snapshot.create" | "snapshot.delete" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.superadmin-grant" | "user.superadmin-revoke" | "user.sessions-revoke" | "user.passkey-remove" | "user.purge" | "user.delete" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw" | "processor-catalog.delete" | "plugin.add" | "plugin.enable" | "plugin.disable" | "plugin.remove" | "instance.terms-notice" | "instance.backup" | "maintenance.schedule" | "maintenance.reschedule" | "maintenance.cancel" | "maintenance.end" | "maintenance.missed" | "feedback.close" | "feedback.reopen";
+        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.open" | "project.escrow-signer" | "project.demo" | "project.public-tasks" | "join.request" | "join.dismiss" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "project.end-notice" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "pipeline.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "patient.migrate" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "series.chain" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "banner.upload" | "banner.delete" | "annotation.create" | "annotation.import" | "annotation.supersede" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "annotation.undelete" | "annotation.publish" | "annotation.dismiss" | "annotation.restore" | "annotation.archive" | "annotation.migrate" | "annotation-session.start" | "annotation-session.end" | "annotation-session.discard" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "processor.claim" | "processor.offer" | "processor.pairing-create" | "processor.pairing-redeem" | "processor.pairing-complete" | "processor.pairing-cancel" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "job.seen" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "snapshot.create" | "snapshot.delete" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.superadmin-grant" | "user.superadmin-revoke" | "user.sessions-revoke" | "user.passkey-remove" | "user.purge" | "user.delete" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw" | "processor-catalog.delete" | "plugin.add" | "plugin.enable" | "plugin.disable" | "plugin.remove" | "instance.terms-notice" | "instance.backup" | "maintenance.schedule" | "maintenance.reschedule" | "maintenance.cancel" | "maintenance.end" | "maintenance.missed" | "feedback.close" | "feedback.reopen";
         /**
          * AuditEventOut
          * @description One audit event, with the hashes that chain it.
@@ -10112,7 +10153,7 @@ export interface components {
          * Permission
          * @enum {string}
          */
-        Permission: "project.read" | "audit.read" | "usage.read" | "data.read" | "manifest.edit" | "members.manage" | "data.upload" | "annotations.write" | "annotations.consensus" | "processors.manage" | "jobs.run" | "data.export";
+        Permission: "project.read" | "audit.read" | "usage.read" | "data.read" | "manifest.edit" | "members.manage" | "data.upload" | "annotations.write" | "annotations.consensus" | "annotations.import" | "processors.manage" | "jobs.run" | "data.export";
         /** Pipeline */
         Pipeline: {
             /**
@@ -12606,6 +12647,60 @@ export interface components {
              * @description `true` makes the account a superadmin; `false` stops it being one.
              */
             superadmin: boolean;
+        };
+        /** SupersedeIn */
+        SupersedeIn: {
+            /**
+             * Dataset
+             * @description The dataset whose import replaces them.
+             */
+            dataset: string;
+            /**
+             * Dryrun
+             * @description Count only.
+             * @default false
+             */
+            dryRun: boolean;
+            /**
+             * Processor
+             * @description The processor's manifest entry whose annotations are superseded.
+             */
+            processor: string;
+            /**
+             * Restore
+             * @description Bring back what this dataset superseded of the processor's on the targets.
+             * @default false
+             */
+            restore: boolean;
+            /**
+             * Targets
+             * @description The targets (images, series) the import covers.
+             */
+            targets: string[];
+        };
+        /** SupersedeOut */
+        SupersedeOut: {
+            /**
+             * Count
+             * @description How many annotations were (with `dryRun`, would be) superseded or restored.
+             */
+            count: number;
+        };
+        /**
+         * Superseded
+         * @description Who replaced a processor's annotation, and when (`ygg annotate --supersede`).
+         */
+        Superseded: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * By
+             * @description The dataset whose import superseded it.
+             */
+            by: string;
         };
         /**
          * Support
@@ -19299,6 +19394,50 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ItemStages"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    annotations_supersede: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SupersedeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupersedeOut"];
                 };
             };
             /** @description Client error */

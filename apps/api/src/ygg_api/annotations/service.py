@@ -400,6 +400,7 @@ async def check_consensus_inputs(
         Annotation.frame.is_not_distinct_from(frame),
         Annotation.deleted_at.is_(None),
         Annotation.consensus.is_(None),
+        Annotation.dataset.is_(None),
         Annotation.reading == FIRST_READING,
         Annotation.status != AnnotationStatus.DRAFT,
     )
@@ -423,11 +424,13 @@ async def check_reader_free(
     frame: int | None = None,
     reading: int = FIRST_READING,
     run: bytes = b"",
+    dataset: str | None = None,
 ) -> None:
     """One live annotation per task, target, reader and reading, except for shapes
     (`tasks.several`); and one live consensus per task and target, which belongs to no reader. A
     video's masks: one per frame of each. A processor has one per run (``run``, its job's run
-    tag), and none beside an answer of its own that the task took as it is."""
+    tag), and none beside an answer of its own that the task took as it is. An imported
+    annotation (``dataset``) is no reader's: one per task, target, dataset and frame."""
     if tasks.several(type_):
         return
     query = select(func.count()).where(
@@ -442,7 +445,15 @@ async def check_reader_free(
                 409, "consensus-exists", "This task already has a consensus here: revise it."
             )
         return
-    query = query.where(Annotation.consensus.is_(None))
+    if dataset is not None:
+        if await db.scalar(query.where(Annotation.dataset == dataset)):
+            raise ProblemError(
+                409,
+                "annotation-exists",
+                "This dataset already has an annotation of this task here.",
+            )
+        return
+    query = query.where(Annotation.consensus.is_(None), Annotation.dataset.is_(None))
     if author.user_id is not None:
         query = query.where(
             Annotation.author_user_id == author.user_id, Annotation.reading == reading
@@ -581,10 +592,12 @@ async def insert(
     reading: int = FIRST_READING,
     frame: int | None = None,
     run: bytes = b"",
+    dataset: str | None = None,
 ) -> tuple[Annotation, tasks.Json]:
     """Check and add a new annotation with its first revision (flushed, not committed); with
     ``consensus``, a consensus of the readers' annotations ``content`` derives it from; with
-    ``frame``, a mask of that video frame; with ``run``, a processor's result of that run.
+    ``frame``, a mask of that video frame; with ``run``, a processor's result of that run; with
+    ``dataset``, an imported annotation of that dataset.
 
     Returns the row and its task. The caller has checked that the ID is new.
     """
@@ -596,7 +609,9 @@ async def insert(
     await check_derived_from(db, scope, content.derived_from)
     if consensus is not None:
         await check_consensus_inputs(db, scope, task["id"], target, content.derived_from, frame)
-    await check_reader_free(db, task["id"], type_, target, author, consensus, frame, reading, run)
+    await check_reader_free(
+        db, task["id"], type_, target, author, consensus, frame, reading, run, dataset
+    )
     row = Annotation(
         id=annotation_id,
         project_id=scope.project.id,
@@ -619,6 +634,7 @@ async def insert(
         reference=reference,
         reading=reading,
         frame=frame,
+        dataset=dataset,
     )
     db.add(row)
     await db.flush()

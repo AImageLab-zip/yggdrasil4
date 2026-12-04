@@ -24,6 +24,11 @@ const namedLabel = defineMessage<{ name: string; version: string }>({
   defaultMessage: "{name} {version}",
 });
 
+const datasetLabel = defineMessage<{ dataset: string }>({
+  id: "processors.datasetName",
+  defaultMessage: "Ground truth: {dataset}",
+});
+
 const removedLabel = defineMessage<{ name: string }>({
   id: "processors.removedProposer",
   defaultMessage: "{name} (removed processor)",
@@ -125,6 +130,8 @@ export function proposerName(
   removed: ReadonlySet<string> = new Set(),
 ): string {
   const actor = row.provenance.actor;
+  // An imported annotation is the dataset's, whoever brought it in (`ygg annotate`).
+  if (row.dataset) return intl.formatMessage(datasetLabel, { dataset: row.dataset });
   const descriptor = signer === undefined ? undefined : verified.get(signer);
   const name =
     actor.kind === "processor" && descriptor

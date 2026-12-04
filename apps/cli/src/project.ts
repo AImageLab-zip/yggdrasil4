@@ -17,6 +17,7 @@ import {
   recordHash,
   replayLog,
   sealBoundObject,
+  signAnnotation,
   uuidv7,
 } from "@yggdrasil/crypto";
 import {
@@ -226,6 +227,56 @@ export class Project {
       { context: context as BoundContext, objectId: id, revision },
     );
     return { enc: toBase64(enc), epoch: this.epoch, keyMode: "derived", revision };
+  }
+
+  /**
+   * Seals revision 1 of annotation `annotationId`'s payload (`annotation-payload`, YGG1 1.1)
+   * bound to its target and task ref, under the current epoch, and signs it as this member (YGG1
+   * 1.7 §6.5) over the verified log's root, as the web app's worker does: an imported annotation
+   * is the importer's, no consensus, derived from nothing.
+   */
+  sealAnnotation(
+    annotationId: string,
+    target: { readonly kind: "patient" | "study" | "series" | "asset"; readonly id: string },
+    task: string,
+    payload: unknown,
+  ): Schemas["Payload"] {
+    const context = {
+      type: "annotation-payload",
+      projectId: this.id,
+      targetKind: target.kind,
+      targetId: target.id,
+      task,
+    } as const;
+    const key = this.objectKey(annotationId);
+    let sealed: Uint8Array;
+    try {
+      sealed = sealBoundObject(key, new TextEncoder().encode(JSON.stringify(payload)), {
+        context: context as BoundContext,
+        objectId: annotationId,
+        revision: 1,
+      });
+    } finally {
+      key.fill(0);
+    }
+    const signature = signAnnotation(this.identity.ed25519.privateKey, {
+      root: this.log.root,
+      signer: this.userId,
+      author: this.userId,
+      annotationId,
+      revision: 1,
+      epoch: this.epoch,
+      context: { projectId: this.id, targetKind: target.kind, targetId: target.id, task },
+      consensus: null,
+      derivedFrom: [],
+      payload: sealed,
+    });
+    return {
+      enc: toBase64(sealed),
+      epoch: this.epoch,
+      keyMode: "derived",
+      signedBy: { user: this.userId, signature: toBase64(signature) },
+    };
   }
 
   /** Opens a row's `enc_meta`; undefined when it does not open or verify. */

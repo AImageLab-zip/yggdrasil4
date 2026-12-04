@@ -305,6 +305,10 @@ export interface AnnotationEnvelope {
    */
   reference?: true;
   /**
+   * Since 1.66.0: present on an imported annotation, a dataset's own annotation (a ground truth) that a member with `annotations.import` brought in with `ygg annotate`: the dataset's name, which clients show as its author (Ground truth: <dataset>); `provenance.actor` is the member who imported it. It is submitted, counts as no reader, is derived from nothing, and the task's `importedVisibility` says when annotators see it. Fixed for the annotation's life.
+   */
+  dataset?: string;
+  /**
    * Since 1.43.0: present (2) on a reader's second reading of a hidden repeat item (manifest `repeat`), absent on every other annotation (a first reading). It counts as no reader; only its author, admins and members who do not annotate see it, and it is fixed for the annotation's life.
    */
   reading?: 2;
@@ -1951,6 +1955,10 @@ export interface Task {
    * Since 1.65.0: what an annotator may start their annotation of this task from (`provenance.derivedFrom`). `proposals` (the default): processors' proposals, and, with `correction`, the readers' submitted annotations of an item for its correctors. `any`: also any other member's submitted annotation of the task on the same target (and video frame), as a new annotation of theirs that is still a reading, not a correction, the original unchanged; for community correction of a dataset, where every annotator builds on the others' fixes. Only with `independent: false`, without `correction`, and not for region-level tasks.
    */
   derive?: "proposals" | "any";
+  /**
+   * Since 1.66.0: when annotators of this task see its imported annotations (a dataset's own annotations brought in with `ygg annotate`, envelope `dataset`). `always`: every annotator sees them, as a reference to start from. `after-submitting`: an annotator sees them on an item once they have submitted their own answer there. `never`: no annotator sees them (admins and members who do not annotate still do), for studies that measure readers against them. Absent: `after-submitting` on an independent task, `always` otherwise.
+   */
+  importedVisibility?: "always" | "after-submitting" | "never";
   /**
    * How the consensus of several readers' annotations is computed (a derived annotation naming its inputs, never replacing them). Absent: the annotation type's rule (`majority-vote` for choices, `median` for numbers, `staple` for masks). `adjudicator`: an admin picks one annotation.
    */

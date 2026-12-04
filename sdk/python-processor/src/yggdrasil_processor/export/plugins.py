@@ -114,8 +114,9 @@ class AnnotationInfo:
     envelope: Mapping[str, Any]
     payload: Mapping[str, Any]
     reader: str
-    """A folder name for whose answer it is: ``user-<id>``, ``processor-<id>`` or
-    ``consensus``; a reader's second reading of a hidden repeat item is ``user-<id>-reading-2``."""
+    """A folder name for whose answer it is: ``user-<id>``, ``processor-<id>``,
+    ``dataset-<name>`` (an imported annotation) or ``consensus``; a reader's second reading of
+    a hidden repeat item is ``user-<id>-reading-2``."""
 
     @property
     def id(self) -> str:
