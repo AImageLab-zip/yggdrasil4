@@ -16,7 +16,19 @@
 import type { PluginRegistry } from "@yggdrasil/plugin-api";
 import type { Task } from "@yggdrasil/specs";
 import { IconButton } from "@yggdrasil/ui";
-import { Archive, CopyCheck, Cpu, Crosshair, PencilLine, Sparkles, Undo2, X } from "lucide-react";
+import { ToolButton } from "@yggdrasil/viewer-shell";
+import {
+  Archive,
+  CopyCheck,
+  Cpu,
+  Crosshair,
+  Eye,
+  EyeOff,
+  PencilLine,
+  Sparkles,
+  Undo2,
+  X,
+} from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { FieldRenderer } from "../fields/FieldRenderer.tsx";
@@ -25,6 +37,7 @@ import { AuthorBadge, PublishedBadge } from "./Authorship.tsx";
 import { authorUnverified, type ItemStage, type OpenedAnnotation } from "./api.ts";
 import { useDismissedProposals } from "./dismissed.ts";
 import { PanelSection } from "./PanelSection.tsx";
+import { setProposalsHidden, useProposalsHidden } from "./proposalsHidden.ts";
 
 const messages = defineMessages({
   title: { id: "proposals.title", defaultMessage: "Processor proposals" },
@@ -56,6 +69,21 @@ const dismissedMessage = defineMessage<{ count: number }>({
 const hideDismissedMessage = defineMessage<{ count: number }>({
   id: "proposals.hideDismissed",
   defaultMessage: "{count, plural, one {Hide the dismissed one} other {Hide the # dismissed}}",
+});
+
+const titleCount = defineMessage<{ count: number }>({
+  id: "proposals.titleCount",
+  defaultMessage: "Processor proposals ({count})",
+});
+
+const hideAllMessage = defineMessage({
+  id: "proposals.hideAll",
+  defaultMessage: "Hide all processor proposals",
+});
+
+const showAllMessage = defineMessage({
+  id: "proposals.showAll",
+  defaultMessage: "Show the processor proposals",
 });
 
 const readerLabel = defineMessage<{ n: number }>({
@@ -189,8 +217,33 @@ export function Proposals({
   const [showDismissed, setShowDismissed] = useState(false);
   // A reader's corrections are never dismissed: only processors' proposals.
   const hidden = correcting ? [] : all.filter(({ row }) => dismissed.ids.has(row.id));
-  const proposals = showDismissed ? all : all.filter((item) => !hidden.includes(item));
+  const allHidden = useProposalsHidden();
+  // Several processors' proposals (or every frame's): one switch hides them all, in the panel and
+  // the viewer, remembered on this device (`proposalsHidden.ts`). Dismissed ones stay apart.
+  const switchable = !correcting && (all.length - hidden.length > 1 || allHidden);
+  const collapsed = !correcting && allHidden;
+  const proposals = collapsed
+    ? []
+    : showDismissed
+      ? all
+      : all.filter((item) => !hidden.includes(item));
   if (all.length === 0) return null;
+  const count = all.length - hidden.length;
+  const title = correcting
+    ? intl.formatMessage(messages.correctTitle)
+    : count > 1
+      ? intl.formatMessage(titleCount, { count })
+      : intl.formatMessage(messages.title);
+  const hideAll = switchable && (
+    <ToolButton
+      icon={allHidden ? EyeOff : Eye}
+      label={intl.formatMessage(allHidden ? showAllMessage : hideAllMessage)}
+      isSelected={!allHidden}
+      onChange={() => setProposalsHidden(!allHidden)}
+      className="size-control [&_svg]:size-4"
+      data-guide="proposals-hide-all"
+    />
+  );
   // Icons, as every control of the workspace: their names are in their tooltips.
   /** Dismiss (or bring back) a processor's proposal: kept on the server, for the statistics. */
   const dismiss = (item: OpenedAnnotation) =>
@@ -231,7 +284,7 @@ export function Proposals({
         data-guide="proposal-adopt"
       />
     );
-  const dismissedLine = hidden.length > 0 && (
+  const dismissedLine = hidden.length > 0 && !collapsed && (
     <IconButton
       icon={Archive}
       label={intl.formatMessage(showDismissed ? hideDismissedMessage : dismissedMessage, {
@@ -246,12 +299,13 @@ export function Proposals({
   if (compact) {
     return (
       <PanelSection
-        title={intl.formatMessage(correcting ? messages.correctTitle : messages.title)}
+        title={title}
         icon={correcting ? PencilLine : Sparkles}
-        className="pb-3"
+        actions={hideAll}
+        className={collapsed ? undefined : "pb-3"}
         data-guide={correcting ? "corrections" : "proposals"}
       >
-        <ul className="flex flex-col gap-2 px-3">
+        <ul className="flex flex-col gap-2 px-3 empty:hidden">
           {proposals.map((item, index) => {
             const id = item.row.id;
             const unreadable = item.body === undefined || (correcting && authorUnverified(item));
@@ -333,14 +387,15 @@ export function Proposals({
         ) : (
           <Cpu aria-hidden className="size-3.5" />
         )}
-        <FormattedMessage {...(correcting ? messages.correctTitle : messages.title)} />
+        <span className="flex-1">{title}</span>
+        {hideAll}
       </h4>
       {correcting && canWrite && (
         <p className="text-xs text-fg-muted">
           <FormattedMessage {...messages.correctHelp} />
         </p>
       )}
-      <ul className="flex flex-col gap-2">
+      <ul className="flex flex-col gap-2 empty:hidden">
         {proposals.map((item, index) => {
           const id = item.row.id;
           return (

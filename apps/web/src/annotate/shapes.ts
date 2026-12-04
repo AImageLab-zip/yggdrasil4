@@ -45,6 +45,7 @@ import { isConsensus, readerColours, readerKey } from "./consensus.ts";
 import { lastLabel } from "./LabelChooser.tsx";
 import { type LabelColours, withColours } from "./labelColours.ts";
 import { annotatedFrame, type PlayerPosition } from "./player.ts";
+import { useProposalsHidden } from "./proposalsHidden.ts";
 import { isRegionField, missingRegions, regionParents, slotAnswers } from "./regions.ts";
 import { slotInReading } from "./research.ts";
 import { type AnnotationSession, editable, type SlotState } from "./session.ts";
@@ -389,6 +390,8 @@ export function useWorkspaceShapes({
     return ids;
   }, [slots]);
 
+  // "Hide processor proposals" (`proposalsHidden.ts`) takes their shapes off the viewer too.
+  const proposalsOff = useProposalsHidden();
   const [shapes, tweens] = useMemo((): [Shape[], ReadonlyMap<string, ShownTween>] => {
     const list: Shape[] = [];
     const held = new Set<string>();
@@ -476,7 +479,7 @@ export function useWorkspaceShapes({
       // they open only with their processor's signature.
       const proposal = actor.kind === "processor";
       const shown = proposal
-        ? opinions || !taken.has(row.id)
+        ? !proposalsOff && (opinions || !taken.has(row.id))
         : // Others' drafts are theirs alone; their submitted work shows among the opinions.
           own || (opinions && row.status !== "draft");
       if (!shown) continue;
@@ -520,6 +523,7 @@ export function useWorkspaceShapes({
     }
     return [list, tweens];
   }, [
+    proposalsOff,
     slots,
     annotations,
     tasks,

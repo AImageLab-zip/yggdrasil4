@@ -13,6 +13,7 @@ vi.mock("@yggdrasil/cornerstone/labelmap", async (importOriginal) => {
 
 import {
   configuredPaintOver,
+  framesToRead,
   type LabelmapIo,
   LabelmapStore,
   labelmapSelector,
@@ -723,5 +724,38 @@ describe("paint over other classes", () => {
       on: false,
       locked: true,
     });
+  });
+});
+
+describe("video frames whose masks are read", () => {
+  const counts = (entries: [number, number][]) => new Map(entries);
+
+  it("reads the frame on screen, the one before and the next ones ahead", () => {
+    const near = framesToRead(
+      counts([
+        [0, 1],
+        [4, 1],
+        [5, 1],
+        [6, 1],
+        [9, 1],
+      ]),
+      5,
+    );
+    expect([...near].sort((a, b) => a - b)).toEqual([4, 5, 6, 9]);
+  });
+
+  it("reads ahead while the masks fit, the next frame always", () => {
+    const many = counts(Array.from({ length: 100 }, (_, i): [number, number] => [i, 10]));
+    // 10 on screen, then 22 left: two more frames of 10.
+    expect([...framesToRead(many, 50)].sort((a, b) => a - b)).toEqual([49, 50, 51, 52]);
+    const huge = counts([
+      [1, 40],
+      [2, 40],
+    ]);
+    expect([...framesToRead(huge, 0)]).toEqual([0, 1]);
+  });
+
+  it("reads nothing without a player", () => {
+    expect(framesToRead(counts([[0, 1]]), -1).size).toBe(0);
   });
 });
