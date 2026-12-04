@@ -6,6 +6,7 @@ import {
   deletable,
   deleteSession,
   type HistoryIo,
+  idle,
   type Revision,
   restorable,
   restoreSession,
@@ -232,8 +233,7 @@ describe("history", () => {
 });
 
 describe("idle sessions", () => {
-  it("calls an open session idle once its last heartbeat is a few minutes old", async () => {
-    const { idle } = await import("./HistorySection.tsx");
+  it("calls an open session idle once its last heartbeat is a few minutes old", () => {
     const now = Date.parse("2026-11-20T12:00:00Z");
     expect(idle({ endedAt: null, lastSeenAt: "2026-11-20T11:59:00Z" }, now)).toBe(false);
     expect(idle({ endedAt: null, lastSeenAt: "2026-11-20T11:50:00Z" }, now)).toBe(true);
