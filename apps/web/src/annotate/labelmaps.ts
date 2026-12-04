@@ -64,7 +64,7 @@ import {
   type UndoStack,
   type ValueRange,
 } from "@yggdrasil/viewer-shell";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
 import { ApiError } from "../api/client.ts";
 import { keyWorker } from "../crypto/keys.ts";
@@ -73,7 +73,7 @@ import { fetchRow } from "../data/verify.ts";
 import { projectKeysQuery } from "../projects/data.ts";
 import { uploadAssets } from "../upload/client.ts";
 import { sealAssetSource } from "../upload/sealing.ts";
-import { isProblem, isStaleEpoch, type OpenedAnnotation, type Target } from "./api.ts";
+import { isStaleEpoch, type OpenedAnnotation, type Target } from "./api.ts";
 import { isConsensus, readerColours, readerKey } from "./consensus.ts";
 import { lastLabel } from "./LabelChooser.tsx";
 import { type LabelColours, withColours } from "./labelColours.ts";
@@ -84,6 +84,7 @@ import {
 } from "./labelmapDraft.ts";
 import { annotatedFrame } from "./player.ts";
 import { logProcess, strokeExtent, strokeMs } from "./processLog.ts";
+import { useProposalsHidden } from "./proposalsHidden.ts";
 import { slotInReading } from "./research.ts";
 import {
   type AnnotationSession,
@@ -1178,6 +1179,12 @@ export type PaintResult = "painted" | "unchanged" | "loading" | "locked";
 
 export interface WorkspaceLabelmaps {
   readonly layer: LabelmapLayer;
+  /**
+   * Resolves once the masks of video frame `frame` that show are read (or failed), so the player
+   * shows the frame with them (`VideoLayer.ready`). Frames far from the one on screen resolve at
+   * once: their masks are read when the player gets near them.
+   */
+  ready(frame: number): Promise<void>;
   readonly tasks: ReadonlyMap<string, LabelmapTask>;
   readonly tool: ArmedSegmentation | null;
   readonly brush: BrushSettings;
@@ -1413,6 +1420,35 @@ function storeOpacity(opacity: number): void {
   }
 }
 
+/** How many video frame masks are read ahead of the frame on screen, all frames together. */
+const MASKS_AHEAD = 32;
+
+/**
+ * The video frames whose masks are read now, `counts` giving each frame's number of masks: the
+ * frame on screen and the one before it, then the next frames with masks while they fit in
+ * {@link MASKS_AHEAD} (the next one always), so playback finds their masks ready. The read masks
+ * kept stay within `MASKS_KEPT`.
+ */
+export function framesToRead(
+  counts: ReadonlyMap<number, number>,
+  playhead: number,
+): ReadonlySet<number> {
+  const near = new Set<number>();
+  if (playhead < 0) return near;
+  near.add(playhead);
+  const before = [...counts.keys()].filter((frame) => frame < playhead);
+  if (before.length) near.add(Math.max(...before));
+  const after = [...counts.keys()].filter((frame) => frame > playhead).sort((a, b) => a - b);
+  let budget = MASKS_AHEAD - (counts.get(playhead) ?? 0);
+  for (const [index, frame] of after.entries()) {
+    const count = counts.get(frame) ?? 0;
+    if (index > 0 && count > budget) break;
+    near.add(frame);
+    budget -= count;
+  }
+  return near;
+}
+
 export function useWorkspaceLabelmaps({
   projectId,
   session,
@@ -1480,17 +1516,19 @@ export function useWorkspaceLabelmaps({
     }
     return ids;
   }, [slots, tasks]);
+  // "Hide processor proposals" (`proposalsHidden.ts`) takes every processor's mask off the viewer.
+  const proposalsOff = useProposalsHidden();
   const shown = useMemo((): ReadonlySet<string> => {
     const ids = new Set<string>();
     for (const { row } of annotations ?? []) {
+      const processor = row.provenance.actor.kind === "processor";
+      if (processor && proposalsOff) continue;
       const proposal =
-        row.provenance.actor.kind === "processor" &&
-        tasks.has(row.task.split("@")[0] ?? "") &&
-        (opinions || !taken.has(row.id));
+        processor && tasks.has(row.task.split("@")[0] ?? "") && (opinions || !taken.has(row.id));
       if (chosen.get(row.id) ?? proposal) ids.add(row.id);
     }
     return ids;
-  }, [annotations, tasks, taken, chosen, opinions]);
+  }, [annotations, tasks, taken, chosen, opinions, proposalsOff]);
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   // Labels drawn otherwise than fully, by `taskId|labelId`.
   const [displays, setDisplays] = useState<ReadonlyMap<string, LabelDisplay>>(new Map());
@@ -1570,20 +1608,30 @@ export function useWorkspaceLabelmaps({
     () => (listener: () => void) => media?.subscribe(listener) ?? (() => {}),
     [media],
   );
-  // A video's frames' masks are read when their frame is the annotated frame on screen
-  // (or they hold strokes, or a draft kept on the device): a long video has many, and only one
-  // frame is drawn at a time. Read as text, so playback re-renders only when it changes.
-  const framesOnScreen = useSyncExternalStore(subscribeMedia, () => {
-    if (!media) return "";
-    const position = media.position();
-    return [...tasks.values()]
-      .filter((entry) => entry.framed)
-      .map((entry) => `${entry.task.id}=${annotatedFrame(position, entry.task.frameRate) ?? ""}`)
-      .join(";");
-  });
-  const labelmaps = useMemo((): ShownLabelmap[] => {
-    if (!seriesId) return [];
-    const onScreen = new Set(framesOnScreen.split(";"));
+  // A video's frames' masks are read when their frame is on screen or about to be (or they hold
+  // strokes, or a draft kept on the device): a long video has many, and only one frame is drawn at
+  // a time. The next frames' masks are read ahead, so playback finds them ready (`ready`).
+  const playhead = useSyncExternalStore(subscribeMedia, () => media?.position()?.frame ?? -1);
+  /** How many masks each video frame has, by frame (own slots and the masks shown). */
+  const framedMasks = useMemo(() => {
+    const counts = new Map<number, number>();
+    const add = (frame: number) => counts.set(frame, (counts.get(frame) ?? 0) + 1);
+    for (const { state } of ownSlots.values()) {
+      if (state.info.frame !== undefined && state.value !== undefined) add(state.info.frame);
+    }
+    for (const { row } of annotations ?? []) {
+      const entry = tasks.get(row.task.split("@")[0] ?? "");
+      if (entry?.framed && typeof row.frame === "number" && shown.has(row.id)) add(row.frame);
+    }
+    return counts;
+  }, [ownSlots, annotations, shown, tasks]);
+  const near = useMemo(() => framesToRead(framedMasks, playhead), [framedMasks, playhead]);
+  const { labelmaps, loading } = useMemo((): {
+    labelmaps: ShownLabelmap[];
+    loading: ReadonlySet<number>;
+  } => {
+    const loading = new Set<number>();
+    if (!seriesId) return { labelmaps: [], loading };
     const list: ShownLabelmap[] = [];
     const held = new Set<string>();
     // A previewed state replaces the annotation's own, read-only.
@@ -1594,6 +1642,7 @@ export function useWorkspaceLabelmaps({
       if (!on || body === undefined || !entry) continue;
       const loaded = store.mask(entry.type.labelmap.mask(body as never), seriesId, on);
       const selector = payload?.selector;
+      if (!loaded && selector?.space === "pixel") loading.add(selector.frame ?? 0);
       list.push({
         key: `preview|${row.id}`,
         seriesId,
@@ -1620,16 +1669,12 @@ export function useWorkspaceLabelmaps({
       const on = geometryOf(target);
       if (!on) continue;
       const { frame } = state.info;
-      if (
-        frame !== undefined &&
-        !onScreen.has(`${state.info.taskId}=${frame}`) &&
-        !store.labelmap(key) &&
-        !store.keeps(state)
-      ) {
+      if (frame !== undefined && !near.has(frame) && !store.labelmap(key) && !store.keeps(state)) {
         continue;
       }
       const labelmap = store.workingFor(key, state, entry, on, seriesId);
       if (labelmap === null && state.value === undefined && !store.labelmap(key)) continue;
+      if (labelmap === null && frame !== undefined) loading.add(frame);
       if (hidden.has(key)) continue;
       list.push({
         key,
@@ -1654,18 +1699,15 @@ export function useWorkspaceLabelmaps({
       if (!on || body === undefined) continue;
       const entry = tasks.get(row.task.split("@")[0] ?? "");
       if (!entry) continue;
-      // A video frame's mask is read only while its frame is on screen: a processor's masks of
-      // every frame are not all downloaded when the video opens.
-      if (
-        entry.framed &&
-        typeof row.frame === "number" &&
-        !onScreen.has(`${entry.task.id}=${row.frame}`)
-      ) {
+      // A video frame's mask is read only while its frame is on screen or next: a processor's
+      // masks of every frame are not all downloaded when the video opens.
+      if (entry.framed && typeof row.frame === "number" && !near.has(row.frame)) {
         continue;
       }
       const loaded = store.mask(entry.type.labelmap.mask(body as never), seriesId, on);
       const actor = row.provenance.actor;
       const selector = payload?.selector;
+      if (!loaded && entry.framed && typeof row.frame === "number") loading.add(row.frame);
       const readerColour =
         (entry.task.readers ?? 1) > 1 && !isConsensus(row)
           ? colours.get(readerKey(row))
@@ -1689,7 +1731,7 @@ export function useWorkspaceLabelmaps({
         own: actor.kind === "user" && actor.id === userId && !isConsensus(row),
       });
     }
-    return list;
+    return { labelmaps: list, loading };
   }, [
     ownSlots,
     annotations,
@@ -1704,10 +1746,31 @@ export function useWorkspaceLabelmaps({
     userId,
     store,
     version,
-    framesOnScreen,
+    near,
     preview,
     displays,
   ]);
+
+  // Playback waits for a frame's masks (`ready`): the frames still loading, and who waits.
+  const loadingNow = useRef(loading);
+  const readyWaiters = useRef(new Set<() => void>());
+  useEffect(() => {
+    loadingNow.current = loading;
+    for (const check of [...readyWaiters.current]) check();
+  }, [loading]);
+  const ready = useCallback(
+    (frame: number) =>
+      new Promise<void>((resolve) => {
+        const check = () => {
+          if (loadingNow.current.has(frame)) return;
+          readyWaiters.current.delete(check);
+          resolve();
+        };
+        readyWaiters.current.add(check);
+        check();
+      }),
+    [],
+  );
 
   /** Whether the reader paints slot `target`'s mask now: the open series, or the panel's image. */
   const paintedOn = (target: Target) =>
@@ -1943,6 +2006,7 @@ export function useWorkspaceLabelmaps({
 
   return {
     layer,
+    ready,
     tasks,
     tool: segmentationTool ? tool : null,
     brush,
