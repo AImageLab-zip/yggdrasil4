@@ -5,6 +5,18 @@
   "description": "Task configuration of `ygg.geometry.point@1`. Points or landmarks, each with a label.",
   "type": "object",
   "required": ["labels"],
-  "properties": { "labels": { "$ref": "urn:ygg:schema:common:1#/$defs/labels" } },
+  "properties": {
+    "labels": {
+      "$ref": "urn:ygg:schema:common:1#/$defs/labels"
+    },
+    "requiredLabels": {
+      "description": "Since 1.67.0, optional: the IDs of the labels (of this task's `labels`, manifest rule 2) that must each have at least one live shape of the annotator's for the task to be done on a target (spec §6, \"Submission mode\"). Absent, every label is required; an empty list makes the task done once the annotator has any shape on the target.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "urn:ygg:schema:common:1#/$defs/localId"
+      }
+    }
+  },
   "additionalProperties": false
 }

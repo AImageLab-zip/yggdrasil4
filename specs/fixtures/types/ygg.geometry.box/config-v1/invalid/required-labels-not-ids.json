@@ -1,0 +1,4 @@
+{
+  "labels": [{ "id": "nodule", "name": "Nodule", "color": "#E5484D" }],
+  "requiredLabels": [{ "id": "nodule" }]
+}

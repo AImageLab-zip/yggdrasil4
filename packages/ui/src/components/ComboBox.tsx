@@ -36,7 +36,10 @@ export interface ComboBoxProps<T extends object>
 
 /**
  * A text box with a list that narrows as one types (spec §17), for picking one of many: labels,
- * entries, people. Arrow keys open and move through the list, Enter picks, Escape closes.
+ * entries, people. A click (or focus) lists the items, typing narrows them, arrow keys move
+ * through the list, Enter picks, Escape closes. With `emptyText`, the list also opens while it is
+ * empty (results still loading, or no match) and fills in as the items arrive; without it, an
+ * empty list stays closed, so it could never open on items that arrive after the typing did.
  */
 export function ComboBox<T extends object>({
   label,
@@ -47,10 +50,18 @@ export function ComboBox<T extends object>({
   items,
   children,
   className,
+  menuTrigger = "focus",
+  allowsEmptyCollection = emptyText !== undefined,
   ...props
 }: ComboBoxProps<T>) {
   return (
-    <RACComboBox {...props} items={items} className={withClassName(className, fieldClasses)}>
+    <RACComboBox
+      {...props}
+      menuTrigger={menuTrigger}
+      allowsEmptyCollection={allowsEmptyCollection}
+      items={items}
+      className={withClassName(className, fieldClasses)}
+    >
       <FieldLabel label={label} required={props.isRequired} />
       <Group className="relative flex h-control w-full min-w-0 items-center rounded-control border border-line-strong bg-surface text-sm text-fg data-focus-within:focus-ring data-invalid:border-error data-disabled:opacity-50">
         <Input

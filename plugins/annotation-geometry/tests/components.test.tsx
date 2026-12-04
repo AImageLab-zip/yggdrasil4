@@ -16,6 +16,26 @@ const labels = [
   },
 ] as const;
 
+describe("labels needed for done on shape tasks (specs 1.67.0)", () => {
+  test("needs every label by default; none needed writes an empty list", async () => {
+    const user = userEvent.setup();
+    const teeth = [
+      { id: "11", name: "Tooth 11", color: "#E5484D" },
+      { id: "12", name: "Tooth 12", color: "#FFB224" },
+    ] as const;
+    const onChange = renderEditor(polygon, { labels: [...teeth] });
+    const needed = () => screen.getAllByRole("checkbox", { name: "Needed for done" });
+    expect(needed().map((b) => (b as HTMLInputElement).checked)).toEqual([true, true]);
+    expect(screen.getByText(/done with any shape/)).toBeTruthy();
+    await user.click(needed()[0] as HTMLElement);
+    expect(onChange).toHaveBeenLastCalledWith({ labels: teeth, requiredLabels: ["12"] });
+    await user.click(needed()[1] as HTMLElement);
+    expect(onChange).toHaveBeenLastCalledWith({ labels: teeth, requiredLabels: [] });
+    for (const box of needed()) await user.click(box);
+    expect(onChange.mock.lastCall?.[0]).not.toHaveProperty("requiredLabels");
+  });
+});
+
 describe("labels editor", () => {
   test("edits names, colours and codes; new labels take the next palette colour", async () => {
     const user = userEvent.setup();
