@@ -911,6 +911,28 @@ export class FreshProject {
     return written.annotationId;
   }
 
+  /**
+   * Several answers of `task` on `target` written by one job (a shape set, as an importer
+   * writes an image's outlines), as `proposeAnswer` writes one; returns their annotation IDs.
+   */
+  async proposeAnswers(
+    file: string,
+    task: string,
+    type: string,
+    target: { kind: "series" | "annotation"; id: string },
+    payloads: readonly unknown[],
+  ): Promise<string[]> {
+    const seriesId = await this.seriesOf(target);
+    const output = this.outputFor(task, type);
+    const written = await this.runPlan(
+      file,
+      seriesId,
+      payloads.map((payload) => ({ output, target, payload })),
+    );
+    if (written.length !== payloads.length) throw new Error("the processor wrote too little");
+    return written.map(({ annotationId }) => annotationId);
+  }
+
   /** The descriptor output of the registered processor bound to `task` (`id@version`). */
   private outputFor(task: string, type: string): string {
     const processor = this.processor;

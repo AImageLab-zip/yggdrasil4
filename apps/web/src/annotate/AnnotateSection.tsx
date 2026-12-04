@@ -847,6 +847,7 @@ export function AnnotateSection({
                   withBodies
                   canWrite={canWrite}
                   onAdopt={(proposal) => shapes.adopt(proposal)}
+                  onAdoptAll={(proposals) => shapes.adoptAll(proposals)}
                   onShow={(proposal) => shapes.reveal(proposal)}
                   taken={shapes.taken}
                   compact
@@ -861,6 +862,7 @@ export function AnnotateSection({
                     correcting
                     canWrite={canWrite}
                     onAdopt={(shape) => shapes.adopt(shape)}
+                    onAdoptAll={(work) => shapes.adoptAll(work)}
                     onShow={(shape) => shapes.reveal(shape)}
                     taken={shapes.taken}
                     compact
