@@ -461,6 +461,13 @@ def annotation_document(
     )
     if consensus := envelope.get("consensus"):
         document["consensus"] = consensus
+    if dataset := envelope.get("dataset"):
+        # An imported annotation (`ygg annotate`): the dataset's own, brought in by the member
+        # the provenance names.
+        document["dataset"] = dataset
+    if superseded := envelope.get("superseded"):
+        # A processor's answer a dataset's import replaced (`ygg annotate --supersede`).
+        document["superseded"] = superseded
     if (frame := envelope.get("frame")) is not None:
         document["frame"] = frame
     if envelope.get("reading") == 2:

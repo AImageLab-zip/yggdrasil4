@@ -267,6 +267,7 @@ def parents_of(task: tasks.Json, scope: Scope) -> Select[Any]:
             parent.task_id == task["regionOf"],
             parent.author_user_id.is_not(None),
             parent.consensus.is_(None),
+            parent.dataset.is_(None),
             # A second reading's region answers are given in the second reading, and counted
             # nowhere.
             parent.reading == FIRST_READING,
@@ -307,7 +308,11 @@ async def progress(
     document = await tasks.manifest(db, project.id, project.manifest_version or 0)
     live = in_scope(
         select(Annotation.task_id, Annotation.status, func.count()), Annotation, scope
-    ).where(Annotation.consensus.is_(None), Annotation.reading == FIRST_READING)
+    ).where(
+        Annotation.consensus.is_(None),
+        Annotation.dataset.is_(None),
+        Annotation.reading == FIRST_READING,
+    )
     by_status: dict[str, dict[str, int]] = {}
     for task_id, status, count in await db.execute(
         live.group_by(Annotation.task_id, Annotation.status)
@@ -345,6 +350,7 @@ async def progress(
                 Annotation.author_user_id.is_not(None),
                 Annotation.status == DONE,
                 Annotation.consensus.is_(None),
+                Annotation.dataset.is_(None),
                 Annotation.correction.is_(False),
                 Annotation.reference.is_(False),
                 Annotation.reading == FIRST_READING,
@@ -421,6 +427,7 @@ async def _assigned_completed(
             Annotation.author_user_id == reader.user_id,
             Annotation.deleted_at.is_(None),
             Annotation.consensus.is_(None),
+            Annotation.dataset.is_(None),
             Annotation.correction.is_(stage == split.CORRECTOR),
             Annotation.reference.is_(False),
             Annotation.reading == FIRST_READING,
@@ -674,6 +681,7 @@ def _open_query(
         Annotation.target_id == candidates.c.target,
         Annotation.deleted_at.is_(None),
         Annotation.consensus.is_(None),
+        Annotation.dataset.is_(None),
     )
     readers = (
         select(func.count(func.distinct(Annotation.author_user_id)))
@@ -733,6 +741,7 @@ def _region_query(
             Annotation.author_user_id == user_id,
             Annotation.deleted_at.is_(None),
             Annotation.consensus.is_(None),
+            Annotation.dataset.is_(None),
         ),
     )
     return query, key
@@ -937,6 +946,7 @@ async def work(
     ).where(
         Annotation.author_user_id == user_id,
         Annotation.consensus.is_(None),
+        Annotation.dataset.is_(None),
         Annotation.reading == FIRST_READING,
         Annotation.status != AnnotationStatus.PROPOSAL,
     )
@@ -975,6 +985,7 @@ async def work(
             Annotation.author_user_id.is_not(None),
             Annotation.author_user_id != user_id,
             Annotation.consensus.is_(None),
+            Annotation.dataset.is_(None),
             Annotation.reference.is_(False),
             Annotation.reading == FIRST_READING,
             Annotation.status.in_((AnnotationStatus.DRAFT, AnnotationStatus.SUBMITTED)),

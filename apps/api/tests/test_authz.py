@@ -38,6 +38,7 @@ ROW_PERMISSIONS: dict[str, tuple[Permission, ...]] = {
     "Upload patient data": (P.DATA_UPLOAD,),
     "Create and edit annotations": (P.ANNOTATIONS_WRITE,),
     "Record a consensus of several readers": (P.ANNOTATIONS_CONSENSUS,),
+    "Import a dataset's annotations (ground truth)": (P.ANNOTATIONS_IMPORT,),
     "Authorize processors and run jobs": (P.PROCESSORS_MANAGE, P.JOBS_RUN),
     "Export datasets": (P.DATA_EXPORT,),
     "Read the audit chain, and other readers' drafts and annotation sessions": (P.AUDIT_READ,),

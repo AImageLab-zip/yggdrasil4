@@ -10,6 +10,7 @@
     "./labelmap": "./src/labelmapFile.ts",
     "./measure": "./src/measure.ts",
     "./picture": "./src/seriesPicture.ts",
+    "./png": "./src/png.ts",
     "./stack": "./src/stack.ts",
     "./volume-file": "./src/volumeFile.ts"
   },

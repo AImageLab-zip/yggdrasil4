@@ -49,11 +49,12 @@ def derives_any(task: tasks.Json) -> bool:
 
 
 def reading(row: Any = Annotation) -> ColumnElement[bool]:
-    """A reader's annotation: a member's, neither a consensus, a correction, a known
-    answer nor a second reading."""
+    """A reader's annotation: a member's, neither a consensus, an imported annotation, a
+    correction, a known answer nor a second reading."""
     return and_(
         row.author_user_id.is_not(None),
         row.consensus.is_(None),
+        row.dataset.is_(None),
         row.correction.is_(False),
         row.reference.is_(False),
         row.reading == FIRST_READING,

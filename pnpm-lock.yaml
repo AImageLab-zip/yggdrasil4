@@ -404,6 +404,9 @@ importers:
 
   apps/cli:
     dependencies:
+      '@yggdrasil/cornerstone':
+        specifier: workspace:*
+        version: link:../../packages/cornerstone
       '@yggdrasil/crypto':
         specifier: workspace:*
         version: link:../../packages/crypto

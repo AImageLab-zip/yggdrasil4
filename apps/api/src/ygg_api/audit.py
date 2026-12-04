@@ -131,6 +131,13 @@ class AuditAction(StrEnum):
     """The project's banner image was uploaded, replacing the one before (spec §4)."""
     BANNER_DELETE = "banner.delete"
     ANNOTATION_CREATE = "annotation.create"
+    ANNOTATION_IMPORT = "annotation.import"
+    """A dataset's own annotation was imported (`ygg annotate`): the importing member is the
+    actor, the dataset names it in the annotation (spec §6)."""
+    ANNOTATION_SUPERSEDE = "annotation.supersede"
+    """A processor's annotations on the targets of a dataset's import were superseded (or, with
+    `restore`, brought back): one event per call, its note naming the processor, the dataset and
+    the count."""
     ANNOTATION_REVISE = "annotation.revise"
     ANNOTATION_SUBMIT = "annotation.submit"
     ANNOTATION_ACCEPT = "annotation.accept"

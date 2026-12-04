@@ -54,6 +54,39 @@ ygg upload ./dataset --project my-study --mapping mapping.csv
 
 Il comando non compila i moduli clinici: i nuovi pazienti ricevono un modulo vuoto, che completi nella web app.
 
+## Importare le annotazioni di un dataset
+
+I dataset arrivano spesso già annotati. `ygg annotate` ne importa la **ground truth** (maschere di segmentazione, poligoni e riquadri) come **annotazioni importate**: quelle del dataset, con il suo nome ("Ground truth: CholecSeg8k"), che gli annotatori vedono e da cui partono. Per importare serve il permesso **Importare annotazioni**, che hanno gli amministratori.
+
+```sh
+ygg annotate ./dataset --project my-study --plan plan.json --dry-run   # controlla, non invia nulla
+ygg annotate ./dataset --project my-study --plan plan.json
+ygg upload ./dataset --project my-study --mapping mapping.csv --annotations plan.json
+```
+
+Il **piano di importazione** è lo stesso JSON dell'[importatore dell'SDK](/it/docs/processor-sdk/#importare-annotazioni-esistenti): `dataset` dà il nome del dataset, e ogni output indica il suo `task`, i suoi file e come i loro valori corrispondono alle etichette del task.
+
+```json
+{
+  "dataset": "CholecSeg8k",
+  "outputs": [
+    {"task": "anatomy", "file": "labelsTr/{patient}.nii.gz", "labels": {"1": "liver", "2": "tumour"}},
+    {"task": "tools", "file": "masks/{series}/frame_{frame}.png", "labels": {"#ff0000": "grasper"}},
+    {"task": "teeth", "file": "{patient}/{series}.geojson", "labels": {"*": "*"}, "origin": "center"}
+  ]
+}
+```
+
+- **File.** `file` è un percorso dentro la cartella, con `{patient}` (lo pseudonimo), `{study}` e `{series}` (le loro descrizioni: `--name-series` vi conserva il nome di ogni file), `{frame}` (il numero di fotogramma di un video) e, con `ygg upload --annotations`, `{source}` (il nome del file da cui è stata caricata una serie); `*` e `?` valgono dentro una cartella.
+- **Maschere.** Una maschera a livello di serie è un file NIfTI sulla geometria della serie; quella di un'immagine o di un fotogramma è un PNG (valori di grigio, indici di palette o colori `#rrggbb`) o un file NIfTI dei suoi pixel. `labels` fa corrispondere i valori del file agli ID delle etichette; `ignore` elenca i valori lasciati come sfondo, e qualsiasi altro valore fa fallire il file. Le maschere vengono lette e riscritte sulla tua macchina come labelmap della piattaforma, quindi nulla dell'intestazione del file viene inviato.
+- **Poligoni e riquadri** arrivano da file GeoJSON (tra cui l'export di QuPath) o LabelMe, sulle immagini. `label` indica la proprietà con la classe di ogni forma (`label` di default, `classification.name` per QuPath); `labels` fa corrispondere le classi agli ID delle etichette (`"*"` per ogni altra classe); `origin` dice se le coordinate partono dagli angoli dei pixel (`corner`, il default) o dai centri (`center`), e `offset` ([x, y]) viene aggiunto prima.
+- **Chi le vede.** Le impostazioni di ogni task dicono quando gli annotatori vedono le annotazioni importate (**Ground truth importata**): sempre, dopo aver inviato la propria risposta, o mai. Di default, un task indipendente le mostra dopo l'invio, ogni altro task sempre. Non contano come letture: l'avanzamento e "Elemento successivo" le escludono.
+- **Partire da queste.** In un task non indipendente, le forme e le maschere del dataset sono il punto di partenza: le forme appaiono come risposte, e la tua prima modifica di una ne crea una tua copia; la tua maschera parte come copia di quella del dataset quando inizi a dipingere. L'annotazione del dataset resta com'era. In un task indipendente restano proposte, con "Usa".
+- **Sostituire le risposte di un processore.** Quando le annotazioni del dataset erano già state importate tramite un processore, `--supersede <voce del processore>` ritira le annotazioni di quel processore su ogni immagine coperta dall'importazione, una volta salvati i suoi file: restano nel progetto e negli export (contrassegnate), ma non vengono più mostrate. `--dry-run` le conta; `--supersede <voce> --restore-superseded` le riporta.
+- **Importazioni interrotte.** Esegui di nuovo lo stesso comando: ciò che è stato salvato non viene inviato di nuovo. Lo stato dell'importazione è conservato, cifrato, in `~/.config/yggdrasil/imports/`; `--restart` lo dimentica.
+
+Classificazioni, numeri e testi da una tabella non sono ancora importati dal comando: li gestisce ancora l'[importatore dell'SDK](/it/docs/processor-sdk/#importare-annotazioni-esistenti).
+
 ## Caricamenti interrotti
 
 Interrompi un caricamento con Ctrl+C, o perdi la connessione: esegui di nuovo lo stesso comando e riprende da dove si era fermato. I file già conservati non vengono inviati di nuovo; gli altri vengono de-identificati e cifrati di nuovo. Ciò che il caricamento ha scritto viene conservato, cifrato con le tue chiavi, in `~/.config/yggdrasil/uploads/`, anche dopo la fine: eseguire di nuovo il comando sulla stessa cartella invia solo i file che non ha conservato, come quelli aggiunti nel frattempo, e scrive di nuovo ciò che qualcuno ha eliminato dal progetto.

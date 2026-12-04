@@ -42,6 +42,12 @@
       "description": "Since 1.38.0: present (true) on a known answer, an admin's annotation of a task with `knownAnswers` (a gold item's answer, against which readers are measured). It is no reader's, annotators never see it, and it is fixed for the annotation's life.",
       "const": true
     },
+    "dataset": {
+      "description": "Since 1.66.0: present on an imported annotation, a dataset's own annotation (a ground truth) that a member with `annotations.import` brought in with `ygg annotate`: the dataset's name, which clients show as its author (Ground truth: <dataset>); `provenance.actor` is the member who imported it. It is submitted, counts as no reader, is derived from nothing, and the task's `importedVisibility` says when annotators see it. Fixed for the annotation's life.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    },
     "reading": {
       "description": "Since 1.43.0: present (2) on a reader's second reading of a hidden repeat item (manifest `repeat`), absent on every other annotation (a first reading). It counts as no reader; only its author, admins and members who do not annotate see it, and it is fixed for the annotation's life.",
       "const": 2

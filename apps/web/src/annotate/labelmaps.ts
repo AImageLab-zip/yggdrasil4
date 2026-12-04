@@ -73,7 +73,7 @@ import { fetchRow } from "../data/verify.ts";
 import { projectKeysQuery } from "../projects/data.ts";
 import { uploadAssets } from "../upload/client.ts";
 import { sealAssetSource } from "../upload/sealing.ts";
-import { isStaleEpoch, type OpenedAnnotation, type Target } from "./api.ts";
+import { isImported, isStaleEpoch, type OpenedAnnotation, type Target } from "./api.ts";
 import { isConsensus, readerColours, readerKey } from "./consensus.ts";
 import { lastLabel } from "./LabelChooser.tsx";
 import { type LabelColours, withColours } from "./labelColours.ts";
@@ -1521,7 +1521,8 @@ export function useWorkspaceLabelmaps({
   const shown = useMemo((): ReadonlySet<string> => {
     const ids = new Set<string>();
     for (const { row } of annotations ?? []) {
-      const processor = row.provenance.actor.kind === "processor";
+      // A dataset's imported mask shows as a processor's proposal does (`ygg annotate`).
+      const processor = row.provenance.actor.kind === "processor" || isImported(row);
       if (processor && proposalsOff) continue;
       const proposal =
         processor && tasks.has(row.task.split("@")[0] ?? "") && (opinions || !taken.has(row.id));
@@ -1728,7 +1729,7 @@ export function useWorkspaceLabelmaps({
           };
         }),
         editable: false,
-        own: actor.kind === "user" && actor.id === userId && !isConsensus(row),
+        own: actor.kind === "user" && actor.id === userId && !isConsensus(row) && !isImported(row),
       });
     }
     return { labelmaps: list, loading };
@@ -1794,13 +1795,39 @@ export function useWorkspaceLabelmaps({
     : undefined;
   const armedState = armedKey ? ownSlots.get(armedKey)?.state : undefined;
   const armedOn = armedState ? geometryOf(armedState.info.target) : undefined;
+  // On a task that is not independent, a dataset's imported mask of the item is its starting
+  // point: the reader's mask starts as a copy of it (`derivedFrom` naming it) when they start
+  // painting, instead of empty (copy-on-edit). Blind tasks keep it a proposal.
+  const referenceMask = useMemo(() => {
+    if (armed?.task.independent !== false || !armedState) return undefined;
+    const { target, frame } = armedState.info;
+    return (annotations ?? []).find(
+      ({ row, body }) =>
+        isImported(row) &&
+        row.deletedAt === null &&
+        body !== undefined &&
+        row.task.split("@")[0] === armed.task.id &&
+        row.target.id === target.id &&
+        (row.frame ?? undefined) === frame,
+    );
+  }, [armed, armedState, annotations]);
+  const copying = useRef(new Set<string>());
   useEffect(() => {
     if (!armed || !armedKey || !armedState || !armedOn || !seriesId) return;
     if (armedState.value === undefined && editable(armedState)) {
+      if (referenceMask && !store.labelmap(armedKey)) {
+        if (copying.current.has(armedKey)) return;
+        copying.current.add(armedKey);
+        void store
+          .begin(armedKey, seriesId, armed, referenceMask, armedOn)
+          .catch(() => store.create(armedKey, seriesId, armed, armedOn))
+          .finally(() => copying.current.delete(armedKey));
+        return;
+      }
       store.create(armedKey, seriesId, armed, armedOn);
     }
     // `version`: once the device drafts are read, a slot without one gets its empty copy.
-  }, [armed, armedKey, armedState, armedOn, seriesId, store, version]);
+  }, [armed, armedKey, armedState, armedOn, seriesId, store, version, referenceMask]);
 
   const armedPaintOver = armed ? paintOverOf(armed.task.id).on : false;
   const segmentationTool = useMemo((): SegmentationTool | null => {

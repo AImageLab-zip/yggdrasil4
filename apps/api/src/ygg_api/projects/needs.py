@@ -157,7 +157,7 @@ async def _consensus(
                     Annotation,
                     scope,
                 )
-                .where(Annotation.task_id == task["id"])
+                .where(Annotation.task_id == task["id"], Annotation.dataset.is_(None))
                 .order_by(Annotation.id)
                 .limit(CONSENSUS_ROWS + 1)
             )

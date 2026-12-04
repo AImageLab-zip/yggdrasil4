@@ -970,12 +970,17 @@ class _Export:
                 plan.labelmaps.setdefault(mask["asset"], []).append(use)
             return
         actor = envelope["provenance"]["actor"]
+        reader = (
+            ["dataset", str(envelope["dataset"])]
+            if envelope.get("dataset")
+            else [str(actor.get("kind")), str(actor.get("id"))]
+        )
         record = {
             "id": str(envelope["id"]),
             "task": str(envelope["task"]),
             "type": type_ref,
             "target": [str(envelope["target"]["kind"]), str(envelope["target"]["id"])],
-            "actor": [str(actor.get("kind")), str(actor.get("id"))],
+            "actor": reader,
             "consensus": envelope.get("consensus"),
             "reading": 2 if envelope.get("reading") == 2 else 1,
             "derived_from": envelope["provenance"].get("derivedFrom"),
@@ -1247,6 +1252,8 @@ class _Export:
         hidden repeat item is apart from their first (``user-<id>-reading-2``)."""
         if envelope.get("consensus"):
             return "consensus"
+        if envelope.get("dataset"):
+            return native.safe_segment(f"dataset-{envelope['dataset']}") or "dataset"
         actor = envelope["provenance"]["actor"]
         if actor.get("kind") == "processor":
             return native.safe_segment(f"processor-{actor['id']}") or "processor"

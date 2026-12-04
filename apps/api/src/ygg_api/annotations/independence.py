@@ -7,6 +7,12 @@ second readings of hidden repeat items, and on an item
 where a task's AI help is withheld they see no processor's annotation of it before submitting
 their own (`research`).
 
+Imported annotations (`dataset`, `ygg annotate`) follow the task's `importedVisibility`
+(contracts 1.66.0): `always` shows them to every annotator, `after-submitting` once the annotator
+has submitted their own answer there, `never` to no annotator (admins and members who do not
+annotate still see them). Without the setting, an independent task shows them after submitting,
+any other task always.
+
 A task with a correction stage (`correction`) shows the readers' annotations of an item to the
 annotators who are not among its readers once every reader has submitted: they are its
 correctors (spec §6). When the split assigns correctors (`split.correctors`), only the item's
@@ -36,6 +42,20 @@ from ygg_api.projects.authz import Permission, ProjectAccess
 
 def independent(task: tasks.Json) -> bool:
     return bool(task.get("independent", True))
+
+
+IMPORTED_ALWAYS = "always"
+IMPORTED_AFTER_SUBMITTING = "after-submitting"
+IMPORTED_NEVER = "never"
+
+
+def imported_visibility(task: tasks.Json) -> str:
+    """When annotators of ``task`` see its imported annotations (manifest `importedVisibility`):
+    by default after submitting on an independent task, always on any other."""
+    value = task.get("importedVisibility")
+    if value in (IMPORTED_ALWAYS, IMPORTED_AFTER_SUBMITTING, IMPORTED_NEVER):
+        return str(value)
+    return IMPORTED_AFTER_SUBMITTING if independent(task) else IMPORTED_ALWAYS
 
 
 def sees_everything(access: ProjectAccess) -> bool:
@@ -153,6 +173,7 @@ async def visible_to(
         mine.target_id == Annotation.target_id,
         mine.author_user_id == user_id,
         mine.consensus.is_(None),
+        mine.dataset.is_(None),
         mine.deleted_at.is_(None),
         mine.status == AnnotationStatus.SUBMITTED,
     )
@@ -174,6 +195,23 @@ async def visible_to(
                     )
                 )
             )
+    imported = Annotation.dataset.is_not(None)
+    shown_by = {task["id"]: imported_visibility(task) for task in every_task}
+    never = [task_id for task_id, rule in shown_by.items() if rule == IMPORTED_NEVER]
+    if never:
+        conditions.append(not_(and_(imported, Annotation.task_id.in_(never))))
+    later = [
+        task["id"]
+        for task in every_task
+        if not independent(task) and shown_by[task["id"]] == IMPORTED_AFTER_SUBMITTING
+    ]
+    if later:
+        conditions.append(or_(not_(and_(imported, Annotation.task_id.in_(later))), answered))
+    always = [
+        task["id"]
+        for task in every_task
+        if independent(task) and shown_by[task["id"]] == IMPORTED_ALWAYS
+    ]
     hidden_tasks = [task for task in every_task if independent(task)]
     if hidden_tasks:
         corrects = [
@@ -188,6 +226,7 @@ async def visible_to(
                 and_(Annotation.author_user_id == user_id, Annotation.consensus.is_(None)),
                 answered,
                 *corrects,
+                *([and_(imported, Annotation.task_id.in_(always))] if always else []),
             )
         )
     return and_(*conditions)

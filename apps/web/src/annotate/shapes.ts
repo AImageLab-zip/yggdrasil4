@@ -40,7 +40,7 @@ import {
 } from "@yggdrasil/viewer-shell";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { defineMessage, useIntl } from "react-intl";
-import type { OpenedAnnotation } from "./api.ts";
+import { isImported, type OpenedAnnotation } from "./api.ts";
 import { isConsensus, readerColours, readerKey } from "./consensus.ts";
 import { lastLabel } from "./LabelChooser.tsx";
 import { type LabelColours, withColours } from "./labelColours.ts";
@@ -484,15 +484,23 @@ export function useWorkspaceShapes({
       const selector = selectorOf(payload);
       if (!entry || !selector) continue;
       const actor = row.provenance.actor;
-      const own = actor.kind === "user" && actor.id === userId && !isConsensus(row);
+      const own =
+        actor.kind === "user" && actor.id === userId && !isConsensus(row) && !isImported(row);
       // Processors' proposals show while annotating too, until the reader takes one over;
-      // they open only with their processor's signature.
-      const proposal = actor.kind === "processor";
-      const shown = proposal
-        ? !proposalsOff && (opinions || !taken.has(row.id))
-        : // Others' drafts are theirs alone; their submitted work shows among the opinions,
-          // until the reader builds on it (`derive: "any"`): then their own copy stands for it.
-          own || (opinions && row.status !== "draft" && !taken.has(row.id));
+      // they open only with their processor's signature. A dataset's imported shapes show the
+      // same way (`ygg annotate`).
+      // On a task that is not independent, a dataset's shapes are the task's starting point:
+      // drawn as answers, and the reader's first edit of one makes their own copy of it
+      // (`copyOnEdit`). On a blind task they wait as proposals.
+      const reference = isImported(row) && entry.task.independent === false;
+      const proposal = (actor.kind === "processor" || isImported(row)) && !reference;
+      const shown = reference
+        ? !taken.has(row.id)
+        : proposal
+          ? !proposalsOff && (opinions || !taken.has(row.id))
+          : // Others' drafts are theirs alone; their submitted work shows among the opinions,
+            // until the reader builds on it (`derive: "any"`): then their own copy stands for it.
+            own || (opinions && row.status !== "draft" && !taken.has(row.id));
       if (!shown) continue;
       const label = labelInfo(entry, labelOf(entry, payload));
       const byReader = opinions && (entry.task.readers ?? 1) > 1 && !isConsensus(row);
@@ -506,8 +514,9 @@ export function useWorkspaceShapes({
         selector,
         color: (byReader && colours.get(readerKey(row))) || label.color,
         label: label.name,
-        editable: false,
-        own,
+        editable: reference && drawing,
+        // Drawn as an answer (solid), not as someone else's opinion.
+        own: own || reference,
         ...(proposal && { proposal: true }),
       };
       if (!outOfView(payload)) list.push(shape);
@@ -618,6 +627,52 @@ export function useWorkspaceShapes({
     handle.key = key;
     handles.set(key, handle);
   };
+  /**
+   * The dataset's annotation shape `key` shows (`saved|<id>`, an imported shape drawn as the
+   * task's starting point), when the reader may make it theirs.
+   */
+  const referenceAt = (key: string): OpenedAnnotation | undefined => {
+    if (!key.startsWith("saved|") || !drawing) return undefined;
+    const id = key.slice("saved|".length);
+    const found = annotations?.find(({ row }) => row.id === id);
+    const entry = found && tasks.get(found.row.task.split("@")[0] ?? "");
+    return found && isImported(found.row) && entry?.task.independent === false && found.payload
+      ? found
+      : undefined;
+  };
+
+  /**
+   * Copy-on-edit: the reader's first change of a dataset's shape makes a shape of theirs, the
+   * change applied, whose `derivedFrom` names the dataset's; the dataset's stays as it is, no
+   * longer drawn (`taken`). One step on the undo stack.
+   */
+  const copyOnEdit = (
+    reference: OpenedAnnotation,
+    change: (value: Record<string, unknown>) => Record<string, unknown>,
+    label: string,
+  ) => {
+    const adopted = adoptedValue(reference);
+    if (!manifest || !adopted) return;
+    const { entry, target } = adopted;
+    const value = change(adopted.value as Record<string, unknown>);
+    const derivedFrom = [reference.row.id];
+    const key = session.add(shapeInfo(manifest, entry.task, target, uuidv7()), value, derivedFrom);
+    const handle = handleOf(key);
+    setSelected(key);
+    let regions: ReturnType<AnnotationSession["regionsOf"]> = [];
+    undo.push({
+      label,
+      undo: () => {
+        const now = stateOf(handle);
+        if (!now) return;
+        regions = session.regionsOf(now.id);
+        session.change(handle.key, undefined);
+      },
+      redo: () =>
+        redraw(handle, shapeInfo(manifest, entry.task, target, key), value, regions, derivedFrom),
+    });
+  };
+
   const labelText = (state: SlotState | undefined) => {
     const entry = state && tasks.get(state.info.taskId);
     return entry ? labelInfo(entry, labelOf(entry, state.value)).name : "";
@@ -846,6 +901,22 @@ export function useWorkspaceShapes({
       });
     },
     change: (key, selector, measurements, how) => {
+      const reference = referenceAt(key);
+      if (reference) {
+        const entry = tasks.get(reference.row.task.split("@")[0] ?? "");
+        const label = entry && labelOf(entry, reference.payload);
+        copyOnEdit(
+          reference,
+          (before) =>
+            entry?.type.shape.measurements && label !== undefined
+              ? { ...before, selector, body: bodyWith(entry, label, measurements) }
+              : { ...before, selector },
+          intl.formatMessage(changeMessage, {
+            label: entry ? labelInfo(entry, label).name : "",
+          }),
+        );
+        return;
+      }
       const tween = tweens.get(key);
       if (tween) {
         if (drawing) keyframeAt(tween, selector, measurements);
@@ -909,6 +980,21 @@ export function useWorkspaceShapes({
     remove,
     select: setSelected,
     relabel: (key, labelId) => {
+      const reference = referenceAt(key);
+      if (reference) {
+        const entry = tasks.get(reference.row.task.split("@")[0] ?? "");
+        if (!entry?.labels.some(({ id }) => id === labelId)) return;
+        if (labelOf(entry, reference.payload) === labelId) return;
+        copyOnEdit(
+          reference,
+          (before) => ({
+            ...before,
+            body: bodyWith(entry, labelId, measurementsOf(entry, reference.payload)),
+          }),
+          intl.formatMessage(relabelMessage, { label: labelInfo(entry, labelId).name }),
+        );
+        return;
+      }
       const state = session.get(key);
       const entry = state && tasks.get(state.info.taskId);
       if (!state || !entry?.labels.some(({ id }) => id === labelId)) return;

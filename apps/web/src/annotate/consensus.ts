@@ -23,6 +23,7 @@ import { Labelmap } from "@yggdrasil/viewer-shell";
 import {
   type Annotation,
   createAnnotation,
+  isImported,
   type OpenedAnnotation,
   reviseAnnotation,
   taskIdOf,
@@ -83,6 +84,8 @@ export function opinionsOf(
       !isConsensus(row) &&
       !row.correction &&
       !row.reference &&
+      // A dataset's imported answer is no reader's opinion.
+      !isImported(row) &&
       // A second reading of a hidden repeat item is no opinion.
       row.reading !== 2 &&
       row.target.id === targetId &&

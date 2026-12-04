@@ -337,6 +337,7 @@ GATES: dict[str, GateSpec] = {
     # The caller's own work status (their annotations, open queue work, assignments).
     "annotations_get_work": P.ANNOTATIONS_WRITE,
     "annotations_create_annotation": P.ANNOTATIONS_WRITE,
+    "annotations_supersede": P.ANNOTATIONS_IMPORT,
     "annotations_revise_annotation": P.ANNOTATIONS_WRITE,
     "annotations_delete_annotation": P.ANNOTATIONS_WRITE,
     "annotations_undelete_annotation": P.ANNOTATIONS_WRITE,
@@ -454,6 +455,12 @@ SAMPLE_BODIES: dict[str, Callable[[], Any]] = {
         ]
     },
     "annotations_set_status": lambda: {"status": "submitted", "revision": 1},
+    "annotations_supersede": lambda: {
+        "processor": "threshold",
+        "dataset": "Ground truth",
+        "targets": [str(uuid.uuid7())],
+        "dryRun": True,
+    },
 }
 
 UNSAFE = frozenset({"post", "put", "patch", "delete"})
@@ -908,6 +915,12 @@ WORLD_BODIES: dict[str, Callable[[World], Any]] = {
     },
     "data_download_assets": lambda w: {"ids": [w.source, w.mask]},
     "annotations_create_annotation": lambda w: w.lab.body("finding", "series", w.series),
+    "annotations_supersede": lambda w: {
+        "processor": "threshold",
+        "dataset": "Ground truth",
+        "targets": [w.series],
+        "dryRun": True,
+    },
     "annotations_revise_annotation": lambda w: {
         "revision": 2,
         "task": "mask@2",

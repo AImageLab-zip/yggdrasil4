@@ -57,6 +57,8 @@ export interface DraftTask extends DraftField {
   independent?: boolean;
   /** What annotators start from (contracts 1.65.0): `any` also others' submitted annotations. */
   derive?: Task["derive"];
+  /** When annotators see the task's imported annotations (contracts 1.66.0); absent: by independence. */
+  importedVisibility?: Task["importedVisibility"];
   consensus?: ConsensusRule;
   /** How items are split among the annotators. */
   split?: Task["split"];
@@ -196,6 +198,7 @@ export function bindConfidenceTasks(draft: Draft): void {
       "split",
       "correction",
       "derive",
+      "importedVisibility",
       "consensus",
       "assignment",
       "autoAccept",

@@ -66,10 +66,20 @@ async function listAnnotations(
         },
       }),
     );
-    items.push(...page.items);
+    // A processor's answers a dataset's import superseded stay on the server, out of sight.
+    items.push(...page.items.filter((item) => !item.superseded));
     cursor = page.next;
   } while (cursor);
   return items;
+}
+
+/**
+ * Whether an annotation is imported: a dataset's own answer brought in with `ygg annotate`
+ * (envelope `dataset`, specs 1.66.0). It is a member's annotation (the importer signed it), shown
+ * as the dataset's, and no reading: annotators start from it as from a processor's proposal.
+ */
+export function isImported(row: Pick<Annotation, "dataset">): boolean {
+  return typeof row.dataset === "string" && row.dataset !== "";
 }
 
 /** Who wrote an annotation's current revision: a member (`user`) or a processor. */
@@ -89,6 +99,7 @@ export function encryptedPayload({
   provenance,
   payload,
   consensus,
+  dataset,
 }: Annotation): EncryptedPayload {
   const { actor } = provenance;
   return {
@@ -100,9 +111,10 @@ export function encryptedPayload({
     ...(actor.kind === "processor" && { processor: actor.id }),
     payload,
     ...(actor.kind === "user" && {
-      // A consensus may be revised by any admin; a reader's revision is its author's, or
-      // the admin's whose manifest edit migrated it.
-      writtenBy: consensus ? null : (provenance.migratedBy ?? actor.id),
+      // A consensus may be revised by any admin, an imported annotation by any member who may
+      // import; a reader's revision is its author's, or the admin's whose manifest edit
+      // migrated it.
+      writtenBy: consensus || dataset ? null : (provenance.migratedBy ?? actor.id),
       author: actor.id,
       consensus: consensus ?? null,
       derivedFrom: provenance.derivedFrom ?? [],
