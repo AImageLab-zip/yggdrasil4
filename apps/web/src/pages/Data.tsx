@@ -22,7 +22,7 @@ import { PatientOverview } from "../workspace/PatientOverview.tsx";
 import { SeriesThumbnail } from "../workspace/SeriesThumbnail.tsx";
 import type { StatusFilter } from "../workspace/statusFilter.ts";
 import { Worklist, type WorklistView } from "../workspace/Worklist.tsx";
-import { matches, useRowWork } from "../workspace/work.ts";
+import { matches, useRowWork, useWorkShowsOthers } from "../workspace/work.ts";
 import { firstSeriesOf, locate } from "../workspace/worklist.ts";
 
 const route = getRouteApi("/app/keys/projects/$projectId/data");
@@ -73,6 +73,7 @@ function Data({ project }: { project: Project }) {
   const makeThumbnails =
     project.status === "active" && !visitor && permissions.includes("data.upload");
   const work = useRowWork(project, tracksWork);
+  const showsOthers = useWorkShowsOthers(project, tracksWork);
   const [view, setView] = useState<WorklistView | null>(null);
   const [filter, setFilter] = useState<StatusFilter | undefined>();
   const [queue, setQueue] = useState<{ busy: boolean; empty: boolean; error?: string }>({
@@ -211,7 +212,9 @@ function Data({ project }: { project: Project }) {
                 work: (id) => work.get(id),
                 consensus: () => undefined,
                 filter,
-                filters: ["todo", "draft", "done"] as const,
+                filters: showsOthers
+                  ? (["todo", "draft", "done", "others", "nobody"] as const)
+                  : (["todo", "draft", "done"] as const),
                 onFilterChange: setFilter,
                 keep: (id) => filter !== undefined && matches(filter, work.get(id), undefined),
               },

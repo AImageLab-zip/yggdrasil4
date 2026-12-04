@@ -26,7 +26,14 @@ import { useDismissedProposals } from "./dismissed.ts";
 import { LabelmapTaskField } from "./LabelmapTaskField.tsx";
 import type { WorkspaceLabelmaps } from "./labelmaps.ts";
 import type { LeaveHooks } from "./leave.ts";
-import { correctable, jobFrames, Proposals, processorProposals } from "./Proposals.tsx";
+import {
+  correctable,
+  derivesAny,
+  jobFrames,
+  othersWork,
+  Proposals,
+  processorProposals,
+} from "./Proposals.tsx";
 import { missingRegions, regionContext, regionFields } from "./regions.ts";
 import { ShapeTaskField, shapeNames } from "./ShapeTaskField.tsx";
 import { SmartSegment } from "./SmartSegment.tsx";
@@ -844,6 +851,21 @@ export function AnnotateSection({
                   taken={shapes.taken}
                   compact
                 />
+                {derivesAny(task) && (
+                  <Proposals
+                    projectId={projectId}
+                    task={task}
+                    proposals={othersWork(annotations, task, section.target.id, userId)}
+                    registry={registry}
+                    withBodies
+                    correcting
+                    canWrite={canWrite}
+                    onAdopt={(shape) => shapes.adopt(shape)}
+                    onShow={(shape) => shapes.reveal(shape)}
+                    taken={shapes.taken}
+                    compact
+                  />
+                )}
               </div>
             );
           }

@@ -46,6 +46,7 @@ import base64
 import binascii
 import uuid
 from collections.abc import Mapping
+from datetime import datetime
 from typing import Annotated, Any, Literal, NamedTuple
 
 from fastapi import APIRouter, Query
@@ -109,8 +110,10 @@ class TaskProgress(ApiModel):
     annotations of its `regionOf` task written by members. Null for a task the manifest cannot
     place."""
     completed: int
-    """Targets with at least `readers` submitted annotations (with a split, one of each of the
-    item's readers) and, for a task with a correction stage, a submitted correction."""
+    """Targets with at least `readers` members' submitted annotations (with a split, one of each
+    of the item's readers) and, for a task with a correction stage, a submitted correction.
+    Since 1.65.0 processors' outputs taken as they are (`autoAccept`) no longer count, as in the
+    queue: they show in `byStatus`."""
     by_status: StatusCounts
     """Live annotations of the task."""
     mine: StatusCounts
@@ -332,11 +335,14 @@ async def progress(
             target_count = int(
                 await db.scalar(select(func.count()).select_from(targets.subquery())) or 0
             )
-        # Readers, not annotations: a reader may draw several shapes on one target.
+        # Readers, not annotations: a reader may draw several shapes on one target. Members
+        # only, as the queue counts them (since 1.65.0): a processor's output a task takes as it
+        # is (`autoAccept`, an imported dataset) completes no item before someone looks at it.
         done = (
             in_scope(select(Annotation.target_id), Annotation, scope)
             .where(
                 Annotation.task_id == task["id"],
+                Annotation.author_user_id.is_not(None),
                 Annotation.status == DONE,
                 Annotation.consensus.is_(None),
                 Annotation.correction.is_(False),
@@ -344,7 +350,7 @@ async def progress(
                 Annotation.reading == FIRST_READING,
             )
             .group_by(Annotation.target_id)
-            .having(func.count(func.distinct(READER)) >= readers)
+            .having(func.count(func.distinct(Annotation.author_user_id)) >= readers)
         )
         if task["level"] == "region" and targets is not None:
             # Answers on annotations that count: not on a processor's proposal.
@@ -827,6 +833,14 @@ class WorkItem(ApiModel):
     for a target only assigned to them."""
     assigned: Annotated[bool, Field(exclude_if=lambda value: not value)] = False
     """Present (true) when a split names the caller among the target's readers or correctors."""
+    others: Annotated[int, Field(exclude_if=lambda value: not value)] = 0
+    """Since 1.65.0, on tasks that are not independent (`independent: false`) only: how many
+    other members hold a live annotation (draft or submitted) of the task on the target. Absent
+    when none, and always on independent tasks, whose readings stay blind. No names."""
+    others_saved_at: Annotated[datetime | None, Field(exclude_if=lambda value: value is None)] = (
+        None
+    )
+    """When the latest of those annotations was saved (with `others`)."""
 
 
 class Work(ApiModel):
@@ -836,6 +850,9 @@ class Work(ApiModel):
     particular order. Hidden repeat items (second readings) are never listed."""
     truncated: bool
     """More rows than `WORK_LIMIT`: the list is cut."""
+    others: bool = False
+    """Since 1.65.0: whether some task of the manifest is not independent, so that the items
+    say how many other members worked on them (`WorkItem.others`)."""
 
 
 def _ids(
@@ -853,8 +870,9 @@ async def work(
 ) -> Work:
     """The caller's work status per task and target within ``site`` (or every site), from
     plaintext columns only: what the queue still offers them, their own annotations' status and
-    the split's assignments. Nothing about other members' annotations beyond what the queue
-    already implies (an item leaves it once it has its readers)."""
+    the split's assignments. Other members' annotations only on tasks that are not independent,
+    where they show anyway: how many members and when the latest was saved, no names; on
+    independent tasks nothing beyond what the queue already implies."""
     scope = Scope(project, site)
     document = await tasks.manifest(db, project.id, project.manifest_version or 0)
     await split.ensure_all(db, project, document)
@@ -933,6 +951,49 @@ async def work(
             "draft" if status == AnnotationStatus.DRAFT else "submitted",
         )
 
+    # Others' work, on tasks that are not independent only (spec §12): counts, never names.
+    open_tasks = [
+        task
+        for task in tasks.tasks_of(document).values()
+        if task.get("independent", True) is False and task["level"] != "region"
+    ]
+    for task in open_tasks:
+        others = in_scope(
+            select(
+                Annotation.target_kind,
+                Annotation.target_id,
+                Annotation.patient_id,
+                Annotation.study_id,
+                Annotation.series_id,
+                func.count(func.distinct(Annotation.author_user_id)),
+                func.max(Annotation.updated_at),
+            ),
+            Annotation,
+            scope,
+        ).where(
+            Annotation.task_id == task["id"],
+            Annotation.author_user_id.is_not(None),
+            Annotation.author_user_id != user_id,
+            Annotation.consensus.is_(None),
+            Annotation.reference.is_(False),
+            Annotation.reading == FIRST_READING,
+            Annotation.status.in_((AnnotationStatus.DRAFT, AnnotationStatus.SUBMITTED)),
+        )
+        rows = await db.execute(
+            others.group_by(
+                Annotation.target_kind,
+                Annotation.target_id,
+                Annotation.patient_id,
+                Annotation.study_id,
+                Annotation.series_id,
+            ).limit(WORK_LIMIT)
+        )
+        for kind, target_id, patient, study, series, count, saved in rows:
+            put(task["id"], kind, target_id, _ids(patient, study, series), None)
+            held = found[(task["id"], target_id)]
+            held.others = int(count)
+            held.others_saved_at = saved
+
     # The split's assignments: the caller's targets, with or without work of theirs yet.
     for task in tasks.tasks_of(document).values():
         if split.split_of(task) is None:
@@ -963,6 +1024,7 @@ async def work(
         manifest_version=project.manifest_version,
         items=items[:WORK_LIMIT],
         truncated=len(items) > WORK_LIMIT,
+        others=bool(open_tasks),
     )
 
 
@@ -1121,7 +1183,8 @@ async def get_work(
     db: Session,
 ) -> Work:
     """The caller's own work per task and target, for the worklist's status marks and filter
-    (spec §12): open work as the queue has it, their annotations' status, their assignments.
+    (spec §12): open work as the queue has it, their annotations' status, their assignments,
+    and on tasks that are not independent how many other members worked on each target.
     Plaintext columns only (spec §4); other readers' answers are never involved."""
     result = await work(db, access.project, access.site_scope, auth.user.id)
     # `work` brings split tasks up to date first (`split.ensure`).

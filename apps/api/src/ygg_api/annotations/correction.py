@@ -41,6 +41,13 @@ def corrected(task: tasks.Json) -> bool:
     return bool(task.get("correction", False))
 
 
+def derives_any(task: tasks.Json) -> bool:
+    """Whether annotators of ``task`` may start from any other member's submitted annotation of
+    it (manifest `derive: "any"`, since 1.65.0): community correction, the new annotation still
+    a reading, not a correction. The manifest allows it only on non-independent tasks."""
+    return task.get("derive") == "any" and task.get("independent", True) is False
+
+
 def reading(row: Any = Annotation) -> ColumnElement[bool]:
     """A reader's annotation: a member's, neither a consensus, a correction, a known
     answer nor a second reading."""
@@ -103,7 +110,9 @@ async def classify(
     which needs a task with a correction stage (422 `no-correction`), submitted inputs (422
     `correction-inputs`), complete readings (409 `readings-incomplete`) and a corrector who is
     not one of the item's split readers (403 `reader-corrects`) and, when the split assigns
-    correctors (`split.correctors`), one of the item's (403 `not-a-corrector`)."""
+    correctors (`split.correctors`), one of the item's (403 `not-a-corrector`). On a task that
+    derives from any annotation (`derive: "any"`) it is no correction, only submitted inputs are
+    checked (422 `derive-inputs`)."""
     if task is None or not derived_from:
         return False
     found = list(
@@ -122,6 +131,12 @@ async def classify(
     if not found:
         return False
     pointer = "/body/provenance/derivedFrom"
+    if derives_any(task):
+        # Community correction: building on another member's submitted work is a reading of
+        # the caller's own, so no stage applies; drafts stay their authors'.
+        if any(status is not AnnotationStatus.SUBMITTED for _, status in found):
+            raise _bad(pointer, "derive-inputs", "Start only from submitted annotations.")
+        return False
     if not corrected(task) or tasks.several(task["type"]) or task["level"] == "region":
         raise _bad(
             pointer,

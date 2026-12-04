@@ -840,6 +840,11 @@ async def test_auto_accept(bench: Bench) -> None:  # noqa: F811
     assert posted.status_code == 200, posted.text
     assert posted.json()["annotations"][0]["status"] == "submitted"
     await run.finish()
+    # Progress counts members, as the queue does (since 1.65.0): the processor's answer is
+    # submitted, yet completes no item before a member submits one.
+    progress = (await bench.admin.get(f"{bench.url}/annotations/progress")).json()
+    mask = {entry["task"]: entry for entry in progress["tasks"]}["mask"]
+    assert (mask["completed"], mask["byStatus"]["submitted"]) == (0, 1)
     # A submitted result is an answer: a later run does not replace it.
     again = await claimed(bench, proc, series, [series, *assets])
     asset_id = await again.upload(series_target(series))

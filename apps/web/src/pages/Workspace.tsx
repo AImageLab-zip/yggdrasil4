@@ -135,6 +135,7 @@ import {
   type StatusFilter,
   useConsensusItems,
   useRowWork,
+  useWorkShowsOthers,
   workQuery,
 } from "../workspace/work.ts";
 import { firstSeriesOf, itemsInOrder, type Located, locate } from "../workspace/worklist.ts";
@@ -1039,6 +1040,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   // The worklist's marks: the member's own work, and the items waiting for a consensus.
   const tracksWork = canWrite && !visitor;
   const work = useRowWork(project, tracksWork);
+  const showsOthers = useWorkShowsOthers(project, tracksWork);
   const consensusItems = useConsensusItems(project, decides && !visitor);
   // Another item, or leaving annotation mode: the marks catch up with what was just done.
   useEffect(() => {
@@ -1747,6 +1749,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
             filter: statusFilter,
             filters: [
               ...(tracksWork ? (["todo", "draft", "done"] as const) : []),
+              ...(tracksWork && showsOthers ? (["others", "nobody"] as const) : []),
               ...(decides ? (["consensus"] as const) : []),
             ],
             onFilterChange: (next) =>
