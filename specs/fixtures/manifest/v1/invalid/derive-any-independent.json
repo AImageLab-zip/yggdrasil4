@@ -1,0 +1,48 @@
+{
+  "manifestVersion": 1,
+  "modalities": [
+    {
+      "id": "photo",
+      "plugin": "ygg.image2d@1",
+      "name": "Intra-oral photograph",
+      "formats": ["jpeg"],
+      "deid": {
+        "profile": "strip-metadata"
+      },
+      "layout": "single"
+    }
+  ],
+  "structure": {
+    "requiredSeries": [
+      {
+        "modality": "photo"
+      }
+    ]
+  },
+  "tasks": [
+    {
+      "id": "teeth",
+      "name": "Teeth",
+      "type": "ygg.geometry.polygon@1",
+      "level": "asset",
+      "modality": "photo",
+      "config": {
+        "labels": [
+          {
+            "id": "11",
+            "name": "11",
+            "color": "#E5484D"
+          },
+          {
+            "id": "21",
+            "name": "21",
+            "color": "#0091FF"
+          }
+        ]
+      },
+      "assignment": "open",
+      "derive": "any",
+      "autoAccept": true
+    }
+  ]
+}

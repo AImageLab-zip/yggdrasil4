@@ -26,7 +26,14 @@ import { useDismissedProposals } from "./dismissed.ts";
 import { LabelmapTaskField } from "./LabelmapTaskField.tsx";
 import type { WorkspaceLabelmaps } from "./labelmaps.ts";
 import type { LeaveHooks } from "./leave.ts";
-import { correctable, jobFrames, Proposals, processorProposals } from "./Proposals.tsx";
+import {
+  correctable,
+  derivesAny,
+  jobFrames,
+  othersWork,
+  Proposals,
+  processorProposals,
+} from "./Proposals.tsx";
 import { missingRegions, regionContext, regionFields } from "./regions.ts";
 import { ShapeTaskField, shapeNames } from "./ShapeTaskField.tsx";
 import { SmartSegment } from "./SmartSegment.tsx";
@@ -38,7 +45,7 @@ import {
   slotKey,
   withdrawable,
 } from "./session.ts";
-import type { WorkspaceShapes } from "./shapes.ts";
+import { labelOf, type ShapeTask, type WorkspaceShapes } from "./shapes.ts";
 import { keyOf, type RegionParent, type RegionSection, readingIn, type Section } from "./tasks.ts";
 
 const messages = defineMessages({
@@ -148,6 +155,16 @@ function ConflictCard({ state, task, registry, onResolve }: ConflictProps) {
       </div>
     </fieldset>
   );
+}
+
+/** A shape source's label (name and colour) for the task panel's rows. */
+function shapeLabelOf(entry: ShapeTask) {
+  const labels = new Map(entry.labels.map((label) => [label.id, label]));
+  return (item: OpenedAnnotation) => {
+    const id = labelOf(entry, item.payload);
+    const label = id === undefined ? undefined : labels.get(id);
+    return label && { name: typeof label.name === "string" ? label.name : "…", color: label.color };
+  };
 }
 
 export interface AnnotateSectionProps {
@@ -840,10 +857,29 @@ export function AnnotateSection({
                   withBodies
                   canWrite={canWrite}
                   onAdopt={(proposal) => shapes.adopt(proposal)}
+                  onAdoptAll={(proposals) => shapes.adoptAll(proposals)}
+                  shapeLabel={shapeLabelOf(entry)}
                   onShow={(proposal) => shapes.reveal(proposal)}
                   taken={shapes.taken}
                   compact
                 />
+                {derivesAny(task) && (
+                  <Proposals
+                    projectId={projectId}
+                    task={task}
+                    proposals={othersWork(annotations, task, section.target.id, userId)}
+                    registry={registry}
+                    withBodies
+                    correcting
+                    canWrite={canWrite}
+                    onAdopt={(shape) => shapes.adopt(shape)}
+                    onAdoptAll={(work) => shapes.adoptAll(work)}
+                    shapeLabel={shapeLabelOf(entry)}
+                    onShow={(shape) => shapes.reveal(shape)}
+                    taken={shapes.taken}
+                    compact
+                  />
+                )}
               </div>
             );
           }

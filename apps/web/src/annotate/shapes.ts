@@ -71,6 +71,10 @@ const adoptMessage = defineMessage<{ label: string }>({
   id: "shapes.undo.adopt",
   defaultMessage: "Use the proposed {label}",
 });
+const adoptAllMessage = defineMessage<{ count: number }>({
+  id: "shapes.undo.adoptAll",
+  defaultMessage: "{count, plural, one {Use # proposed shape} other {Use # proposed shapes}}",
+});
 const holeMessage = defineMessage<{ label: string }>({
   id: "shapes.undo.hole",
   defaultMessage: "Cut a hole in {label}",
@@ -210,6 +214,12 @@ export interface WorkspaceShapes {
    * with its label and selector, `derivedFrom` naming it), on the undo stack, selected.
    */
   adopt(proposal: OpenedAnnotation): void;
+  /**
+   * Takes every one of `proposals` over at once, as `adopt` does each (the ones already taken
+   * are skipped), in one step of the undo stack: a processor's or another member's whole
+   * outline set of an image becomes the reader's starting point with one action.
+   */
+  adoptAll(proposals: readonly OpenedAnnotation[]): void;
   /** Proposals the reader's shapes were taken from: listed as such, no longer drawn. */
   readonly taken: ReadonlySet<string>;
   /**
@@ -480,8 +490,9 @@ export function useWorkspaceShapes({
       const proposal = actor.kind === "processor";
       const shown = proposal
         ? !proposalsOff && (opinions || !taken.has(row.id))
-        : // Others' drafts are theirs alone; their submitted work shows among the opinions.
-          own || (opinions && row.status !== "draft");
+        : // Others' drafts are theirs alone; their submitted work shows among the opinions,
+          // until the reader builds on it (`derive: "any"`): then their own copy stands for it.
+          own || (opinions && row.status !== "draft" && !taken.has(row.id));
       if (!shown) continue;
       const label = labelInfo(entry, labelOf(entry, payload));
       const byReader = opinions && (entry.task.readers ?? 1) > 1 && !isConsensus(row);
@@ -685,14 +696,50 @@ export function useWorkspaceShapes({
    * Adds the reader's shapes `values` (each a task, target and payload) as one undo step under
    * `label`, the last one selected.
    */
+  /**
+   * A proposal (or another member's shape) as a shape value of the reader's: its task's entry,
+   * its target and its body and selector. On a video frame its track goes with it, so the
+   * proposals of one track taken over stay one track. Undefined when it cannot be taken over.
+   */
+  const adoptedValue = (proposal: OpenedAnnotation) => {
+    const entry = tasks.get(proposal.row.task.split("@")[0] ?? "");
+    const payload = proposal.payload;
+    if (!entry || !payload || !selectorOf(payload)) return undefined;
+    const value = {
+      body: payload.body,
+      selector: payload.selector,
+      ...(framedSelector(payload.selector) && {
+        track: trackOf(payload, proposal.row.id),
+        ...(outOfView(payload) && { outside: true }),
+      }),
+    };
+    return { entry, target: proposal.row.target as Target, value };
+  };
+
   const addAll = (
-    values: readonly { entry: ShapeTask; target: Target; value: object }[],
+    values: readonly {
+      entry: ShapeTask;
+      target: Target;
+      value: object;
+      derivedFrom?: readonly string[];
+    }[],
     label: string,
   ) => {
     if (!manifest || values.length === 0) return;
-    const added = values.map(({ entry, target, value }) => {
-      const key = session.add(shapeInfo(manifest, entry.task, target, uuidv7()), value);
-      return { entry, target, value, handle: handleOf(key), regions: [] as RegionAnswers };
+    const added = values.map(({ entry, target, value, derivedFrom }) => {
+      const key = session.add(
+        shapeInfo(manifest, entry.task, target, uuidv7()),
+        value,
+        derivedFrom,
+      );
+      return {
+        entry,
+        target,
+        value,
+        derivedFrom,
+        handle: handleOf(key),
+        regions: [] as RegionAnswers,
+      };
     });
     setSelected(added.at(-1)?.handle.key ?? null);
     undo.push({
@@ -712,6 +759,7 @@ export function useWorkspaceShapes({
             shapeInfo(manifest, item.entry.task, item.target, item.handle.key),
             item.value,
             item.regions,
+            item.derivedFrom,
           );
         }
       },
@@ -980,21 +1028,18 @@ export function useWorkspaceShapes({
     },
     pending,
     taken,
+    adoptAll: (proposals) => {
+      if (!manifest || !drawing) return;
+      const values = proposals.flatMap((proposal) => {
+        const adopted = taken.has(proposal.row.id) ? undefined : adoptedValue(proposal);
+        return adopted ? [{ ...adopted, derivedFrom: [proposal.row.id] }] : [];
+      });
+      addAll(values, intl.formatMessage(adoptAllMessage, { count: values.length }));
+    },
     adopt: (proposal) => {
-      const entry = tasks.get(proposal.row.task.split("@")[0] ?? "");
-      const payload = proposal.payload;
-      if (!manifest || !entry || !drawing || !payload || !selectorOf(payload)) return;
-      const target = proposal.row.target as Target;
-      // A proposal on a video frame: its track goes with it, so the proposals of one track
-      // taken over stay one track.
-      const value = {
-        body: payload.body,
-        selector: payload.selector,
-        ...(framedSelector(payload.selector) && {
-          track: trackOf(payload, proposal.row.id),
-          ...(outOfView(payload) && { outside: true }),
-        }),
-      };
+      const adopted = adoptedValue(proposal);
+      if (!manifest || !drawing || !adopted) return;
+      const { entry, target, value } = adopted;
       const derivedFrom = [proposal.row.id];
       const key = session.add(
         shapeInfo(manifest, entry.task, target, uuidv7()),

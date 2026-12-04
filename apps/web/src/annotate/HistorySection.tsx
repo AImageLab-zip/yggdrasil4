@@ -22,6 +22,7 @@ import {
   deletable,
   deleteSession,
   type HistoryItem,
+  idle,
   previewOf,
   refreshHistory,
   restorable,
@@ -31,17 +32,6 @@ import {
   sessionState,
 } from "./history.ts";
 import type { AnnotationSession } from "./session.ts";
-
-/**
- * A session not ended whose last heartbeat is older than this has no one working in it now (a
- * closed tab, a crash): the server ends it after 30 minutes.
- */
-const IDLE_MS = 3 * 60_000;
-
-/** Whether an open session has not been seen for a while. */
-export function idle(entry: { lastSeenAt: string; endedAt: string | null }, now = Date.now()) {
-  return entry.endedAt === null && now - Date.parse(entry.lastSeenAt) > IDLE_MS;
-}
 
 const messages = defineMessages({
   title: { id: "history.title", defaultMessage: "History" },

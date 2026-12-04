@@ -3,7 +3,7 @@
  * at the series and asset levels, to a modality entry whose descriptor lists the type (region
  * tasks name the geometry or segmentation task they refine); the type's config editor; required,
  * readers, how items are split and assigned, independent opinions and the consensus rule, the
- * correction stage, whether processors' outputs count as they are, show-if; and the task's
+ * correction stage, community correction, whether processors' outputs count as they are, show-if; and the task's
  * written guideline.
  *
  * A task's type can change until annotations use it: then the server's rule 6 refuses
@@ -139,6 +139,11 @@ const messages = defineMessages({
   correction: {
     id: "wizard.tasks.correction",
     defaultMessage: "Correction stage (another annotator corrects submitted items)",
+  },
+  deriveAny: {
+    id: "wizard.tasks.deriveAny",
+    defaultMessage:
+      "Community correction: annotators see each other's work and start from it (theirs stays)",
   },
   research: { id: "wizard.tasks.research", defaultMessage: "Research options" },
   researchText: {
@@ -858,26 +863,46 @@ function TaskFields({
         >
           <FormattedMessage {...messages.autoAccept} />
         </Checkbox>
-        {task.level !== "region" && !task.type.startsWith("ygg.geometry.") && (
+        {task.level !== "region" && task.correction !== true && (
           <Checkbox
-            isSelected={task.correction === true}
+            isSelected={task.derive === "any"}
             onChange={(on) =>
               update((t) => {
-                if (on) t.correction = true;
-                else {
-                  delete t.correction;
-                  delete t.split?.correctors;
-                }
+                if (on) {
+                  t.derive = "any";
+                  t.independent = false;
+                } else delete t.derive;
               })
             }
-            data-guide="task-correction"
+            data-guide="task-derive-any"
           >
-            <FormattedMessage {...messages.correction} />
+            <FormattedMessage {...messages.deriveAny} />
           </Checkbox>
         )}
+        {task.level !== "region" &&
+          !task.type.startsWith("ygg.geometry.") &&
+          task.derive !== "any" && (
+            <Checkbox
+              isSelected={task.correction === true}
+              onChange={(on) =>
+                update((t) => {
+                  if (on) t.correction = true;
+                  else {
+                    delete t.correction;
+                    delete t.split?.correctors;
+                  }
+                })
+              }
+              data-guide="task-correction"
+            >
+              <FormattedMessage {...messages.correction} />
+            </Checkbox>
+          )}
         {multiReader && (
           <Checkbox
             isSelected={task.independent !== false}
+            // Community correction shows the others' work: it is never independent.
+            isDisabled={task.derive === "any"}
             onChange={(on) =>
               update((t) => {
                 if (on) delete t.independent;

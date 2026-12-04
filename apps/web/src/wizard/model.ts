@@ -55,6 +55,8 @@ export interface DraftTask extends DraftField {
   /** Multiple annotators. */
   assignment?: "open" | "assigned";
   independent?: boolean;
+  /** What annotators start from (contracts 1.65.0): `any` also others' submitted annotations. */
+  derive?: Task["derive"];
   consensus?: ConsensusRule;
   /** How items are split among the annotators. */
   split?: Task["split"];
@@ -133,6 +135,12 @@ function tidy(draft: Draft): void {
     }
     if (task.autoAccept === false) delete task.autoAccept;
     if (task.assignment === "open") delete task.assignment;
+    // Community correction (contracts 1.65.0): shown work, no correction stage, not on regions.
+    if (task.derive !== "any" || task.level === "region" || task.correction === true) {
+      delete task.derive;
+    } else {
+      task.independent = false;
+    }
     if (task.independent === true) delete task.independent;
     if (task.knownAnswers === false || task.confidenceOf !== undefined) delete task.knownAnswers;
     if (task.level === "region" || task.confidenceOf !== undefined) delete task.randomAssist;
@@ -187,6 +195,7 @@ export function bindConfidenceTasks(draft: Draft): void {
       "readers",
       "split",
       "correction",
+      "derive",
       "consensus",
       "assignment",
       "autoAccept",

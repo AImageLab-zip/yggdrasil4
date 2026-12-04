@@ -1,7 +1,8 @@
 /**
  * What a reader corrects, in the task panel (spec §6, §10): processors' proposals for a task on
  * the section's target and, in a task's correction stage, the readers' submitted annotations of
- * it. For answers a form shows, "Use" makes one the start of the reader's own
+ * it, or on a task that derives from any annotation (`derive: "any"`) the other members'
+ * submitted ones. For answers a form shows, "Use" makes one the start of the reader's own
  * annotation (its provenance names it in `derivedFrom`; kept unchanged, it confirms it); for
  * geometry tasks, a new shape of the reader's, while the proposal itself is drawn dashed in the
  * viewer until taken over.
@@ -19,11 +20,13 @@ import { IconButton } from "@yggdrasil/ui";
 import { ToolButton } from "@yggdrasil/viewer-shell";
 import {
   Archive,
+  Check,
   CopyCheck,
   Cpu,
   Crosshair,
   Eye,
   EyeOff,
+  ListChecks,
   PencilLine,
   Sparkles,
   Undo2,
@@ -42,6 +45,11 @@ import { setProposalsHidden, useProposalsHidden } from "./proposalsHidden.ts";
 const messages = defineMessages({
   title: { id: "proposals.title", defaultMessage: "Processor proposals" },
   correctTitle: { id: "proposals.correctTitle", defaultMessage: "To correct" },
+  othersTitle: { id: "proposals.othersTitle", defaultMessage: "Others' work" },
+  othersHelp: {
+    id: "proposals.othersHelp",
+    defaultMessage: "Start from one and improve it: theirs stays as it is.",
+  },
   correctHelp: {
     id: "proposals.correctHelp",
     defaultMessage: "Start from one and correct it.",
@@ -86,6 +94,11 @@ const showAllMessage = defineMessage({
   defaultMessage: "Show the processor proposals",
 });
 
+const adoptAllMessage = defineMessage<{ author: string; count: number }>({
+  id: "proposals.adoptAll",
+  defaultMessage: "Use all from {author} ({count})",
+});
+
 const readerLabel = defineMessage<{ n: number }>({
   id: "proposals.reader",
   defaultMessage: "Reader {n}",
@@ -100,6 +113,11 @@ export interface ProposalsProps {
   withBodies: boolean;
   canWrite: boolean;
   onAdopt: (proposal: OpenedAnnotation) => void;
+  /**
+   * Takes over every usable source of one author at once (geometry: a processor's or a member's
+   * whole outline set of the image). Given, the header offers it per author with two or more.
+   */
+  onAdoptAll?: (proposals: readonly OpenedAnnotation[]) => void;
   /** The readers' annotations of a correction stage, rather than processors' proposals. */
   correcting?: boolean;
   /** Proposals the reader already took over (geometry: one shape each). */
@@ -112,6 +130,12 @@ export interface ProposalsProps {
   details?: (proposal: OpenedAnnotation) => ReactNode;
   /** Annotation mode's panel: a section of compact cards, edge to edge with the others. */
   compact?: boolean;
+  /**
+   * Shape tasks: a source's label (name and colour). Given, the compact panel lists the sources
+   * as one row each ("● Tooth 16 · Show · Use") under a header per author with its "Use all",
+   * instead of a card each with the body drawn as a field (a shape's body is only its label).
+   */
+  shapeLabel?: (item: OpenedAnnotation) => { name: string; color?: string } | undefined;
 }
 
 /**
@@ -176,6 +200,7 @@ export function correctable(
   frame?: number,
   stage?: ItemStage,
 ): OpenedAnnotation[] {
+  if (derivesAny(task)) return othersWork(annotations, task, targetId, userId, frame);
   if (!task.correction) return [];
   if (task.split && (stage === undefined || !stage.corrects || stage.readers === 0)) return [];
   const here = annotations.filter(
@@ -196,6 +221,66 @@ export function correctable(
   return readers.size >= needed ? readings : [];
 }
 
+/**
+ * Whether the task's annotators start from any other member's submitted annotation (manifest
+ * `derive: "any"`, specs 1.65.0): community correction, on tasks that are not independent.
+ */
+export function derivesAny(task: Task): boolean {
+  return task.derive === "any" && task.independent === false;
+}
+
+/**
+ * Other members' submitted annotations of `task` on `targetId` (on `frame`, for a video's
+ * masks), to start from on a task that derives from any annotation: each a reading of theirs,
+ * never a consensus, a correction or a known answer. Taking one over makes a new annotation of
+ * the reader's naming it; the original stays its author's.
+ */
+export function othersWork(
+  annotations: readonly OpenedAnnotation[],
+  task: Task,
+  targetId: string,
+  userId: string,
+  frame?: number,
+): OpenedAnnotation[] {
+  return annotations.filter(
+    ({ row }) =>
+      row.deletedAt === null &&
+      row.target.id === targetId &&
+      row.task.split("@")[0] === task.id &&
+      (frame === undefined || row.frame === frame) &&
+      row.provenance.actor.kind === "user" &&
+      row.provenance.actor.id !== userId &&
+      row.status === "submitted" &&
+      !row.consensus &&
+      !row.correction &&
+      !row.reference,
+  );
+}
+
+/** Who wrote a source: a processor's or a member's ID, kind included. */
+function authorOf(item: OpenedAnnotation): string {
+  return `${item.row.provenance.actor.kind}:${item.row.provenance.actor.id}`;
+}
+
+/**
+ * What "Use all" takes over, one group per author in order of appearance: the sources that open,
+ * that the reader has not taken yet and (when correcting) whose author is verified. Only authors
+ * with two or more such sources get a group; one is taken with its own "Use".
+ */
+export function adoptableByAuthor(
+  sources: readonly OpenedAnnotation[],
+  { correcting = false, taken }: { correcting?: boolean; taken?: ReadonlySet<string> } = {},
+): OpenedAnnotation[][] {
+  const groups = new Map<string, OpenedAnnotation[]>();
+  for (const item of sources) {
+    if (item.body === undefined || taken?.has(item.row.id)) continue;
+    if (correcting && authorUnverified(item)) continue;
+    const key = authorOf(item);
+    groups.set(key, [...(groups.get(key) ?? []), item]);
+  }
+  return [...groups.values()].filter((items) => items.length >= 2);
+}
+
 export function Proposals({
   projectId,
   task,
@@ -204,12 +289,14 @@ export function Proposals({
   withBodies,
   canWrite,
   onAdopt,
+  onAdoptAll,
   correcting = false,
   taken,
   onShow,
   actions,
   details,
   compact = false,
+  shapeLabel,
 }: ProposalsProps) {
   const intl = useIntl();
   const proposer = useProposerName();
@@ -229,11 +316,14 @@ export function Proposals({
       : all.filter((item) => !hidden.includes(item));
   if (all.length === 0) return null;
   const count = all.length - hidden.length;
-  const title = correcting
-    ? intl.formatMessage(messages.correctTitle)
-    : count > 1
-      ? intl.formatMessage(titleCount, { count })
-      : intl.formatMessage(messages.title);
+  const building = correcting && derivesAny(task);
+  const title = building
+    ? intl.formatMessage(messages.othersTitle)
+    : correcting
+      ? intl.formatMessage(messages.correctTitle)
+      : count > 1
+        ? intl.formatMessage(titleCount, { count })
+        : intl.formatMessage(messages.title);
   const hideAll = switchable && (
     <ToolButton
       icon={allHidden ? EyeOff : Eye}
@@ -244,6 +334,38 @@ export function Proposals({
       data-guide="proposals-hide-all"
     />
   );
+  // Readers are numbered per member (a member's shapes are several annotations), in order of
+  // appearance; processors are named.
+  const authors = [...new Set(all.map(authorOf))];
+  const authorName = (item: OpenedAnnotation) =>
+    correcting
+      ? intl.formatMessage(readerLabel, { n: authors.indexOf(authorOf(item)) + 1 })
+      : proposer(item);
+  const adoptable =
+    onAdoptAll && withBodies && canWrite ? adoptableByAuthor(proposals, { correcting, taken }) : [];
+  const useAllOf = (items: OpenedAnnotation[]) =>
+    onAdoptAll && (
+      <IconButton
+        key={authorOf(items[0] as OpenedAnnotation)}
+        variant="primary"
+        icon={ListChecks}
+        label={intl.formatMessage(adoptAllMessage, {
+          author: authorName(items[0] as OpenedAnnotation),
+          count: items.length,
+        })}
+        onPress={() => onAdoptAll(items)}
+        data-guide="proposals-adopt-all"
+      />
+    );
+  // Rows (shape tasks) put each author's "Use all" in its own header; cards, in the panel's.
+  const useAll = shapeLabel ? [] : adoptable.map(useAllOf);
+  const headerActions =
+    (useAll && useAll.length > 0) || hideAll ? (
+      <>
+        {useAll}
+        {hideAll}
+      </>
+    ) : undefined;
   // Icons, as every control of the workspace: their names are in their tooltips.
   /** Dismiss (or bring back) a processor's proposal: kept on the server, for the statistics. */
   const dismiss = (item: OpenedAnnotation) =>
@@ -296,22 +418,118 @@ export function Proposals({
       data-guide="proposals-dismissed"
     />
   );
+  if (compact && shapeLabel) {
+    const groups = authors
+      .map((author) => proposals.filter((item) => authorOf(item) === author))
+      .filter((items) => items.length > 0);
+    return (
+      <PanelSection
+        title={title}
+        icon={correcting ? PencilLine : Sparkles}
+        actions={headerActions}
+        className={collapsed ? undefined : "pb-3"}
+        data-guide={correcting ? "corrections" : "proposals"}
+      >
+        <div className="flex flex-col gap-2 px-3 empty:hidden">
+          {groups.map((items) => {
+            const first = items[0] as OpenedAnnotation;
+            const author = authorName(first);
+            const group = adoptable.find((all) => all.some((item) => item.row.id === first.row.id));
+            return (
+              <section
+                key={authorOf(first)}
+                className="flex flex-col rounded-panel border border-line-strong/50 bg-bark-950/50 py-1.5 ps-2.5 pe-1.5"
+                data-guide="proposal-group"
+              >
+                <div className="flex min-w-0 items-center gap-2 pb-1 text-[0.8125rem]">
+                  {correcting ? (
+                    <PencilLine aria-hidden className="size-3.5 shrink-0 text-fg-muted" />
+                  ) : (
+                    <Cpu aria-hidden className="size-3.5 shrink-0 text-fg-muted" />
+                  )}
+                  <span
+                    className="min-w-0 flex-1 wrap-break-word font-medium"
+                    title={author}
+                    data-guide="proposal-author"
+                  >
+                    {author}
+                  </span>
+                  {correcting && <AuthorBadge item={first} />}
+                  {group && useAllOf(group)}
+                </div>
+                <ul className="flex flex-col">
+                  {items.map((item) => {
+                    const id = item.row.id;
+                    const unreadable =
+                      item.body === undefined || (correcting && authorUnverified(item));
+                    const label = unreadable ? undefined : shapeLabel(item);
+                    return (
+                      <li
+                        key={id}
+                        className="flex min-h-control min-w-0 items-center gap-1.5 text-[0.8125rem]"
+                        data-guide="proposal"
+                        data-proposal={id}
+                      >
+                        {unreadable ? (
+                          <span
+                            className="min-w-0 flex-1 wrap-break-word text-xs text-error-fg"
+                            data-guide="proposal-unverifiable"
+                          >
+                            <FormattedMessage {...messages.unreadable} />
+                          </span>
+                        ) : (
+                          <>
+                            <span
+                              aria-hidden
+                              className="inline-block size-2.5 shrink-0 rounded-full"
+                              style={{ backgroundColor: label?.color }}
+                            />
+                            <span
+                              className={`min-w-0 flex-1 wrap-break-word ${taken?.has(id) ? "text-fg-muted" : ""}`}
+                              data-guide="field-answer"
+                            >
+                              {label?.name ?? "?"}
+                            </span>
+                          </>
+                        )}
+                        <PublishedBadge item={item} />
+                        {taken?.has(id) && (
+                          <Check
+                            role="img"
+                            aria-label={intl.formatMessage(messages.taken)}
+                            className="size-3.5 shrink-0 text-fg-muted"
+                            data-guide="proposal-taken"
+                          />
+                        )}
+                        {show(item)}
+                        {dismiss(item)}
+                        {adopt(item, unreadable)}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            );
+          })}
+        </div>
+        {dismissedLine && <div className="flex px-3 pt-2">{dismissedLine}</div>}
+      </PanelSection>
+    );
+  }
   if (compact) {
     return (
       <PanelSection
         title={title}
         icon={correcting ? PencilLine : Sparkles}
-        actions={hideAll}
+        actions={headerActions}
         className={collapsed ? undefined : "pb-3"}
         data-guide={correcting ? "corrections" : "proposals"}
       >
         <ul className="flex flex-col gap-2 px-3 empty:hidden">
-          {proposals.map((item, index) => {
+          {proposals.map((item) => {
             const id = item.row.id;
             const unreadable = item.body === undefined || (correcting && authorUnverified(item));
-            const author = correcting
-              ? intl.formatMessage(readerLabel, { n: index + 1 })
-              : proposer(item);
+            const author = authorName(item);
             return (
               <li
                 key={id}
@@ -388,15 +606,15 @@ export function Proposals({
           <Cpu aria-hidden className="size-3.5" />
         )}
         <span className="flex-1">{title}</span>
-        {hideAll}
+        {headerActions}
       </h4>
       {correcting && canWrite && (
         <p className="text-xs text-fg-muted">
-          <FormattedMessage {...messages.correctHelp} />
+          <FormattedMessage {...(building ? messages.othersHelp : messages.correctHelp)} />
         </p>
       )}
       <ul className="flex flex-col gap-2 empty:hidden">
-        {proposals.map((item, index) => {
+        {proposals.map((item) => {
           const id = item.row.id;
           return (
             <li
@@ -407,7 +625,7 @@ export function Proposals({
             >
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="min-w-0 flex-1 wrap-break-word" data-guide="proposal-author">
-                  {correcting ? intl.formatMessage(readerLabel, { n: index + 1 }) : proposer(item)}
+                  {authorName(item)}
                 </span>
                 {correcting && <AuthorBadge item={item} />}
                 <PublishedBadge item={item} />

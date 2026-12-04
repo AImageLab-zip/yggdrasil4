@@ -188,6 +188,7 @@ const noShapes: WorkspaceShapes = {
   pending: new Set(),
   taken: new Set(),
   adopt: () => {},
+  adoptAll: () => {},
   addShape: () => false,
   frameOf: () => undefined,
   copyToFrame: () => {},

@@ -2,7 +2,7 @@ import { uuidv7 } from "@yggdrasil/crypto";
 import type { Task } from "@yggdrasil/specs";
 import { describe, expect, it } from "vitest";
 import type { Annotation, ItemStage, OpenedAnnotation } from "./api.ts";
-import { correctable, jobFrames } from "./Proposals.tsx";
+import { adoptableByAuthor, correctable, derivesAny, jobFrames } from "./Proposals.tsx";
 
 const video = uuidv7();
 // Annotation IDs in the order made (UUIDv7s of one millisecond need not sort so).
@@ -138,5 +138,75 @@ describe("the readers' annotations to correct", () => {
     expect(
       correctable(one, split, "s1", "me", undefined, stage({ stage: "reader", corrects: false })),
     ).toEqual([]);
+  });
+});
+
+describe("community correction (derive: any)", () => {
+  const shapes = {
+    id: "grade",
+    name: "Teeth",
+    type: "ygg.geometry.polygon@1",
+    level: "asset",
+    independent: false,
+    derive: "any",
+  } as unknown as Task;
+
+  it("offers every other member's submitted work at once, never their drafts or one's own", () => {
+    const rows = [
+      reading("a1", "u1"),
+      reading("a2", "u2", { status: "draft" }),
+      reading("mine", "me"),
+      reading("c1", "u3", { correction: true }),
+    ];
+    expect(derivesAny(shapes)).toBe(true);
+    // No readers to wait for, and holding one's own work does not hide the others'.
+    expect(correctable(rows, shapes, "s1", "me").map(({ row }) => row.id)).toEqual(["a1"]);
+  });
+
+  it("only on tasks that are not independent", () => {
+    const independent = { ...shapes, independent: true } as Task;
+    expect(derivesAny(independent)).toBe(false);
+    expect(correctable([reading("a1", "u1")], independent, "s1", "me")).toEqual([]);
+  });
+});
+
+describe("use all (one author's whole outline set)", () => {
+  const processor = (id: string, extra: Partial<OpenedAnnotation> = {}): OpenedAnnotation => ({
+    ...reading(id, "unused", {
+      status: "submitted",
+      provenance: { actor: { kind: "processor", id: "importer", version: "1.0.0" } },
+    } as unknown as Partial<Annotation>),
+    ...extra,
+  });
+
+  it("groups the sources per author, in order of appearance, two or more each", () => {
+    const groups = adoptableByAuthor([
+      reading("a1", "u1"),
+      processor("p1"),
+      reading("b1", "u2"),
+      reading("a2", "u1"),
+      processor("p2"),
+      processor("p3"),
+    ]);
+    // u2 has a single shape: its own "Use" takes it.
+    expect(groups.map((items) => items.map(({ row }) => row.id))).toEqual([
+      ["a1", "a2"],
+      ["p1", "p2", "p3"],
+    ]);
+  });
+
+  it("leaves out what is taken, what does not open and, when correcting, unverified authors", () => {
+    const unverified = {
+      ...reading("a3", "u1"),
+      authorship: { verified: false, reason: "invalid" },
+    } as unknown as OpenedAnnotation;
+    const unreadable = { row: reading("a4", "u1").row, error: "unreadable" } as OpenedAnnotation;
+    const sources = [reading("a1", "u1"), reading("a2", "u1"), unverified, unreadable];
+    const ids = (groups: OpenedAnnotation[][]) =>
+      groups.map((items) => items.map(({ row }) => row.id));
+    expect(ids(adoptableByAuthor(sources))).toEqual([["a1", "a2", "a3"]]);
+    expect(ids(adoptableByAuthor(sources, { correcting: true }))).toEqual([["a1", "a2"]]);
+    // One left untaken: nothing to take at once.
+    expect(adoptableByAuthor(sources, { correcting: true, taken: new Set(["a1"]) })).toEqual([]);
   });
 });
