@@ -5,9 +5,7 @@
       "id": "photo",
       "plugin": "ygg.image2d@1",
       "name": "Intra-oral photograph",
-      "formats": [
-        "jpeg"
-      ],
+      "formats": ["jpeg"],
       "deid": {
         "profile": "strip-metadata"
       },
