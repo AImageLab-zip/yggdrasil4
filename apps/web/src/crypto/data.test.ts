@@ -1328,7 +1328,9 @@ describe("index performance", () => {
       "P-19999",
     ]);
     expect(index.studiesOf(patients.rows[0]?.id ?? "")).toHaveLength(2);
-    expect(elapsed).toBeLessThan(5000);
+    // 5 s is the target on a developer's machine; the shared CI runners run other jobs beside this
+    // one, so they get twice that (they measured 5.4 s while busy).
+    expect(elapsed).toBeLessThan(process.env.CI ? 10_000 : 5000);
   }, 120_000);
 
   // Opt-in (YGG_PERF=1): the index cache after a sync that changes one row of 100,000.
