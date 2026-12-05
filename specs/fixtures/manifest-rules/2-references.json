@@ -178,6 +178,23 @@
         "type": "ygg.classification.boolean@1",
         "level": "region",
         "regionOf": "absent"
+      },
+      {
+        "id": "outline",
+        "name": "Outline",
+        "type": "ygg.geometry.polygon@1",
+        "level": "series",
+        "modality": "mri",
+        "config": {
+          "labels": [
+            {
+              "id": "lesion",
+              "name": "Lesion",
+              "color": "#E5484D"
+            }
+          ],
+          "requiredLabels": ["lesion", "cyst"]
+        }
       }
     ],
     "guides": {
@@ -253,6 +270,10 @@
     },
     {
       "pointer": "/tasks/3/regionOf",
+      "code": "unknown-ref"
+    },
+    {
+      "pointer": "/tasks/4/config/requiredLabels/1",
       "code": "unknown-ref"
     }
   ]

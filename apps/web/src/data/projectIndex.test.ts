@@ -103,6 +103,23 @@ describe("ProjectIndex", () => {
     expect(kept?.minRevision("a")).toBe(3);
   });
 
+  it("lists pseudonyms in natural order (Patient_2 before Patient_10)", () => {
+    const index = new ProjectIndex();
+    const names = ["Patient_10", "Patient_1", "Patient_100", "Patient_2", "patient_3"];
+    index.apply(
+      "patient",
+      names.map((_, i) => patient(`p${i}`, "2026-10-04T10:00:00Z")),
+      names.map((name, i) => named(`p${i}`, name, {})),
+    );
+    expect(index.searchPatients().map((p) => p.meta.pseudonym)).toEqual([
+      "Patient_1",
+      "Patient_2",
+      "patient_3",
+      "Patient_10",
+      "Patient_100",
+    ]);
+  });
+
   it("searches pseudonyms and form fields, and walks studies", () => {
     const index = new ProjectIndex();
     index.apply(

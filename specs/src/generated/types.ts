@@ -4068,6 +4068,10 @@ export interface GeometryAngleBody {
  */
 export interface GeometryAngleConfig {
   labels: Labels;
+  /**
+   * Since 1.67.0, optional: the IDs of the labels (of this task's `labels`, manifest rule 2) that must each have at least one live shape of the annotator's for the task to be done on a target (spec §6, "Submission mode"). Absent, every label is required; an empty list makes the task done once the annotator has any shape on the target.
+   */
+  requiredLabels?: LocalId[];
 }
 /**
  * Annotation body of `ygg.geometry.bidirectional@1`, carried in the encrypted payload. Bidirectional measurements (a lesion's longest diameter and the longest diameter perpendicular to it), each with a label.
@@ -4084,6 +4088,10 @@ export interface GeometryBidirectionalBody {
  */
 export interface GeometryBidirectionalConfig {
   labels: Labels;
+  /**
+   * Since 1.67.0, optional: the IDs of the labels (of this task's `labels`, manifest rule 2) that must each have at least one live shape of the annotator's for the task to be done on a target (spec §6, "Submission mode"). Absent, every label is required; an empty list makes the task done once the annotator has any shape on the target.
+   */
+  requiredLabels?: LocalId[];
 }
 /**
  * Annotation body of `ygg.geometry.box@1`, carried in the encrypted payload. Axis-aligned boxes, each with a label.
@@ -4100,6 +4108,10 @@ export interface GeometryBoxBody {
  */
 export interface GeometryBoxConfig {
   labels: Labels;
+  /**
+   * Since 1.67.0, optional: the IDs of the labels (of this task's `labels`, manifest rule 2) that must each have at least one live shape of the annotator's for the task to be done on a target (spec §6, "Submission mode"). Absent, every label is required; an empty list makes the task done once the annotator has any shape on the target.
+   */
+  requiredLabels?: LocalId[];
 }
 /**
  * Annotation body of `ygg.geometry.cobb@1`, carried in the encrypted payload. Cobb angles: the angle between two lines (for example along two vertebral endplates), each with a label.
@@ -4116,6 +4128,10 @@ export interface GeometryCobbBody {
  */
 export interface GeometryCobbConfig {
   labels: Labels;
+  /**
+   * Since 1.67.0, optional: the IDs of the labels (of this task's `labels`, manifest rule 2) that must each have at least one live shape of the annotator's for the task to be done on a target (spec §6, "Submission mode"). Absent, every label is required; an empty list makes the task done once the annotator has any shape on the target.
+   */
+  requiredLabels?: LocalId[];
 }
 /**
  * Annotation body of `ygg.geometry.ellipse@1`, carried in the encrypted payload. Ellipses measured by their area and image values (ROI statistics), each with a label.
@@ -4132,6 +4148,10 @@ export interface GeometryEllipseBody {
  */
 export interface GeometryEllipseConfig {
   labels: Labels;
+  /**
+   * Since 1.67.0, optional: the IDs of the labels (of this task's `labels`, manifest rule 2) that must each have at least one live shape of the annotator's for the task to be done on a target (spec §6, "Submission mode"). Absent, every label is required; an empty list makes the task done once the annotator has any shape on the target.
+   */
+  requiredLabels?: LocalId[];
 }
 /**
  * Annotation body of `ygg.geometry.freehand@1`, carried in the encrypted payload. Outlines drawn freehand, measured by their area and image values (ROI statistics), each with a label.
@@ -4148,6 +4168,10 @@ export interface GeometryFreehandBody {
  */
 export interface GeometryFreehandConfig {
   labels: Labels;
+  /**
+   * Since 1.67.0, optional: the IDs of the labels (of this task's `labels`, manifest rule 2) that must each have at least one live shape of the annotator's for the task to be done on a target (spec §6, "Submission mode"). Absent, every label is required; an empty list makes the task done once the annotator has any shape on the target.
+   */
+  requiredLabels?: LocalId[];
 }
 /**
  * Annotation body of `ygg.geometry.line@1`, carried in the encrypted payload. Lines measured by their length, each with a label.
@@ -4164,6 +4188,10 @@ export interface GeometryLineBody {
  */
 export interface GeometryLineConfig {
   labels: Labels;
+  /**
+   * Since 1.67.0, optional: the IDs of the labels (of this task's `labels`, manifest rule 2) that must each have at least one live shape of the annotator's for the task to be done on a target (spec §6, "Submission mode"). Absent, every label is required; an empty list makes the task done once the annotator has any shape on the target.
+   */
+  requiredLabels?: LocalId[];
 }
 /**
  * Annotation body of `ygg.geometry.mesh-region@1`, carried in the encrypted payload. Regions of a surface mesh: a set of its vertices, with a label (since 1.16.0).
@@ -4179,6 +4207,10 @@ export interface GeometryMeshRegionBody {
  */
 export interface GeometryMeshRegionConfig {
   labels: Labels;
+  /**
+   * Since 1.67.0, optional: the IDs of the labels (of this task's `labels`, manifest rule 2) that must each have at least one live shape of the annotator's for the task to be done on a target (spec §6, "Submission mode"). Absent, every label is required; an empty list makes the task done once the annotator has any shape on the target.
+   */
+  requiredLabels?: LocalId[];
 }
 /**
  * Annotation body of `ygg.geometry.oriented-box@1`, carried in the encrypted payload. Rectangles or cuboids at any orientation, each with a label.
@@ -4195,6 +4227,10 @@ export interface GeometryOrientedBoxBody {
  */
 export interface GeometryOrientedBoxConfig {
   labels: Labels;
+  /**
+   * Since 1.67.0, optional: the IDs of the labels (of this task's `labels`, manifest rule 2) that must each have at least one live shape of the annotator's for the task to be done on a target (spec §6, "Submission mode"). Absent, every label is required; an empty list makes the task done once the annotator has any shape on the target.
+   */
+  requiredLabels?: LocalId[];
 }
 /**
  * Annotation body of `ygg.geometry.point@1`, carried in the encrypted payload. Points or landmarks, each with a label.
@@ -4211,6 +4247,10 @@ export interface GeometryPointBody {
  */
 export interface GeometryPointConfig {
   labels: Labels;
+  /**
+   * Since 1.67.0, optional: the IDs of the labels (of this task's `labels`, manifest rule 2) that must each have at least one live shape of the annotator's for the task to be done on a target (spec §6, "Submission mode"). Absent, every label is required; an empty list makes the task done once the annotator has any shape on the target.
+   */
+  requiredLabels?: LocalId[];
 }
 /**
  * Annotation body of `ygg.geometry.polygon@1`, carried in the encrypted payload. Polygons, each with a label.
@@ -4227,6 +4267,10 @@ export interface GeometryPolygonBody {
  */
 export interface GeometryPolygonConfig {
   labels: Labels;
+  /**
+   * Since 1.67.0, optional: the IDs of the labels (of this task's `labels`, manifest rule 2) that must each have at least one live shape of the annotator's for the task to be done on a target (spec §6, "Submission mode"). Absent, every label is required; an empty list makes the task done once the annotator has any shape on the target.
+   */
+  requiredLabels?: LocalId[];
 }
 /**
  * Annotation body of `ygg.geometry.polyline@1`, carried in the encrypted payload. Open polylines measured by their length, each with a label.
@@ -4243,6 +4287,10 @@ export interface GeometryPolylineBody {
  */
 export interface GeometryPolylineConfig {
   labels: Labels;
+  /**
+   * Since 1.67.0, optional: the IDs of the labels (of this task's `labels`, manifest rule 2) that must each have at least one live shape of the annotator's for the task to be done on a target (spec §6, "Submission mode"). Absent, every label is required; an empty list makes the task done once the annotator has any shape on the target.
+   */
+  requiredLabels?: LocalId[];
 }
 /**
  * Annotation body of `ygg.geometry.probe@1`, carried in the encrypted payload. Probes reading the image value at a point (HU on CT), each with a label.
@@ -4259,6 +4307,10 @@ export interface GeometryProbeBody {
  */
 export interface GeometryProbeConfig {
   labels: Labels;
+  /**
+   * Since 1.67.0, optional: the IDs of the labels (of this task's `labels`, manifest rule 2) that must each have at least one live shape of the annotator's for the task to be done on a target (spec §6, "Submission mode"). Absent, every label is required; an empty list makes the task done once the annotator has any shape on the target.
+   */
+  requiredLabels?: LocalId[];
 }
 /**
  * Annotation body of `ygg.ontology.term@1`, carried in the encrypted payload: the terms of the task's code list the reader picked (exactly one unless the task allows several).

@@ -157,13 +157,22 @@ function ConflictCard({ state, task, registry, onResolve }: ConflictProps) {
   );
 }
 
-/** A shape source's label (name and colour) for the task panel's rows. */
+/**
+ * A shape source's label (name, colour and place in the task's label list) for the task panel's
+ * rows, which list each author's shapes in label order, as the Shapes list does.
+ */
 function shapeLabelOf(entry: ShapeTask) {
-  const labels = new Map(entry.labels.map((label) => [label.id, label]));
+  const labels = new Map(entry.labels.map((label, order) => [label.id, { label, order }]));
   return (item: OpenedAnnotation) => {
     const id = labelOf(entry, item.payload);
-    const label = id === undefined ? undefined : labels.get(id);
-    return label && { name: typeof label.name === "string" ? label.name : "…", color: label.color };
+    const found = id === undefined ? undefined : labels.get(id);
+    return (
+      found && {
+        name: typeof found.label.name === "string" ? found.label.name : "…",
+        color: found.label.color,
+        order: found.order,
+      }
+    );
   };
 }
 
