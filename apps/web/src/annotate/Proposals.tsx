@@ -140,8 +140,11 @@ export interface ProposalsProps {
    * Shape tasks: a source's label (name and colour). Given, the compact panel lists the sources
    * as one row each ("● Tooth 16 · Show · Use") under a header per author with its "Use all",
    * instead of a card each with the body drawn as a field (a shape's body is only its label).
+   * Each author's rows follow `order` (the label's place in the task), unknown labels last.
    */
-  shapeLabel?: (item: OpenedAnnotation) => { name: string; color?: string } | undefined;
+  shapeLabel?: (
+    item: OpenedAnnotation,
+  ) => { name: string; color?: string; order?: number } | undefined;
 }
 
 /**
@@ -434,7 +437,18 @@ export function Proposals({
   );
   if (compact && shapeLabel) {
     const groups = authors
-      .map((author) => proposals.filter((item) => authorOf(item) === author))
+      .map((author) =>
+        proposals
+          .filter((item) => authorOf(item) === author)
+          .map((item, index) => ({ item, index, order: shapeLabel(item)?.order }))
+          // Label order, as the Shapes list; unknown labels last; the write order breaks ties.
+          .sort(
+            (a, b) =>
+              (a.order ?? Number.POSITIVE_INFINITY) - (b.order ?? Number.POSITIVE_INFINITY) ||
+              a.index - b.index,
+          )
+          .map(({ item }) => item),
+      )
       .filter((items) => items.length > 0);
     return (
       <PanelSection

@@ -49,6 +49,8 @@ function shape(id: string, label: string, actor: { kind: string; id: string }): 
 }
 
 const importer = { kind: "processor", id: "importer" };
+/** The task's label order (FDI quadrant by quadrant). */
+const ORDER = ["11", "12", "16", "17", "21"];
 
 function renderRows(sources: OpenedAnnotation[], props: { correcting?: boolean } = {}) {
   const onAdopt = vi.fn();
@@ -69,7 +71,7 @@ function renderRows(sources: OpenedAnnotation[], props: { correcting?: boolean }
           taken={new Set(["b"])}
           shapeLabel={(item) => {
             const label = (item.body as { label: string }).label;
-            return { name: `Tooth ${label}`, color: COLOURS[label] };
+            return { name: `Tooth ${label}`, color: COLOURS[label], order: ORDER.indexOf(label) };
           }}
           {...props}
         />
@@ -108,6 +110,19 @@ describe("shape proposals as rows", () => {
     const all = within(group).getByRole("button", { name: /^Use all from .* \(2\)$/ });
     await user.click(all);
     expect(onAdoptAll).toHaveBeenCalledWith([sources[0], sources[2]]);
+  });
+
+  it("lists each author's rows in the task's label order, not the write order", () => {
+    renderRows([
+      shape("x", "17", importer),
+      shape("y", "16", importer),
+      shape("z", "11", importer),
+    ]);
+    expect(screen.getAllByRole("listitem").map((row) => row.textContent)).toEqual([
+      expect.stringContaining("Tooth 11"),
+      expect.stringContaining("Tooth 16"),
+      expect.stringContaining("Tooth 17"),
+    ]);
   });
 
   it("groups others' work per member, readers numbered per member", () => {

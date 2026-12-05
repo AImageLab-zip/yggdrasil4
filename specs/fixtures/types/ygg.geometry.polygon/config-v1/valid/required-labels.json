@@ -1,0 +1,7 @@
+{
+  "labels": [
+    { "id": "lesion", "name": "Lesion", "color": "#E5484D" },
+    { "id": "artefact", "name": "Artefact", "color": "#0091FF" }
+  ],
+  "requiredLabels": ["lesion"]
+}

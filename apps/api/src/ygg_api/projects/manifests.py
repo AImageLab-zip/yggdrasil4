@@ -386,9 +386,12 @@ def rule_problems(
                 )
         if "confidenceOf" in task:
             add(_confidence_problems(task, index, by_id, tasks))
-        # A labelmap's required labels are labels of the task (1.51.0).
+        # Required labels are labels of the task: a labelmap's (1.51.0), a geometry type's (1.67.0).
         config = task.get("config", {})
-        if task["type"] == "ygg.segmentation.labelmap@1" and "requiredLabels" in config:
+        required_type = task["type"] == "ygg.segmentation.labelmap@1" or task["type"].startswith(
+            "ygg.geometry."
+        )
+        if required_type and "requiredLabels" in config:
             labels = _ids(config.get("labels", []))
             for r_index, label in enumerate(config["requiredLabels"]):
                 if label not in labels:

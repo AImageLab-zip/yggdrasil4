@@ -178,6 +178,55 @@ describe("ComboBox", () => {
   });
 });
 
+describe("ComboBox opening", () => {
+  const organs = ["Liver", "Spleen", "Left kidney", "Right kidney"];
+
+  test("a click on its text box lists the items", async () => {
+    const user = userEvent.setup();
+    render(
+      <ComboBox label="Label">
+        {organs.map((name) => (
+          <SelectItem key={name} id={name}>
+            {name}
+          </SelectItem>
+        ))}
+      </ComboBox>,
+    );
+    await user.click(screen.getByRole("combobox", { name: "Label" }));
+    expect(await screen.findAllByRole("option")).toHaveLength(4);
+  });
+
+  test("lists items that arrive after the typing (a search), with emptyText meanwhile", async () => {
+    const user = userEvent.setup();
+    function Search() {
+      const [text, setText] = useState("");
+      const [items, setItems] = useState<{ id: string }[]>([]);
+      return (
+        <ComboBox
+          label="Project"
+          menuTrigger="input"
+          emptyText="Searching…"
+          items={items}
+          inputValue={text}
+          onInputChange={(next) => {
+            setText(next);
+            setTimeout(() => setItems(next.length >= 2 ? [{ id: "iop-compass" }] : []), 20);
+          }}
+        >
+          {(item: { id: string }) => (
+            <SelectItem id={item.id} textValue={item.id}>
+              {item.id}
+            </SelectItem>
+          )}
+        </ComboBox>
+      );
+    }
+    render(<Search />);
+    await user.type(screen.getByRole("combobox", { name: "Project" }), "io");
+    expect(await screen.findByRole("option", { name: "iop-compass" })).toBeDefined();
+  });
+});
+
 describe("Popover", () => {
   test("opens from its button as a named dialog, closes with Escape and returns focus", async () => {
     const user = userEvent.setup();
