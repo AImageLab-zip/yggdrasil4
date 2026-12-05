@@ -145,12 +145,16 @@ describe("matching files to targets", () => {
         ],
       }),
     );
-    const { problems, candidates } = await match(wrong, project(), ["x/UNIMORE-0001.nii"]);
+    const { problems, candidates, unmatched } = await match(wrong, project(), [
+      "x/UNIMORE-0001.nii",
+    ]);
     expect(candidates).toEqual([]);
     expect(problems).toEqual([
       "task nope: the project has no such task",
       "task anatomy: no label spleen",
     ]);
+    // The plan's problem is reported once, not as every file of the refused output unmatched.
+    expect(unmatched).toEqual([]);
   });
 });
 
@@ -357,6 +361,50 @@ describe("shapes (GeoJSON, LabelMe)", () => {
       ]),
     );
     expect(() => readShapes(unknown, output, "ygg.geometry.polygon@1")).toThrow(/48/);
+  });
+
+  it('maps each class to the label of the same ID with "*": "*", only labels the task has', async () => {
+    const identity = parseImportPlan(
+      JSON.stringify({
+        dataset: "IOP release",
+        outputs: [{ task: "teeth", file: "{patient}/{series}.geojson", labels: { "*": "*" } }],
+      }),
+    );
+    const out = identity.outputs[0];
+    if (!out) throw new Error("no output");
+    const targets: ImportTargets = {
+      manifest: { manifestVersion: 2, tasks: [teeth] } as unknown as Manifest,
+      patients: [{ id: "p", pseudonym: "Patient_1" }],
+      studies: [{ id: "s", patientId: "p" }],
+      series: [{ id: "x", studyId: "s", modality: "photo", description: "IOP_Frontal_1" }],
+      assetsOf: async () => [
+        { id: "a", meta: { kind: "asset", image: { width: 100, height: 80 } } as AssetMeta },
+      ],
+    };
+    const matched = await match(identity, targets, ["Patient_1/IOP_Frontal_1.geojson"]);
+    expect(matched.problems).toEqual([]);
+    expect(matched.candidates).toHaveLength(1);
+    const feature = (label: string) => ({
+      type: "Feature",
+      properties: { label },
+      geometry: {
+        type: "Polygon",
+        coordinates: [
+          [
+            [1, 1],
+            [5, 1],
+            [5, 4],
+          ],
+        ],
+      },
+    });
+    const known = new Set(["11", "21"]);
+    const file = new TextEncoder().encode(JSON.stringify([feature("21")]));
+    expect(
+      readShapes(file, out, "ygg.geometry.polygon@1", known).map(({ label }) => label),
+    ).toEqual(["21"]);
+    const stranger = new TextEncoder().encode(JSON.stringify([feature("48")]));
+    expect(() => readShapes(stranger, out, "ygg.geometry.polygon@1", known)).toThrow(/48/);
   });
 
   it("reads LabelMe rectangles as boxes, corners moved to pixel centres", () => {
