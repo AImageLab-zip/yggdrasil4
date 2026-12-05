@@ -278,6 +278,9 @@ export async function filesUnder(root: string): Promise<string[]> {
   return found;
 }
 
+/** As a label in a shape output's `labels`: each class is its own label ID. */
+const IDENTITY = "*";
+
 /** Which file goes to which target, for every output of `plan`. */
 export async function match(
   plan: ImportPlan,
@@ -291,22 +294,29 @@ export async function match(
   const studies = new Map(project.studies.map((study) => [study.id, study]));
   const patients = new Map(project.patients.map((patient) => [patient.id, patient]));
   const anyValue = (pattern: string) => patternOf(pattern.replace(PLACEHOLDER, "*"), {});
+  // Outputs refused for a problem of the plan: their files are not reported as unmatched too.
+  const refused = new Set<PlanOutput>();
 
+  const refuse = (output: PlanOutput, problem: string) => {
+    problems.push(problem);
+    refused.add(output);
+  };
   for (const output of plan.outputs) {
     const task = tasks.get(output.task);
     if (!task) {
-      problems.push(`task ${output.task}: the project has no such task`);
+      refuse(output, `task ${output.task}: the project has no such task`);
       continue;
     }
     if (!IMPORTED_TYPES.has(task.type)) {
-      problems.push(`task ${output.task}: only masks, polygons and boxes are imported for now`);
+      refuse(output, `task ${output.task}: only masks, polygons and boxes are imported for now`);
       continue;
     }
     const shapes = task.type !== LABELMAP;
     if (!shapes) {
       const bad = [...output.labels.keys(), ...output.ignore].filter((v) => !valueKey(v));
       if (bad.length > 0) {
-        problems.push(
+        refuse(
+          output,
           `task ${output.task}: ${bad.join(", ")}: no mask value (a number or #rrggbb)`,
         );
         continue;
@@ -317,17 +327,19 @@ export async function match(
         ({ id }) => id,
       ),
     );
-    const unknown = [...output.labels.values()].filter((label) => !known.has(label));
+    const unknown = [...output.labels.values()].filter(
+      (label) => !known.has(label) && !(shapes && label === IDENTITY),
+    );
     if (unknown.length > 0) {
-      problems.push(`task ${output.task}: no label ${[...new Set(unknown)].join(", ")}`);
+      refuse(output, `task ${output.task}: no label ${[...new Set(unknown)].join(", ")}`);
       continue;
     }
     if (task.level !== "series" && task.level !== "asset") {
-      problems.push(`task ${output.task}: masks go on series or images only`);
+      refuse(output, `task ${output.task}: masks go on series or images only`);
       continue;
     }
     if (shapes && (task.level !== "asset" || output.file.includes("{frame}"))) {
-      problems.push(`task ${output.task}: shapes are imported on pictures (asset-level tasks)`);
+      refuse(output, `task ${output.task}: shapes are imported on pictures (asset-level tasks)`);
       continue;
     }
     const framed = output.file.includes("{frame}");
@@ -436,7 +448,10 @@ export async function match(
       }
     }
   }
-  const taken = plan.outputs.map(({ file }) => anyValue(file)).filter((p) => p !== null);
+  const taken = plan.outputs
+    .filter((output) => !refused.has(output))
+    .map(({ file }) => anyValue(file))
+    .filter((p) => p !== null);
   const unmatched = files.filter(
     (file) => !claimed.has(file) && taken.some((pattern) => pattern.test(file)),
   );
@@ -615,10 +630,16 @@ function ringOf(points: unknown): Ring | undefined {
  * The shapes of a GeoJSON (a feature collection, QuPath's export among them, or a list of
  * features) or LabelMe file, as the SDK importer reads them: polygons (holes kept), LabelMe
  * rectangles as boxes, each with its class from `output.label`, mapped by `output.labels`
- * (`"*"` for every other class); classes in `output.ignore` are left out, any other class fails
- * the file. Coordinates move by `offset`, then by half a pixel from corners to centres.
+ * (`"*"` for every other class; mapped to `"*"`, a class is its own label ID, which must be one of
+ * `known` when given); classes in `output.ignore` are left out, any other class fails the file.
+ * Coordinates move by `offset`, then by half a pixel from corners to centres.
  */
-export function readShapes(bytes: Uint8Array, output: PlanOutput, type: string): ImportedShape[] {
+export function readShapes(
+  bytes: Uint8Array,
+  output: PlanOutput,
+  type: string,
+  known?: ReadonlySet<string>,
+): ImportedShape[] {
   let document: unknown;
   try {
     document = JSON.parse(new TextDecoder().decode(bytes));
@@ -682,8 +703,9 @@ export function readShapes(bytes: Uint8Array, output: PlanOutput, type: string):
   const unknown = new Set<string>();
   for (const shape of found) {
     if (output.ignore.has(shape.cls)) continue;
-    const label = output.labels.get(shape.cls) ?? output.labels.get("*");
-    if (label === undefined) {
+    const mapped = output.labels.get(shape.cls) ?? output.labels.get("*");
+    const label = mapped === IDENTITY ? shape.cls : mapped;
+    if (label === undefined || (mapped === IDENTITY && known && !known.has(label))) {
       unknown.add(shape.cls || "(no class)");
       continue;
     }
