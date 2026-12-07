@@ -84,6 +84,7 @@ ygg-export-worker = "yggdrasil_processor.export.cli:main"
 coco = "yggdrasil_processor.export.standard.coco:CocoExporter"
 dicom = "yggdrasil_processor.export.standard.dicom:DicomExporter"
 huggingface = "yggdrasil_processor.export.standard.huggingface:HuggingFaceExporter"
+statistics = "yggdrasil_processor.export.standard.statistics:StatisticsExporter"
 volume-layouts = "yggdrasil_processor.export.standard.layouts:VolumeLayouts"
 
 [build-system]

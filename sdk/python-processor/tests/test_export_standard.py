@@ -722,6 +722,20 @@ def test_hugging_face(exported: dict[str, Any]) -> None:
     assert all(f is not None and f.endswith((".png", ".dcm")) for f in shapes["file"])
 
 
+def test_statistics_report(exported: dict[str, Any]) -> None:
+    files = exported["files"]
+    report = json.loads(files["statistics-report/report.json"])
+    assert report["dataset"]["patients"] >= 1 and report["dataset"]["images"] >= 1
+    tasks = {task["id"]: task for task in report["tasks"]}
+    # One reader writes every annotation here: labels are counted, nothing to agree on.
+    assert {label["id"]: label["count"] for label in tasks["regions"]["labels"]}["sky"] >= 1
+    assert all(row["value"] is None for row in tasks["grade"]["agreement"])
+    page = files["statistics-report/report.html"].decode()
+    assert page.startswith("<!doctype html>") and "<script" not in page
+    assert files["statistics-report/labels.csv"].startswith(b"task,label,name,count,size\n")
+    assert files["statistics-report/methods.md"].startswith(b"The dataset comprised")
+
+
 # --- The plugin API ---------------------------------------------------------------------------
 
 
