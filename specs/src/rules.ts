@@ -268,9 +268,12 @@ export function manifestRuleProblems(
     if (task.confidenceOf !== undefined) {
       add(confidenceProblems(task, index, byId, tasks));
     }
-    // A labelmap's required labels are labels of the task (1.51.0).
+    // Required labels are labels of the task: a labelmap's (1.51.0), a geometry type's (1.67.0).
     const required = task.config?.requiredLabels;
-    if (task.type === "ygg.segmentation.labelmap@1" && Array.isArray(required)) {
+    if (
+      (task.type === "ygg.segmentation.labelmap@1" || task.type.startsWith("ygg.geometry.")) &&
+      Array.isArray(required)
+    ) {
       const labels = isWithIdList(task.config?.labels) ? ids(task.config.labels) : new Set();
       for (const [r, label] of required.entries()) {
         if (!labels.has(label)) {

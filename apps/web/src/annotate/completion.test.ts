@@ -73,14 +73,14 @@ describe("a mask's completeness", () => {
 });
 
 describe("a geometry task's completeness", () => {
-  const shapeTask = (taskLabels: typeof labels) => {
+  const shapeTask = (taskLabels: typeof labels, requiredLabels?: string[]) => {
     const task: Task = {
       id: "points",
       name: "Landmarks",
       type: "ygg.geometry.point@1",
       level: "series",
-      config: { labels: taskLabels },
-    };
+      config: { labels: taskLabels, ...(requiredLabels && { requiredLabels }) },
+    } as Task;
     const entry = shapeTasks(manifest([task]), registry).get("points");
     if (!entry) throw new Error("no shape task");
     return entry;
@@ -92,6 +92,18 @@ describe("a geometry task's completeness", () => {
     expect(shapesDone(entry, [])).toBe(false);
     expect(shapesDone(entry, [shape("core"), shape("core")])).toBe(false);
     expect(shapesDone(entry, [shape("core"), shape("edema")])).toBe(true);
+  });
+
+  it("needs only the labels its config requires (specs 1.67.0)", () => {
+    const entry = shapeTask(labels, ["edema"]);
+    expect(shapesDone(entry, [shape("core")])).toBe(false);
+    expect(shapesDone(entry, [shape("edema")])).toBe(true);
+  });
+
+  it("with no label required, is done with any shape (teeth by FDI number)", () => {
+    const entry = shapeTask(labels, []);
+    expect(shapesDone(entry, [])).toBe(false);
+    expect(shapesDone(entry, [shape("core")])).toBe(true);
   });
 
   it("with one label, needs one shape", () => {

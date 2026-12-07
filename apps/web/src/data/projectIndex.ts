@@ -123,6 +123,9 @@ function childrenOf(map: Map<string, Set<string>>, parent: string): Set<string> 
   return children;
 }
 
+/** Pseudonyms in natural order: digit runs compare as numbers, case aside. */
+const PSEUDONYM_ORDER = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
 export class ProjectIndex {
   readonly patients = new Map<string, PatientEntry>();
   readonly studies = new Map<string, StudyEntry>();
@@ -282,7 +285,10 @@ export class ProjectIndex {
     return ids.flatMap((id) => this.series.get(id) ?? []);
   }
 
-  /** Patients matching every part of `query`, by pseudonym. */
+  /**
+   * Patients matching every part of `query`, by pseudonym in natural order: numbers inside a
+   * pseudonym compare by value (Patient_2 before Patient_10), as datasets number their patients.
+   */
   searchPatients(query: PatientQuery = {}): PatientEntry[] {
     const text = query.text?.trim().toLocaleLowerCase();
     const filters = Object.entries(query.form ?? {});
@@ -293,7 +299,7 @@ export class ProjectIndex {
       if (!filters.every(([field, matches]) => matches(patient.meta.form?.[field]))) continue;
       found.push(patient);
     }
-    return found.sort((a, b) => a.meta.pseudonym.localeCompare(b.meta.pseudonym));
+    return found.sort((a, b) => PSEUDONYM_ORDER.compare(a.meta.pseudonym, b.meta.pseudonym));
   }
 
   /**

@@ -33,6 +33,10 @@ const messages = defineMessages({
     id: "labels.neededHelp",
     defaultMessage: "Done when each needed label has a voxel.",
   },
+  neededShapesHelp: {
+    id: "labels.neededShapesHelp",
+    defaultMessage: "Done when each needed label has a shape; none needed: done with any shape.",
+  },
 });
 
 const rowMessages = {
@@ -102,7 +106,13 @@ export interface LabelsEditorProps {
    * The labels a reader's mask needs for the task to be done (a labelmap's `requiredLabels`):
    * given, each row has a "Needed for done" checkbox. `ids` absent means every label.
    */
-  required?: { readonly ids: readonly string[] | undefined } | undefined;
+  required?:
+    | {
+        readonly ids: readonly string[] | undefined;
+        /** What a needed label must have: a voxel of a mask (the default) or a shape. */
+        readonly of?: "voxel" | "shape";
+      }
+    | undefined;
 }
 
 /**
@@ -336,7 +346,14 @@ export function LabelsEditor({ labels, onChange: changed, text, required }: Labe
       </ol>
       <p className="text-xs text-fg-muted">
         {intl.formatMessage(messages.idHelp)} {intl.formatMessage(messages.codeHelp)}
-        {required && <> {intl.formatMessage(messages.neededHelp)}</>}
+        {required && (
+          <>
+            {" "}
+            {intl.formatMessage(
+              required.of === "shape" ? messages.neededShapesHelp : messages.neededHelp,
+            )}
+          </>
+        )}
       </p>
       <Button onPress={add} className="self-start">
         <Plus aria-hidden />
@@ -349,9 +366,14 @@ export function LabelsEditor({ labels, onChange: changed, text, required }: Labe
 /** A config with labels, as the geometry and segmentation types have. */
 interface Labelled {
   readonly labels: readonly Label[];
+  readonly requiredLabels?: readonly string[];
 }
 
-/** The config editor of every labelled type: its labels. */
+/**
+ * The config editor of every labelled geometry type: its labels, each with whether the task needs
+ * a shape of it to be done (`requiredLabels`, specs 1.67.0, written only when not every label is
+ * needed; none needed: done with any shape).
+ */
 export function LabelsConfigEditor<Config extends Labelled>({
   value,
   onChange,
@@ -360,8 +382,16 @@ export function LabelsConfigEditor<Config extends Labelled>({
   return (
     <LabelsEditor
       labels={value.labels}
-      // The generated types are tuples of the schema's `minItems`; the host validates the config.
-      onChange={(labels) => onChange({ ...value, labels } as unknown as Config)}
+      required={{ ids: value.requiredLabels, of: "shape" }}
+      onChange={(labels, required) => {
+        const { requiredLabels: _, ...rest } = value;
+        // The generated types are tuples of the schema's `minItems`; the host validates the config.
+        onChange({
+          ...rest,
+          labels,
+          ...(required !== undefined && { requiredLabels: required }),
+        } as unknown as Config);
+      }}
       text={text}
     />
   );

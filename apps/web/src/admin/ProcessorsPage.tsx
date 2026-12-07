@@ -62,6 +62,12 @@ const route = getRouteApi("/app/admin/processors");
 
 const messages = defineMessages({
   onlyFor: { id: "admin.catalog.onlyFor", defaultMessage: "Only for project (optional)" },
+  onlyForTyping: {
+    id: "admin.catalog.onlyForTyping",
+    defaultMessage: "Type two or more letters of a project's slug.",
+  },
+  onlyForSearching: { id: "admin.catalog.onlyForSearching", defaultMessage: "Searching…" },
+  onlyForNone: { id: "admin.catalog.onlyForNone", defaultMessage: "No project matches." },
   onlyForHelp: {
     id: "admin.catalog.onlyForHelp",
     defaultMessage: "Leave empty to offer it to every project.",
@@ -242,6 +248,13 @@ function ProjectPick({
       label={intl.formatMessage(messages.onlyFor)}
       description={intl.formatMessage(messages.onlyForHelp)}
       menuTrigger="input"
+      emptyText={intl.formatMessage(
+        q.length < 2
+          ? messages.onlyForTyping
+          : found.isFetching
+            ? messages.onlyForSearching
+            : messages.onlyForNone,
+      )}
       items={items}
       inputValue={text}
       onInputChange={(next) => {
