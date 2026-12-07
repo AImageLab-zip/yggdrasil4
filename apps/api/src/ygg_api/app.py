@@ -10,6 +10,7 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.routing import APIRoute
 
 from ygg_api import __version__, db, health, jobs, telemetry
+from ygg_api.annotations import activity as annotation_activity
 from ygg_api.annotations import assignments, dismissals, process_log, progress, split
 from ygg_api.annotations import routes as annotations
 from ygg_api.annotations import sessions as annotation_sessions
@@ -137,6 +138,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         data.router,
         assets.router,
         progress.router,  # Before `annotations/{id}`, which would take its paths.
+        annotation_activity.router,
         annotations.router,
         dismissals.router,
         assignments.router,
