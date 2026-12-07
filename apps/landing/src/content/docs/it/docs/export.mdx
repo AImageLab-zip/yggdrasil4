@@ -41,7 +41,7 @@ Per rilasciarlo, scegli **Esporta** sulla sua riga nell'elenco **Snapshot** (opp
 
 ## 3. Formato e consegna
 
-- **Formati.** Ogni rilascio contiene il layout nativo (sotto). Aggiungi tabelle (CSV, JSON Lines, Parquet), mappe di etichette NIfTI e formati standard (DICOM SEG e SR, nnU-Net, MONAI, BIDS, COCO, Hugging Face) secondo necessità.
+- **Formati.** Ogni rilascio contiene il layout nativo (sotto). Aggiungi tabelle (CSV, JSON Lines, Parquet), mappe di etichette NIfTI e formati standard (DICOM SEG e SR, nnU-Net, MONAI, BIDS, COCO, Hugging Face) secondo necessità, o il report statistico.
 - **Destinazione:** lo storage di questo server dietro un link, oppure lo storage del worker di esportazione stesso (solo worker gestiti dall'istituzione).
 - **Conserva (giorni):** da 1 a 30 giorni (7 per impostazione predefinita), contati da quando è pronto. La data è fissa; non viene mai prorogata.
 - **Richiedi un codice** (facoltativo): i download richiedono allora il link e un codice generato nel tuo browser. Invia il codice tramite un canale diverso da quello del link.
@@ -74,6 +74,7 @@ Una volta avviato il rilascio puoi chiudere la pagina o uscire: prosegue senza i
   - `nnunet/`, `monai/`, `bids/`: dataset di addestramento di segmentazioni di volumi, ogni immagine convertita in NIfTI sulla griglia su cui giacciono le sue maschere: nnU-Net v2 (un'etichetta per immagine: il consenso, altrimenti quella inviata), un datalist MONAI (l'etichetta di ogni lettore) e BIDS (serie RM il cui contrasto è indicato nell'header, le maschere come derivative).
   - `coco/`: per attività, le forme e le maschere sulle immagini 2D come COCO JSON, con riferimento agli originali in `data/`.
   - `huggingface/`: una scheda del dataset e una configurazione per attività, che `datasets.load_dataset` legge.
+  - `statistics-report/`: il report statistico: `report.html` da leggere, `report.json`, le tabelle in CSV (etichette, accordo tra lettori, processori e dataset importati rispetto ai lettori, correzioni) e `methods.md`, un paragrafo di metodi. La scheda Report della pagina Statistiche ne avvia uno.
 
 Le tabelle sono scritte in ciascun formato tabellare che hai scelto (`.csv`, `.jsonl`, `.parquet`), con le stesse colonne. La <a href={sourceFile("specs/export/native-v1.md")}>specifica dell'esportazione nativa</a> definisce ogni file.
 

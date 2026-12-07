@@ -2733,6 +2733,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects/{project_id}/annotations/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Annotation Activity
+         * @description Progress and activity within the caller's site scope: every task's figures, each
+         *     reader's annotations by task and status with their sessions' time (every reader for
+         *     admins, else the caller's own), and the members' submissions of the last 30 days.
+         */
+        get: operations["annotations_get_annotation_activity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects/{project_id}/annotations/next": {
         parameters: {
             query?: never;
@@ -5576,6 +5598,30 @@ export interface components {
          * @enum {string}
          */
         Affiliation: "research" | "company" | "student" | "clinical";
+        /** AnnotationActivity */
+        AnnotationActivity: {
+            /**
+             * Days
+             * @description The last 30 days, oldest first, every day listed.
+             */
+            days: components["schemas"]["DayCount"][];
+            /** Manifestversion */
+            manifestVersion: number | null;
+            /** Ownonly */
+            ownOnly: boolean;
+            /**
+             * Queueleft
+             * @description For an annotator: the items their queue still offers (at most 10,000).
+             */
+            queueLeft: number | null;
+            /**
+             * Readers
+             * @description Every reader for admins, else the caller's own row only (`ownOnly`).
+             */
+            readers: components["schemas"]["ReaderActivity"][];
+            /** Tasks */
+            tasks: components["schemas"]["TaskProgress"][];
+        };
         /** AnnotationIn */
         AnnotationIn: {
             /**
@@ -6695,6 +6741,19 @@ export interface components {
              * Format: uuid
              */
             study: string;
+        };
+        /** DayCount */
+        DayCount: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /**
+             * Submitted
+             * @description Members' submitted annotations last saved that day (UTC).
+             */
+            submitted: number;
         };
         /**
          * Declarations
@@ -11116,6 +11175,55 @@ export interface components {
             /** Storagebytes */
             storageBytes?: number | null;
         };
+        /** ReaderActivity */
+        ReaderActivity: {
+            /**
+             * Activeseconds
+             * @description Members only: the active time their annotation sessions counted.
+             * @default 0
+             */
+            activeSeconds: number;
+            /**
+             * Draft
+             * @default 0
+             */
+            draft: number;
+            /**
+             * Id
+             * @description A user's ID, a processor's manifest entry, or an imported dataset's name.
+             */
+            id: string;
+            /**
+             * Items
+             * @description Members only: the items their sessions touched.
+             * @default 0
+             */
+            items: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "user" | "processor" | "dataset";
+            /** Lastactive */
+            lastActive?: string | null;
+            /**
+             * Proposal
+             * @default 0
+             */
+            proposal: number;
+            /**
+             * Sessions
+             * @default 0
+             */
+            sessions: number;
+            /**
+             * Submitted
+             * @default 0
+             */
+            submitted: number;
+            /** Tasks */
+            tasks: components["schemas"]["ReaderTask"][];
+        };
         /** ReaderLoad */
         ReaderLoad: {
             /**
@@ -11134,6 +11242,31 @@ export interface components {
              * Format: uuid
              */
             userId: string;
+        };
+        /** ReaderTask */
+        ReaderTask: {
+            /**
+             * Draft
+             * @default 0
+             */
+            draft: number;
+            /**
+             * Lastactive
+             * @description The latest save of the reader's annotations of the task.
+             */
+            lastActive?: string | null;
+            /**
+             * Proposal
+             * @default 0
+             */
+            proposal: number;
+            /**
+             * Submitted
+             * @default 0
+             */
+            submitted: number;
+            /** Task */
+            task: string;
         };
         /** Readiness */
         Readiness: {
@@ -19266,6 +19399,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AnnotationOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    annotations_get_annotation_activity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnotationActivity"];
                 };
             };
             /** @description Client error */

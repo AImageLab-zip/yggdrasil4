@@ -1,16 +1,16 @@
 /**
- * Progress per reader on the project's overview: each member's and processor's live annotations
- * per task and status, and when they last wrote one, counted from the annotations list's
- * plaintext columns (spec §4: task, status, author, times). Nothing is decrypted. The list holds
- * what the caller may see, so admins get every reader; consensus results and known answers are
- * no reader's work and are left out.
+ * Progress per reader on the project's overview and its statistics page: each member's and
+ * processor's live annotations per task and status, when they last wrote one, and members' time in
+ * annotation sessions. The server computes them from plaintext columns (`GET …/annotations/
+ * activity`, specs 1.68.0: task, status, author, times), so nothing is listed, opened or
+ * decrypted here. Admins get every reader, anyone else their own row (`ownOnly`); consensus
+ * results, known answers and imported datasets are no reader's work and are left out of the rows.
  */
 import { queryOptions } from "@tanstack/react-query";
 import { api, type Schemas, unwrap } from "../api/client.ts";
 
-type AnnotationRow = Schemas["AnnotationOut"];
-
-const PAGE = 1000;
+export type Activity = Schemas["AnnotationActivity"];
+type ReaderRow = Schemas["ReaderActivity"];
 
 /** A reader's live annotations of one task, by status. */
 export interface ReaderTask {
@@ -25,76 +25,54 @@ export interface ReaderProgress {
   readonly id: string;
   readonly tasks: Map<string, ReaderTask>;
   readonly total: ReaderTask;
-  /** The newest `updatedAt` of the reader's annotations. */
-  lastActive: string;
+  /** The latest save of the reader's annotations, or of their sessions. */
+  readonly lastActive: string;
+  /** Members: the active time their annotation sessions counted. */
+  readonly activeSeconds: number;
+  readonly sessions: number;
+  /** Members: the items their sessions touched. */
+  readonly items: number;
 }
 
-/** The task ID of a `task@version` reference. */
-const taskOf = (ref: string) => ref.split("@")[0] ?? ref;
-
-/** The readers' rows, most submitted first, from annotation rows. Pure. */
-export function readerProgress(
-  rows: readonly Pick<
-    AnnotationRow,
-    "task" | "status" | "provenance" | "updatedAt" | "consensus" | "reference" | "deletedAt"
-  >[],
-): ReaderProgress[] {
-  const readers = new Map<string, ReaderProgress>();
-  for (const row of rows) {
-    if (row.consensus || row.reference || row.deletedAt) continue;
-    const { actor } = row.provenance;
-    const key = `${actor.kind}:${actor.id}`;
-    let reader = readers.get(key);
-    if (!reader) {
-      reader = {
-        kind: actor.kind,
-        id: actor.id,
-        tasks: new Map(),
-        total: { submitted: 0, draft: 0, proposal: 0 },
-        lastActive: row.updatedAt,
-      };
-      readers.set(key, reader);
-    }
-    const task = taskOf(row.task);
-    let counts = reader.tasks.get(task);
-    if (!counts) {
-      counts = { submitted: 0, draft: 0, proposal: 0 };
-      reader.tasks.set(task, counts);
-    }
-    counts[row.status] += 1;
-    reader.total[row.status] += 1;
-    if (row.updatedAt > reader.lastActive) reader.lastActive = row.updatedAt;
-  }
-  return [...readers.values()].sort(
-    (a, b) =>
-      b.total.submitted - a.total.submitted ||
-      b.total.draft - a.total.draft ||
-      b.lastActive.localeCompare(a.lastActive),
+/** The overview's rows, from the server's readers: members and processors, as it orders them. */
+export function readerProgress(readers: readonly ReaderRow[]): ReaderProgress[] {
+  return readers.flatMap((row) =>
+    row.kind === "dataset" || !row.lastActive
+      ? []
+      : [
+          {
+            kind: row.kind,
+            id: row.id,
+            tasks: new Map(
+              row.tasks.map((t) => [
+                t.task,
+                { submitted: t.submitted, draft: t.draft, proposal: t.proposal },
+              ]),
+            ),
+            total: { submitted: row.submitted, draft: row.draft, proposal: row.proposal },
+            lastActive: row.lastActive,
+            activeSeconds: row.activeSeconds,
+            sessions: row.sessions,
+            items: row.items,
+          },
+        ],
   );
 }
 
-/** Every live annotation row the caller may see, page by page, without opening any. */
-async function listRows(projectId: string): Promise<AnnotationRow[]> {
-  const rows: AnnotationRow[] = [];
-  let cursor: string | null = null;
-  do {
-    const page: Schemas["AnnotationPage"] = unwrap(
-      await api.GET("/v1/projects/{project_id}/annotations", {
-        params: {
-          path: { project_id: projectId },
-          query: { limit: PAGE, ...(cursor && { cursor }) },
-        },
-      }),
-    );
-    rows.push(...page.items);
-    cursor = page.next;
-  } while (cursor);
-  return rows;
-}
+export const activityQuery = (projectId: string) =>
+  queryOptions({
+    queryKey: ["projects", projectId, "annotations", "activity"],
+    queryFn: async (): Promise<Activity> =>
+      unwrap(
+        await api.GET("/v1/projects/{project_id}/annotations/activity", {
+          params: { path: { project_id: projectId } },
+        }),
+      ),
+    staleTime: 60_000,
+  });
 
 export const readerProgressQuery = (projectId: string) =>
   queryOptions({
-    queryKey: ["projects", projectId, "annotations", "readers"],
-    queryFn: async () => readerProgress(await listRows(projectId)),
-    staleTime: 60_000,
+    ...activityQuery(projectId),
+    select: (activity: Activity) => readerProgress(activity.readers),
   });

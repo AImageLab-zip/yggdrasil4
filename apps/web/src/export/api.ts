@@ -90,6 +90,8 @@ export interface ParsedWorkerDescriptor {
  * confirmation says so, and offers only the host's storage.
  */
 export const BUNDLED_DESCRIPTORS: ReadonlySet<string> = new Set([
+  // 0.4.0 (the statistics report).
+  "b3768408ec344a4354baa4cbcb99a342867870fa7e7091eb4a00cb80698e495f",
   // 0.3.0 (the standard formats).
   "90d98c645e8d29f38b26e3b3a80c78eda60f5cd5beb15451f7fc2cb2babf050d",
   // 0.2.0 (tables and NIfTI labelmaps).

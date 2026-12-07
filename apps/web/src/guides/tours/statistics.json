@@ -18,71 +18,7 @@
       ]
     },
     {
-      "anchor": "stats-filters",
-      "body": [
-        {
-          "message": "guide.statistics.filters"
-        }
-      ]
-    },
-    {
-      "anchor": "stats-source",
-      "body": [
-        {
-          "message": "guide.statistics.source"
-        }
-      ]
-    },
-    {
-      "anchor": "stats-partial",
-      "body": [
-        {
-          "message": "guide.statistics.partial"
-        }
-      ]
-    },
-    {
-      "anchor": "stats-dataset",
-      "body": [
-        {
-          "message": "guide.statistics.dataset"
-        }
-      ]
-    },
-    {
-      "anchor": "stats-labels",
-      "body": [
-        {
-          "message": "guide.statistics.labels"
-        }
-      ]
-    },
-    {
-      "anchor": "stats-coverage",
-      "body": [
-        {
-          "message": "guide.statistics.coverage"
-        }
-      ]
-    },
-    {
-      "anchor": "stats-split",
-      "body": [
-        {
-          "message": "guide.statistics.split"
-        }
-      ]
-    },
-    {
-      "anchor": "stats-agreement",
-      "body": [
-        {
-          "message": "guide.statistics.agreement"
-        }
-      ]
-    },
-    {
-      "anchor": "stats-task-progress",
+      "anchor": "stats-progress",
       "body": [
         {
           "message": "guide.statistics.progress"
@@ -90,74 +26,26 @@
       ]
     },
     {
-      "anchor": "stats-details",
+      "anchor": "stats-days",
       "body": [
         {
-          "message": "guide.statistics.details"
+          "message": "guide.statistics.days"
         }
       ]
     },
     {
-      "anchor": "stats-pairs",
+      "anchor": "stats-time",
       "body": [
         {
-          "message": "guide.statistics.pairs"
+          "message": "guide.statistics.time"
         }
       ]
     },
     {
-      "anchor": "stats-readers",
+      "anchor": "stats-reports",
       "body": [
         {
-          "message": "guide.statistics.readers"
-        }
-      ]
-    },
-    {
-      "anchor": "stats-distribution",
-      "body": [
-        {
-          "message": "guide.statistics.distribution"
-        }
-      ]
-    },
-    {
-      "anchor": "stats-masks",
-      "body": [
-        {
-          "message": "guide.statistics.masks"
-        }
-      ]
-    },
-    {
-      "anchor": "stats-hard",
-      "body": [
-        {
-          "message": "guide.statistics.hard"
-        }
-      ]
-    },
-    {
-      "anchor": "stats-effort",
-      "body": [
-        {
-          "message": "guide.statistics.effort"
-        }
-      ]
-    },
-    {
-      "anchor": "stats-human-ai",
-      "body": [
-        {
-          "message": "guide.statistics.humanAi"
-        }
-      ]
-    },
-    {
-      "anchor": "stats-methods",
-      "body": [
-        {
-          "message": "guide.statistics.methods"
+          "message": "guide.statistics.reports"
         }
       ]
     }
