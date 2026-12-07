@@ -1,9 +1,9 @@
 {
   "kind": "export-worker",
   "id": "ygg.export-worker",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "name": "Yggdrasil export worker",
-  "description": "Packages exports as the Yggdrasil Native Export: de-identified originals, W3C Web Annotation-shaped annotations, the project manifests and a dataset card, in numbered ZIP64 parts; optionally tables of answers and shapes (CSV, JSON Lines, Parquet), NIfTI labelmaps restricted to the selected labels, and the standard formats: DICOM SEG (binary and label map) and SR (TID 1500), nnU-Net, MONAI, BIDS, COCO and Hugging Face.",
+  "description": "Packages exports as the Yggdrasil Native Export: de-identified originals, W3C Web Annotation-shaped annotations, the project manifests and a dataset card, in numbered ZIP64 parts; optionally tables of answers and shapes (CSV, JSON Lines, Parquet), NIfTI labelmaps restricted to the selected labels, and the standard formats: DICOM SEG (binary and label map) and SR (TID 1500), nnU-Net, MONAI, BIDS, COCO and Hugging Face; and a statistics report (agreement between readers, labels, human and AI).",
   "formats": [
     "ygg-native",
     "tables-csv",
@@ -17,7 +17,8 @@
     "monai",
     "bids",
     "coco",
-    "huggingface"
+    "huggingface",
+    "statistics-report"
   ],
   "destinations": ["worker"]
 }

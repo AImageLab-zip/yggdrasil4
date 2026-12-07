@@ -1652,6 +1652,71 @@
         "title": "Affiliation",
         "type": "string"
       },
+      "AnnotationActivity": {
+        "additionalProperties": false,
+        "properties": {
+          "days": {
+            "description": "The last 30 days, oldest first, every day listed.",
+            "items": {
+              "$ref": "#/components/schemas/DayCount"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "manifestVersion": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manifestversion"
+          },
+          "ownOnly": {
+            "title": "Ownonly",
+            "type": "boolean"
+          },
+          "queueLeft": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For an annotator: the items their queue still offers (at most 10,000).",
+            "title": "Queueleft"
+          },
+          "readers": {
+            "description": "Every reader for admins, else the caller's own row only (`ownOnly`).",
+            "items": {
+              "$ref": "#/components/schemas/ReaderActivity"
+            },
+            "title": "Readers",
+            "type": "array"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/TaskProgress"
+            },
+            "title": "Tasks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "manifestVersion",
+          "tasks",
+          "readers",
+          "days",
+          "queueLeft",
+          "ownOnly"
+        ],
+        "title": "AnnotationActivity",
+        "type": "object"
+      },
       "AnnotationIn": {
         "additionalProperties": false,
         "properties": {
@@ -4107,6 +4172,27 @@
           "plugin"
         ],
         "title": "CreatedSeries",
+        "type": "object"
+      },
+      "DayCount": {
+        "additionalProperties": false,
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "submitted": {
+            "description": "Members' submitted annotations last saved that day (UTC).",
+            "title": "Submitted",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "day",
+          "submitted"
+        ],
+        "title": "DayCount",
         "type": "object"
       },
       "Declarations": {
@@ -12938,6 +13024,83 @@
         "title": "QuotasUpdate",
         "type": "object"
       },
+      "ReaderActivity": {
+        "additionalProperties": false,
+        "properties": {
+          "activeSeconds": {
+            "default": 0,
+            "description": "Members only: the active time their annotation sessions counted.",
+            "title": "Activeseconds",
+            "type": "integer"
+          },
+          "draft": {
+            "default": 0,
+            "title": "Draft",
+            "type": "integer"
+          },
+          "id": {
+            "description": "A user's ID, a processor's manifest entry, or an imported dataset's name.",
+            "title": "Id",
+            "type": "string"
+          },
+          "items": {
+            "default": 0,
+            "description": "Members only: the items their sessions touched.",
+            "title": "Items",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "user",
+              "processor",
+              "dataset"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "lastActive": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastactive"
+          },
+          "proposal": {
+            "default": 0,
+            "title": "Proposal",
+            "type": "integer"
+          },
+          "sessions": {
+            "default": 0,
+            "title": "Sessions",
+            "type": "integer"
+          },
+          "submitted": {
+            "default": 0,
+            "title": "Submitted",
+            "type": "integer"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/ReaderTask"
+            },
+            "title": "Tasks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "tasks"
+        ],
+        "title": "ReaderActivity",
+        "type": "object"
+      },
       "ReaderLoad": {
         "additionalProperties": false,
         "properties": {
@@ -12963,6 +13126,48 @@
           "done"
         ],
         "title": "ReaderLoad",
+        "type": "object"
+      },
+      "ReaderTask": {
+        "additionalProperties": false,
+        "properties": {
+          "draft": {
+            "default": 0,
+            "title": "Draft",
+            "type": "integer"
+          },
+          "lastActive": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest save of the reader's annotations of the task.",
+            "title": "Lastactive"
+          },
+          "proposal": {
+            "default": 0,
+            "title": "Proposal",
+            "type": "integer"
+          },
+          "submitted": {
+            "default": 0,
+            "title": "Submitted",
+            "type": "integer"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task"
+        ],
+        "title": "ReaderTask",
         "type": "object"
       },
       "Readiness": {
@@ -26376,6 +26581,60 @@
           }
         },
         "summary": "Create Annotation",
+        "tags": [
+          "annotations"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/annotations/activity": {
+      "get": {
+        "description": "Progress and activity within the caller's site scope: every task's figures, each\nreader's annotations by task and status with their sessions' time (every reader for\nadmins, else the caller's own), and the members' submissions of the last 30 days.",
+        "operationId": "annotations_get_annotation_activity",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnnotationActivity"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Get Annotation Activity",
         "tags": [
           "annotations"
         ]

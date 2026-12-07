@@ -265,7 +265,7 @@ const pageTours = defineMessages({
   "guide.stats.tabs": {
     id: "guide.stats.tabs",
     defaultMessage:
-      "The figures in tabs: the dataset, its labels and hard examples, agreement between readers, effort, and the methods text.",
+      "Progress shows the tasks, the readers and their time. Reports are made by the export worker: agreement between readers, labels, processors against readers.",
   },
   "guide.export.source": {
     id: "guide.export.source",
@@ -358,94 +358,26 @@ const pageTours = defineMessages({
   "guide.statistics.page": {
     id: "guide.statistics.page",
     defaultMessage:
-      "Statistics are computed here, from the data you can decrypt. The server never sees answers, so it cannot compute them; nothing is sent back.",
+      "Statistics: progress as the server counts it, and reports on what the annotations say. Nothing is computed in this browser.",
   },
-  "guide.statistics.filters": {
-    id: "guide.statistics.filters",
+  "guide.statistics.days": {
+    id: "guide.statistics.days",
+    defaultMessage: "Annotations submitted on each of the last 30 days.",
+  },
+  "guide.statistics.time": {
+    id: "guide.statistics.time",
     defaultMessage:
-      "Narrow the figures to a site, a modality, a task, a reader or the days annotations were written.",
+      "Time spent annotating, from the annotation sessions: active time, sessions, items touched and time per item.",
   },
-  "guide.statistics.partial": {
-    id: "guide.statistics.partial",
+  "guide.statistics.reports": {
+    id: "guide.statistics.reports",
     defaultMessage:
-      "Independent tasks hide the others' answers until you submit yours, so figures that compare readers cover only those items.",
-  },
-  "guide.statistics.dataset": {
-    id: "guide.statistics.dataset",
-    defaultMessage:
-      "Patients, studies, series and images, by site, modality, timepoint, scanner, pixel spacing and slice thickness. Each chart has a table view.",
-  },
-  "guide.statistics.labels": {
-    id: "guide.statistics.labels",
-    defaultMessage:
-      "Per task, the share of annotated items with each label, and how large its annotations are: volume, area, length, duration, count or characters.",
-  },
-  "guide.statistics.coverage": {
-    id: "guide.statistics.coverage",
-    defaultMessage: "Per site and task, the items annotated and the share still missing.",
-  },
-  "guide.statistics.split": {
-    id: "guide.statistics.split",
-    defaultMessage:
-      "A split for training, validation and test that keeps each patient on one side and each site in the same shares. Download it as a CSV file.",
-  },
-  "guide.statistics.details": {
-    id: "guide.statistics.details",
-    defaultMessage:
-      "Details: every measure, each pair of readers, each reader and the answers by label.",
-  },
-  "guide.statistics.hard": {
-    id: "guide.statistics.hard",
-    defaultMessage:
-      "The items readers disagree on most, with soft labels: open one in the workspace to look again.",
-  },
-  "guide.statistics.source": {
-    id: "guide.statistics.source",
-    defaultMessage:
-      "Compute the figures on a sealed snapshot instead of the annotations as they stand, so that a paper's figures can be reproduced.",
-  },
-  "guide.statistics.effort": {
-    id: "guide.statistics.effort",
-    defaultMessage:
-      "Annotation effort from the process log: active time per item visit, edits, strokes and undo, per reader and task. Shown to admins who export.",
-  },
-  "guide.statistics.humanAi": {
-    id: "guide.statistics.humanAi",
-    defaultMessage:
-      "Human–AI: how much readers changed the AI proposals they took, processors against readers, readers against known answers, with and without AI help, and by self-rated confidence.",
-  },
-  "guide.statistics.methods": {
-    id: "guide.statistics.methods",
-    defaultMessage:
-      "A methods paragraph written from these figures: readers, design, independence, agreement with 95% confidence intervals. Copy it, or download a dataset card in Markdown.",
+      "A report is a release with the statistics report among its formats. The export worker computes it, also on encrypted projects.",
   },
   "guide.statistics.progress": {
     id: "guide.statistics.progress",
     defaultMessage:
-      "Items with as many submitted annotations as the task asks for readers, and a submitted correction where the task has a correction stage.",
-  },
-  "guide.statistics.agreement": {
-    id: "guide.statistics.agreement",
-    defaultMessage:
-      "Agreement between readers, one figure per task as soon as the data allows it: Fleiss' kappa for choices, ICC for numbers, Dice for shapes, masks and intervals, the mean distance for points and events. Where there is none, what it needs.",
-  },
-  "guide.statistics.pairs": {
-    id: "guide.statistics.pairs",
-    defaultMessage: "Each pair of readers on the items both answered: Cohen's kappa, ICC or Dice.",
-  },
-  "guide.statistics.readers": {
-    id: "guide.statistics.readers",
-    defaultMessage:
-      "Each reader's items done and agreement with the consensus: the recorded one, else the task's rule applied to every answer.",
-  },
-  "guide.statistics.distribution": {
-    id: "guide.statistics.distribution",
-    defaultMessage: "How often each label was given; the table splits it by reader.",
-  },
-  "guide.statistics.masks": {
-    id: "guide.statistics.masks",
-    defaultMessage:
-      "Masks are compared only when you ask: every mask of items with two or more is downloaded and decrypted first.",
+      "Each task's items done, and the readers' work. Admins see every reader; others see their own work.",
   },
   "guide.welcome.profile": {
     id: "guide.welcome.profile",

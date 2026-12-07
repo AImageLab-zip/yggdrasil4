@@ -216,11 +216,9 @@ for (const language of LANGUAGES) {
       await visit(page, `${base}/export`, page.locator('[data-guide="export-no-worker"]'));
       await visit(page, `${base}/snapshots`, page.locator('[data-guide="snapshots-new"]'));
       await visit(page, `${base}/archive`, page.getByText(t("archive.noAnnotations")).first());
-      await visit(page, `${base}/statistics`, page.locator('[data-guide="stats-dataset"]'));
-      for (const tab of ["labels", "agreement", "effort", "methods"]) {
-        await page.locator(`[data-guide="stats-tab-${tab}"]`).click();
-        await expectNoViolations(page);
-      }
+      await visit(page, `${base}/statistics`, page.locator('[data-guide="stats-progress"]'));
+      await page.locator('[data-guide="stats-tab-reports"]').click();
+      await expectNoViolations(page);
       await visit(
         page,
         `${base}/data?item=${patient}`,

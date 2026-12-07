@@ -122,10 +122,12 @@ function Page({
   project,
   view,
   snapshot,
+  report,
 }: {
   project: Project;
   view: ReleaseView;
   snapshot: string | undefined;
+  report: boolean;
 }) {
   const intl = useIntl();
   const navigate = route.useNavigate();
@@ -216,6 +218,7 @@ function Page({
                     project={project}
                     manifest={manifest}
                     snapshot={snapshot}
+                    report={report}
                     again={again}
                   />
                 </div>
@@ -265,7 +268,14 @@ function Loaded({ projectId }: { projectId: string }) {
       </p>
     );
   }
-  return <Page project={project.data} view={view} snapshot={search.snapshot} />;
+  return (
+    <Page
+      project={project.data}
+      view={view}
+      snapshot={search.snapshot}
+      report={search.report === true}
+    />
+  );
 }
 
 export function ReleasesPage() {

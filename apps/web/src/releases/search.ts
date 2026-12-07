@@ -7,6 +7,8 @@ export interface ReleasesSearch {
   /** Absent for the default view, `releases`. */
   readonly view?: Exclude<ReleaseView, "releases">;
   readonly snapshot?: string;
+  /** Open the new release with the statistics report among its formats (the Statistics page). */
+  readonly report?: true;
 }
 
 /** The route's search parameters: anything else, or malformed, is dropped. */
@@ -19,5 +21,8 @@ export function parseReleasesSearch(search: Record<string, unknown>): ReleasesSe
   return {
     ...(view && view !== "releases" && { view }),
     ...(snapshot && { snapshot }),
+    ...((search.report === true || search.report === 1 || search.report === "1") && {
+      report: true as const,
+    }),
   };
 }

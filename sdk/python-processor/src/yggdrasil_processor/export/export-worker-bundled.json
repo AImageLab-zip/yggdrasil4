@@ -1,9 +1,9 @@
 {
   "kind": "export-worker",
   "id": "ygg.export-worker",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "name": "Yggdrasil export worker (hosting server)",
-  "description": "The hosting server's export worker: packages exports as the Yggdrasil Native Export, with optional tables (CSV, JSON Lines, Parquet), NIfTI labelmaps and the standard formats (DICOM SEG and SR, nnU-Net, MONAI, BIDS, COCO, Hugging Face), into the host's export storage. The server's operator can see the data while it is packaged.",
+  "description": "The hosting server's export worker: packages exports as the Yggdrasil Native Export, with optional tables (CSV, JSON Lines, Parquet), NIfTI labelmaps and the standard formats (DICOM SEG and SR, nnU-Net, MONAI, BIDS, COCO, Hugging Face) and a statistics report, into the host's export storage. The server's operator can see the data while it is packaged.",
   "formats": [
     "ygg-native",
     "tables-csv",
@@ -17,7 +17,8 @@
     "monai",
     "bids",
     "coco",
-    "huggingface"
+    "huggingface",
+    "statistics-report"
   ],
   "destinations": ["host"]
 }

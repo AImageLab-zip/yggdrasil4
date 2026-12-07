@@ -358,7 +358,15 @@ const formatNames = defineMessages({
     id: "export.format.huggingface",
     defaultMessage: "Hugging Face dataset",
   },
+  "statistics-report": {
+    id: "export.format.statisticsReport",
+    defaultMessage:
+      "Statistics report: labels, agreement between readers, processors against readers",
+  },
 });
+
+/** The statistics report's format (`specs/export/native-v1.md` §11.9). */
+export const STATISTICS_REPORT = "statistics-report";
 
 /** The native layout: every export holds it (`specs/export/native-v1.md` §1). */
 const NATIVE = "ygg-native";
@@ -886,6 +894,7 @@ export function NewExport({
   manifest,
   snapshot: asked,
   again,
+  report = false,
 }: {
   project: Project;
   manifest: Manifest | undefined;
@@ -896,6 +905,8 @@ export function NewExport({
    * selection as this device left it, or its snapshot). A new `at` asks again.
    */
   again?: { readonly snapshot: string | null; readonly at: number } | undefined;
+  /** Start with the statistics report among the formats (the Statistics page's "New report"). */
+  report?: boolean;
 }) {
   const intl = useIntl();
   const queryClient = useQueryClient();
@@ -917,7 +928,11 @@ export function NewExport({
       .then(() => loadForm(project.id))
       .then((stored) => {
         if (!live) return;
-        const restored = stored ?? EMPTY_FORM;
+        const stored_ = stored ?? EMPTY_FORM;
+        const restored =
+          report && !stored_.formats.includes(STATISTICS_REPORT)
+            ? { ...stored_, formats: [...stored_.formats, STATISTICS_REPORT] }
+            : stored_;
         setForm(asked ? { ...restored, snapshot: asked } : restored);
         setLoaded(true);
       })
@@ -925,7 +940,7 @@ export function NewExport({
     return () => {
       live = false;
     };
-  }, [project.id, queryClient, asked]);
+  }, [project.id, queryClient, asked, report]);
 
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
