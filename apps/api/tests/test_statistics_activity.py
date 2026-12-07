@@ -11,7 +11,9 @@ DATASET = "Ground truth"
 
 
 def reader(activity: dict[str, Any], kind: str, id_: str) -> dict[str, Any]:
-    found = [r for r in activity["readers"] if r["kind"] == kind and r["id"] == id_]
+    found: list[dict[str, Any]] = [
+        r for r in activity["readers"] if r["kind"] == kind and r["id"] == id_
+    ]
     assert len(found) == 1, activity["readers"]
     return found[0]
 

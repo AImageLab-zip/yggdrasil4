@@ -7,7 +7,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Mapping
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from typing import Any
 
 import numpy as np
@@ -136,7 +136,7 @@ class View:
     """What the exporter asks of an export: a manifest, mask plaintexts, nothing else."""
 
     export_id = "01900000-0000-7000-8000-000000000001"
-    created = datetime(2026, 12, 7, tzinfo=UTC)
+    created = datetime(2026, 12, 7, tzinfo=timezone.utc)
     project: Mapping[str, str] = {"id": "p", "slug": "p", "title": "Teeth"}
 
     def __init__(self, tasks: dict[str, dict[str, Any]], masks: dict[str, bytes]) -> None:
