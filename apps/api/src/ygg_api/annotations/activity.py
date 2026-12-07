@@ -75,7 +75,7 @@ class DayCount(ApiModel):
     """Members' submitted annotations last saved that day (UTC)."""
 
 
-class Activity(ApiModel):
+class AnnotationActivity(ApiModel):
     manifest_version: int | None
     tasks: list[TaskProgress]
     readers: list[ReaderActivity]
@@ -89,7 +89,7 @@ class Activity(ApiModel):
 
 async def activity(
     db: AsyncSession, access: ProjectAccess, user_id: uuid.UUID, now: datetime | None = None
-) -> Activity:
+) -> AnnotationActivity:
     project = access.project
     site = access.site_scope
     scope = Scope(project, site)
@@ -216,7 +216,7 @@ async def activity(
             r.id,
         ),
     )
-    return Activity(
+    return AnnotationActivity(
         manifest_version=progressed.manifest_version,
         tasks=progressed.tasks,
         readers=readers,
@@ -234,7 +234,7 @@ async def get_annotation_activity(
     access: Annotated[ProjectAccess, allowed(Permission.DATA_READ)],
     auth: CurrentAuth,
     db: Session,
-) -> Activity:
+) -> AnnotationActivity:
     """Progress and activity within the caller's site scope: every task's figures, each
     reader's annotations by task and status with their sessions' time (every reader for
     admins, else the caller's own), and the members' submissions of the last 30 days."""

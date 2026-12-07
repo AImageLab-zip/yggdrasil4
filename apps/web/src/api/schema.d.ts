@@ -4874,6 +4874,21 @@ export interface components {
              */
             seen: number;
         };
+        /** Activity */
+        Activity: {
+            /**
+             * Hours
+             * @description Active accounts per hour over the last 56 days, oldest first; hours without any are
+             *     left out.
+             */
+            hours: components["schemas"]["ActiveHour"][];
+            inProgress: components["schemas"]["InProgress"];
+            /**
+             * Online
+             * @description Accounts with an open session seen in the last 15 minutes, latest first (at most 200).
+             */
+            online: components["schemas"]["OnlineUser"][];
+        };
         /**
          * ActivityDay
          * @description What happened in the project on one day (UTC), from its audit chain.
@@ -5583,6 +5598,30 @@ export interface components {
          * @enum {string}
          */
         Affiliation: "research" | "company" | "student" | "clinical";
+        /** AnnotationActivity */
+        AnnotationActivity: {
+            /**
+             * Days
+             * @description The last 30 days, oldest first, every day listed.
+             */
+            days: components["schemas"]["DayCount"][];
+            /** Manifestversion */
+            manifestVersion: number | null;
+            /** Ownonly */
+            ownOnly: boolean;
+            /**
+             * Queueleft
+             * @description For an annotator: the items their queue still offers (at most 10,000).
+             */
+            queueLeft: number | null;
+            /**
+             * Readers
+             * @description Every reader for admins, else the caller's own row only (`ownOnly`).
+             */
+            readers: components["schemas"]["ReaderActivity"][];
+            /** Tasks */
+            tasks: components["schemas"]["TaskProgress"][];
+        };
         /** AnnotationIn */
         AnnotationIn: {
             /**
@@ -13337,30 +13376,6 @@ export interface components {
              */
             statementHash?: string | null;
         };
-        /** Activity */
-        ygg_api__annotations__activity__Activity: {
-            /**
-             * Days
-             * @description The last 30 days, oldest first, every day listed.
-             */
-            days: components["schemas"]["DayCount"][];
-            /** Manifestversion */
-            manifestVersion: number | null;
-            /** Ownonly */
-            ownOnly: boolean;
-            /**
-             * Queueleft
-             * @description For an annotator: the items their queue still offers (at most 10,000).
-             */
-            queueLeft: number | null;
-            /**
-             * Readers
-             * @description Every reader for admins, else the caller's own row only (`ownOnly`).
-             */
-            readers: components["schemas"]["ReaderActivity"][];
-            /** Tasks */
-            tasks: components["schemas"]["TaskProgress"][];
-        };
         /** Slot */
         ygg_api__auth__keys__Slot: {
             /**
@@ -13411,21 +13426,6 @@ export interface components {
             bytes: number;
             /** Objects */
             objects: number;
-        };
-        /** Activity */
-        ygg_api__instance__activity__Activity: {
-            /**
-             * Hours
-             * @description Active accounts per hour over the last 56 days, oldest first; hours without any are
-             *     left out.
-             */
-            hours: components["schemas"]["ActiveHour"][];
-            inProgress: components["schemas"]["InProgress"];
-            /**
-             * Online
-             * @description Accounts with an open session seen in the last 15 minutes, latest first (at most 200).
-             */
-            online: components["schemas"]["OnlineUser"][];
         };
         /** ClaimRequest */
         ygg_api__processors__api__ClaimRequest: {
@@ -13484,7 +13484,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ygg_api__instance__activity__Activity"];
+                    "application/json": components["schemas"]["Activity"];
                 };
             };
             /** @description Client error */
@@ -19438,7 +19438,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ygg_api__annotations__activity__Activity"];
+                    "application/json": components["schemas"]["AnnotationActivity"];
                 };
             };
             /** @description Client error */

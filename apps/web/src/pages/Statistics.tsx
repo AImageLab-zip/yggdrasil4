@@ -1,8 +1,7 @@
 /**
- * A project's statistics (spec §6): the dataset's figures and the annotations' (progress,
- * agreement between annotators, each annotator's figures), computed in this browser from what
- * the member can decrypt. The server cannot compute them: it never sees answers. Nothing
- * computed here is stored.
+ * A project's statistics (spec §6, since 1.67.0): progress and activity the server counts from
+ * plaintext metadata, and statistics reports the export worker computes on the annotations'
+ * content. This browser decrypts and computes nothing (`stats/StatisticsView.tsx`).
  */
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
@@ -23,13 +22,13 @@ const messages = defineMessages({
   title: { id: "statsPage.title", defaultMessage: "Statistics" },
   intro: {
     id: "statsPage.intro",
-    defaultMessage: "Computed in this browser. Nothing is sent.",
+    defaultMessage: "Progress as the server counts it; reports on the annotations' content.",
   },
   loading: { id: "statsPage.loading", defaultMessage: "Loading the project…" },
 });
 
 function Page({ projectId }: { projectId: string }) {
-  const { tab = "dataset" } = route.useSearch();
+  const { tab = "progress" } = route.useSearch();
   const navigate = route.useNavigate();
   const project = useQuery(projectQuery(projectId));
   const me = useQuery(meQuery);
@@ -63,11 +62,10 @@ function Page({ projectId }: { projectId: string }) {
       <StatisticsView
         project={project.data}
         manifest={manifest}
-        userId={me.data.id}
         tab={tab}
         onTab={(next) =>
           void navigate({
-            search: (previous) => ({ ...previous, tab: next === "dataset" ? undefined : next }),
+            search: (previous) => ({ ...previous, tab: next === "progress" ? undefined : next }),
             replace: true,
           })
         }

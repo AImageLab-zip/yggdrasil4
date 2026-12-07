@@ -94,6 +94,37 @@
         "title": "ActiveUsers",
         "type": "object"
       },
+      "Activity": {
+        "additionalProperties": false,
+        "properties": {
+          "hours": {
+            "description": "Active accounts per hour over the last 56 days, oldest first; hours without any are\nleft out.",
+            "items": {
+              "$ref": "#/components/schemas/ActiveHour"
+            },
+            "title": "Hours",
+            "type": "array"
+          },
+          "inProgress": {
+            "$ref": "#/components/schemas/InProgress"
+          },
+          "online": {
+            "description": "Accounts with an open session seen in the last 15 minutes, latest first (at most 200).",
+            "items": {
+              "$ref": "#/components/schemas/OnlineUser"
+            },
+            "title": "Online",
+            "type": "array"
+          }
+        },
+        "required": [
+          "online",
+          "inProgress",
+          "hours"
+        ],
+        "title": "Activity",
+        "type": "object"
+      },
       "ActivityDay": {
         "additionalProperties": false,
         "description": "What happened in the project on one day (UTC), from its audit chain.",
@@ -1620,6 +1651,71 @@
         ],
         "title": "Affiliation",
         "type": "string"
+      },
+      "AnnotationActivity": {
+        "additionalProperties": false,
+        "properties": {
+          "days": {
+            "description": "The last 30 days, oldest first, every day listed.",
+            "items": {
+              "$ref": "#/components/schemas/DayCount"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "manifestVersion": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manifestversion"
+          },
+          "ownOnly": {
+            "title": "Ownonly",
+            "type": "boolean"
+          },
+          "queueLeft": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For an annotator: the items their queue still offers (at most 10,000).",
+            "title": "Queueleft"
+          },
+          "readers": {
+            "description": "Every reader for admins, else the caller's own row only (`ownOnly`).",
+            "items": {
+              "$ref": "#/components/schemas/ReaderActivity"
+            },
+            "title": "Readers",
+            "type": "array"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/TaskProgress"
+            },
+            "title": "Tasks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "manifestVersion",
+          "tasks",
+          "readers",
+          "days",
+          "queueLeft",
+          "ownOnly"
+        ],
+        "title": "AnnotationActivity",
+        "type": "object"
       },
       "AnnotationIn": {
         "additionalProperties": false,
@@ -17305,71 +17401,6 @@
         "title": "WrittenBy",
         "type": "object"
       },
-      "ygg_api__annotations__activity__Activity": {
-        "additionalProperties": false,
-        "properties": {
-          "days": {
-            "description": "The last 30 days, oldest first, every day listed.",
-            "items": {
-              "$ref": "#/components/schemas/DayCount"
-            },
-            "title": "Days",
-            "type": "array"
-          },
-          "manifestVersion": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Manifestversion"
-          },
-          "ownOnly": {
-            "title": "Ownonly",
-            "type": "boolean"
-          },
-          "queueLeft": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "For an annotator: the items their queue still offers (at most 10,000).",
-            "title": "Queueleft"
-          },
-          "readers": {
-            "description": "Every reader for admins, else the caller's own row only (`ownOnly`).",
-            "items": {
-              "$ref": "#/components/schemas/ReaderActivity"
-            },
-            "title": "Readers",
-            "type": "array"
-          },
-          "tasks": {
-            "items": {
-              "$ref": "#/components/schemas/TaskProgress"
-            },
-            "title": "Tasks",
-            "type": "array"
-          }
-        },
-        "required": [
-          "manifestVersion",
-          "tasks",
-          "readers",
-          "days",
-          "queueLeft",
-          "ownOnly"
-        ],
-        "title": "Activity",
-        "type": "object"
-      },
       "ygg_api__auth__keys__Slot": {
         "additionalProperties": false,
         "properties": {
@@ -17498,37 +17529,6 @@
         "title": "Counters",
         "type": "object"
       },
-      "ygg_api__instance__activity__Activity": {
-        "additionalProperties": false,
-        "properties": {
-          "hours": {
-            "description": "Active accounts per hour over the last 56 days, oldest first; hours without any are\nleft out.",
-            "items": {
-              "$ref": "#/components/schemas/ActiveHour"
-            },
-            "title": "Hours",
-            "type": "array"
-          },
-          "inProgress": {
-            "$ref": "#/components/schemas/InProgress"
-          },
-          "online": {
-            "description": "Accounts with an open session seen in the last 15 minutes, latest first (at most 200).",
-            "items": {
-              "$ref": "#/components/schemas/OnlineUser"
-            },
-            "title": "Online",
-            "type": "array"
-          }
-        },
-        "required": [
-          "online",
-          "inProgress",
-          "hours"
-        ],
-        "title": "Activity",
-        "type": "object"
-      },
       "ygg_api__processors__api__ClaimRequest": {
         "additionalProperties": false,
         "properties": {
@@ -17612,7 +17612,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ygg_api__instance__activity__Activity"
+                  "$ref": "#/components/schemas/Activity"
                 }
               }
             },
@@ -26607,7 +26607,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ygg_api__annotations__activity__Activity"
+                  "$ref": "#/components/schemas/AnnotationActivity"
                 }
               }
             },
