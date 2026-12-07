@@ -223,7 +223,16 @@ export async function runImport(
 
   async function importShapes(candidate: Candidate): Promise<"done" | "already"> {
     const bytes = await readFile(join(options.folder, candidate.file));
-    const shapes = readShapes(new Uint8Array(bytes), candidate.output, candidate.task.type);
+    const shapes = readShapes(
+      new Uint8Array(bytes),
+      candidate.output,
+      candidate.task.type,
+      new Set(
+        ((candidate.task.config as { labels?: { id: string }[] } | undefined)?.labels ?? []).map(
+          ({ id }) => id,
+        ),
+      ),
+    );
     if (options.dryRun) return "done";
     let any = false;
     for (const [i, shape] of shapes.entries()) {
