@@ -1,5 +1,5 @@
 /**
- * A project's statistics (spec §6, since 1.67.0): progress and activity the server counts from
+ * A project's statistics (spec §6, since 1.68.0): progress and activity the server counts from
  * plaintext metadata, and statistics reports the export worker computes on the annotations'
  * content. This browser decrypts and computes nothing (`stats/StatisticsView.tsx`).
  */

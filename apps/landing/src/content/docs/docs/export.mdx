@@ -41,7 +41,7 @@ To release it, choose **Export** on its row in the **Snapshots** list (or pick t
 
 ## 3. Format and delivery
 
-- **Formats.** Every release holds the native layout (below). Add tables (CSV, JSON Lines, Parquet), NIfTI labelmaps and standard formats (DICOM SEG and SR, nnU-Net, MONAI, BIDS, COCO, Hugging Face) as you need them.
+- **Formats.** Every release holds the native layout (below). Add tables (CSV, JSON Lines, Parquet), NIfTI labelmaps and standard formats (DICOM SEG and SR, nnU-Net, MONAI, BIDS, COCO, Hugging Face) as you need them, or the statistics report.
 - **Destination:** this server's storage behind a link, or the export worker's own storage (institution-run workers only).
 - **Keep (days):** 1 to 30 days (7 by default), counted from when it is ready. The date is fixed; it is never extended.
 - **Require a code** (optional): downloads then need the link and a code made in your browser. Send the code by another channel than the link.
@@ -74,6 +74,7 @@ Once the release has started you may close the page or sign out: it goes on with
   - `nnunet/`, `monai/`, `bids/`: training datasets of volume segmentations, each image converted to NIfTI on the grid its masks lie on: nnU-Net v2 (one label per image: the consensus, else the submitted one), a MONAI datalist (every reader's label) and BIDS (MR series whose contrast the header tells, the masks as a derivative).
   - `coco/`: per task, the shapes and masks on 2D images as COCO JSON, naming the originals in `data/`.
   - `huggingface/`: a dataset card and one configuration per task, which `datasets.load_dataset` reads.
+  - `statistics-report/`: the statistics report: `report.html` to read, `report.json`, the tables as CSV (labels, agreement between readers, processors and imported datasets against readers, corrections) and `methods.md`, a methods paragraph. The Statistics page's Reports tab starts one.
 
 Tables are written in each table format you chose (`.csv`, `.jsonl`, `.parquet`), with the same columns. The <a href={sourceFile("specs/export/native-v1.md")}>native export specification</a> defines every file.
 

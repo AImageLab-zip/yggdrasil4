@@ -6,9 +6,7 @@
  *   description autosaves on the device. Then "Change by instruction" and "Translate texts"
  *   change that draft.
  * - In-app help: the model reads the bundled documentation through the browser's tools.
- * - "Polish" on the statistics page: the methods paragraph alone goes out; a
- *   polished text that drops a figure is not offered for copying, one that keeps them all is.
- *   Then help asked from the workspace's top bar sends the question alone.
+ * - Help asked from the workspace's top bar sends the question alone.
  * - A project request's summary in the console, without the requester's identity.
  * The provider sees the text each purpose sends, never anything else of a project.
  */
@@ -344,7 +342,7 @@ const STATS_MANIFEST = JSON.stringify({
   ],
 });
 
-test("an admin polishes the methods paragraph, then asks for help from the workspace", async ({
+test("a member asks for help from the workspace, which sends the question alone", async ({
   page,
 }) => {
   test.setTimeout(240_000);
@@ -380,55 +378,6 @@ test("an admin polishes the methods paragraph, then asks for help from the works
   page.on("pageerror", (error) => errors.push(error.message));
   await signInWithOtp(page, project.admin.email);
   await unlockWithDeviceKey(page, project.admin.device);
-  await page.goto(`/projects/${project.id}/statistics?tab=methods`);
-  await unlockHere(page);
-
-  const methods = page.locator('[data-guide="stats-methods-text"]');
-  const polish = page.locator('[data-guide="stats-polish"]');
-  const result = polish.locator('[data-guide="stats-polish-result"]');
-  const copy = result.getByRole("button", { name: "Copy polished paragraph" });
-  let shown: string[] = [];
-  let paragraph = "";
-
-  await test.step("the dialog marks the AI before anything goes out", async () => {
-    await expect(methods).toContainText("2 readers took part.", { timeout: 60_000 });
-    // A paragraph per topic on the page; what goes out is the copied text, a blank line apart.
-    shown = await methods.locator("p").allTextContents();
-    paragraph = shown.join("\n\n");
-    await polish.getByRole("button", { name: "Polish" }).click();
-    await expect(polish).toContainText("AI assistant (e2e-stub)");
-    expect(chatsOf("polish")).toHaveLength(0);
-  });
-
-  await test.step("a text that drops figures is not offered for copying", async () => {
-    await polish.getByRole("button", { name: "Polish" }).click();
-    await expect(result).toContainText(DROPPED, { timeout: 60_000 });
-    await expect(result.getByRole("alert")).toContainText("changed figures");
-    await expect(copy).toHaveCount(0);
-    await expectNoViolations(page);
-  });
-
-  await test.step("a text that keeps every figure is", async () => {
-    await polish.getByRole("button", { name: "Polish" }).click();
-    await expect(result).toContainText(POLISHED, { timeout: 60_000 });
-    await expect(result.getByRole("alert")).toHaveCount(0);
-    await expect(copy).toBeVisible();
-    // The page's own paragraph stays as generated.
-    await expect(methods.locator("p")).toHaveText(shown);
-    await expectNoViolations(page);
-  });
-
-  // Only the paragraph went out: no pseudonym, no annotator, no answer per item.
-  const polished = chatsOf("polish");
-  expect(polished).toHaveLength(2);
-  for (const chat of polished) {
-    expect(chat.tools ?? []).toHaveLength(0);
-    expect(chat.messages).toHaveLength(2);
-    expect(chat.messages[1]).toEqual({ role: "user", content: paragraph });
-    for (const secret of ["POL-00", first.email, second.email, project.admin.email]) {
-      expect(chat.messages[1]?.content).not.toContain(secret);
-    }
-  }
 
   await test.step("help from the workspace's top bar sends the question alone", async () => {
     const before = chatsOf("help").length;

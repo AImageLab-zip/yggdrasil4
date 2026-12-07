@@ -1,5 +1,5 @@
 """The statistics report (``statistics-report``): the agreement measures against the published
-values the web app's own tests used (``apps/web/src/stats/metrics.test.ts`` until 1.67.0), and
+values the web app's own tests used (``apps/web/src/stats/metrics.test.ts`` until 1.68.0), and
 the exporter on a small export with several readers."""
 
 from __future__ import annotations

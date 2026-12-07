@@ -1,5 +1,5 @@
 /**
- * The statistics page's content (spec §6, since 1.67.0). Nothing is computed in this browser:
+ * The statistics page's content (spec §6, since 1.68.0). Nothing is computed in this browser:
  *
  * - **Progress**: every task's items done, each reader's work and time, and the last 30 days, as
  *   the server counts them from plaintext metadata (`GET …/annotations/activity`). Instant on any
@@ -181,6 +181,7 @@ function DaysCard({
           guide="stats-days-bars"
           items={days.map((d) => ({
             key: d.day,
+            // date: own format, a chart axis of whole UTC days.
             label: intl.formatDate(`${d.day}T12:00:00Z`, {
               weekday: "short",
               day: "numeric",

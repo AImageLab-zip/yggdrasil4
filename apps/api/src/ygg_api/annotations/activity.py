@@ -1,4 +1,4 @@
-"""A project's progress and activity for its statistics page (spec §6, since 1.67.0), computed
+"""A project's progress and activity for its statistics page (spec §6, since 1.68.0), computed
 here from plaintext metadata only: annotations' task, target, author, status and times, and
 annotation sessions' times. Nothing is decrypted, so it is the same with or without end-to-end
 encryption, and it is one set of aggregate queries whatever the project's size.

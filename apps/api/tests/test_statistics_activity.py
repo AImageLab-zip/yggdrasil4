@@ -1,4 +1,4 @@
-"""Progress and activity for the statistics page (`GET …/annotations/activity`, specs 1.67.0):
+"""Progress and activity for the statistics page (`GET …/annotations/activity`, specs 1.68.0):
 computed by the server from plaintext metadata, every reader for admins and the caller's own row
 for anyone else."""
 

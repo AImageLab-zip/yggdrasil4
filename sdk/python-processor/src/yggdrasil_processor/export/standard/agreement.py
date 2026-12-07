@@ -2,7 +2,7 @@
 ``specs/export/native-v1.md`` §11.9). Each returns None when the measure is undefined for its
 data (too few items, or no variation to agree beyond chance on), never a misleading number.
 
-They are the definitions the web app's statistics page used until 1.67.0 (``metrics.ts``),
+They are the definitions the web app's statistics page used until 1.68.0 (``metrics.ts``),
 checked against the same published values (``tests/test_export_statistics.py``):
 
 - Cohen's kappa: Cohen, Educ. Psychol. Meas. 20 (1960).

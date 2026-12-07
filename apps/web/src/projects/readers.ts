@@ -2,7 +2,7 @@
  * Progress per reader on the project's overview and its statistics page: each member's and
  * processor's live annotations per task and status, when they last wrote one, and members' time in
  * annotation sessions. The server computes them from plaintext columns (`GET …/annotations/
- * activity`, specs 1.67.0: task, status, author, times), so nothing is listed, opened or
+ * activity`, specs 1.68.0: task, status, author, times), so nothing is listed, opened or
  * decrypted here. Admins get every reader, anyone else their own row (`ownOnly`); consensus
  * results, known answers and imported datasets are no reader's work and are left out of the rows.
  */

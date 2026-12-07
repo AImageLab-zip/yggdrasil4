@@ -1,5 +1,5 @@
 """The statistics report (``statistics-report``, ``specs/export/native-v1.md`` §11.9): what the
-web app's statistics page computed in the browser until 1.67.0, computed by the export worker
+web app's statistics page computed in the browser until 1.68.0, computed by the export worker
 on the export's decrypted annotations, so it costs no browser anything and works the same on
 projects with end-to-end encryption.
 
