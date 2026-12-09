@@ -22,7 +22,15 @@ import {
   type TimeAxisServices,
 } from "@yggdrasil/plugin-api";
 import type { Manifest, Name, Task } from "@yggdrasil/specs";
-import { cn, EmptyState, Select, SelectItem, ToggleButton, ToggleButtonGroup } from "@yggdrasil/ui";
+import {
+  Button,
+  cn,
+  EmptyState,
+  Select,
+  SelectItem,
+  ToggleButton,
+  ToggleButtonGroup,
+} from "@yggdrasil/ui";
 import { isTransient } from "@yggdrasil/upload/retry";
 import {
   RailPanel,
@@ -146,6 +154,10 @@ const messages = defineMessages({
   drawGroup: { id: "tasks.drawGroup", defaultMessage: "Draw" },
   aiGroup: { id: "tasks.aiGroup", defaultMessage: "AI" },
   noTasks: { id: "tasks.noTasks", defaultMessage: "No tasks for this item." },
+  seriesTasks: {
+    id: "tasks.seriesTasks",
+    defaultMessage: "The tasks are on each series. Open one to annotate it:",
+  },
   noTasksNext: {
     id: "tasks.noTasksNext",
     defaultMessage: "No tasks at this level or modality.",
@@ -236,6 +248,11 @@ export interface TaskPanelProps {
   onModeChange: (mode: PanelMode) => void;
   /** Opens a patient, study or series by ID (an unsaved draft's item). */
   onOpenItem: (id: string) => void;
+  /**
+   * On a study or patient with no tasks of its own whose series have some (a study laid out in
+   * its grid): the series to open for them, shown instead of "No tasks for this item".
+   */
+  seriesWithTasks?: readonly { readonly id: string; readonly name: string }[];
   /** Annotation mode (spec §12): answers change only while it is on. */
   annotating: boolean;
   /** What leaving annotation mode or the item does: sections add their explicit submission. */
@@ -333,6 +350,8 @@ function DigitShortcut({ digit, label, run }: { digit: string; label: string; ru
   return null;
 }
 
+const NO_SERIES: readonly { readonly id: string; readonly name: string }[] = [];
+
 export function TaskPanel({
   project,
   userId,
@@ -346,6 +365,7 @@ export function TaskPanel({
   mode,
   onModeChange,
   onOpenItem,
+  seriesWithTasks = NO_SERIES,
   annotating,
   leave,
   onAsset,
@@ -1351,6 +1371,29 @@ export function TaskPanel({
       <p role="status" className="text-sm text-fg-muted" data-guide="tasks-loading">
         <FormattedMessage {...messages.loading} />
       </p>
+    );
+  } else if (sections.length === 0 && !imagePicker && seriesWithTasks.length > 0) {
+    // A study shown in its grid: the tasks are on its series, each a press away.
+    body = (
+      <div className="flex flex-col gap-2" data-guide="series-tasks">
+        <p className="text-sm text-fg-muted">
+          <FormattedMessage {...messages.seriesTasks} />
+        </p>
+        <ul className="flex flex-col gap-1">
+          {seriesWithTasks.map((series) => (
+            <li key={series.id}>
+              <Button
+                variant="secondary"
+                className="w-full justify-start"
+                onPress={() => onOpenItem(series.id)}
+                data-guide="series-tasks-open"
+              >
+                <span className="min-w-0 wrap-break-word">{series.name}</span>
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </div>
     );
   } else if (sections.length === 0 && !imagePicker) {
     body = (

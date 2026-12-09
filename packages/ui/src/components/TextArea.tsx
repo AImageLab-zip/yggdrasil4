@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "react";
 import {
   FieldError,
   TextArea as RACTextArea,
@@ -16,6 +17,22 @@ export interface TextAreaProps extends Omit<RACTextFieldProps, "children">, Guid
   errorMessage?: string | ((validation: ValidationResult) => string);
   placeholder?: string;
   rows?: number;
+  /**
+   * Grows with its text instead of scrolling (a report): at least `rows` lines tall, no inner
+   * scroll bar and no resize handle; the page or panel around it scrolls instead.
+   */
+  autoGrow?: boolean;
+}
+
+/** Fits a text area's height to its content: no inner scroll bar. */
+function fitHeight(area: HTMLTextAreaElement): void {
+  area.style.height = "auto";
+  // The border is outside the scroll height: a box-sizing border-box area needs it added.
+  const style = area.ownerDocument.defaultView?.getComputedStyle(area);
+  const borders = style
+    ? Number.parseFloat(style.borderTopWidth) + Number.parseFloat(style.borderBottomWidth)
+    : 0;
+  area.style.height = `${area.scrollHeight + (Number.isFinite(borders) ? borders : 0)}px`;
 }
 
 /** A multi-line text field. */
@@ -25,16 +42,42 @@ export function TextArea({
   errorMessage,
   placeholder,
   rows = 3,
+  autoGrow = false,
   className,
   ...props
 }: TextAreaProps) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  // The text changes by typing and from outside (dictation inserting it): fit after each.
+  useLayoutEffect(() => {
+    if (autoGrow && ref.current) fitHeight(ref.current);
+  }, [autoGrow, props.value]);
+  // A narrower panel wraps the text onto more lines.
+  useLayoutEffect(() => {
+    const area = ref.current;
+    if (!autoGrow || !area || typeof ResizeObserver === "undefined") return;
+    let width = area.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (area.clientWidth === width) return;
+      width = area.clientWidth;
+      fitHeight(area);
+    });
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, [autoGrow]);
   return (
     <RACTextField {...props} className={withClassName(className, fieldClasses)}>
       <FieldLabel label={label} required={props.isRequired} />
       <RACTextArea
+        ref={ref}
         placeholder={placeholder}
         rows={rows}
-        className={cn(inputClasses, "h-auto min-h-control resize-y py-1.5")}
+        onInput={autoGrow ? (event) => fitHeight(event.currentTarget) : undefined}
+        className={cn(
+          inputClasses,
+          "h-auto min-h-control py-1.5",
+          autoGrow ? "resize-none overflow-y-hidden" : "resize-y",
+        )}
+        data-auto-grow={autoGrow || undefined}
       />
       {description && (
         <Text slot="description" className={descriptionClasses}>

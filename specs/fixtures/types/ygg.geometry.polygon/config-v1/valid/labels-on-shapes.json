@@ -1,0 +1,8 @@
+{
+  "labels": [
+    { "id": "11", "name": "Tooth 11", "color": "#E5484D" },
+    { "id": "12", "name": "Tooth 12", "color": "#0091FF" }
+  ],
+  "requiredLabels": [],
+  "labelsOnShapes": true
+}

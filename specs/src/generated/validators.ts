@@ -29511,7 +29511,7 @@ return errors === 0;
 }
 validate701.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
-const schema246 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:types:ygg.geometry.box:config:1","title":"GeometryBoxConfig","description":"Task configuration of `ygg.geometry.box@1`. Axis-aligned boxes, each with a label.","type":"object","required":["labels"],"properties":{"labels":{"$ref":"urn:ygg:schema:common:1#/$defs/labels"},"requiredLabels":{"description":"Since 1.67.0, optional: the IDs of the labels (of this task's `labels`, manifest rule 2) that must each have at least one live shape of the annotator's for the task to be done on a target (spec §6, \"Submission mode\"). Absent, every label is required; an empty list makes the task done once the annotator has any shape on the target.","type":"array","uniqueItems":true,"items":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"}}},"additionalProperties":false};
+const schema246 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:types:ygg.geometry.box:config:1","title":"GeometryBoxConfig","description":"Task configuration of `ygg.geometry.box@1`. Axis-aligned boxes, each with a label.","type":"object","required":["labels"],"properties":{"labels":{"$ref":"urn:ygg:schema:common:1#/$defs/labels"},"requiredLabels":{"description":"Since 1.67.0, optional: the IDs of the labels (of this task's `labels`, manifest rule 2) that must each have at least one live shape of the annotator's for the task to be done on a target (spec §6, \"Submission mode\"). Absent, every label is required; an empty list makes the task done once the annotator has any shape on the target.","type":"array","uniqueItems":true,"items":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"}},"labelsOnShapes":{"description":"Since 1.69.0, optional: whether the workspace draws each shape's label at its centre (the polygon's centroid, else its bounding box's centre): a code-like label ID (one to four digits or capital letters, as FDI tooth numbers) as it is, else the name when at most 16 characters, else the shorter of the two. The default for every reader of the task; each reader may turn the labels on or off for themselves in the viewer (a preference of their browser). Absent: false.","type":"boolean"}},"additionalProperties":false};
 
 function validate705(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 /*# sourceURL="urn:ygg:schema:types:ygg.geometry.box:config:1" */;
@@ -29536,7 +29536,7 @@ vErrors.push(err0);
 errors++;
 }
 for(const key0 in data){
-if(!((key0 === "labels") || (key0 === "requiredLabels"))){
+if(!(((key0 === "labels") || (key0 === "requiredLabels")) || (key0 === "labelsOnShapes"))){
 const err1 = {instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"};
 if(vErrors === null){
 vErrors = [err1];
@@ -29595,9 +29595,9 @@ vErrors.push(err3);
 errors++;
 }
 }
-}
-else {
-const err4 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(data.labelsOnShapes !== undefined){
+if(typeof data.labelsOnShapes !== "boolean"){
+const err4 = {instancePath:instancePath+"/labelsOnShapes",schemaPath:"#/properties/labelsOnShapes/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"};
 if(vErrors === null){
 vErrors = [err4];
 }
@@ -29606,12 +29606,24 @@ vErrors.push(err4);
 }
 errors++;
 }
+}
+}
+else {
+const err5 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(vErrors === null){
+vErrors = [err5];
+}
+else {
+vErrors.push(err5);
+}
+errors++;
+}
 validate705.errors = vErrors;
 return errors === 0;
 }
 validate705.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
-const schema247 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:types:ygg.geometry.polygon:config:1","title":"GeometryPolygonConfig","description":"Task configuration of `ygg.geometry.polygon@1`. Polygons, each with a label.","type":"object","required":["labels"],"properties":{"labels":{"$ref":"urn:ygg:schema:common:1#/$defs/labels"},"requiredLabels":{"description":"Since 1.67.0, optional: the IDs of the labels (of this task's `labels`, manifest rule 2) that must each have at least one live shape of the annotator's for the task to be done on a target (spec §6, \"Submission mode\"). Absent, every label is required; an empty list makes the task done once the annotator has any shape on the target.","type":"array","uniqueItems":true,"items":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"}}},"additionalProperties":false};
+const schema247 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:types:ygg.geometry.polygon:config:1","title":"GeometryPolygonConfig","description":"Task configuration of `ygg.geometry.polygon@1`. Polygons, each with a label.","type":"object","required":["labels"],"properties":{"labels":{"$ref":"urn:ygg:schema:common:1#/$defs/labels"},"requiredLabels":{"description":"Since 1.67.0, optional: the IDs of the labels (of this task's `labels`, manifest rule 2) that must each have at least one live shape of the annotator's for the task to be done on a target (spec §6, \"Submission mode\"). Absent, every label is required; an empty list makes the task done once the annotator has any shape on the target.","type":"array","uniqueItems":true,"items":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"}},"labelsOnShapes":{"description":"Since 1.69.0, optional: whether the workspace draws each shape's label at its centre (the polygon's centroid, else its bounding box's centre): a code-like label ID (one to four digits or capital letters, as FDI tooth numbers) as it is, else the name when at most 16 characters, else the shorter of the two. The default for every reader of the task; each reader may turn the labels on or off for themselves in the viewer (a preference of their browser). Absent: false.","type":"boolean"}},"additionalProperties":false};
 
 function validate709(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 /*# sourceURL="urn:ygg:schema:types:ygg.geometry.polygon:config:1" */;
@@ -29636,7 +29648,7 @@ vErrors.push(err0);
 errors++;
 }
 for(const key0 in data){
-if(!((key0 === "labels") || (key0 === "requiredLabels"))){
+if(!(((key0 === "labels") || (key0 === "requiredLabels")) || (key0 === "labelsOnShapes"))){
 const err1 = {instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"};
 if(vErrors === null){
 vErrors = [err1];
@@ -29695,14 +29707,26 @@ vErrors.push(err3);
 errors++;
 }
 }
-}
-else {
-const err4 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(data.labelsOnShapes !== undefined){
+if(typeof data.labelsOnShapes !== "boolean"){
+const err4 = {instancePath:instancePath+"/labelsOnShapes",schemaPath:"#/properties/labelsOnShapes/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"};
 if(vErrors === null){
 vErrors = [err4];
 }
 else {
 vErrors.push(err4);
+}
+errors++;
+}
+}
+}
+else {
+const err5 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(vErrors === null){
+vErrors = [err5];
+}
+else {
+vErrors.push(err5);
 }
 errors++;
 }
@@ -62990,7 +63014,7 @@ return errors === 0;
 validate1291.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
 export const v223 = validate1294;
-const schema387 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:types:ygg.geometry.ellipse:config:1","title":"GeometryEllipseConfig","description":"Task configuration of `ygg.geometry.ellipse@1`. Ellipses measured by their area and image values (ROI statistics), each with a label.","type":"object","required":["labels"],"properties":{"labels":{"$ref":"urn:ygg:schema:common:1#/$defs/labels"},"requiredLabels":{"description":"Since 1.67.0, optional: the IDs of the labels (of this task's `labels`, manifest rule 2) that must each have at least one live shape of the annotator's for the task to be done on a target (spec §6, \"Submission mode\"). Absent, every label is required; an empty list makes the task done once the annotator has any shape on the target.","type":"array","uniqueItems":true,"items":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"}}},"additionalProperties":false};
+const schema387 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:types:ygg.geometry.ellipse:config:1","title":"GeometryEllipseConfig","description":"Task configuration of `ygg.geometry.ellipse@1`. Ellipses measured by their area and image values (ROI statistics), each with a label.","type":"object","required":["labels"],"properties":{"labels":{"$ref":"urn:ygg:schema:common:1#/$defs/labels"},"requiredLabels":{"description":"Since 1.67.0, optional: the IDs of the labels (of this task's `labels`, manifest rule 2) that must each have at least one live shape of the annotator's for the task to be done on a target (spec §6, \"Submission mode\"). Absent, every label is required; an empty list makes the task done once the annotator has any shape on the target.","type":"array","uniqueItems":true,"items":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"}},"labelsOnShapes":{"description":"Since 1.69.0, optional: whether the workspace draws each shape's label at its centre (the polygon's centroid, else its bounding box's centre): a code-like label ID (one to four digits or capital letters, as FDI tooth numbers) as it is, else the name when at most 16 characters, else the shorter of the two. The default for every reader of the task; each reader may turn the labels on or off for themselves in the viewer (a preference of their browser). Absent: false.","type":"boolean"}},"additionalProperties":false};
 
 function validate1294(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 /*# sourceURL="urn:ygg:schema:types:ygg.geometry.ellipse:config:1" */;
@@ -63015,7 +63039,7 @@ vErrors.push(err0);
 errors++;
 }
 for(const key0 in data){
-if(!((key0 === "labels") || (key0 === "requiredLabels"))){
+if(!(((key0 === "labels") || (key0 === "requiredLabels")) || (key0 === "labelsOnShapes"))){
 const err1 = {instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"};
 if(vErrors === null){
 vErrors = [err1];
@@ -63074,14 +63098,26 @@ vErrors.push(err3);
 errors++;
 }
 }
-}
-else {
-const err4 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(data.labelsOnShapes !== undefined){
+if(typeof data.labelsOnShapes !== "boolean"){
+const err4 = {instancePath:instancePath+"/labelsOnShapes",schemaPath:"#/properties/labelsOnShapes/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"};
 if(vErrors === null){
 vErrors = [err4];
 }
 else {
 vErrors.push(err4);
+}
+errors++;
+}
+}
+}
+else {
+const err5 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(vErrors === null){
+vErrors = [err5];
+}
+else {
+vErrors.push(err5);
 }
 errors++;
 }
@@ -63156,7 +63192,7 @@ return errors === 0;
 validate1297.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
 export const v225 = validate1300;
-const schema389 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:types:ygg.geometry.freehand:config:1","title":"GeometryFreehandConfig","description":"Task configuration of `ygg.geometry.freehand@1`. Outlines drawn freehand, measured by their area and image values (ROI statistics), each with a label.","type":"object","required":["labels"],"properties":{"labels":{"$ref":"urn:ygg:schema:common:1#/$defs/labels"},"requiredLabels":{"description":"Since 1.67.0, optional: the IDs of the labels (of this task's `labels`, manifest rule 2) that must each have at least one live shape of the annotator's for the task to be done on a target (spec §6, \"Submission mode\"). Absent, every label is required; an empty list makes the task done once the annotator has any shape on the target.","type":"array","uniqueItems":true,"items":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"}}},"additionalProperties":false};
+const schema389 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:types:ygg.geometry.freehand:config:1","title":"GeometryFreehandConfig","description":"Task configuration of `ygg.geometry.freehand@1`. Outlines drawn freehand, measured by their area and image values (ROI statistics), each with a label.","type":"object","required":["labels"],"properties":{"labels":{"$ref":"urn:ygg:schema:common:1#/$defs/labels"},"requiredLabels":{"description":"Since 1.67.0, optional: the IDs of the labels (of this task's `labels`, manifest rule 2) that must each have at least one live shape of the annotator's for the task to be done on a target (spec §6, \"Submission mode\"). Absent, every label is required; an empty list makes the task done once the annotator has any shape on the target.","type":"array","uniqueItems":true,"items":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"}},"labelsOnShapes":{"description":"Since 1.69.0, optional: whether the workspace draws each shape's label at its centre (the polygon's centroid, else its bounding box's centre): a code-like label ID (one to four digits or capital letters, as FDI tooth numbers) as it is, else the name when at most 16 characters, else the shorter of the two. The default for every reader of the task; each reader may turn the labels on or off for themselves in the viewer (a preference of their browser). Absent: false.","type":"boolean"}},"additionalProperties":false};
 
 function validate1300(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 /*# sourceURL="urn:ygg:schema:types:ygg.geometry.freehand:config:1" */;
@@ -63181,7 +63217,7 @@ vErrors.push(err0);
 errors++;
 }
 for(const key0 in data){
-if(!((key0 === "labels") || (key0 === "requiredLabels"))){
+if(!(((key0 === "labels") || (key0 === "requiredLabels")) || (key0 === "labelsOnShapes"))){
 const err1 = {instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"};
 if(vErrors === null){
 vErrors = [err1];
@@ -63240,14 +63276,26 @@ vErrors.push(err3);
 errors++;
 }
 }
-}
-else {
-const err4 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(data.labelsOnShapes !== undefined){
+if(typeof data.labelsOnShapes !== "boolean"){
+const err4 = {instancePath:instancePath+"/labelsOnShapes",schemaPath:"#/properties/labelsOnShapes/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"};
 if(vErrors === null){
 vErrors = [err4];
 }
 else {
 vErrors.push(err4);
+}
+errors++;
+}
+}
+}
+else {
+const err5 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(vErrors === null){
+vErrors = [err5];
+}
+else {
+vErrors.push(err5);
 }
 errors++;
 }
@@ -63648,7 +63696,7 @@ return errors === 0;
 validate1314.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
 export const v231 = validate1317;
-const schema395 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:types:ygg.geometry.oriented-box:config:1","title":"GeometryOrientedBoxConfig","description":"Task configuration of `ygg.geometry.oriented-box@1`. Rectangles or cuboids at any orientation, each with a label.","type":"object","required":["labels"],"properties":{"labels":{"$ref":"urn:ygg:schema:common:1#/$defs/labels"},"requiredLabels":{"description":"Since 1.67.0, optional: the IDs of the labels (of this task's `labels`, manifest rule 2) that must each have at least one live shape of the annotator's for the task to be done on a target (spec §6, \"Submission mode\"). Absent, every label is required; an empty list makes the task done once the annotator has any shape on the target.","type":"array","uniqueItems":true,"items":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"}}},"additionalProperties":false};
+const schema395 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:types:ygg.geometry.oriented-box:config:1","title":"GeometryOrientedBoxConfig","description":"Task configuration of `ygg.geometry.oriented-box@1`. Rectangles or cuboids at any orientation, each with a label.","type":"object","required":["labels"],"properties":{"labels":{"$ref":"urn:ygg:schema:common:1#/$defs/labels"},"requiredLabels":{"description":"Since 1.67.0, optional: the IDs of the labels (of this task's `labels`, manifest rule 2) that must each have at least one live shape of the annotator's for the task to be done on a target (spec §6, \"Submission mode\"). Absent, every label is required; an empty list makes the task done once the annotator has any shape on the target.","type":"array","uniqueItems":true,"items":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"}},"labelsOnShapes":{"description":"Since 1.69.0, optional: whether the workspace draws each shape's label at its centre (the polygon's centroid, else its bounding box's centre): a code-like label ID (one to four digits or capital letters, as FDI tooth numbers) as it is, else the name when at most 16 characters, else the shorter of the two. The default for every reader of the task; each reader may turn the labels on or off for themselves in the viewer (a preference of their browser). Absent: false.","type":"boolean"}},"additionalProperties":false};
 
 function validate1317(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 /*# sourceURL="urn:ygg:schema:types:ygg.geometry.oriented-box:config:1" */;
@@ -63673,7 +63721,7 @@ vErrors.push(err0);
 errors++;
 }
 for(const key0 in data){
-if(!((key0 === "labels") || (key0 === "requiredLabels"))){
+if(!(((key0 === "labels") || (key0 === "requiredLabels")) || (key0 === "labelsOnShapes"))){
 const err1 = {instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"};
 if(vErrors === null){
 vErrors = [err1];
@@ -63732,14 +63780,26 @@ vErrors.push(err3);
 errors++;
 }
 }
-}
-else {
-const err4 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(data.labelsOnShapes !== undefined){
+if(typeof data.labelsOnShapes !== "boolean"){
+const err4 = {instancePath:instancePath+"/labelsOnShapes",schemaPath:"#/properties/labelsOnShapes/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"};
 if(vErrors === null){
 vErrors = [err4];
 }
 else {
 vErrors.push(err4);
+}
+errors++;
+}
+}
+}
+else {
+const err5 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(vErrors === null){
+vErrors = [err5];
+}
+else {
+vErrors.push(err5);
 }
 errors++;
 }

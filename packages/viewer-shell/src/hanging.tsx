@@ -6,8 +6,8 @@
  */
 import type { HangingProtocol, ModalityPlugin } from "@yggdrasil/plugin-api";
 import { cn } from "@yggdrasil/ui";
-import { Grid2x2, Square } from "lucide-react";
-import { createContext, type ReactNode, useContext, useMemo, useState } from "react";
+import { Grid2x2, Maximize2, Square } from "lucide-react";
+import { createContext, type ReactNode, useContext, useMemo, useRef, useState } from "react";
 import { Button, ToggleButtonGroup } from "react-aria-components";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
 import { useShell } from "./context.ts";
@@ -28,6 +28,10 @@ const noSeries = defineMessage({
 const activate = defineMessage<{ label: string }>({
   id: "viewerShell.activateCell",
   defaultMessage: "{label}: make active",
+});
+const openAlone = defineMessage<{ label: string }>({
+  id: "viewerShell.openCellAlone",
+  defaultMessage: "Open {label} alone",
 });
 const oneSeries = defineMessage({
   id: "viewerShell.protocolSingle",
@@ -191,6 +195,38 @@ export function hangingProtocols(plugin: ModalityPlugin): string[] {
   return (plugin.descriptor.hangingProtocols ?? []).filter((id) => plugin.hangingProtocols?.[id]);
 }
 
+/** The ID of the automatic grid (`autoGrid`), which no plugin's protocol may take. */
+export const AUTO_GRID = "auto-grid";
+
+/**
+ * A grid for `count` series, as square as it can be and never taller than wide (two: side by
+ * side; five photographs: three over two), each cell taking the next series in manifest sequence
+ * order, unlinked: series of a modality with no hanging protocol of its own.
+ */
+export function autoGrid(count: number): HangingProtocol {
+  const cells = Math.max(1, Math.floor(count));
+  const columns = Math.ceil(Math.sqrt(cells));
+  return {
+    rows: Math.ceil(cells / columns),
+    columns,
+    cells: Array.from({ length: cells }, () => ({})),
+  };
+}
+
+/**
+ * `plugin` as a study is laid out: itself when it defines hanging protocols (a volume's named
+ * ones), else, for a study of several series, with the automatic grid as its only protocol, so
+ * any modality's study shows its series together (spec §5).
+ */
+export function withAutoGrid(plugin: ModalityPlugin, count: number): ModalityPlugin {
+  if (hangingProtocols(plugin).length > 0 || count < 2) return plugin;
+  return {
+    ...plugin,
+    descriptor: { ...plugin.descriptor, hangingProtocols: [AUTO_GRID] },
+    hangingProtocols: { [AUTO_GRID]: autoGrid(count) },
+  };
+}
+
 /** Where a series hangs: the protocol shown and the cell's position in it, from 0. */
 export interface HangingPlace {
   readonly protocol: string;
@@ -223,7 +259,12 @@ export interface HangingViewProps {
   chosen?: string | undefined;
   /** The reader chose another protocol. */
   onChoose?: (protocol: string) => void;
-  /** Shown when the plugin has no hanging protocol. */
+  /**
+   * Opens one series alone (the host's item): each cell of a grid offers it, and a press on a cell
+   * of the automatic grid (pictures side by side, no navigation of their own to share) does it.
+   */
+  onOpenSeries?: (series: HangingSeries) => void;
+  /** Shown when the plugin has no hanging protocol (and the study a single series). */
   fallback: ReactNode;
 }
 
@@ -232,7 +273,7 @@ export interface HangingViewProps {
  * switches between them. Pressing a cell (or its label) makes it active.
  */
 export function HangingView({
-  plugin,
+  plugin: own,
   protocol: preferred,
   series,
   sequences,
@@ -240,9 +281,14 @@ export function HangingView({
   fallback,
   chosen: kept,
   onChoose,
+  onOpenSeries,
 }: HangingViewProps) {
   const intl = useIntl();
+  // A modality without protocols of its own lays a study of several series out in a grid.
+  const plugin = useMemo(() => withAutoGrid(own, series.length), [own, series.length]);
   const ids = hangingProtocols(plugin);
+  // Where a press on a cell of the automatic grid started: a press that did not move opens it.
+  const pressed = useRef<{ x: number; y: number; at: number } | null>(null);
   const [picked, setChosen] = useState<string>();
   const chosen = picked ?? kept;
   const [active, setActive] = useState<number>();
@@ -350,7 +396,24 @@ export function HangingView({
               data-active={isActive}
               data-enlarged={big || undefined}
               data-series={item?.id}
-              onPointerDownCapture={() => setActive(index)}
+              onPointerDownCapture={(event) => {
+                setActive(index);
+                pressed.current = { x: event.clientX, y: event.clientY, at: event.timeStamp };
+              }}
+              // The automatic grid's cells are previews: a click (no drag, no tool armed) opens
+              // the series alone, where its tasks are.
+              onPointerUpCapture={(event) => {
+                const start = pressed.current;
+                pressed.current = null;
+                if (id !== AUTO_GRID || !item || !onOpenSeries || annotationTool) return;
+                if (!start || event.button !== 0) return;
+                // Its label and Open buttons act themselves.
+                // (No `instanceof`: in a pop-out window its elements are of another realm.)
+                const target = event.target as { closest?: (selector: string) => unknown };
+                if (target.closest?.("button")) return;
+                const moved = Math.hypot(event.clientX - start.x, event.clientY - start.y);
+                if (moved < 5 && event.timeStamp - start.at < 600) onOpenSeries(item);
+              }}
               // Double-click enlarges a cell, as reading software does; not while a tool of the
               // tasks is armed, whose double-clicks are its own (closing a polygon).
               onDoubleClick={() => {
@@ -381,6 +444,16 @@ export function HangingView({
                   data-guide="hanging-cell-label"
                 >
                   {label}
+                </Button>
+              )}
+              {shared && item && onOpenSeries && (
+                <Button
+                  aria-label={intl.formatMessage(openAlone, { label: item.label })}
+                  onPress={() => onOpenSeries(item)}
+                  className="absolute top-1 end-1 z-10 flex size-6 items-center justify-center rounded-control text-white/85 outline-none [filter:drop-shadow(0_0_1px_black)] hover:bg-white/10 focus-visible:focus-ring"
+                  data-guide="hanging-cell-open"
+                >
+                  <Maximize2 aria-hidden className="size-3.5" />
                 </Button>
               )}
             </section>

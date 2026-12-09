@@ -154,6 +154,8 @@ export function TextInput(props: InputProps<ValueTextBody, ValueTextConfig>) {
       onChange={(text) => onChange(text === "" ? undefined : { ...value, text })}
       // The native limit counts UTF-16 units, so it is never looser than the schema's code points.
       maxLength={max}
+      // A report grows with its text; the task panel scrolls, the box does not.
+      {...(config.multiline && { autoGrow: true })}
     />
   );
 }

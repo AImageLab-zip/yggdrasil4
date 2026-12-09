@@ -18,7 +18,16 @@ import {
 } from "./formFilters.ts";
 import { Worklist, type WorklistProps, type WorklistView } from "./Worklist.tsx";
 import { matches, rowWork } from "./work.ts";
-import { ancestorKeys, firstSeriesOf, itemsInOrder, locate, worklistTree } from "./worklist.ts";
+import {
+  ancestorKeys,
+  firstSeriesOf,
+  groupId,
+  itemsInOrder,
+  locate,
+  studyRowKey,
+  studyToOpen,
+  worklistTree,
+} from "./worklist.ts";
 
 const MODENA = "01928c4e-0000-7000-8000-00000000000a";
 const BOLOGNA = "01928c4e-0000-7000-8000-00000000000b";
@@ -398,11 +407,34 @@ describe("Worklist", () => {
     const { tree, onSelect } = renderWorklist({ index, selected: "p1" });
     const folder = within(tree).getByRole("row", { name: /intraoral-photo/ });
     expect(folder.textContent).toBe("intraoral-photo3");
+    // The folder opens, and opens its study laid out by its entry (the photographs together).
     await userEvent.click(folder);
     expect(onSelect).not.toHaveBeenCalledWith(expect.stringMatching(/^group:/));
+    expect(onSelect).toHaveBeenCalledWith("st1", "intraoral-photo");
     expect(
       ["1", "2", "3"].map((n) => within(tree).getByRole("row", { name: new RegExp(`^${n}`) })),
     ).toHaveLength(3);
+  });
+
+  test("a study opened by its folder shows that folder selected", () => {
+    const index = seedIndex();
+    const series = { ...row, siteId: MODENA, studyId: "st1", plugin: "ygg.image2d@1" };
+    index.apply(
+      "series",
+      [1, 2].map((n) => ({
+        ...series,
+        id: `ph${n}`,
+        modality: "photo",
+        assetCount: 1,
+        totalBytes: 1,
+        deidReceipt: null,
+      })) as ListedRow[],
+      [1, 2].map((n) => ({ id: `ph${n}`, meta: { kind: "series" as const }, revision: 0 })),
+    );
+    const { tree } = renderWorklist({ index, selected: "st1", selectedEntry: "photo" });
+    const folder = tree.querySelector('[data-guide="worklist-group"]');
+    expect(folder?.getAttribute("aria-selected")).toBe("true");
+    expect(folder?.getAttribute("aria-expanded")).toBe("true");
   });
 
   test("draws each series' thumbnail before its name", () => {
@@ -482,5 +514,61 @@ describe("clinical form filters", () => {
     await expectNoAxeViolations();
     await userEvent.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(rows()).toHaveLength(3);
+  });
+});
+
+describe("what a row or button opens", () => {
+  /** MO-001 with a second study (st2) holding two photographs and nothing else. */
+  function twoStudies() {
+    const index = seedIndex();
+    index.apply(
+      "study",
+      [{ ...row, id: "st2", siteId: MODENA, patientId: "p1", ordinal: 1 }],
+      [{ id: "st2", meta: { kind: "study" }, revision: 0 }],
+    );
+    const series = { ...row, siteId: MODENA, studyId: "st2", plugin: "ygg.image2d@1" };
+    index.apply(
+      "series",
+      [1, 2].map((n) => ({
+        ...series,
+        id: `ph${n}`,
+        modality: "photo",
+        assetCount: 1,
+        totalBytes: 1,
+        deidReceipt: null,
+      })) as ListedRow[],
+      [1, 2].map((n) => ({ id: `ph${n}`, meta: { kind: "series" as const }, revision: 0 })),
+    );
+    return index;
+  }
+
+  test("a modality folder stands for its study laid out by that entry", () => {
+    const index = twoStudies();
+    // Several studies: the folder sits under the study's row.
+    expect(studyRowKey(index, "st2", "photo", ["photo"])).toBe(groupId("st2", "photo"));
+    expect(studyRowKey(index, "st2", undefined, ["ct", "photo"])).toBe(groupId("st2", "photo"));
+    // An entry of one series has no folder: the study's own row stands for it.
+    expect(studyRowKey(index, "st1", "ct", ["ct", "mri"])).toBeUndefined();
+    expect(studyRowKey(index, "nope", undefined, [])).toBeUndefined();
+    const tree = worklistTree(index, {}, undefined, ["ct", "mri", "photo"]);
+    const patient = tree.find((node) => node.id === "p1");
+    const folder = patient?.kind === "patient" ? patient.children[1] : undefined;
+    expect(folder).toMatchObject({ kind: "study", id: "st2" });
+    expect(folder?.kind === "study" && folder.children[0]).toMatchObject({
+      kind: "group",
+      study: "st2",
+      modality: "photo",
+    });
+  });
+
+  test("Open in the workspace opens a patient's study with work left, else one with series", () => {
+    const index = twoStudies();
+    expect(studyToOpen(index, "p1")).toBe("st1");
+    const work = new Map([
+      ["st1", { status: "done" as const }],
+      ["st2", { status: "todo" as const }],
+    ]);
+    expect(studyToOpen(index, "p1", (id) => work.get(id))).toBe("st2");
+    expect(studyToOpen(index, "p2")).toBeUndefined();
   });
 });

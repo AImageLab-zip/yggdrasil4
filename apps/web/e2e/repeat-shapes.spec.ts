@@ -9,7 +9,13 @@ import { expect, type Page, test } from "@playwright/test";
 import { type Place, unlockInPlace, watchErrors } from "./autosave.ts";
 import { expectNoViolations } from "./axe.ts";
 import { FreshProject } from "./fresh.ts";
-import { annotating, expectSynced, signInWithOtp, unlockWithDeviceKey } from "./helpers.ts";
+import {
+  annotating,
+  expandShapeLists,
+  expectSynced,
+  signInWithOtp,
+  unlockWithDeviceKey,
+} from "./helpers.ts";
 import {
   axialThroughCentre,
   openSeries,
@@ -61,6 +67,8 @@ const MANIFEST = JSON.stringify({
 });
 
 test.use({ launchOptions: { args: LOCAL_SERVICES_ARGS } });
+// These tests read the task panel's shape rows: the list expanded.
+test.beforeEach(({ context }) => expandShapeLists(context));
 
 let project: FreshProject;
 let seriesId = "";

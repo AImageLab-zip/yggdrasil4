@@ -17,7 +17,9 @@ export {
   useUndo,
 } from "./context.ts";
 export {
+  AUTO_GRID,
   assignSeries,
+  autoGrid,
   type HangingPlace,
   type HangingSeries,
   HangingView,
@@ -30,6 +32,7 @@ export {
   type ViewerCell,
   ViewerCellProvider,
   type WorldPoint,
+  withAutoGrid,
 } from "./hanging.tsx";
 export {
   applyDiff,
