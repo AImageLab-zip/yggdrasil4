@@ -34,6 +34,8 @@ export function renderInput<Body, Config>(
     onItemFocus?: (item: string | undefined) => void;
     /** Answers processors propose (1.13.0). */
     proposed?: readonly Body[];
+    /** The host's hint for the empty field (1.14.0). */
+    placeholder?: string;
     intl?: TestIntl;
   } = {},
 ) {
@@ -58,6 +60,7 @@ export function renderInput<Body, Config>(
         text={testText}
         {...(options.onItemFocus && { onItemFocus: options.onItemFocus })}
         {...(options.proposed && { proposed: options.proposed })}
+        {...(options.placeholder !== undefined && { placeholder: options.placeholder })}
       />
     );
   };

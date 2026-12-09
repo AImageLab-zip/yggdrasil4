@@ -340,7 +340,7 @@ describe("generated tours", () => {
     const steps = taskSteps(task as never, { ...options, manifest });
     expect(steps.map((step) => step.anchor)).toEqual(["task-caption", "dictation"]);
     expect(steps.at(-1)?.within).toBe("task-caption");
-    expect(tourText(intl, steps[1]?.body[0] ?? { text: "" })).toMatch(/^Dictate opens a session/);
+    expect(tourText(intl, steps[1]?.body[0] ?? { text: "" })).toMatch(/^Press Dictate and speak/);
     const unbound = taskSteps(task as never, {
       ...options,
       manifest: { ...brain, tasks: [...brain.tasks, task] },

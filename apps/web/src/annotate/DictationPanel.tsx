@@ -1,20 +1,24 @@
 /**
- * Dictation on a free-text task (spec §6, §12): when a transcription processor is bound to
- * the task, the reader opens a session, holds "Hold to talk" (pointer, touch, or Space and Enter
- * on the focused button) and sees the text heard so far while speaking; releasing gives the final
- * text as a proposal they keep (appended to the answer, autosaved) or discard. Before anything is
- * recorded the panel says what the processor receives and whether the reader's voice is kept.
- * On a task that keeps voices, the answer's recordings are listed with playback.
+ * Dictation on a free-text task (spec §6, §12): one microphone button. The first press starts
+ * listening at once (the session opens with the microphone, `dictation.ts`); while the reader
+ * speaks, a sound wave driven by the microphone's level and the take's time show beside the
+ * button, and the text heard so far shows inside the answer's box, which stays read-only until
+ * the take ends. The second press stops: the final text goes into the box (autosaved, and undone
+ * like any change). On a task that keeps voices, each text's recording is stored with it, and the
+ * answer's recordings are listed with playback. A problem (no microphone, the processor gone)
+ * shows beside the button and leaves the box as it was.
  */
 import { useQueryClient } from "@tanstack/react-query";
 import type { Task, ValueTextBody, ValueTextConfig } from "@yggdrasil/specs";
-import { Button, IconButton, Select, SelectItem, ToggleButton } from "@yggdrasil/ui";
-import { Check, Mic, Play, Square, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { IconButton, Select, SelectItem, ToggleButton } from "@yggdrasil/ui";
+import { useMediaQuery } from "@yggdrasil/viewer-shell";
+import { Mic, Play, Square } from "lucide-react";
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { selectKey } from "../i18n/index.ts";
 import type { AssetParent } from "../upload/sealing.ts";
-import { useDictation } from "./dictation.ts";
+import { type Dictation, type LevelMeter, useDictation } from "./dictation.ts";
+import { clock, type FinishedUtterance, joinText } from "./dictationTake.ts";
 import {
   RecordingPlayer,
   readRecording,
@@ -26,35 +30,20 @@ import { refuseVisitor } from "./visitorTools.ts";
 const messages = defineMessages({
   toggle: { id: "dictation.toggle", defaultMessage: "Dictate" },
   processor: { id: "dictation.processor", defaultMessage: "Processor" },
-  talk: { id: "dictation.talk", defaultMessage: "Hold to talk" },
-  talking: { id: "dictation.talking", defaultMessage: "Listening… release to finish" },
-  stop: { id: "dictation.stop", defaultMessage: "End dictation" },
   starting: { id: "dictation.status.starting", defaultMessage: "Starting a session…" },
   waiting: {
     id: "dictation.status.waiting",
     defaultMessage: "Waiting for the processor…",
   },
   loading: { id: "dictation.status.loading", defaultMessage: "Starting processor…" },
-  ready: {
-    id: "dictation.status.ready",
-    defaultMessage: "Hold to speak (or Space).",
-  },
+  listening: { id: "dictation.status.listening", defaultMessage: "Listening" },
+  stopped: { id: "dictation.status.stopped", defaultMessage: "Stopped" },
   finishing: { id: "dictation.finishing", defaultMessage: "Finishing the text…" },
-  keep: { id: "dictation.keep", defaultMessage: "Keep" },
-  discard: { id: "dictation.discard", defaultMessage: "Discard" },
-  proposal: { id: "dictation.proposal", defaultMessage: "Heard" },
-  keeping: { id: "dictation.keeping", defaultMessage: "Storing the recording…" },
-  voiceKept: {
-    id: "dictation.voice.kept",
-    defaultMessage: "Voice goes to the processor (no images). Recordings are kept encrypted.",
-  },
-  voiceNotKept: {
-    id: "dictation.voice.notKept",
-    defaultMessage: "Voice goes to the processor (no images). Only text is kept.",
-  },
+  placeholder: { id: "dictation.placeholder", defaultMessage: "Start dictating…" },
   recordings: { id: "dictation.recordings", defaultMessage: "Recordings" },
   play: { id: "dictation.play", defaultMessage: "Play" },
   stopPlaying: { id: "dictation.stopPlaying", defaultMessage: "Stop" },
+  elapsed: { id: "dictation.elapsed", defaultMessage: "Time dictated" },
 });
 const endedMessage = defineMessage<{ key: string; reason: string }>({
   id: "dictation.status.ended",
@@ -68,20 +57,26 @@ const errorMessage = defineMessage<{ key: string; message: string }>({
 });
 const keepFailedMessage = defineMessage<{ reason: string }>({
   id: "dictation.keepFailed",
-  defaultMessage: "Recording not stored ({reason}). Retry.",
+  defaultMessage: "Recording not stored ({reason}).",
 });
 const playFailedMessage = defineMessage<{ reason: string }>({
   id: "dictation.playFailed",
   defaultMessage: "Playback failed ({reason}).",
 });
-const secondsMessage = defineMessage<{ seconds: number }>({
-  id: "dictation.seconds",
-  defaultMessage: "{seconds, number, ::precision-integer} s",
-});
 const recordingMessage = defineMessage<{ n: number; seconds: number }>({
   id: "dictation.recording",
   defaultMessage: "Recording {n, number} ({seconds, number, ::.#} s)",
 });
+
+/** What the answer's field shows while the reader dictates. */
+export interface DictatedField {
+  /** The answer with the text heard so far after it (the box shows it read-only); none: as is. */
+  readonly shown: ValueTextBody | undefined;
+  /** A take is under way: the box is read-only. */
+  readonly busy: boolean;
+  /** The empty box's hint: "Start dictating…" where dictation is offered. */
+  readonly placeholder: string | undefined;
+}
 
 export interface DictationPanelProps {
   task: Task;
@@ -93,64 +88,8 @@ export interface DictationPanelProps {
   projectId: string;
   /** Where a recording is filed (the section's target); none: recordings cannot be kept. */
   parent: AssetParent | undefined;
-}
-
-/**
- * "Hold to talk": pressed with a pointer, a touch, or Space or Enter. The press ends when that
- * pointer or key is released anywhere on the page, or the window loses focus, so moving off the
- * button while speaking does not cut the utterance.
- */
-function TalkButton({
-  talking,
-  disabled,
-  onPress,
-  onRelease,
-  label,
-}: {
-  talking: boolean;
-  disabled: boolean;
-  onPress: () => void;
-  onRelease: () => void;
-  label: string;
-}) {
-  const release = useRef(onRelease);
-  release.current = onRelease;
-  const detach = useRef<(() => void) | null>(null);
-  useEffect(() => () => detach.current?.(), []);
-  const start = () => {
-    detach.current?.();
-    const end = () => {
-      detach.current?.();
-      release.current();
-    };
-    const key = (event: KeyboardEvent) => {
-      if (event.key === " " || event.key === "Enter") end();
-    };
-    window.addEventListener("pointerup", end);
-    window.addEventListener("pointercancel", end);
-    window.addEventListener("keyup", key);
-    window.addEventListener("blur", end);
-    detach.current = () => {
-      detach.current = null;
-      window.removeEventListener("pointerup", end);
-      window.removeEventListener("pointercancel", end);
-      window.removeEventListener("keyup", key);
-      window.removeEventListener("blur", end);
-    };
-    onPress();
-  };
-  return (
-    <Button
-      variant={talking ? "primary" : "secondary"}
-      isDisabled={disabled}
-      onPressStart={start}
-      data-guide="dictation-talk"
-      data-talking={talking || undefined}
-    >
-      <Mic aria-hidden />
-      {label}
-    </Button>
-  );
+  /** The answer's field, given what it shows while dictating. */
+  children: (field: DictatedField) => ReactNode;
 }
 
 export function DictationPanel({
@@ -160,204 +99,240 @@ export function DictationPanel({
   canWrite,
   projectId,
   parent,
+  children,
 }: DictationPanelProps) {
   const intl = useIntl();
   const queryClient = useQueryClient();
   const config = (task.config ?? {}) as ValueTextConfig;
   const keepAudio = config.voice === "transcript-and-audio" && parent !== undefined;
-  const dictation = useDictation(task.id, keepAudio);
-  const [keeping, setKeeping] = useState(false);
   const [keepError, setKeepError] = useState<string | null>(null);
   const latest = useRef(value);
   latest.current = value;
+  const change = useRef(onChange);
+  change.current = onChange;
+  /** Texts go into the answer one after the other (a recording may be stored first). */
+  const queue = useRef<Promise<void>>(Promise.resolve());
 
-  const { processors, status, proposal, refused } = dictation;
-  const on = dictation.processorId !== null;
-  const recordings = value?.recordings ?? [];
-  if (((processors.length === 0 && !refused) || !canWrite) && recordings.length === 0) return null;
-  const first = processors[0];
-
-  let line: string | null = null;
-  if (on && status) {
-    if (status.kind === "starting") line = intl.formatMessage(messages.starting);
-    else if (status.kind === "waiting") line = intl.formatMessage(messages.waiting);
-    else if (status.kind === "loading") line = intl.formatMessage(messages.loading);
-    else if (status.kind === "ended")
-      line = intl.formatMessage(endedMessage, {
-        key: selectKey(status.reason),
-        reason: status.reason,
-      });
-    else if (dictation.talking) line = intl.formatMessage(messages.talking);
-    else if (dictation.finishing) line = intl.formatMessage(messages.finishing);
-    else line = intl.formatMessage(messages.ready);
-  }
-
-  const keep = async () => {
-    if (!proposal) return;
-    setKeepError(null);
-    let kept: VoiceRecording | undefined;
-    if (keepAudio && parent && proposal.samples && proposal.samples.length > 0) {
-      setKeeping(true);
-      try {
-        kept = await storeRecording(queryClient, projectId, parent, proposal.samples);
-      } catch (error) {
-        setKeeping(false);
-        setKeepError(error instanceof Error ? error.message : String(error));
-        return;
+  const put = (finished: FinishedUtterance) => {
+    queue.current = queue.current.then(async () => {
+      let kept: VoiceRecording | undefined;
+      if (keepAudio && parent && finished.samples && finished.samples.length > 0) {
+        try {
+          kept = await storeRecording(queryClient, projectId, parent, finished.samples);
+          setKeepError(null);
+        } catch (error) {
+          // The text still goes in; only its recording is missing.
+          setKeepError(error instanceof Error ? error.message : String(error));
+        }
       }
-      setKeeping(false);
-    }
-    const current = latest.current;
-    const before = current?.text ?? "";
-    const text =
-      before === "" ? proposal.text : `${before}${config.multiline ? "\n" : " "}${proposal.text}`;
-    const listed = [...(current?.recordings ?? []), ...(kept ? [kept] : [])];
-    const [one, ...more] = listed;
-    onChange({ ...current, text, ...(one && { recordings: [one, ...more] }) });
-    dictation.discard();
+      const current = latest.current;
+      const separator = finished.first && config.multiline ? "\n" : " ";
+      const text = joinText(current?.text ?? "", finished.text, separator);
+      const listed = [...(current?.recordings ?? []), ...(kept ? [kept] : [])];
+      const [one, ...more] = listed;
+      const next: ValueTextBody = { ...current, text, ...(one && { recordings: [one, ...more] }) };
+      latest.current = next;
+      change.current(next);
+    });
   };
+  const dictation = useDictation(task.id, keepAudio, put);
+
+  const { processors, refused } = dictation;
+  const offered = canWrite && (processors.length > 0 || refused);
+  const recordings = value?.recordings ?? [];
+  const busy = dictation.listening || dictation.finishing;
+  const before = value?.text ?? "";
+  const shown: ValueTextBody | undefined =
+    busy && dictation.partial !== ""
+      ? {
+          ...value,
+          text: joinText(
+            before,
+            dictation.partial,
+            config.multiline && !dictation.continues ? "\n" : " ",
+          ),
+        }
+      : undefined;
+  const field = children({
+    shown,
+    busy: canWrite && busy,
+    placeholder: offered ? intl.formatMessage(messages.placeholder) : undefined,
+  });
+  if (!offered && recordings.length === 0) return field;
 
   return (
-    <div
-      className="flex flex-col gap-2 rounded-control border border-line p-2"
-      data-guide="dictation"
-    >
-      {canWrite && refused && (
-        <ToggleButton
-          isSelected={false}
-          onChange={() => refuseVisitor(intl)}
-          className="gap-1.5 self-start px-2 text-xs"
-          data-guide="dictation-toggle"
+    <>
+      {field}
+      <div className="flex flex-col gap-1.5" data-guide="dictation">
+        {offered && (
+          <DictationBar
+            dictation={dictation}
+            refused={refused && processors.length === 0}
+            keepError={keepError}
+          />
+        )}
+        {recordings.length > 0 && <Recordings projectId={projectId} recordings={recordings} />}
+      </div>
+    </>
+  );
+}
+
+/** The microphone button, and beside it the sound wave, the time, the status or the problem. */
+function DictationBar({
+  dictation,
+  refused,
+  keepError,
+}: {
+  dictation: Dictation;
+  refused: boolean;
+  keepError: string | null;
+}) {
+  const intl = useIntl();
+  const { listening, finishing, status, processors, error } = dictation;
+  const starting =
+    listening && status !== null && status.kind !== "ready" && status.kind !== "ended";
+  // What a screen reader hears: listening, starting, finishing, stopped.
+  const [announced, setAnnounced] = useState("");
+  useEffect(() => {
+    if (listening) {
+      setAnnounced(intl.formatMessage(messages.listening));
+    } else if (finishing) {
+      setAnnounced(intl.formatMessage(messages.finishing));
+    } else {
+      setAnnounced((previous) => (previous === "" ? "" : intl.formatMessage(messages.stopped)));
+    }
+  }, [listening, finishing, intl]);
+  let line: string | null = null;
+  if (starting && status?.kind === "starting") line = intl.formatMessage(messages.starting);
+  else if (starting && status?.kind === "waiting") line = intl.formatMessage(messages.waiting);
+  else if (starting && status?.kind === "loading") line = intl.formatMessage(messages.loading);
+  else if (finishing) line = intl.formatMessage(messages.finishing);
+  const problem =
+    error === null
+      ? null
+      : error.startsWith("ended:")
+        ? intl.formatMessage(endedMessage, {
+            key: selectKey(error.slice(6)),
+            reason: error.slice(6),
+          })
+        : intl.formatMessage(errorMessage, { key: selectKey(error), message: error });
+
+  return (
+    <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1.5">
+      <ToggleButton
+        isSelected={listening}
+        isDisabled={finishing}
+        onChange={() => (refused ? refuseVisitor(intl) : dictation.toggle())}
+        className="gap-1.5 px-2 text-xs"
+        data-guide="dictation-toggle"
+        data-listening={listening || undefined}
+      >
+        <Mic aria-hidden className={listening ? "text-error-fg" : undefined} />
+        <FormattedMessage {...messages.toggle} />
+      </ToggleButton>
+      {processors.length > 1 && !listening && !finishing && (
+        <Select
+          label={intl.formatMessage(messages.processor)}
+          value={dictation.processorId}
+          onChange={(id) => dictation.choose(String(id))}
+          className="min-w-40"
         >
-          <Mic aria-hidden />
-          <FormattedMessage {...messages.toggle} />
-        </ToggleButton>
+          {processors.map((p) => (
+            <SelectItem key={p.processor.id} id={p.processor.id}>
+              {p.descriptor.name}
+            </SelectItem>
+          ))}
+        </Select>
       )}
-      {canWrite && processors.length > 0 && first && (
+      {listening && (
         <>
-          <div className="flex flex-wrap items-end gap-2">
-            <ToggleButton
-              isSelected={on && status?.kind !== "ended"}
-              onChange={(selected) => {
-                if (selected) dictation.start(dictation.processorId ?? first.processor.id);
-                else dictation.stop();
-              }}
-              className="gap-1.5 px-2 text-xs"
-              data-guide="dictation-toggle"
-            >
-              <Mic aria-hidden />
-              <FormattedMessage {...messages.toggle} />
-            </ToggleButton>
-            {processors.length > 1 && !on && (
-              <Select
-                label={intl.formatMessage(messages.processor)}
-                value={first.processor.id}
-                onChange={(id) => dictation.start(String(id))}
-                className="min-w-40"
-              >
-                {processors.map((p) => (
-                  <SelectItem key={p.processor.id} id={p.processor.id}>
-                    {p.descriptor.name}
-                  </SelectItem>
-                ))}
-              </Select>
-            )}
-            {on && status?.kind === "ready" && (
-              <TalkButton
-                talking={dictation.talking}
-                disabled={dictation.finishing || proposal !== null || keeping}
-                onPress={dictation.press}
-                onRelease={dictation.release}
-                label={intl.formatMessage(messages.talk)}
-              />
-            )}
-            {on && (
-              <Button variant="ghost" onPress={dictation.stop} data-guide="dictation-stop">
-                <FormattedMessage {...messages.stop} />
-              </Button>
-            )}
-          </div>
-          <p className="text-xs text-fg-muted" data-guide="dictation-voice" data-kept={keepAudio}>
-            <FormattedMessage {...(keepAudio ? messages.voiceKept : messages.voiceNotKept)} />
-          </p>
-          {on && line && (
-            <p
-              role="status"
-              className="text-xs"
-              data-guide="dictation-status"
-              data-status={status?.kind}
-            >
-              {line}
-            </p>
-          )}
-          {on && (dictation.talking || dictation.finishing || dictation.partial) && (
-            <p
-              aria-live="polite"
-              className="min-h-5 text-sm italic text-fg-muted"
-              data-guide="dictation-partial"
-            >
-              {dictation.partial}
-              {dictation.talking && (
-                <span className="ms-2 not-italic tabular-nums" data-guide="dictation-seconds">
-                  {intl.formatMessage(secondsMessage, { seconds: dictation.seconds })}
-                </span>
-              )}
-            </p>
-          )}
-          {dictation.error && (
-            <p role="alert" className="text-xs text-error-fg" data-guide="dictation-error">
-              {intl.formatMessage(errorMessage, {
-                key: selectKey(dictation.error),
-                message: dictation.error,
-              })}
-            </p>
-          )}
-          {proposal && (
-            <div className="flex flex-col gap-2" data-guide="dictation-proposal">
-              <p className="text-sm">
-                <span className="me-1 text-xs text-fg-muted">
-                  <FormattedMessage {...messages.proposal} />
-                </span>
-                {proposal.text}
-              </p>
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  variant="primary"
-                  onPress={() => void keep()}
-                  isDisabled={keeping}
-                  data-guide="dictation-keep"
-                >
-                  <Check aria-hidden />
-                  <FormattedMessage {...messages.keep} />
-                </Button>
-                <Button
-                  onPress={() => {
-                    setKeepError(null);
-                    dictation.discard();
-                  }}
-                  isDisabled={keeping}
-                  data-guide="dictation-discard"
-                >
-                  <X aria-hidden />
-                  <FormattedMessage {...messages.discard} />
-                </Button>
-                {keeping && (
-                  <span role="status" className="text-xs text-fg-muted">
-                    <FormattedMessage {...messages.keeping} />
-                  </span>
-                )}
-              </div>
-              {keepError && (
-                <p role="alert" className="text-xs text-error-fg" data-guide="dictation-keep-error">
-                  {intl.formatMessage(keepFailedMessage, { reason: keepError })}
-                </p>
-              )}
-            </div>
-          )}
+          <Waves level={dictation.level} />
+          <span
+            className="font-mono text-xs tabular-nums text-fg-muted"
+            title={intl.formatMessage(messages.elapsed)}
+            data-guide="dictation-time"
+          >
+            <span className="sr-only">{intl.formatMessage(messages.elapsed)} </span>
+            {clock(dictation.seconds)}
+          </span>
         </>
       )}
-      {recordings.length > 0 && <Recordings projectId={projectId} recordings={recordings} />}
+      {line && (
+        <span
+          className="text-xs text-fg-muted"
+          data-guide="dictation-status"
+          data-status={finishing ? "finishing" : status?.kind}
+        >
+          {line}
+        </span>
+      )}
+      <span role="status" className="sr-only" data-guide="dictation-announce">
+        {announced}
+      </span>
+      {problem && (
+        <span role="alert" className="text-xs text-error-fg" data-guide="dictation-error">
+          {problem}
+        </span>
+      )}
+      {keepError && (
+        <span role="alert" className="text-xs text-error-fg" data-guide="dictation-keep-error">
+          {intl.formatMessage(keepFailedMessage, { reason: keepError })}
+        </span>
+      )}
     </div>
+  );
+}
+
+/** Bars of the sound wave: the latest levels, newest last. */
+const BARS = 5;
+
+/**
+ * A sound wave driven by the microphone's level: five bars, the latest levels scrolling in. With
+ * reduced motion, one bar whose length is the level, without the scrolling.
+ */
+function Waves({ level }: { level: LevelMeter }) {
+  const reduced = useMediaQuery("(prefers-reduced-motion: reduce)");
+  const value = useSyncExternalStore(
+    (listener) => level.subscribe(listener),
+    () => level.get(),
+  );
+  const [history, setHistory] = useState<readonly number[]>(() => Array(BARS).fill(0));
+  useEffect(() => {
+    setHistory((previous) => [...previous.slice(1), value]);
+  }, [value]);
+  // Speech is quiet in full-scale terms: a square root spreads it over the bar.
+  const scale = (v: number) => Math.min(1, Math.sqrt(Math.min(1, v * 4)));
+  if (reduced) {
+    return (
+      <span
+        aria-hidden
+        className="h-1.5 w-12 overflow-hidden rounded-full bg-subtle"
+        data-guide="dictation-wave"
+        data-level={value.toFixed(3)}
+      >
+        <span
+          className="block h-full bg-ok-fg"
+          style={{ width: `${Math.round(scale(value) * 100)}%` }}
+        />
+      </span>
+    );
+  }
+  return (
+    <span
+      aria-hidden
+      className="flex h-5 items-center gap-0.5"
+      data-guide="dictation-wave"
+      data-level={value.toFixed(3)}
+    >
+      {history.map((v, index) => (
+        <span
+          // Bars are positions: the levels move through them.
+          key={index}
+          className="w-1 rounded-full bg-ok-fg transition-[height] duration-75"
+          style={{ height: `${Math.round(20 + scale(v) * 80)}%` }}
+        />
+      ))}
+    </span>
   );
 }
 

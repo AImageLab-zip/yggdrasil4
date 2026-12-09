@@ -54,6 +54,11 @@ export interface FieldRendererProps {
    * control marks them on the question.
    */
   proposed?: Readonly<Record<string, readonly unknown[]>>;
+  /**
+   * An empty field's hint, by field ID (plugin API 1.14.0: `InputProps.placeholder`): "Start
+   * dictating…" where a free-text answer can be dictated.
+   */
+  placeholders?: Readonly<Record<string, string>>;
   registry: PluginRegistry;
   /** Show-if over a wider set of items (a task panel); by default the fields themselves. */
   context?: FieldContext;
@@ -91,6 +96,7 @@ export function FieldRenderer({
   onChange,
   onItemFocus,
   proposed,
+  placeholders,
   registry,
   context,
   decrypt,
@@ -154,6 +160,9 @@ export function FieldRenderer({
               onChange={(value) => onChange(field.id, value)}
               {...(onItemFocus && { onItemFocus: (item) => onItemFocus(field.id, item) })}
               {...(proposed?.[field.id]?.length && { proposed: proposed[field.id] })}
+              {...(placeholders?.[field.id] !== undefined && {
+                placeholder: placeholders[field.id],
+              })}
               label={label}
               required={required}
               disabled={disabled || asText}

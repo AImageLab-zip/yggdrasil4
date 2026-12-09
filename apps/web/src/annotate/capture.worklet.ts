@@ -1,7 +1,8 @@
 /**
  * The microphone's audio worklet: resamples what the microphone gives to 16 kHz, converts
- * it to 16-bit PCM and posts it to the page a quarter of a second at a time. On `flush` it posts
- * what it holds and then `flushed`. Samples stay in memory: transferred buffers, never a Blob.
+ * it to 16-bit PCM and posts it to the page a quarter of a second at a time, and the input's level
+ * (RMS, 0 to 1) about twenty times a second (`{ level }`), for the panel's sound wave. On `flush`
+ * it posts what it holds and then `flushed`. Samples stay in memory: transferred buffers, never a Blob.
  *
  * Loaded with `audioWorklet.addModule` (`microphone.ts`); it runs in the AudioWorkletGlobalScope,
  * whose names TypeScript's DOM library does not declare.
@@ -23,6 +24,9 @@ class Capture extends AudioWorkletProcessor {
   private readonly resampler = new Resampler(sampleRate);
   private held: Int16Array[] = [];
   private count = 0;
+  /** The input's energy and frames since the last level posted. */
+  private energy = 0;
+  private frames = 0;
 
   constructor() {
     super();
@@ -36,6 +40,13 @@ class Capture extends AudioWorkletProcessor {
   process(inputs: Float32Array[][]): boolean {
     const channel = inputs[0]?.[0];
     if (channel && channel.length > 0) {
+      for (const sample of channel) this.energy += sample * sample;
+      this.frames += channel.length;
+      if (this.frames >= sampleRate / 20) {
+        this.port.postMessage({ level: Math.sqrt(this.energy / this.frames) });
+        this.energy = 0;
+        this.frames = 0;
+      }
       const pcm = toPcm16(this.resampler.push(channel));
       this.held.push(pcm);
       this.count += pcm.length;

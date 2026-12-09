@@ -75,9 +75,9 @@ Un processore (un modello eseguito dal progetto) può proporre risposte, forme e
 
 ## Dettatura
 
-Quando il progetto associa un processore di trascrizione a un'attività a testo libero, l'attività mostra **Detta**. Attivala, poi tieni premuto **Tieni premuto per parlare** (o Spazio su di esso) mentre parli: il testo compare mentre parli, e quando rilasci ricevi il testo come proposta. **Tieni** lo aggiunge alla tua risposta, che si salva come il testo digitato e può essere modificata; **Scarta** lo elimina. Il browser chiede una sola volta l'accesso al microfono, che resta aperto solo mentre tieni premuto il pulsante.
+Quando il progetto associa un processore di trascrizione a un'attività a testo libero, l'attività mostra un pulsante **Detta** con un microfono. Premilo una volta e parla: accanto compaiono una piccola onda sonora e il tempo, e il testo appare dentro la casella della risposta mentre parli. Premilo di nuovo per fermarti: il testo resta nella tua risposta, che si salva come il testo digitato e può essere modificata o annullata. Puoi parlare per tutto il tempo che serve. Il browser chiede una sola volta l'accesso al microfono, che resta aperto solo mentre Detta è attivo.
 
-Il processore riceve la tua voce e nessun dato del progetto, e dichiara di non conservare alcun audio. Prima che tu registri, il pannello indica se l'attività conserva la tua voce: per impostazione predefinita si conserva solo il testo; un'attività impostata per conservare le registrazioni memorizza la registrazione di ogni dettatura tenuta, cifrata, insieme alla tua risposta, dove puoi riascoltarla, e la esporta.
+Il processore riceve la tua voce e nessun dato del progetto, e dichiara di non conservare alcun audio. Per impostazione predefinita si conserva solo il testo; un'attività impostata per conservare le registrazioni memorizza la registrazione di ogni dettatura, cifrata, insieme alla tua risposta, dove puoi riascoltarla, e la esporta.
 
 ## Correzione e opinioni
 

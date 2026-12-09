@@ -77,9 +77,9 @@ A processor (a model the project runs) may propose answers, shapes and masks. Th
 
 ## Dictation
 
-When the project binds a transcription processor to a free-text task, the task shows **Dictate**. Turn it on, then hold **Hold to talk** (or Space on it) while you speak: the text appears as you talk, and when you release you get the text as a proposal. **Keep** adds it to your answer, which saves like typed text and can be edited; **Discard** drops it. The browser asks once for the microphone, which is open only while you hold the button.
+When the project binds a transcription processor to a free-text task, the task shows a **Dictate** button with a microphone. Press it once and speak: a small sound wave and the time show beside it, and the text appears inside the answer's box as you talk. Press it again to stop: the text stays in your answer, which saves like typed text and can be edited or undone. You can talk for as long as you need. The browser asks once for the microphone, which is open only while Dictate is on.
 
-The processor receives your voice and none of the project's data, and declares that it keeps no audio. The panel says before you record whether the task keeps your voice: by default only the text is kept; a task set to keep recordings stores each kept dictation's recording, encrypted, with your answer, where you can play it back, and exports it.
+The processor receives your voice and none of the project's data, and declares that it keeps no audio. By default only the text is kept; a task set to keep recordings stores each dictation's recording, encrypted, with your answer, where you can play it back, and exports it.
 
 ## Correction and opinions
 

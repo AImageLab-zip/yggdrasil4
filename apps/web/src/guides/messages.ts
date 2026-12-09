@@ -1167,7 +1167,7 @@ const generated = defineMessages({
   "guide.task.dictation": {
     id: "guide.task.dictation",
     defaultMessage:
-      "Dictate opens a session with a transcription processor: press and hold the talk button (or Space) while you speak, watch the text appear, release, then keep or discard the text it heard. Kept text joins your answer and saves as you go; the panel says whether your voice is kept.",
+      "Press Dictate and speak: the text appears in the box as you talk, with a sound wave and the time beside the button. Press it again to stop; the text stays in your answer and saves as you go.",
   },
   "guide.task.regionTitle": {
     id: "guide.task.regionTitle",

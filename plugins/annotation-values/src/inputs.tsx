@@ -19,6 +19,11 @@ const boundMessages = {
   }),
 };
 
+/** An empty free-text answer's hint, when the host gives none. */
+const textMessages = {
+  placeholder: defineMessage({ id: "values.textPlaceholder", defaultMessage: "Write here…" }),
+};
+
 /** The range as a placeholder: "0–100", "≥ 0", "≤ 100". */
 const rangeMessages = {
   between: defineMessage<{ min: number; max: number }>({
@@ -135,7 +140,7 @@ export function NumberInput(props: InputProps<ValueNumberBody, ValueNumberConfig
 
 /** Free text, on one line or several. Clearing it leaves it unanswered. */
 export function TextInput(props: InputProps<ValueTextBody, ValueTextConfig>) {
-  const { config, value, onChange } = props;
+  const { config, value, onChange, placeholder: hint } = props;
   const intl = useIntl();
   const Field = config.multiline ? TextArea : TextField;
   const max = config.maxLength ?? TEXT_MAX;
@@ -149,6 +154,8 @@ export function TextInput(props: InputProps<ValueTextBody, ValueTextConfig>) {
           ? intl.formatMessage(boundMessages.left, { left: Math.max(0, max - length) })
           : undefined
       }
+      // The host's hint ("Start dictating…" where it can dictate), else "Write here…".
+      placeholder={hint ?? intl.formatMessage(textMessages.placeholder)}
       value={value?.text ?? ""}
       // Dictation recordings stay with the text as it is edited.
       onChange={(text) => onChange(text === "" ? undefined : { ...value, text })}
