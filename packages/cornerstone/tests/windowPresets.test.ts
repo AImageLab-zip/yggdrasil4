@@ -29,6 +29,27 @@ describe("voxelRange", () => {
     expect(voxelRange(volume(10_000, 0, 0, -50, 1500)).hounsfield).toBe(false);
     expect(voxelRange(new Float32Array()).hounsfield).toBe(false);
   });
+
+  it("opens an MRI whose row length divides the sample stride on its anatomy, not one column", () => {
+    // 176 × 256 × 256 voxels, as a sagittal T1 (OpenNeuro ds000102): a fixed stride of 176 read
+    // only the first column, background noise from 0 to 27, and opened at a window of 0 to 27.
+    const [width, rows] = [176, 256 * 256];
+    const t1 = new Int16Array(width * rows);
+    for (let i = 0; i < t1.length; i++) t1[i] = i % width < 40 ? i % 28 : 300 + (i % 100);
+    const [low, high] = voxelRange(t1).window;
+    expect(low).toBeLessThan(28);
+    expect(high).toBeGreaterThan(300);
+  });
+
+  it("opens a skull-stripped MRI on the brain, leaving out the background's zeros", () => {
+    // 80% background at 0, the brain from 100 to 1100: the window is the brain's.
+    const stripped = Float32Array.from({ length: 50_000 }, (_, i) =>
+      i % 5 === 0 ? 100 + (i % 1000) : 0,
+    );
+    const [low, high] = voxelRange(stripped).window;
+    expect(low).toBeGreaterThanOrEqual(100);
+    expect(high).toBeGreaterThan(1000);
+  });
 });
 
 describe("appliedPreset", () => {

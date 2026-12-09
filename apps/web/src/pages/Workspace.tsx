@@ -1401,11 +1401,15 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     ...(asset !== undefined && { assetId: asset }),
     media,
   });
-  // Dictation: transcription processors on the open series' free-text tasks.
+  // Dictation: transcription processors on the free-text tasks of the open series, or of the open
+  // study (its series side by side). A transcribe session reads nothing: its series only names
+  // where the reader works (processor api-v1 §6), so on a study it is the study's first one.
+  const dictationSeries =
+    series ?? (located.study ? index.data?.seriesOf(located.study.id)[0] : undefined);
   const dictation = useDictationHost({
     project,
     manifest,
-    series: series && { id: series.id, plugin: series.plugin },
+    series: dictationSeries && { id: dictationSeries.id, plugin: dictationSeries.plugin },
     canWrite: annotating,
   });
   // The tool armed, for the process log.
