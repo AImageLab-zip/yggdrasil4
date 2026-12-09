@@ -73,7 +73,13 @@ import { fetchRow } from "../data/verify.ts";
 import { projectKeysQuery } from "../projects/data.ts";
 import { uploadAssets } from "../upload/client.ts";
 import { sealAssetSource } from "../upload/sealing.ts";
-import { isImported, isStaleEpoch, type OpenedAnnotation, type Target } from "./api.ts";
+import {
+  isGroundTruth,
+  isImported,
+  isStaleEpoch,
+  type OpenedAnnotation,
+  type Target,
+} from "./api.ts";
 import { isConsensus, readerColours, readerKey } from "./consensus.ts";
 import { lastLabel } from "./LabelChooser.tsx";
 import { type LabelColours, withColours } from "./labelColours.ts";
@@ -1521,9 +1527,10 @@ export function useWorkspaceLabelmaps({
   const shown = useMemo((): ReadonlySet<string> => {
     const ids = new Set<string>();
     for (const { row } of annotations ?? []) {
-      // A dataset's imported mask shows as a processor's proposal does (`ygg annotate`).
+      // A dataset's imported mask shows as a processor's proposal does (`ygg annotate`); ground
+      // truth (`isGroundTruth`) is no proposal, so "Hide processor proposals" leaves it.
       const processor = row.provenance.actor.kind === "processor" || isImported(row);
-      if (processor && proposalsOff) continue;
+      if (processor && proposalsOff && !isGroundTruth(row)) continue;
       const proposal =
         processor && tasks.has(row.task.split("@")[0] ?? "") && (opinions || !taken.has(row.id));
       if (chosen.get(row.id) ?? proposal) ids.add(row.id);
@@ -1795,15 +1802,15 @@ export function useWorkspaceLabelmaps({
     : undefined;
   const armedState = armedKey ? ownSlots.get(armedKey)?.state : undefined;
   const armedOn = armedState ? geometryOf(armedState.info.target) : undefined;
-  // On a task that is not independent, a dataset's imported mask of the item is its starting
-  // point: the reader's mask starts as a copy of it (`derivedFrom` naming it) when they start
-  // painting, instead of empty (copy-on-edit). Blind tasks keep it a proposal.
+  // Ground truth of the item (`isGroundTruth`: a dataset's imported mask, or a processor's its
+  // task accepts as it is) is its starting point: the reader's mask starts as a copy of it
+  // (`derivedFrom` naming it) when they start painting, instead of empty (copy-on-edit).
   const referenceMask = useMemo(() => {
-    if (armed?.task.independent !== false || !armedState) return undefined;
+    if (!armed || !armedState) return undefined;
     const { target, frame } = armedState.info;
     return (annotations ?? []).find(
       ({ row, body }) =>
-        isImported(row) &&
+        isGroundTruth(row) &&
         row.deletedAt === null &&
         body !== undefined &&
         row.task.split("@")[0] === armed.task.id &&

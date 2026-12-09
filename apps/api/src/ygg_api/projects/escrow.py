@@ -17,7 +17,8 @@ Since YGG1 1.11 the server also admits an open project's invitees itself, once a
 its Ed25519 key in an `escrow-signer` record: it signs an `escrow-admission` binding the
 invitee's keys to their pending invitation (never one as admin, never a key change) and wraps
 the key from the escrow. It does so when an invitee with keys is invited, when an invitee sets
-up keys (a job, ``admit_invitee``) and when the `escrow-signer` record lands. Clients accept
+up keys (a job, ``admit_invitee``), at the invitee's next request (``admit_me``, from their
+invitations list) and when the `escrow-signer` record lands. Clients accept
 such a record only when their own verified log has the `escrow` and `escrow-signer` records.
 """
 
@@ -260,9 +261,50 @@ async def admit_waiting(
     return state
 
 
+async def admit_me(db: AsyncSession, settings: Settings, user: User) -> bool:
+    """Admit ``user`` to every open project where they wait with keys for their invitation
+    (``admit_waiting``), each project locked in ID order. The invitee's own requests call it, so
+    an invitee gets in at their next request whatever became of the job ``admit_invitee`` (it
+    once ran in a worker without the escrow key and admitted nobody). True when it admitted
+    someone; the caller commits."""
+    if signer_seed(settings) is None or user.x25519_public is None:
+        return False
+    project_ids = list(
+        await db.scalars(
+            select(Membership.project_id)
+            .join(Project, Project.id == Membership.project_id)
+            .where(
+                Membership.user_id == user.id,
+                Membership.state == MembershipState.AWAITING_KEY,
+                Membership.invitation_id.is_not(None),
+                Membership.role != Role.ADMIN,
+                Project.open.is_(True),
+                Project.epoch > 0,
+            )
+            .order_by(Membership.project_id)
+        )
+    )
+    admitted = False
+    for project_id in project_ids:
+        project = await db.scalar(select(Project).where(Project.id == project_id).with_for_update())
+        if project is None:
+            continue
+        state = await log.log_state(db, project.id)
+        if state is None:
+            continue
+        after = await admit_waiting(db, settings, project, state, user.id)
+        admitted = admitted or after.head_seq != state.head_seq
+    return admitted
+
+
 @jobs.app.task(name=ADMIT_TASK, retry=procrastinate.RetryStrategy(max_attempts=4, wait=15))
 async def admit_invitee(project_id: str, user_id: str) -> None:
     """Admit an invitee of an open project who just set up keys (``admit_waiting``)."""
+    if signer_seed(get_settings()) is None:
+        # Not silently: a worker without YGG_OPEN_PROJECTS_KEY admits nobody (the invitee is
+        # still admitted at their next request, by the API, ``admit_me``).
+        logger.warning("no YGG_OPEN_PROJECTS_KEY in the worker: invitee %s not admitted", user_id)
+        return
     async with jobs.session() as db:
         project = await db.scalar(
             select(Project).where(Project.id == uuid.UUID(project_id)).with_for_update()

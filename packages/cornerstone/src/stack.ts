@@ -298,8 +298,7 @@ export function scaleBar(mmPerPixel: number, maxPixels: number) {
 
 /**
  * The zoom as the corner text shows it, in percent: 100 is one image pixel (the smaller side of
- * a voxel) per CSS pixel, as "Actual size" shows it. Rounded to whole percent; undefined without
- * a size to compare.
+ * a voxel) per CSS pixel. Rounded to whole percent; undefined without a size to compare.
  */
 export function zoomPercent(pixelMm: number, mmPerPixel: number): number | undefined {
   if (!(pixelMm > 0) || !(mmPerPixel > 0)) return undefined;

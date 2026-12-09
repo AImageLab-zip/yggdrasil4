@@ -28,7 +28,7 @@ from sqlalchemy.orm import aliased
 from ygg_api import audit, jobs
 from ygg_api.auth import notices
 from ygg_api.auth.models import DeviceApproval, KeyBundleVersion, KeySlot, SlotKind, User
-from ygg_api.auth.sessions import CurrentAuth, now, revoke_user_sessions
+from ygg_api.auth.sessions import AppSettings, CurrentAuth, now, revoke_user_sessions
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
 from ygg_api.projects import escrow
@@ -352,7 +352,9 @@ async def restore_keys(db: AsyncSession, user: User, *, actor_id: uuid.UUID | No
 
 
 @me_router.put("")
-async def put_keys(body: KeysIn, auth: CurrentAuth, db: Session) -> StoredKeys:
+async def put_keys(
+    body: KeysIn, auth: CurrentAuth, settings: AppSettings, db: Session
+) -> StoredKeys:
     """Set the identity (first time), or replace the bundle and slots of the same identity with
     a change the identity signed (specs/ygg1 §11.5)."""
     user = await db.get_one(User, auth.user.id, with_for_update=True)
@@ -370,7 +372,12 @@ async def put_keys(body: KeysIn, auth: CurrentAuth, db: Session) -> StoredKeys:
             "The keys changed since this change was prepared; start again from the latest.",
         )
     if stored is None:
-        return await _set_first_keys(db, user, body)
+        result = await _set_first_keys(db, user, body)
+        # An open project's invitee is in at once: the server admits them in this request
+        # (the job deferred above only retries what a lock or a race left waiting).
+        if await escrow.admit_me(db, settings, user):
+            await db.commit()
+        return result
     current = await _stored_slots(db, user.id)
     sent = _Identity(body.x25519, body.ed25519, body.bundle)
     try:

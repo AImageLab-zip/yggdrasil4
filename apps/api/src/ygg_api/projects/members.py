@@ -566,9 +566,14 @@ me_router = APIRouter(prefix="/me/invitations", tags=["me"])
 
 
 @me_router.get("")
-async def list_my_invitations(auth: CurrentAuth, db: Session) -> list[PendingMembership]:
+async def list_my_invitations(
+    auth: CurrentAuth, settings: AppSettings, db: Session
+) -> list[PendingMembership]:
     """Projects the caller was invited to and still waits on: for identity keys (`invited`) or
-    for an admin to share the project key (`awaiting_key`)."""
+    for an admin to share the project key (`awaiting_key`). An invitee with keys of an open
+    project is admitted first, by the server (``escrow.admit_me``), so they never wait there."""
+    if await escrow.admit_me(db, settings, auth.user):
+        await db.commit()
     rows = await db.execute(
         select(Membership, Project)
         .join(Project, Project.id == Membership.project_id)

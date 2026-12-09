@@ -1,12 +1,13 @@
 import { uuidv7 } from "@yggdrasil/crypto";
 import type { Task } from "@yggdrasil/specs";
 import { describe, expect, it } from "vitest";
-import type { Annotation, ItemStage, OpenedAnnotation } from "./api.ts";
+import { type Annotation, type ItemStage, isGroundTruth, type OpenedAnnotation } from "./api.ts";
 import {
   adoptableByAuthor,
   correctable,
   derivesAny,
   jobFrames,
+  processorAnswers,
   processorProposals,
 } from "./Proposals.tsx";
 
@@ -220,9 +221,25 @@ describe("use all (one author's whole outline set)", () => {
 describe("imported annotations (ygg annotate)", () => {
   const imported = (id: string) => reading(id, "importer", { dataset: "CholecSeg8k" });
 
-  it("are offered as the processors' proposals are, to start from", () => {
+  it("are ground truth: never a proposal to decide on, but marked on a form's question", () => {
     const rows = [imported("gt"), reading("a1", "u1")];
-    expect(processorProposals(rows, "grade", "s1").map(({ row }) => row.id)).toEqual(["gt"]);
+    expect(processorProposals(rows, "grade", "s1")).toEqual([]);
+    expect(processorAnswers(rows, "grade", "s1").map(({ row }) => row.id)).toEqual(["gt"]);
+    expect(isGroundTruth(rows[0]?.row as Annotation)).toBe(true);
+  });
+
+  it("leave a processor's auto-accepted outputs out of the proposals too", () => {
+    const output = (id: string, status: string) =>
+      reading(id, "unused", {
+        status,
+        provenance: { actor: { kind: "processor", id: "importer", version: "1.0.0" } },
+      } as unknown as Partial<Annotation>);
+    const rows = [output("accepted", "submitted"), output("pending", "proposal")];
+    expect(processorProposals(rows, "grade", "s1").map(({ row }) => row.id)).toEqual(["pending"]);
+    expect(processorAnswers(rows, "grade", "s1").map(({ row }) => row.id)).toEqual([
+      "accepted",
+      "pending",
+    ]);
   });
 
   it("are taken all at once by dataset, whoever imported them", () => {

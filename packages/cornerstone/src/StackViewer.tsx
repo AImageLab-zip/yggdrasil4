@@ -1,7 +1,8 @@
 /**
  * The stack viewer (spec §5, §12): one image of a series at a time, for DICOM series (volumes
  * slice by slice, radiographs) and PNG or JPEG pictures. Window/level with presets, pan, zoom
- * (nearest-neighbour sampling once image pixels are big), a magnifier loupe, a crosshair cursor,
+ * (nearest-neighbour sampling once image pixels are big; the Zoom tool's click zooms in, Alt- or
+ * Shift-click out), a crosshair cursor,
  * a millimetre scale bar and patient-orientation letters. EXIF orientation turns the camera,
  * never the pixels, so image coordinates stay those of the stored file; so does a picture's
  * display transform (crop, mirror, rotation), from which point the viewer sets the camera
@@ -43,10 +44,8 @@ import {
   Contrast,
   FlipHorizontal2,
   Hand,
-  Ratio,
   RotateCcw,
   RotateCw,
-  Search,
   Shrink,
   ZoomIn,
 } from "lucide-react";
@@ -55,7 +54,8 @@ import { ToggleButtonGroup } from "react-aria-components";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
 import { AssistOverlay } from "./AssistOverlay.tsx";
 import { Calibration } from "./Calibration.tsx";
-import { applyCamera, type ShownCamera, shownCamera } from "./camera.ts";
+import { applyCamera, isMirrored, type ShownCamera, setMirrored, shownCamera } from "./camera.ts";
+import { listenClickZoom } from "./clickZoom.ts";
 import { followSize, renderingEngine, startCornerstone } from "./engine.ts";
 import { causeMessages, type FailureCause, failureCause } from "./failure.ts";
 import { dicomVolume } from "./geometry.ts";
@@ -114,13 +114,14 @@ const messages = defineMessages({
   windowLevel: { id: "stackViewer.windowLevel", defaultMessage: "Window/level" },
   pan: { id: "stackViewer.pan", defaultMessage: "Pan" },
   zoom: { id: "stackViewer.zoom", defaultMessage: "Zoom" },
-  zoomNote: { id: "stackViewer.zoomNote", defaultMessage: "Ctrl+wheel to zoom" },
-  magnify: { id: "stackViewer.magnify", defaultMessage: "Magnifier" },
+  zoomNote: {
+    id: "stackViewer.zoomNote",
+    defaultMessage: "Click to zoom in, Alt+click to zoom out; drag or Ctrl+wheel",
+  },
   reset: { id: "stackViewer.reset", defaultMessage: "Reset the view" },
   rotate: { id: "stackViewer.rotate", defaultMessage: "Rotate the view" },
   flip: { id: "stackViewer.flip", defaultMessage: "Mirror the view" },
   fit: { id: "stackViewer.fit", defaultMessage: "Fit to the view" },
-  actualSize: { id: "stackViewer.actualSize", defaultMessage: "Actual size (1:1)" },
   viewOnlyNote: {
     id: "stackViewer.viewOnlyNote",
     defaultMessage: "On this screen only: the picture is unchanged.",
@@ -188,13 +189,12 @@ const SUPPORTED = new Set([
   "video/webm",
 ]);
 
-type Tool = "window-level" | "pan" | "zoom" | "magnify";
+type Tool = "window-level" | "pan" | "zoom";
 
 const TOOL_NAMES: Record<Tool, string> = {
   "window-level": "WindowLevel",
   pan: "Pan",
   zoom: "Zoom",
-  magnify: "Magnify",
 };
 
 interface Overlay {
@@ -207,7 +207,7 @@ interface Overlay {
   readonly regions?: readonly string[];
   /** The zoom and pan, as the address keeps them. */
   readonly camera?: ShownCamera;
-  /** The zoom in percent: 100 is one image pixel per CSS pixel ("Actual size"). */
+  /** The zoom in percent: 100 is one image pixel per CSS pixel. */
   readonly zoom?: number;
 }
 
@@ -262,6 +262,8 @@ function StackView({
   const [status, setStatus] = useState<Status>({ kind: "loading" });
   const [overlay, setOverlay] = useState<Overlay>({ index: 0, count: 0 });
   const [tool, setTool] = useState<Tool>("window-level");
+  /** The click of the Zoom tool zooms while it holds the primary button (no task's tool armed). */
+  const clickZooms = useRef(false);
   /** An image other than the first one shown failed to load or decode. */
   const [loadFailed, setLoadFailed] = useState(false);
   const [loadCause, setLoadCause] = useState<FailureCause | undefined>();
@@ -334,6 +336,7 @@ function StackView({
     const planes = stackPlanes(assets, images);
     let leave = () => {};
     let unfollow = () => {};
+    let unzoom = () => {};
     const listeners: [EventTarget, string, EventListener][] = [];
     const listen = (on: EventTarget, type: string, listener: EventListener) => {
       on.addEventListener(type, listener);
@@ -394,12 +397,13 @@ function StackView({
       host.removeAttribute("tabindex");
       const viewport = engine.getViewport(viewportId) as StackViewport;
       viewportRef.current = viewport;
+      unzoom = listenClickZoom(viewport, () => clickZooms.current);
 
       const toolGroup = ToolGroupManager.createToolGroup(toolGroupId);
       if (!toolGroup) throw new Error(`tool group ${toolGroupId} exists`);
       toolGroupRef.current = toolGroupId;
       for (const name of [...Object.values(TOOL_NAMES), "StackScroll"]) {
-        toolGroup.addTool(name, name === "Magnify" ? { magnifySize: 4 } : undefined);
+        toolGroup.addTool(name);
       }
       toolGroup.addViewport(viewportId, engine.id);
       const { MouseBindings } = ToolsEnums;
@@ -747,6 +751,7 @@ function StackView({
       presentRef.current = () => {};
       leave();
       unfollow();
+      unzoom();
       setShapeView(null);
       setSampler(null);
       for (const [on, type, listener] of listeners) on.removeEventListener(type, listener);
@@ -881,6 +886,7 @@ function StackView({
 
   // Choosing one of the viewer's tools puts down the task's tool that held the primary button.
   const { annotationTool } = useShell();
+  clickZooms.current = tool === "zoom" && !annotationTool;
   const selectTool = (next: Tool) => {
     annotationTool?.disarm();
     const toolGroupId = toolGroupRef.current;
@@ -991,8 +997,7 @@ function StackView({
     change(
       intl.formatMessage(messages.flip),
       (viewport) => {
-        const { flipHorizontal = false } = viewport.getViewPresentation();
-        viewport.setViewPresentation({ flipHorizontal: !flipHorizontal });
+        setMirrored(viewport, !isMirrored(viewport));
       },
       { camera: true },
     );
@@ -1000,27 +1005,14 @@ function StackView({
     change(
       intl.formatMessage(messages.fit),
       (viewport) => {
-        const presentation = viewport.getViewPresentation();
+        const { rotation = 0 } = viewport.getViewPresentation();
+        const mirrored = isMirrored(viewport);
         viewport.resetCamera();
-        viewport.setViewPresentation({
-          rotation: presentation.rotation ?? 0,
-          flipHorizontal: presentation.flipHorizontal ?? false,
-        });
+        viewport.setViewPresentation({ rotation });
+        setMirrored(viewport, mirrored);
       },
       { camera: true },
     );
-  const actualSize = () =>
-    change(
-      intl.formatMessage(messages.actualSize),
-      (viewport) => {
-        // The view's height in world units over two, for one image pixel per CSS pixel.
-        const spacing = viewport.getImageData()?.spacing?.[1] ?? 1;
-        const height = viewport.element.clientHeight;
-        if (height > 0) viewport.setCamera({ parallelScale: (height * spacing) / 2 });
-      },
-      { camera: true },
-    );
-
   const step = (delta: number) => {
     const viewport = viewportRef.current;
     if (!viewport) return;
@@ -1053,11 +1045,6 @@ function StackView({
   useShortcut(
     controls
       ? shortcut("zoom", "z", intl.formatMessage(messages.zoom), () => selectTool("zoom"))
-      : null,
-  );
-  useShortcut(
-    controls
-      ? shortcut("magnify", "m", intl.formatMessage(messages.magnify), () => selectTool("magnify"))
       : null,
   );
   useShortcut(
@@ -1112,7 +1099,6 @@ function StackView({
         ]),
     ["pan", Hand, "pan", "H"],
     ["zoom", ZoomIn, "zoom", "Z"],
-    ["magnify", Search, "magnify", "M"],
   ];
 
   return (
@@ -1219,12 +1205,6 @@ function StackView({
             data-guide="stack-fit"
           />
           <ToolAction
-            icon={Ratio}
-            label={intl.formatMessage(messages.actualSize)}
-            onPress={actualSize}
-            data-guide="stack-actual-size"
-          />
-          <ToolAction
             icon={RotateCcw}
             label={intl.formatMessage(messages.reset)}
             onPress={resetView}
@@ -1233,7 +1213,7 @@ function StackView({
         </ToolbarGroup>
       )}
       {/* Cornerstone draws into this element and sets its inline cursor; over the image (and the
-          magnifier's loupe) the cursor is a crosshair (spec §12). */}
+          the cursor is a crosshair (spec §12). */}
       <div
         ref={element}
         // Named for screen readers: which image of the stack is on screen.

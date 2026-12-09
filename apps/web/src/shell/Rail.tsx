@@ -49,7 +49,7 @@ const messages = defineMessages({
   console: { id: "shell.console", defaultMessage: "Console" },
   project: { id: "shell.nav.project", defaultMessage: "Project" },
   overview: { id: "shell.nav.overview", defaultMessage: "Overview" },
-  data: { id: "shell.nav.data", defaultMessage: "Data" },
+  workspace: { id: "shell.nav.workspace", defaultMessage: "Workspace" },
   setUp: { id: "shell.nav.setUp", defaultMessage: "Set up" },
   upload: { id: "shell.nav.upload", defaultMessage: "Upload" },
   members: { id: "shell.nav.members", defaultMessage: "People" },
@@ -76,6 +76,13 @@ const unreadMessage = defineMessage<{ count: number }>({
   defaultMessage: "{count, plural, one {# unread request} other {# unread requests}}",
 });
 
+/**
+ * The workspace's entry: filled with the primary colour, as the overview's "Open the workspace",
+ * since it leaves the project's pages for the full-screen workspace.
+ */
+const accentClasses =
+  "flex h-9 items-center gap-2.5 rounded-control bg-ash-600 px-2.5 text-sm font-medium text-on-fill outline-none transition-colors hover:bg-ash-700 focus-visible:focus-ring [&_svg]:size-4 [&_svg]:shrink-0";
+
 /** The current page carries a start bar too: its background alone is under 3:1 (light and dark). */
 const itemClasses =
   "flex h-9 items-center gap-2.5 rounded-control px-2.5 text-sm text-fg-muted outline-none transition-colors hover:bg-subtle hover:text-fg focus-visible:focus-ring aria-[current=page]:bg-ash-50 aria-[current=page]:font-semibold aria-[current=page]:text-ash-800 before:absolute before:inset-y-1.5 before:start-0 before:w-0.5 before:rounded-full aria-[current=page]:before:bg-ash-600 [&_svg]:size-4 [&_svg]:shrink-0";
@@ -91,6 +98,7 @@ function Item({
   collapsed,
   badge,
   context,
+  accent = false,
 }: {
   to: LinkProps["to"];
   params?: LinkProps["params"];
@@ -104,6 +112,8 @@ function Item({
   badge?: ReactNode;
   /** What the folded rail's tooltip adds after the name (the project, on its overview). */
   context?: string;
+  /** Filled with the primary colour: an entry that leads out of the project's pages. */
+  accent?: boolean;
 }) {
   const intl = useIntl();
   const name = intl.formatMessage(label);
@@ -121,7 +131,11 @@ function Item({
             params={params}
             search={search}
             activeOptions={{ exact, includeSearch: false }}
-            className={cn(itemClasses, "relative", collapsed && "justify-center px-0")}
+            className={cn(
+              accent ? accentClasses : itemClasses,
+              "relative",
+              collapsed && "justify-center px-0",
+            )}
             data-guide={guide}
           >
             <Icon aria-hidden />
@@ -246,12 +260,13 @@ function ProjectNav({ project, collapsed }: { project: Project; collapsed: boole
         />
         {hasData(project) && (
           <Item
-            to="/projects/$projectId/data"
+            to="/projects/$projectId/workspace"
             params={params}
             icon={PanelsTopLeft}
-            label={messages.data}
-            guide="nav-data"
+            label={messages.workspace}
+            guide="nav-workspace"
             collapsed={collapsed}
+            accent
           />
         )}
         {setUp && (

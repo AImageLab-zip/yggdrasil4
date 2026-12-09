@@ -23,7 +23,6 @@ import {
   addTool,
   CrosshairsTool,
   init as initTools,
-  MagnifyTool,
   PanTool,
   StackScrollTool,
   TrackballRotateTool,
@@ -58,7 +57,6 @@ export function startCornerstone(): Promise<void> {
       PanTool,
       ZoomTool,
       StackScrollTool,
-      MagnifyTool,
       CrosshairsTool,
       TrackballRotateTool,
     ]) {
