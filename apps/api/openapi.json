@@ -22209,7 +22209,7 @@
     },
     "/v1/me/invitations": {
       "get": {
-        "description": "Projects the caller was invited to and still waits on: for identity keys (`invited`) or\nfor an admin to share the project key (`awaiting_key`).",
+        "description": "Projects the caller was invited to and still waits on: for identity keys (`invited`) or\nfor an admin to share the project key (`awaiting_key`). An invitee with keys of an open\nproject is admitted first, by the server (``escrow.admit_me``), so they never wait there.",
         "operationId": "me_list_my_invitations",
         "responses": {
           "200": {

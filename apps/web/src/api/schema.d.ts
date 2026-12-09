@@ -1442,7 +1442,8 @@ export interface paths {
         /**
          * List My Invitations
          * @description Projects the caller was invited to and still waits on: for identity keys (`invited`) or
-         *     for an admin to share the project key (`awaiting_key`).
+         *     for an admin to share the project key (`awaiting_key`). An invitee with keys of an open
+         *     project is admitted first, by the server (``escrow.admit_me``), so they never wait there.
          */
         get: operations["me_list_my_invitations"];
         put?: never;
