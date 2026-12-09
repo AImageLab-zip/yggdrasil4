@@ -182,6 +182,9 @@ test("dictation: live text, kept text autosaved, voices kept only where the task
     const seriesId = await openSeries(page, project, true);
     const finding = page.locator('[data-guide="task-finding"]');
     const report = page.locator('[data-guide="task-report"]');
+    // The study's questions come first; the series' are the next group.
+    await page.getByRole("button", { name: "Next task" }).first().click();
+    await expect(finding).toBeVisible();
     const { api } = project.admin.session;
     /** Every derived asset of the project, read from the database (no route lists them). */
     const derivedAssets = () => {
@@ -385,8 +388,9 @@ test("dictation: live text, kept text autosaved, voices kept only where the task
         }),
         "reading the series",
       );
-      await page.goto(`/projects/${project.id}/workspace?item=${studyId}&mode=annotate`);
+      await page.goto("/");
       await unlockWithDeviceKey(page, project.admin.device);
+      await page.goto(`/projects/${project.id}/workspace?item=${studyId}&mode=annotate`);
       const impression = page.locator('[data-guide="task-impression"]');
       const panel = await openDictation(impression);
       await dictate(page, panel);

@@ -909,6 +909,9 @@ const PERCENTILE_SAMPLE = 1 << 16;
 /** The golden ratio's fractional part: the step of the low-discrepancy sequence `percentiles` samples with. */
 const GOLDEN = (Math.sqrt(5) - 1) / 2;
 
+/** The share of the sample the lowest value must fill to be background padding, left out. */
+const PADDING_SHARE = 0.2;
+
 /**
  * The 1st and 99th percentiles of `scalars` from a sample of them; `[min, max]` at worst. The
  * sample is spread over the whole array by the golden-ratio sequence, never a fixed stride: a
@@ -925,7 +928,12 @@ function percentiles(scalars: ArrayLike<number>, min: number, max: number): [num
     if (Number.isFinite(value)) sample.push(value);
   }
   if (sample.length === 0) return [min, max];
-  const sorted = Float64Array.from(sample).sort();
+  let sorted = Float64Array.from(sample).sort();
+  // Background padding: a skull-stripped MRI (BraTS) is 80% zeros, which would pull both
+  // percentiles toward the background. When the lowest value fills a fifth of the sample, the
+  // window is taken from the other values, the anatomy.
+  const padding = sorted.findIndex((value) => value !== sorted[0]);
+  if (padding >= sorted.length * PADDING_SHARE) sorted = sorted.subarray(padding);
   const at = (share: number) =>
     sorted[Math.min(sorted.length - 1, Math.floor(share * (sorted.length - 1)))] as number;
   const [low, high] = [at(0.01), at(0.99)];
