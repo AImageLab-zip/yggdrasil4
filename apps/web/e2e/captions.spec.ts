@@ -7,7 +7,8 @@
  * button and sees the text arrive while speaking, releases, keeps the final text (autosaved) and
  * no audio is stored anywhere. On a task that keeps voices, the kept dictation's recording is an
  * encrypted WAV asset the answer lists, which plays back in the panel after a reload and is
- * exported with the answer.
+ * exported with the answer. A study's free-text task, with the study open (its series side by
+ * side), dictates the same way.
  */
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -60,6 +61,8 @@ const MANIFEST = JSON.stringify({
       modality: "ct",
       config: { multiline: true, voice: "transcript-and-audio" },
     },
+    // A study's task: the study opens with its series side by side, no one series open.
+    { id: "impression", name: "Impression", type: "ygg.value.text@1", level: "study" },
   ],
   processors: [
     {
@@ -69,6 +72,7 @@ const MANIFEST = JSON.stringify({
       outputs: [
         { output: "caption", task: "finding" },
         { output: "caption", task: "report" },
+        { output: "caption", task: "impression" },
       ],
     },
   ],
@@ -178,6 +182,9 @@ test("dictation: live text, kept text autosaved, voices kept only where the task
     const seriesId = await openSeries(page, project, true);
     const finding = page.locator('[data-guide="task-finding"]');
     const report = page.locator('[data-guide="task-report"]');
+    // The study's questions come first; the series' are the next group.
+    await page.getByRole("button", { name: "Next task" }).first().click();
+    await expect(finding).toBeVisible();
     const { api } = project.admin.session;
     /** Every derived asset of the project, read from the database (no route lists them). */
     const derivedAssets = () => {
@@ -372,6 +379,24 @@ test("dictation: live text, kept text autosaved, voices kept only where the task
       );
       const exported = Buffer.from(archive.files[listed?.path ?? ""] ?? "", "base64");
       expect(exported.subarray(0, 4).toString("latin1")).toBe("RIFF");
+    });
+
+    await test.step("a study's free-text task: dictation with the study open", async () => {
+      const { studyId } = ok(
+        await api.GET("/v1/projects/{project_id}/series/{series_id}", {
+          params: { path: { project_id: project.id, series_id: seriesId } },
+        }),
+        "reading the series",
+      );
+      await page.goto("/");
+      await unlockWithDeviceKey(page, project.admin.device);
+      await page.goto(`/projects/${project.id}/workspace?item=${studyId}&mode=annotate`);
+      const impression = page.locator('[data-guide="task-impression"]');
+      const panel = await openDictation(impression);
+      await dictate(page, panel);
+      await panel.locator('[data-guide="dictation-keep"]').click();
+      await expect(impression.getByRole("textbox", { name: "Impression" })).toHaveValue(SCRIPT);
+      await expectSynced(page);
     });
   } finally {
     processor?.kill("SIGINT");

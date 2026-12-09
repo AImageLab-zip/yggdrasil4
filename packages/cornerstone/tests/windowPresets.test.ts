@@ -40,6 +40,16 @@ describe("voxelRange", () => {
     expect(low).toBeLessThan(28);
     expect(high).toBeGreaterThan(300);
   });
+
+  it("opens a skull-stripped MRI on the brain, leaving out the background's zeros", () => {
+    // 80% background at 0, the brain from 100 to 1100: the window is the brain's.
+    const stripped = Float32Array.from({ length: 50_000 }, (_, i) =>
+      i % 5 === 0 ? 100 + (i % 1000) : 0,
+    );
+    const [low, high] = voxelRange(stripped).window;
+    expect(low).toBeGreaterThanOrEqual(100);
+    expect(high).toBeGreaterThan(1000);
+  });
 });
 
 describe("appliedPreset", () => {
