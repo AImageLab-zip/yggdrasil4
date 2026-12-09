@@ -110,10 +110,18 @@ test("the Data page lists the patients, shows a patient's series and opens one i
   await page.goto(`/projects/${project.id}`);
   await unlockHere(page);
 
-  await test.step("the rail's Data opens the page inside the project's pages", async () => {
-    await page.locator('[data-guide="nav-data"]').click();
+  await test.step("the rail's Workspace opens the workspace; Upload links the Data page", async () => {
+    // The rail has no Data entry: its Workspace entry, filled, opens the workspace.
+    await expect(page.locator('[data-guide="nav-data"]')).toHaveCount(0);
+    const workspace = page.locator('[data-guide="nav-workspace"]');
+    await expect(workspace).toHaveText("Workspace");
+    await expect(workspace).toHaveClass(/bg-ash-600/);
+    await workspace.click();
+    await expect(page).toHaveURL(new RegExp(`/projects/${project.id}/workspace`));
+    await page.goto(`/projects/${project.id}/upload`);
+    await unlockHere(page);
+    await page.locator('[data-guide="upload-data-link"]').click();
     await expect(page).toHaveURL(new RegExp(`/projects/${project.id}/data$`));
-    await expect(page.locator('[data-guide="nav-data"]')).toBeVisible();
     await expect(page.locator('[data-guide="data-page"]')).toContainText("3 patients · 3 series");
     const list = page.locator('[data-guide="data-worklist"]');
     for (const pseudonym of ["DERM-001", "DERM-002", "DERM-003"]) {

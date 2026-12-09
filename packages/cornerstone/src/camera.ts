@@ -59,3 +59,24 @@ export function applyCamera(viewport: CameraViewport, camera: ShownCamera): void
   const unit = worldPerPixel(viewport);
   if (unit > 0 && pan.every(Number.isFinite)) viewport.setPan([pan[0] / unit, pan[1] / unit]);
 }
+
+/**
+ * Mirrors `viewport` horizontally, or back. Not with `setViewPresentation`: Cornerstone's
+ * `flip`, which it calls with the wanted state, toggles on `true` and ignores `false`, so it
+ * never undoes a mirror. The camera's `flipHorizontal` is set from the state it reports.
+ */
+export function setMirrored(
+  viewport: {
+    getCamera(): { flipHorizontal?: boolean };
+    setCamera(camera: { flipHorizontal: boolean }): void;
+  },
+  mirrored: boolean,
+): void {
+  if ((viewport.getCamera().flipHorizontal ?? false) !== mirrored) {
+    viewport.setCamera({ flipHorizontal: mirrored });
+  }
+}
+
+/** Whether `viewport` shows its image mirrored. */
+export const isMirrored = (viewport: { getCamera(): { flipHorizontal?: boolean } }): boolean =>
+  viewport.getCamera().flipHorizontal ?? false;

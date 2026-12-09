@@ -32,6 +32,7 @@ import {
   jobFrames,
   othersWork,
   Proposals,
+  processorAnswers,
   processorProposals,
 } from "./Proposals.tsx";
 import { missingRegions, regionContext, regionFields } from "./regions.ts";
@@ -648,7 +649,7 @@ export function AnnotateSection({
         {...(onItemFocus && { onItemFocus: (_, item) => onItemFocus(key, item) })}
         // Processors' answers, marked on the question (the reader's dismissed ones left out).
         proposed={{
-          [task.id]: proposedAnswers(processorProposals(annotations, task.id, targetId)),
+          [task.id]: proposedAnswers(processorAnswers(annotations, task.id, targetId)),
         }}
         registry={registry}
         context={context}

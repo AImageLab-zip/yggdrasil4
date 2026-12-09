@@ -9,7 +9,7 @@
  * - five intra-oral photographs (five series of `ygg.image2d@1`, which has no protocol of its
  *   own) show in the automatic grid from their modality row, the task panel offering each
  *   series' tasks; a photograph opens alone, its polygon labelled at its centre with its FDI
- *   code (the task's `labelsOnShapes`), which the reader turns off and on; the task's shape list
+ *   code (on by default, the task setting none), which the reader turns off and on; the task's shape list
  *   is collapsed, with its count, until the reader expands it.
  */
 import { gzipSync } from "node:zlib";
@@ -82,8 +82,8 @@ const PHOTO_MANIFEST = JSON.stringify({
           { id: "11", name: "Tooth 11", color: "#E5484D" },
           { id: "21", name: "Tooth 21", color: "#0091FF" },
         ],
+        // No `labelsOnShapes`: labels show on shapes by default (specs 1.70.0).
         requiredLabels: [],
-        labelsOnShapes: true,
       },
     },
   ],

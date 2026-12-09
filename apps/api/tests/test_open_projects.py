@@ -7,6 +7,7 @@ import base64
 import uuid
 from typing import Any
 
+import pytest
 from conftest import NewProject, SignIn
 from nacl.public import PrivateKey
 from signing import Identity, b64, register
@@ -286,10 +287,9 @@ async def test_the_server_admits_invitees_of_an_open_project(
     ring.recipients[early.id] = early.identity.x25519
     assert "member.key" in await audit_actions(ring.admin, ring.url)
 
-    # An invitee who sets up keys later is admitted by a job; one who has keys, at once.
+    # An invitee who sets up keys later is admitted as the keys are stored, one who has keys
+    # as they are invited: no job, no admin.
     later = await invited(ring, sign_in, role="annotator")
-    assert await state_of(ring, later.id) == "awaiting_key"
-    await run_jobs()
     assert await state_of(ring, later.id) == "active"
     await ring.resync()
     email = new_email()
@@ -332,6 +332,43 @@ async def test_the_server_admits_invitees_of_an_open_project(
     assert response.status_code == 200, response.text
     assert response.json()["state"] == "removed"
     assert (await early.http.get(f"{ring.url}/wrap")).status_code == 404
+
+
+async def test_an_invitee_by_email_is_in_as_soon_as_they_sign_up(
+    new_project: NewProject, sign_in: SignIn, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The IOP-Compass report (9 Dec 2026): an admin of a project with server-managed keys
+    invites a new address as Annotator; the invitee signs in, sets up keys and must be in at
+    once, with no job and no admin's browser. One who was left waiting (the job ran in a worker
+    without the escrow key) is admitted at their next request."""
+    ring = Keyring(await new_project())
+    key = await make_open(ring)
+    response = await ring.admin.post(f"{ring.url}/epochs", json=await escrowed(ring, key))
+    assert response.status_code == 201, response.text
+    await name_signer(ring)
+
+    # Invited by email before the account exists; signs up; sets up keys: in, no job run.
+    giovanni = await invited(ring, sign_in, role="annotator")
+    assert await state_of(ring, giovanni.id) == "active"
+    assert (await giovanni.http.get("/v1/me/invitations")).json() == []
+    state = await replay(giovanni.http, ring.url)
+    wrap = (await giovanni.http.get(f"{ring.url}/wrap")).json()
+    assert open_wrap(ring.setup.id, giovanni.identity, wrap, state)[1].private_key == bytes(
+        ring.epochs[1]
+    )
+    await ring.resync()
+
+    # Left waiting as before this fix: the next look at their invitations lets them in.
+    async def nothing(*_: object) -> bool:
+        return False
+
+    with monkeypatch.context() as patched:
+        patched.setattr(server_escrow, "admit_me", nothing)
+        stuck = await invited(ring, sign_in, role="annotator")
+    assert await state_of(ring, stuck.id) == "awaiting_key"
+    assert (await stuck.http.get("/v1/me/invitations")).json() == []
+    assert await state_of(ring, stuck.id) == "active"
+    assert (await stuck.http.get(f"{ring.url}/wrap")).status_code == 200
 
 
 async def test_an_end_to_end_project_gets_no_server_admission(

@@ -82,6 +82,21 @@ export function isImported(row: Pick<Annotation, "dataset">): boolean {
   return typeof row.dataset === "string" && row.dataset !== "";
 }
 
+/**
+ * Whether an annotation is ground truth, made and accepted for everyone: a dataset's imported
+ * answer (`isImported`), or a processor's output its task takes as it is (`autoAccept`, written
+ * `submitted` rather than `proposal`). It shows as an answer, never as a proposal to decide on.
+ */
+export function isGroundTruth(
+  row: Pick<Annotation, "dataset" | "status"> & {
+    provenance: Pick<Annotation["provenance"], "actor">;
+  },
+): boolean {
+  return (
+    isImported(row) || (row.provenance.actor.kind === "processor" && row.status === "submitted")
+  );
+}
+
 /** Who wrote an annotation's current revision: a member (`user`) or a processor. */
 export function writerOf(provenance: Annotation["provenance"]): "member" | "processor" {
   return provenance.actor.kind === "user" ? "member" : "processor";

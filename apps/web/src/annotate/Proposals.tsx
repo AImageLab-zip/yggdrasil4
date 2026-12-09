@@ -20,7 +20,6 @@ import { IconButton } from "@yggdrasil/ui";
 import { ToolButton } from "@yggdrasil/viewer-shell";
 import {
   Archive,
-  BadgeCheck,
   Check,
   CopyCheck,
   Cpu,
@@ -38,7 +37,13 @@ import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-
 import { FieldRenderer } from "../fields/FieldRenderer.tsx";
 import { useProposerName } from "../processors/names.tsx";
 import { AuthorBadge, PublishedBadge } from "./Authorship.tsx";
-import { authorUnverified, type ItemStage, isImported, type OpenedAnnotation } from "./api.ts";
+import {
+  authorUnverified,
+  type ItemStage,
+  isGroundTruth,
+  isImported,
+  type OpenedAnnotation,
+} from "./api.ts";
 import { useDismissedProposals } from "./dismissed.ts";
 import { PanelSection } from "./PanelSection.tsx";
 import { setProposalsHidden, useProposalsHidden } from "./proposalsHidden.ts";
@@ -83,11 +88,6 @@ const hideDismissedMessage = defineMessage<{ count: number }>({
 const titleCount = defineMessage<{ count: number }>({
   id: "proposals.titleCount",
   defaultMessage: "Processor proposals ({count})",
-});
-
-const groundTruthTitle = defineMessage<{ count: number }>({
-  id: "proposals.groundTruthTitle",
-  defaultMessage: "{count, plural, one {Ground truth} other {Ground truth and proposals (#)}}",
 });
 
 const hideAllMessage = defineMessage({
@@ -148,11 +148,11 @@ export interface ProposalsProps {
 }
 
 /**
- * Processor-written annotations of a task on one target, still proposals, and the imported ones
- * (a dataset's own, `ygg annotate`), which annotators start from the same way; with `frame`, those
- * of that video frame only (a propagation writes a mask per frame).
+ * Processor-written annotations of a task on one target and the imported ones (a dataset's own,
+ * `ygg annotate`), proposals and ground truth alike; with `frame`, those of that video frame only
+ * (a propagation writes a mask per frame). A form marks them all on its question.
  */
-export function processorProposals(
+export function processorAnswers(
   annotations: readonly OpenedAnnotation[],
   taskId: string,
   targetId: string,
@@ -165,6 +165,22 @@ export function processorProposals(
       row.task.split("@")[0] === taskId &&
       (frame === undefined || row.frame === frame) &&
       (row.provenance.actor.kind === "processor" || isImported(row)),
+  );
+}
+
+/**
+ * What waits for a reader's decision: processors' proposals of a task on one target (with
+ * `frame`, of that video frame). Ground truth (`isGroundTruth`: imported, or a processor's output
+ * its task accepts as it is) is never among them: it shows as answers made for everyone.
+ */
+export function processorProposals(
+  annotations: readonly OpenedAnnotation[],
+  taskId: string,
+  targetId: string,
+  frame?: number,
+): OpenedAnnotation[] {
+  return processorAnswers(annotations, taskId, targetId, frame).filter(
+    ({ row }) => !isGroundTruth(row),
   );
 }
 
@@ -335,11 +351,9 @@ export function Proposals({
     ? intl.formatMessage(messages.othersTitle)
     : correcting
       ? intl.formatMessage(messages.correctTitle)
-      : all.some(({ row }) => isImported(row))
-        ? intl.formatMessage(groundTruthTitle, { count })
-        : count > 1
-          ? intl.formatMessage(titleCount, { count })
-          : intl.formatMessage(messages.title);
+      : count > 1
+        ? intl.formatMessage(titleCount, { count })
+        : intl.formatMessage(messages.title);
   const hideAll = switchable && (
     <ToolButton
       icon={allHidden ? EyeOff : Eye}
@@ -385,8 +399,7 @@ export function Proposals({
   // Icons, as every control of the workspace: their names are in their tooltips.
   /** Dismiss (or bring back) a processor's proposal: kept on the server, for the statistics. */
   const dismiss = (item: OpenedAnnotation) =>
-    // A dataset's own answer is no processor's proposal: nothing to dismiss.
-    correcting || isImported(item.row) ? null : dismissed.ids.has(item.row.id) ? (
+    correcting ? null : dismissed.ids.has(item.row.id) ? (
       <IconButton
         icon={Undo2}
         label={intl.formatMessage(messages.restore)}
@@ -472,8 +485,6 @@ export function Proposals({
                 <div className="flex min-w-0 items-center gap-2 pb-1 text-[0.8125rem]">
                   {correcting ? (
                     <PencilLine aria-hidden className="size-3.5 shrink-0 text-fg-muted" />
-                  ) : isImported(first.row) ? (
-                    <BadgeCheck aria-hidden className="size-3.5 shrink-0 text-fg-muted" />
                   ) : (
                     <Cpu aria-hidden className="size-3.5 shrink-0 text-fg-muted" />
                   )}
@@ -570,8 +581,6 @@ export function Proposals({
                 <div className="flex min-w-0 items-center gap-2 text-[0.8125rem]">
                   {correcting ? (
                     <PencilLine aria-hidden className="size-3.5 shrink-0 text-fg-muted" />
-                  ) : isImported(item.row) ? (
-                    <BadgeCheck aria-hidden className="size-3.5 shrink-0 text-fg-muted" />
                   ) : (
                     <Cpu aria-hidden className="size-3.5 shrink-0 text-fg-muted" />
                   )}

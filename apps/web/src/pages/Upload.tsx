@@ -62,6 +62,7 @@ import { waitingText } from "../processors/stacking.tsx";
 import { startUploadJobs, type TriggerReport } from "../processors/trigger.ts";
 import { type Project, projectKeysQuery, projectQuery, sitesQuery } from "../projects/data.ts";
 import { deidSecret, ensureDeidSecret } from "../projects/deidSecret.ts";
+import { hasData } from "../projects/home.ts";
 import { statusMessages } from "../projects/ProjectBadges.tsx";
 import { ProjectForgotten } from "../projects/ProjectForgotten.tsx";
 import { pipelineQuery, withPipeline } from "../projects/published.ts";
@@ -127,6 +128,7 @@ const route = getRouteApi("/app/keys/projects/$projectId/upload");
 
 const messages = defineMessages({
   title: { id: "upload.title", defaultMessage: "Upload data" },
+  dataLink: { id: "upload.dataLink", defaultMessage: "Patients and series" },
   loading: { id: "upload.loading", defaultMessage: "Loading the project…" },
   notFound: {
     id: "upload.notFound",
@@ -714,6 +716,20 @@ function ProjectUpload({ project }: { project: Project }) {
     <PageHeader
       title={<FormattedMessage {...messages.title} />}
       subtitle={<FormattedMessage {...messages.intro} />}
+      // The project's data page (no longer in the rail): what was uploaded, patient by patient,
+      // with each series' thumbnail, made here for series that have none yet.
+      actions={
+        hasData(project) && (
+          <Link
+            to="/projects/$projectId/data"
+            params={{ projectId: project.id }}
+            className={`${buttonClasses("secondary")} focus-visible:focus-ring`}
+            data-guide="upload-data-link"
+          >
+            <FormattedMessage {...messages.dataLink} />
+          </Link>
+        )
+      }
     />
   );
 
