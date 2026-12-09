@@ -28,6 +28,9 @@ export const TOOL_KINDS = Object.keys(TOOL_KEYS) as ShapeKind[];
 /** Arming the hole tool on the selected polygon. */
 export const HOLE_KEY = "shift+g";
 
+/** "Magnetic" of the polygon tool's redraw strokes, on or off. */
+export const MAGNETIC_KEY = "alt+g";
+
 /** The brush modes of labelmap tasks. */
 export const MODE_KEYS: Record<BrushMode, string> = {
   brush: "b",

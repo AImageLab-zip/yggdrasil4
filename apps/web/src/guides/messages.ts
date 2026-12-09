@@ -1114,6 +1114,11 @@ const generated = defineMessages({
     defaultMessage:
       "To cut a hole, select the polygon, press Cut a hole ({key}) and draw the hole inside it.",
   },
+  "guide.task.redraw": {
+    id: "guide.task.redraw",
+    defaultMessage:
+      "To redraw part of a polygon's outline, select it, keep the polygon tool and draw from one point of the outline to another: the shorter stretch between them is replaced (Undo puts it back). With Magnetic ({key}), on by default, the stroke follows the image's edges.",
+  },
   "guide.task.labelmap": {
     id: "guide.task.labelmap",
     defaultMessage:

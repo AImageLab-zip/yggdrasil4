@@ -41,7 +41,7 @@ import {
   useShortcut,
   useUndo,
 } from "@yggdrasil/viewer-shell";
-import { Layers, Replace, ShieldCheck, WandSparkles } from "lucide-react";
+import { Layers, Magnet, Replace, ShieldCheck, WandSparkles } from "lucide-react";
 import {
   type ReactNode,
   useCallback,
@@ -81,6 +81,7 @@ import { HistorySection } from "./HistorySection.tsx";
 import {
   HOLE_KEY,
   INTERPOLATE_KEY,
+  MAGNETIC_KEY,
   MODE_KEYS,
   NEXT_TASK_KEY,
   PAINT_OVER_KEY,
@@ -92,6 +93,7 @@ import {
 import { quickLabels } from "./LabelChooser.tsx";
 import { BRUSH_SIZES, labelmapSelector, type WorkspaceLabelmaps } from "./labelmaps.ts";
 import type { LeaveHooks } from "./leave.ts";
+import { magneticRedraw, setMagneticRedraw, useMagneticRedraw } from "./magnetic.ts";
 import { OpinionsSection } from "./OpinionsSection.tsx";
 import { annotatedFrame } from "./player.ts";
 import { attachFile, downloadFile } from "./references.ts";
@@ -180,6 +182,17 @@ const messages = defineMessages({
   smartUndo: { id: "tasks.smartUndo", defaultMessage: "Undo last smart segment" },
   interpolate: { id: "tasks.interpolate", defaultMessage: "Interpolate slices" },
   paintOver: { id: "tasks.paintOver", defaultMessage: "Paint over other classes" },
+  magnetic: { id: "tasks.magnetic", defaultMessage: "Magnetic" },
+  magneticOn: {
+    id: "tasks.magneticOn",
+    defaultMessage:
+      "On: a stroke from the selected polygon's outline to another point of it follows the image's edges.",
+  },
+  magneticOff: {
+    id: "tasks.magneticOff",
+    defaultMessage:
+      "Off: a stroke from the selected polygon's outline to another point of it goes where you draw.",
+  },
   paintOverOn: { id: "tasks.paintOverOn", defaultMessage: "On: replaces other classes." },
   paintOverOff: { id: "tasks.paintOverOff", defaultMessage: "Off: keeps other classes." },
   paintOverLocked: { id: "tasks.paintOverLocked", defaultMessage: "Set by the task." },
@@ -977,6 +990,21 @@ export function TaskPanel({
         }
       : null,
   );
+  // Alt+G turns "Magnetic" of the polygon tool's redraw strokes on or off.
+  const magnetic = useMagneticRedraw();
+  const magneticTarget = drawing ? toolTask("polygon") : undefined;
+  const toggleMagnetic = () => setMagneticRedraw(!magneticRedraw());
+  useShortcut(
+    magneticTarget
+      ? {
+          id: "tasks.magnetic",
+          keys: MAGNETIC_KEY,
+          label: intl.formatMessage(messages.magnetic),
+          group: intl.formatMessage(messages.drawingGroup),
+          run: toggleMagnetic,
+        }
+      : null,
+  );
   // The brush: B, E, L and the fills' Shift+L, Shift+R and Shift+C arm the labelmap task on
   // screen (the armed one, else the first) in that mode, and put it down when pressed again in the
   // same mode; I interpolates, [ and ] resize.
@@ -1580,6 +1608,8 @@ export function TaskPanel({
               return target ? [{ kind, armed: shapes.tool?.taskId === target.task.id }] : [];
             })}
             onShape={(kind) => toolShortcut(kind)?.run()}
+            magnetic={magneticTarget ? magnetic : undefined}
+            onMagnetic={toggleMagnetic}
             smart={
               smartTarget
                 ? { armed: smartTask !== undefined, ...(smartNote && { note: smartNote }) }
@@ -1681,6 +1711,8 @@ function TaskTools({
   interpolate,
   shapeKinds,
   onShape,
+  magnetic,
+  onMagnetic,
   smart,
   onSmart,
   paintOver,
@@ -1693,6 +1725,9 @@ function TaskTools({
   interpolate: (() => void) | string;
   shapeKinds: readonly { kind: ShapeKind; armed: boolean }[];
   onShape: (kind: ShapeKind) => void;
+  /** "Magnetic" of the polygon tool's redraw strokes, when the task on screen draws polygons. */
+  magnetic: boolean | undefined;
+  onMagnetic: () => void;
   /**
    * Smart segment, armed or not, and, when its processor has gone silent, since when; null when
    * the current task does not offer it.
@@ -1774,6 +1809,17 @@ function TaskTools({
               data-guide={`palette-tool-${kind}`}
             />
           ))}
+          {magnetic !== undefined && (
+            <ToolButton
+              icon={Magnet}
+              label={intl.formatMessage(messages.magnetic)}
+              keys={keyText(MAGNETIC_KEY)}
+              note={intl.formatMessage(magnetic ? messages.magneticOn : messages.magneticOff)}
+              isSelected={magnetic}
+              onChange={onMagnetic}
+              data-guide="palette-magnetic"
+            />
+          )}
         </ToolbarGroup>
       )}
       {smart && (

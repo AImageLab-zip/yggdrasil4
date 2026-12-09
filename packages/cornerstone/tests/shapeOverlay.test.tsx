@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, render } from "@testing-library/react";
+import type { ViewerAsset } from "@yggdrasil/plugin-api";
 import type { Selector } from "@yggdrasil/specs";
 import {
   type ShapeLayer,
@@ -497,5 +498,268 @@ describe("ShapeOverlay, edits without dragging", () => {
       undefined,
     );
     expect(disarm).toHaveBeenCalled();
+  });
+});
+
+describe("ShapeOverlay, redrawing a stretch of the selected polygon", () => {
+  const square: Selector = {
+    space: "patient-LPS",
+    frameOfReference: "series",
+    geometry: {
+      type: "Polygon",
+      coordinates: [
+        [
+          [0, 0, 0],
+          [40, 0, 0],
+          [40, 40, 0],
+          [0, 40, 0],
+          [0, 0, 0],
+        ],
+      ],
+    },
+  } as Selector;
+  const outline = {
+    key: "q",
+    taskId: "outline",
+    target: series,
+    selector: square,
+    color: "#0091FF",
+    label: "Lesion",
+    editable: true,
+    own: true,
+  };
+  const geometryOf = (call: unknown[] | undefined) => (call?.[1] as Selector | undefined)?.geometry;
+
+  function mountWith(
+    layer: ShapeLayer,
+    shapeView?: (element: HTMLDivElement) => ShapeView,
+    assets: readonly ViewerAsset[] = [],
+  ) {
+    const element = document.createElement("div");
+    document.body.append(element);
+    const drafts = new Drafts();
+    const result = render(
+      <IntlProvider locale="en">
+        <ShapeLayerContext.Provider value={layer}>
+          <ShapeOverlay
+            view={(shapeView ?? view)(element)}
+            seriesId="s"
+            assets={assets}
+            drafts={drafts}
+          />
+        </ShapeLayerContext.Provider>
+      </IntlProvider>,
+    );
+    return { element, drafts, ...result };
+  }
+  const stroke = (element: HTMLElement, points: [number, number][]) => {
+    const [first = [0, 0], ...rest] = points;
+    act(() => element.dispatchEvent(pointer("pointerdown", ...first)));
+    for (const point of rest) act(() => element.dispatchEvent(pointer("pointermove", ...point)));
+    const last = rest.at(-1) ?? first;
+    act(() => element.dispatchEvent(pointer("pointerup", ...last)));
+  };
+
+  it("replaces the shorter stretch between a stroke's ends on the outline, simplified", () => {
+    const change = vi.fn();
+    const sketch = vi.fn();
+    const { element } = mountWith(
+      layerWith({
+        shapes: [outline],
+        selected: "q",
+        tool: polygonTool,
+        change,
+        sketch,
+        magnetic: false,
+      }),
+    );
+    // From the top edge (a few pixels off it) to the right one, cutting the corner.
+    stroke(element, [
+      [20, 3],
+      [23, 3],
+      [26, 6],
+      [30, 10],
+      [34, 14],
+      [38, 18],
+      [41, 21],
+    ]);
+    expect(sketch).not.toHaveBeenCalled();
+    expect(change).toHaveBeenCalledTimes(1);
+    expect(change.mock.calls[0]?.[0]).toBe("q");
+    expect(geometryOf(change.mock.calls[0])).toEqual({
+      type: "Polygon",
+      coordinates: [
+        [
+          [20, 0, 0],
+          [40, 21, 0],
+          [40, 40, 0],
+          [0, 40, 0],
+          [0, 0, 0],
+          [20, 0, 0],
+        ],
+      ],
+    });
+  });
+
+  it("drops a stroke that does not end on the outline, and says so", () => {
+    const change = vi.fn();
+    const { element, container } = mountWith(
+      layerWith({ shapes: [outline], selected: "q", tool: polygonTool, change, magnetic: false }),
+    );
+    stroke(element, [
+      [20, 0],
+      [20, 10],
+      [20, 20],
+    ]);
+    expect(change).not.toHaveBeenCalled();
+    const notice = container.querySelector('[data-guide="shape-redraw-notice"]');
+    expect(notice?.getAttribute("role")).toBe("status");
+    expect(notice?.getAttribute("data-reason")).toBe("redrawMissed");
+  });
+
+  it("refuses a stroke that would make the outline cross itself", () => {
+    const change = vi.fn();
+    const { element, container } = mountWith(
+      layerWith({ shapes: [outline], selected: "q", tool: polygonTool, change, magnetic: false }),
+    );
+    // From the top edge down through the shape, out across the bottom edge and back to the top.
+    stroke(element, [
+      [5, 0],
+      [5, 25],
+      [5, 50],
+      [35, 50],
+      [35, 25],
+      [35, 0],
+    ]);
+    expect(change).not.toHaveBeenCalled();
+    expect(
+      container.querySelector('[data-guide="shape-redraw-notice"]')?.getAttribute("data-reason"),
+    ).toBe("redrawCrossing");
+  });
+
+  it("keeps a click on the outline a vertex of a new polygon, and other strokes as they were", () => {
+    const change = vi.fn();
+    const sketch = vi.fn();
+    const { element } = mountWith(
+      layerWith({ shapes: [outline], selected: "q", tool: polygonTool, change, sketch }),
+    );
+    stroke(element, [[20, 1]]);
+    expect(sketch).toHaveBeenLastCalledWith(series, "Polygon", [[20, 1, 0]]);
+    // Far from the outline: a vertex too.
+    stroke(element, [
+      [20, 20],
+      [25, 25],
+    ]);
+    expect(sketch).toHaveBeenCalledTimes(2);
+    expect(change).not.toHaveBeenCalled();
+  });
+
+  it("does not redraw a polygon that is not selected, or with another tool", () => {
+    const change = vi.fn();
+    const path: [number, number][] = [
+      [20, 0],
+      [30, 10],
+      [40, 20],
+    ];
+    const a = mountWith(layerWith({ shapes: [outline], tool: polygonTool, change }));
+    stroke(a.element, path);
+    const box = { ...polygonTool, geometry: "Box" as const, kind: "box" as const };
+    const b = mountWith(layerWith({ shapes: [outline], selected: "q", tool: box, change }));
+    stroke(b.element, path);
+    expect(change).not.toHaveBeenCalled();
+  });
+
+  it("shows the stroke while it is drawn, and Escape drops it", () => {
+    const change = vi.fn();
+    const { element, container, drafts } = mountWith(
+      layerWith({ shapes: [outline], selected: "q", tool: polygonTool, change, magnetic: false }),
+    );
+    act(() => element.dispatchEvent(pointer("pointerdown", 20, 0)));
+    act(() => element.dispatchEvent(pointer("pointermove", 30, 10)));
+    const drawn = container.querySelector('[data-guide="shape-redraw"]');
+    expect(drawn?.getAttribute("data-points")).toBe("20,0 30,10");
+    expect(drafts.active()).toBeDefined();
+    act(() => drafts.active()?.cancel());
+    expect(container.querySelector('[data-guide="shape-redraw"]')).toBeNull();
+    act(() => element.dispatchEvent(pointer("pointermove", 40, 20)));
+    act(() => element.dispatchEvent(pointer("pointerup", 40, 20)));
+    expect(change).not.toHaveBeenCalled();
+  });
+
+  it("magnetic: the stroke follows the image's edge, on a picture", () => {
+    // A 60 × 60 colour picture: a bright square from pixel 20 to 39 on a dark ground. The
+    // outline's right side is off, at 45; the reader's stroke wobbles between 41 and 43.
+    const size = 60;
+    const rgb = new Uint8Array(size * size * 3);
+    for (let y = 20; y < 40; y++) {
+      for (let x = 20; x < 40; x++) rgb.fill(220, (y * size + x) * 3, (y * size + x) * 3 + 3);
+    }
+    const identity = {
+      toWorld: ([x, y]: readonly [number, number]) => [x, y, 0] as [number, number, number],
+      fromWorld: ([x, y]: readonly number[]) => [x ?? 0, y ?? 0] as [number, number],
+    };
+    const picture = (element: HTMLDivElement): ShapeView =>
+      ({
+        ...view(element),
+        name: "stack",
+        patient: false,
+        viewport: {
+          ...view(element).viewport,
+          getCornerstoneImage: () => ({
+            columns: size,
+            rows: size,
+            color: true,
+            getPixelData: () => rgb,
+          }),
+          getProperties: () => ({}),
+        },
+        image: () => ({ assetId: "a", frame: 0, pixels: identity, size: [size, size] }),
+      }) as unknown as ShapeView;
+    const selector = {
+      space: "pixel",
+      geometry: {
+        type: "Polygon",
+        coordinates: [
+          [
+            [20, 20],
+            [45, 20],
+            [45, 39],
+            [20, 39],
+            [20, 20],
+          ],
+        ],
+      },
+    } as Selector;
+    const change = vi.fn();
+    const { element } = mountWith(
+      layerWith({
+        shapes: [{ ...outline, target: { kind: "asset", id: "a" }, selector }],
+        selected: "q",
+        tool: { ...polygonTool, level: "asset" },
+        change,
+      }),
+      picture,
+      [{ id: "a" } as ViewerAsset],
+    );
+    act(() => element.dispatchEvent(pointer("pointerdown", 33, 20)));
+    for (const point of [
+      [37, 22],
+      [41, 25],
+      [43, 30],
+      [41, 35],
+      [37, 38],
+      [33, 39],
+    ] as [number, number][]) {
+      act(() => element.dispatchEvent(pointer("pointermove", point[0], point[1])));
+    }
+    act(() => element.dispatchEvent(pointer("pointerup", 33, 39)));
+    expect(change).toHaveBeenCalledTimes(1);
+    const ring = (geometryOf(change.mock.calls[0]) as { coordinates: number[][][] })
+      .coordinates[0] as number[][];
+    // The right side now runs on the square's edge (pixels 39 and 40), with few points.
+    expect(ring.length).toBeLessThan(12);
+    expect(Math.max(...ring.map(([x = 0]) => x))).toBeLessThanOrEqual(40.5);
+    expect(ring).toContainEqual([39, 21]);
+    expect(ring).toContainEqual([39, 38]);
   });
 });
