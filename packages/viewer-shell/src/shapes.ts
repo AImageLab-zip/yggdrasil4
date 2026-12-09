@@ -195,6 +195,12 @@ export interface ShapeLayer {
   remove(key: string): void;
   /** Gives the primary button back to the viewer's tools. */
   disarm(): void;
+  /**
+   * Whether a stroke redrawing a stretch of the selected polygon with the polygon tool follows the
+   * image's strongest nearby edge (a live wire, like a magnetic lasso), where the viewer can; the
+   * reader's choice, on when absent.
+   */
+  readonly magnetic?: boolean;
   /** The region brush's size and mode, if the host offers one (mesh region tasks). */
   readonly brush?: RegionBrush;
   setBrush?(change: Partial<RegionBrush>): void;

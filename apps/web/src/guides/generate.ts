@@ -10,6 +10,7 @@ import type { Manifest, Name, Task, Text, Tour, TourStep, TourText } from "@yggd
 import {
   HOLE_KEY,
   INTERPOLATE_KEY,
+  MAGNETIC_KEY,
   MODE_KEYS,
   NEXT_KEY,
   PAINT_OVER_KEY,
@@ -147,7 +148,12 @@ export function taskSteps(
               [
                 message(onMesh ? "task.meshShapeEdit" : "task.shapeEdit"),
                 ...(geometry === "polygon"
-                  ? [message("task.hole", { key: keyText(HOLE_KEY) })]
+                  ? [
+                      message("task.hole", { key: keyText(HOLE_KEY) }),
+                      ...(kind === "polygon"
+                        ? [message("task.redraw", { key: keyText(MAGNETIC_KEY) })]
+                        : []),
+                    ]
                   : []),
               ],
               { within, title },

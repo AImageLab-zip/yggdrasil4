@@ -328,6 +328,66 @@ describe("edits without dragging", () => {
     expect(bow.moveHandle(0, at([1, 0]))).toBeDefined();
   });
 
+  it("replaces one ring of a polygon (a redrawn outline), refusing one that crosses", () => {
+    const quad = shown(drawPolygon(draw, square(0, 0, 10).map(at)));
+    const redrawn = quad.withRing?.(0, [
+      at([0, 0]),
+      at([10, 0]),
+      at([12, 5]),
+      at([10, 10]),
+      at([0, 10]),
+    ]);
+    expect(redrawn && valid(redrawn)).toEqual([]);
+    expect(
+      (redrawn?.geometry as { coordinates: number[][][] } | undefined)?.coordinates[0],
+    ).toEqual([
+      [0, 0],
+      [10, 0],
+      [12, 5],
+      [10, 10],
+      [0, 10],
+      [0, 0],
+    ]);
+    // A bow tie, too few vertices or a ring it does not have: nothing.
+    expect(
+      quad.withRing?.(0, [at([0, 0]), at([10, 10]), at([10, 0]), at([0, 10])]),
+    ).toBeUndefined();
+    expect(quad.withRing?.(0, [at([0, 0]), at([10, 10])])).toBeUndefined();
+    expect(quad.withRing?.(1, square(2, 2, 2).map(at))).toBeUndefined();
+    // A hole redrawn over the outer ring crosses it.
+    const holed = shown(quad.withHole(square(3, 3, 4).map(at)) as Selector);
+    expect(holed.withRing?.(1, square(-2, 3, 4).map(at))).toBeUndefined();
+    expect(holed.withRing?.(1, square(2, 2, 5).map(at))).toBeDefined();
+    // In patient space, on the polygon's plane.
+    const lpsPlane = plane([0, 0, 3], [0, 0, -1], [1, 0, 0], [0, -1, 0]);
+    const lps = viewShape(
+      drawPolygon({ space: "patient-LPS", frameOfReference: "series" }, [
+        [0, 0, 3],
+        [10, 0, 3],
+        [10, 10, 3],
+        [0, 10, 3],
+      ]),
+      lpsPlane,
+      null,
+    );
+    expect(
+      (
+        lps?.withRing?.(0, [
+          [0, 0, 3],
+          [10, 0, 3],
+          [5, 5, 3],
+          [0, 10, 3],
+        ])?.geometry as { coordinates: number[][][] } | undefined
+      )?.coordinates[0],
+    ).toEqual([
+      [0, 0, 3],
+      [10, 0, 3],
+      [5, 5, 3],
+      [0, 10, 3],
+      [0, 0, 3],
+    ]);
+  });
+
   it("cuts a hole inside a polygon, wound against the outer ring", () => {
     const outer = shown(drawPolygon(draw, square(0, 0, 20).map(at)));
     const cut = outer.withHole(square(5, 5, 5).map(at)) as Selector;

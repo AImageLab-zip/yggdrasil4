@@ -15,6 +15,13 @@
  * one, and `.`/`,` move the focus with the pick), and a shape placed from the keyboard takes the
  * focus on its centre. Screen readers hear the shapes on the view as one line of text. The hole tool draws an inner ring into the selected polygon with the polygon gestures.
  *
+ * With the polygon tool armed, a stroke that starts on the selected polygon's outline redraws a
+ * stretch of it (`redraw.ts`) instead of starting a new shape: it must end on the outline too, and
+ * replaces the shorter stretch between its ends. Magnetic (`ShapeLayer.magnetic`, on unless the
+ * host says otherwise), the stroke follows the image's strongest nearby edge (`livewire.ts`) where
+ * the view can read its image's pixels. A click there still places a vertex; Escape drops the
+ * stroke.
+ *
  * A shape in progress (a polygon's vertices, a box's first corner) is the workspace's too
  * (`ShapeLayer.sketches`), kept on the device like a finished one: it survives tool and
  * label changes, other items, reloads and the keys locking, and arming its task again continues
@@ -48,7 +55,9 @@ import {
   useSyncExternalStore,
 } from "react";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
+import { edgeCostFor } from "./edgeSource.ts";
 import { add, dot, norm, scaled, sub, type Vec3 } from "./geometry.ts";
+import { type EdgeCost, type Pixel, Wire, wireOptions } from "./livewire.ts";
 import {
   measure,
   measureAll,
@@ -59,6 +68,15 @@ import {
   type ValueSource,
   worldShape,
 } from "./measure.ts";
+import {
+  nearestOnRing,
+  pointAt,
+  REDRAW_SNAP_PX,
+  REDRAW_TOLERANCE,
+  REDRAW_TOUCH_SNAP_PX,
+  replaceStretch,
+  simplify,
+} from "./redraw.ts";
 import { drawAxes, drawBidirectional, drawLine, drawLines, selectorCoords } from "./shapeKinds.ts";
 import {
   boxesAligned,
@@ -133,6 +151,14 @@ const messages = defineMessages({
     id: "shapes.noSpace",
     defaultMessage: "No patient coordinates: shapes can't be placed.",
   },
+  redrawMissed: {
+    id: "shapes.redrawMissed",
+    defaultMessage: "To redraw the outline, end the stroke on it: this stroke was not used.",
+  },
+  redrawCrossing: {
+    id: "shapes.redrawCrossing",
+    defaultMessage: "This stroke would make the outline cross itself: it was not used.",
+  },
 });
 
 const handlePoint = defineMessage<{ number: number; shape: string }>({
@@ -174,6 +200,10 @@ export interface ViewportLike {
   getCamera(): Types.ICamera;
   canvasToWorld(canvas: Types.Point2): Types.Point3;
   worldToCanvas(world: Types.Point3): Types.Point2;
+  /** The decoded image on screen (stack viewports), whose edges a magnetic stroke follows. */
+  getCornerstoneImage?(): Types.IImage | undefined;
+  /** Its window (stack viewports): grey images' edges are those of the image as shown. */
+  getProperties?(): { readonly voiRange?: { lower: number; upper: number } } | null | undefined;
 }
 
 /** What the overlay needs from one view. */
@@ -424,6 +454,38 @@ interface Drag {
   readonly wasSelected: boolean;
 }
 
+/** A redraw stroke in progress over the selected polygon (`redraw.ts`). */
+interface RedrawStroke {
+  readonly key: string;
+  /** The ring it started on: 0 the outer one, then the holes. */
+  readonly ring: number;
+  /** Where it started, in canvas pixels. */
+  readonly start: readonly [number, number];
+  readonly touch: boolean;
+  /** Whether the pointer went far enough for a stroke rather than a click. */
+  far: boolean;
+  /** Where the pointer went (world). */
+  raw: Vec3[];
+  /** The stroke as it will join (world): from the start on the outline, snapped when magnetic. */
+  path: Vec3[];
+  /** The magnetic stroke, once the image's edges are known, and what came before it. */
+  wire: { readonly wire: Wire; readonly pixels: PixelFrame; readonly before: Vec3[] } | null;
+  /** The pointer's latest position the magnetic stroke has not followed yet, and its frame. */
+  pending: Vec3 | null;
+  frame: number;
+}
+
+/** What a redraw stroke shows: the pointer's path (faint, when magnetic), the stroke, anchors. */
+interface RedrawShown {
+  readonly raw: readonly Vec3[];
+  readonly path: readonly Vec3[];
+  readonly anchors: readonly Vec3[];
+  readonly magnetic: boolean;
+}
+
+/** How long the note on a stroke that was not used stays. */
+const REDRAW_NOTICE_MS = 4000;
+
 /** A handle of the selected shape picked by a click: the next click on the image moves it. */
 interface Picked {
   readonly key: string;
@@ -594,6 +656,10 @@ function Overlay({
   const [holeRefused, setHoleRefused] = useState(false);
   /** A freehand outline being dragged (world points), drawn until the button goes up. */
   const [trail, setTrail] = useState<readonly Vec3[] | null>(null);
+  /** A redraw stroke over the selected polygon as drawn, and why the last one was not used. */
+  const [redraw, setRedraw] = useState<RedrawShown | null>(null);
+  const [redrawNotice, setRedrawNotice] = useState<"redrawMissed" | "redrawCrossing" | null>(null);
+  const redrawStroke = useRef<RedrawStroke | null>(null);
   const element = view.viewport.element;
 
   // Redraw whenever the viewport does: the camera, the slice or the image changed.
@@ -728,6 +794,19 @@ function Overlay({
       ? visible.find(({ shape }) => shape.key === layer.selected && shape.editable)
       : undefined;
   const pick = picked && editable?.shape.key === picked.key ? picked : null;
+  /** The selected polygon, as this view shows it, when a stroke from its outline redraws it. */
+  const redrawable =
+    armed && !armed.hole && layer.tool?.kind === "polygon" && !draft
+      ? visible.find(
+          ({ shape, view: shown }) =>
+            shape.key === layer.selected &&
+            shape.editable &&
+            shown.geometry === "Polygon" &&
+            !shown.open &&
+            shown.withRing !== undefined,
+        )
+      : undefined;
+  const magnetic = layer.magnetic ?? true;
   // While the keyboard is on a handle, it follows the pick (`.` and `,`); a shape placed from the
   // keyboard takes it on its centre.
   const placedAt = useRef<number | null>(null);
@@ -825,6 +904,9 @@ function Overlay({
     canvasWorld,
     measured,
     changeShape,
+    visible,
+    redrawable,
+    magnetic,
   });
   current.current = {
     armed,
@@ -837,7 +919,204 @@ function Overlay({
     canvasWorld,
     measured,
     changeShape,
+    visible,
+    redrawable,
+    magnetic,
   };
+
+  /**
+   * The edge cost of the image on screen, for magnetic strokes: undefined until it is computed
+   * (`ready` is called then), or where the view cannot read its image's pixels (volumes, slides).
+   */
+  const edgesNow = (ready: () => void): EdgeCost | undefined => {
+    const { viewport } = view;
+    const decoded = viewport.getCornerstoneImage?.();
+    const size = view.image()?.size;
+    if (!decoded || !size || decoded.columns !== size[0] || decoded.rows !== size[1]) {
+      return undefined;
+    }
+    return edgeCostFor(decoded, viewport.getProperties?.()?.voiRange, ready);
+  };
+  // The edges are computed ahead, once a magnetic stroke could start: a large photo's take a moment.
+  const redrawKey = redrawable && magnetic ? redrawable.shape.key : undefined;
+  useEffect(() => {
+    if (redrawKey !== undefined) edgesNow(() => {});
+  });
+
+  /** One image pixel in world units (for the redraw's simplification), and in screen pixels. */
+  const pixelSizes = (): { world: number; screen: number } => {
+    const pixels = view.image()?.pixels;
+    if (pixels) {
+      const o = pixels.toWorld([0, 0]);
+      const steps = [pixels.toWorld([1, 0]), pixels.toWorld([0, 1])];
+      const world = Math.min(...steps.map((p) => norm(sub(p, o))));
+      const [ox, oy] = current.current.toCanvas(o);
+      const screen = Math.min(
+        ...steps.map((p) => {
+          const [x, y] = current.current.toCanvas(p);
+          return Math.hypot(x - ox, y - oy);
+        }),
+      );
+      return { world, screen };
+    }
+    const spacing = view.volume?.()?.spacing;
+    const world = spacing ? Math.min(...spacing) : 1;
+    return { world, screen: 1 };
+  };
+
+  /** Shows the redraw stroke in progress. */
+  const showRedraw = (stroke: RedrawStroke) =>
+    setRedraw({
+      raw: [...stroke.raw],
+      path: [...stroke.path],
+      anchors: stroke.wire
+        ? stroke.wire.wire.anchors.map((p) => stroke.wire?.pixels.toWorld(p) ?? [0, 0, 0])
+        : [],
+      magnetic: stroke.wire !== null,
+    });
+
+  /** Follows the pointer's latest position with the magnetic stroke. */
+  const followWire = (stroke: RedrawStroke) => {
+    if (stroke.frame) cancelAnimationFrame(stroke.frame);
+    stroke.frame = 0;
+    const { wire, pending } = stroke;
+    if (!wire || !pending) return;
+    stroke.pending = null;
+    const path = wire.wire.extend(wire.pixels.fromWorld(pending));
+    stroke.path = [...wire.before, ...path.map((p: Pixel) => wire.pixels.toWorld(p))];
+  };
+
+  /**
+   * Starts a redraw stroke where the pointer went down, if that is on the outline of the
+   * selected polygon (with the polygon tool armed); false when it is not.
+   */
+  const startRedraw = (event: PointerEvent, start: [number, number]): boolean => {
+    const { redrawable: item, toCanvas: project, worldAt: at } = current.current;
+    if (!item) return false;
+    const touch = event.pointerType === "touch";
+    let best: { index: number; spot: NonNullable<ReturnType<typeof nearestOnRing>> } | undefined;
+    item.view.rings.forEach((ring, index) => {
+      const spot = nearestOnRing(ring.map(project), start);
+      if (spot && (!best || spot.distance < best.spot.distance)) best = { index, spot };
+    });
+    if (!best || best.spot.distance > (touch ? REDRAW_TOUCH_SNAP_PX : REDRAW_SNAP_PX)) {
+      return false;
+    }
+    const ring = item.view.rings[best.index] ?? [];
+    redrawStroke.current = {
+      key: item.shape.key,
+      ring: best.index,
+      start,
+      touch,
+      far: false,
+      raw: [at(event)],
+      path: [pointAt(ring, best.spot)],
+      wire: null,
+      pending: null,
+      frame: 0,
+    };
+    setRedrawNotice(null);
+    return true;
+  };
+
+  /** The redraw stroke follows the pointer. */
+  const extendRedraw = (event: PointerEvent) => {
+    const stroke = redrawStroke.current;
+    if (!stroke) return;
+    const point = canvasPoint(event);
+    const [x0, y0] = stroke.start;
+    if (Math.hypot(point[0] - x0, point[1] - y0) >= dragPx(event)) stroke.far = true;
+    const world = current.current.worldAt(event);
+    const last = stroke.raw[stroke.raw.length - 1];
+    if (last) {
+      const [lx, ly] = current.current.toCanvas(last);
+      if (Math.hypot(point[0] - lx, point[1] - ly) < 1) return;
+    }
+    stroke.raw.push(world);
+    if (!stroke.wire && current.current.magnetic) {
+      // Magnetic from the moment the image's edges are known.
+      const edges = edgesNow(() => {});
+      const pixels = view.image()?.pixels;
+      const from = stroke.path[stroke.path.length - 1];
+      if (edges && pixels && from) {
+        stroke.wire = {
+          wire: new Wire(edges, pixels.fromWorld(from), wireOptions(pixelSizes().screen)),
+          pixels,
+          before: stroke.path.slice(0, -1).concat([from]),
+        };
+      }
+    }
+    if (stroke.wire) {
+      stroke.pending = world;
+      // One search per frame, however fast the pointer reports.
+      if (!stroke.frame) {
+        stroke.frame = requestAnimationFrame(() => {
+          stroke.frame = 0;
+          if (redrawStroke.current !== stroke) return;
+          followWire(stroke);
+          showRedraw(stroke);
+        });
+      }
+      return;
+    }
+    stroke.path.push(world);
+    showRedraw(stroke);
+  };
+
+  /** Drops the redraw stroke in progress (Escape, a second finger, a cancelled pointer). */
+  const dropRedraw = () => {
+    const stroke = redrawStroke.current;
+    if (stroke?.frame) cancelAnimationFrame(stroke.frame);
+    redrawStroke.current = null;
+    setRedraw(null);
+  };
+
+  /**
+   * Ends the redraw stroke: the stretch it redraws is replaced, or the reader is told why not.
+   * False when the pointer did not go far enough for a stroke (a click: it places a vertex).
+   */
+  const finishRedraw = (): boolean => {
+    const stroke = redrawStroke.current;
+    if (!stroke) return false;
+    followWire(stroke);
+    redrawStroke.current = null;
+    setRedraw(null);
+    if (!stroke.far) return false;
+    const { visible: shown, toCanvas: project, changeShape: change } = current.current;
+    const item = shown.find(({ shape }) => shape.key === stroke.key);
+    const ring = item?.view.rings[stroke.ring];
+    const first = stroke.path[0];
+    const last = stroke.path[stroke.path.length - 1];
+    if (!item?.view.withRing || !ring || !first || !last || stroke.path.length < 2) return true;
+    const canvasRing = ring.map(project);
+    const a = nearestOnRing(canvasRing, project(first));
+    const b = nearestOnRing(canvasRing, project(last));
+    if (!a || !b || b.distance > (stroke.touch ? REDRAW_TOUCH_SNAP_PX : REDRAW_SNAP_PX)) {
+      setRedrawNotice("redrawMissed");
+      return true;
+    }
+    const from = pointAt(ring, a);
+    const to = pointAt(ring, b);
+    const inner = simplify(
+      [from, ...stroke.path.slice(1, -1), to],
+      REDRAW_TOLERANCE * pixelSizes().world,
+    ).slice(1, -1);
+    const selector = item.view.withRing(stroke.ring, replaceStretch(ring, a, b, inner));
+    if (!selector) {
+      setRedrawNotice("redrawCrossing");
+      return true;
+    }
+    change(item.shape, selector);
+    return true;
+  };
+  const redrawing = useRef({ startRedraw, extendRedraw, finishRedraw, dropRedraw });
+  redrawing.current = { startRedraw, extendRedraw, finishRedraw, dropRedraw };
+  // The note on a stroke that was not used goes after a while.
+  useEffect(() => {
+    if (!redrawNotice) return;
+    const timer = setTimeout(() => setRedrawNotice(null), REDRAW_NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [redrawNotice]);
 
   // A new calibration of the image on screen measures the reader's shapes on it again.
   const calibration = image ? layer.calibration?.(image.assetId, image.frame) : undefined;
@@ -976,13 +1255,17 @@ function Overlay({
   };
 
   const [handle] = useState<DraftHandle>(() => ({
-    drafting: () => current.current.draft !== null,
+    drafting: () => current.current.draft !== null || redrawStroke.current !== null,
     finish: () => {
       const now = current.current.draft;
       if (now?.kind === "polygon") finishPolygon(now.vertices);
       if (now?.kind === "line") finishLine(now.vertices);
     },
     cancel: () => {
+      if (redrawStroke.current) {
+        redrawing.current.dropRedraw();
+        return;
+      }
       const { armed: now, draft: inProgress, layer: shapes } = current.current;
       setBoxDrag(null);
       setHover(null);
@@ -1132,6 +1415,7 @@ function Overlay({
           stroke = null;
           setTrail(null);
           setBoxDrag(null);
+          redrawing.current.dropRedraw();
           return;
         }
       }
@@ -1162,6 +1446,11 @@ function Overlay({
         strokeEnd = start;
         return;
       }
+      // A stroke from the selected polygon's outline redraws it (a click there still places).
+      if (kind === "polygon" && redrawing.current.startRedraw(event, start)) {
+        pressed = { start, from: world };
+        return;
+      }
       const placing =
         kind === "polygon" ||
         kind === "line" ||
@@ -1177,6 +1466,10 @@ function Overlay({
     const move = (event: PointerEvent) => {
       if (event.isPrimary === false || gesture) return;
       const { draft: inProgress } = current.current;
+      if (redrawStroke.current) {
+        redrawing.current.extendRedraw(event);
+        return;
+      }
       if (stroke && pressed) {
         const point = canvasPoint(event);
         if (Math.hypot(point[0] - strokeEnd[0], point[1] - strokeEnd[1]) >= DRAG_PX) {
@@ -1209,6 +1502,7 @@ function Overlay({
         stroke = null;
         setTrail(null);
         setBoxDrag(null);
+        redrawing.current.dropRedraw();
         return;
       }
       if (event.button !== 0) return;
@@ -1223,8 +1517,16 @@ function Overlay({
       if (!pressed) return;
       const { start, from } = pressed;
       pressed = null;
-      if (!now) return;
+      if (!now) {
+        redrawing.current.dropRedraw();
+        return;
+      }
       event.stopPropagation();
+      if (redrawStroke.current) {
+        // A click on the outline places a vertex, as anywhere else.
+        if (!redrawing.current.finishRedraw()) place(from, start, event);
+        return;
+      }
       const end = canvasPoint(event);
       const far = Math.hypot(end[0] - start[0], end[1] - start[1]) >= dragPx(event);
       if (stroke) {
@@ -1280,6 +1582,7 @@ function Overlay({
     setHover(null);
     setPicked(null);
     setTrail(null);
+    redrawing.current.dropRedraw();
   }, [toolKey]);
 
   /** A handle reached from the keyboard picks it (a click's focus does not: the click does). */
@@ -1421,6 +1724,37 @@ function Overlay({
     : [];
   const preview: ReactNode = (
     <>
+      {redraw && (
+        <g
+          data-guide="shape-redraw"
+          data-magnetic={redraw.magnetic || undefined}
+          data-points={redraw.path.map((point) => toCanvas(point).join(",")).join(" ")}
+        >
+          {redraw.magnetic && (
+            // Where the hand went, faintly; the stroke is where it snapped.
+            <polyline
+              points={points(redraw.raw)}
+              fill="none"
+              stroke="white"
+              strokeOpacity={0.6}
+              strokeWidth={1}
+              strokeDasharray="4 3"
+            />
+          )}
+          <polyline
+            points={points(redraw.path)}
+            fill="none"
+            stroke={layer.tool?.color ?? "#ffffff"}
+            strokeWidth={2}
+            strokeLinejoin="round"
+            strokeLinecap="round"
+          />
+          {redraw.anchors.map((anchor, i) => {
+            const [x, y] = toCanvas(anchor);
+            return <circle key={i} cx={x} cy={y} r={2.5} fill={layer.tool?.color ?? "#ffffff"} />;
+          })}
+        </g>
+      )}
       {(boxDrag || trail) &&
         previewOf(draft as Draft, layer.tool?.color ?? "#ffffff", layer.tool?.kind)}
       {sketches.map((sketch) => {
@@ -1679,6 +2013,16 @@ function Overlay({
           data-guide="shape-cannot-draw"
         >
           {intl.formatMessage(messages[drawing.reason])}
+        </p>
+      )}
+      {redrawNotice && (
+        <p
+          role="status"
+          className="pointer-events-none absolute inset-x-0 top-8 px-3 text-center text-xs text-white/85 [text-shadow:0_0_2px_black]"
+          data-guide="shape-redraw-notice"
+          data-reason={redrawNotice}
+        >
+          {intl.formatMessage(messages[redrawNotice])}
         </p>
       )}
       {armed?.hole && holeRefused && (

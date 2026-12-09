@@ -1,0 +1,219 @@
+/**
+ * Redrawing a stretch of a polygon's outline (spec §12) on a 128×96 picture with a bright square
+ * from pixel (40, 30) to (87, 65): with the polygon tool on the selected polygon, whose right side
+ * is off (at 100), a stroke from its top edge to its bottom one replaces that side.
+ *
+ * - Magnetic (on by default): a rough stroke a few pixels right of the square sticks to its edge;
+ *   Undo puts the outline back.
+ * - Alt+G turns Magnetic off (remembered on the device): the stroke goes where the hand went.
+ * - A stroke that does not end on the outline is not used, and the viewer says so.
+ * - Every change autosaves like any reshape.
+ */
+import { expect, type Page, test } from "@playwright/test";
+import { synthPng } from "../../../scripts/seed/synthetic.ts";
+import { FreshProject } from "./fresh.ts";
+import {
+  annotating,
+  expectSynced,
+  signInWithOtp,
+  unlockHere,
+  unlockWithDeviceKey,
+} from "./helpers.ts";
+import { drawnShapes, enableViewerHooks, LOCAL_SERVICES_ARGS, viewerHook } from "./viewer.ts";
+
+const MANIFEST = JSON.stringify({
+  manifestVersion: 1,
+  modalities: [
+    {
+      id: "photo",
+      plugin: "ygg.image2d@1",
+      name: "Photo",
+      formats: ["png"],
+      deid: { profile: "strip-metadata" },
+    },
+  ],
+  structure: { timepoints: [{ id: "baseline", name: "Baseline" }] },
+  tasks: [
+    {
+      id: "teeth",
+      name: "Teeth",
+      type: "ygg.geometry.polygon@1",
+      level: "asset",
+      modality: "photo",
+      config: { labels: [{ id: "tooth", name: "Tooth", color: "#30A46C" }] },
+    },
+  ],
+});
+
+const WIDTH = 128;
+const HEIGHT = 96;
+/** The bright square: columns 40 to 87, rows 30 to 65. */
+const inSquare = (x: number, y: number) => x >= 40 && x < 88 && y >= 30 && y < 66;
+const picture = () =>
+  synthPng({ width: WIDTH, height: HEIGHT, colourType: 2, bitDepth: 8 }, (x, y) =>
+    inSquare(x, y) ? [235, 225, 205] : [120, 40, 50],
+  );
+
+/** The outline drawn first: right in three sides, its right side 12 pixels out. */
+const OUTLINE: [number, number][] = [
+  [40, 30],
+  [100, 30],
+  [100, 65],
+  [40, 65],
+];
+/** A rough hand along the square's right edge, a few pixels outside it. */
+const HAND: [number, number][] = [
+  [75, 30],
+  [80, 31],
+  [89, 34],
+  [91, 40],
+  [90, 47],
+  [92, 54],
+  [90, 60],
+  [82, 64],
+  [75, 65],
+];
+
+test.use({ launchOptions: { args: LOCAL_SERVICES_ARGS } });
+test.describe.configure({ mode: "serial" });
+
+let project: FreshProject;
+let series = "";
+
+test.beforeAll(async () => {
+  test.setTimeout(120_000);
+  const created = await FreshProject.createActive("polygon-redraw", MANIFEST, ["Modena"]);
+  project = created.project;
+  const site = created.sites.get("Modena") ?? "";
+  ({ series } = await project.createSeries(site, "REDRAW-001", "photo", "ygg.image2d@1"));
+  await project.uploadAsset(series, picture(), {
+    kind: "asset",
+    format: "png",
+    mediaType: "image/png",
+    image: { width: WIDTH, height: HEIGHT },
+  });
+});
+
+async function openWorkspace(page: Page): Promise<void> {
+  await page.addInitScript(enableViewerHooks);
+  await signInWithOtp(page, project.admin.email);
+  await unlockWithDeviceKey(page, project.admin.device);
+  await page.goto(annotating(`/projects/${project.id}/workspace?item=${series}`));
+  await unlockHere(page);
+  await expect(page.locator('[data-guide="stack-viewer"]')).toHaveAttribute("data-state", "ready", {
+    timeout: 30_000,
+  });
+}
+
+/** The outer ring of the one polygon on screen, in the picture's pixels (not closed). */
+async function ring(page: Page): Promise<number[][]> {
+  const { shapes } = await drawnShapes(page, "stack");
+  const coordinates = shapes[0]?.selector.geometry.coordinates as number[][][] | undefined;
+  return coordinates?.[0]?.slice(0, -1) ?? [];
+}
+
+/** Drags the mouse through pixels of the picture, as a hand would. */
+async function stroke(page: Page, pixels: readonly [number, number][]): Promise<void> {
+  const hook = viewerHook(page, series);
+  const points = await Promise.all(pixels.map((pixel) => hook.clientPointOfImage(pixel)));
+  const [first = [0, 0], ...rest] = points;
+  await page.mouse.move(first[0], first[1]);
+  await page.mouse.down();
+  for (const [x, y] of rest) await page.mouse.move(x, y, { steps: 4 });
+  await page.mouse.up();
+}
+
+const rightmost = (points: number[][]) => Math.max(...points.map(([x = 0]) => x));
+/** Whether `points` has one within half a pixel of `point` (clicks land between pixels). */
+const has = (points: number[][], [x, y]: readonly number[]) =>
+  points.some(
+    ([px = 0, py = 0]) => Math.abs(px - (x ?? 0)) <= 0.6 && Math.abs(py - (y ?? 0)) <= 0.6,
+  );
+
+test("redraw a stretch of a polygon: magnetic onto the edge, undo, by hand, refused off the outline", async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await openWorkspace(page);
+  const hook = viewerHook(page, series);
+  const magnetic = page.locator('[data-guide="palette-magnetic"]');
+
+  let drawn: number[][] = [];
+  await test.step("a polygon drawn with its right side off", async () => {
+    await page.locator('[data-guide="workspace-viewer"]').hover();
+    await page.keyboard.press("g");
+    for (const vertex of OUTLINE) {
+      const [x, y] = await hook.clientPointOfImage(vertex);
+      await page.mouse.click(x, y);
+    }
+    await page.keyboard.press("Enter");
+    await expect.poll(async () => (await ring(page)).length, { timeout: 30_000 }).toBe(4);
+    drawn = await ring(page);
+    expect(OUTLINE.every((vertex) => has(drawn, vertex))).toBe(true);
+    await expectSynced(page);
+    // The polygon tool stays armed on the new polygon, selected; Magnetic is on by default.
+    await expect(page.locator('[data-guide="palette-tool-polygon"]')).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(magnetic).toHaveAttribute("aria-pressed", "true");
+    await expect(magnetic).toHaveAccessibleName(/Magnetic/);
+  });
+
+  await test.step("magnetic: a rough stroke sticks to the square's edge", async () => {
+    await stroke(page, HAND);
+    await expect
+      .poll(async () => {
+        const points = await ring(page);
+        return points.length > 4 && rightmost(points) <= 88.5 && rightmost(points) >= 86;
+      })
+      .toBe(true);
+    const points = await ring(page);
+    // Few points, not one per pixel; the left side untouched.
+    expect(points.length).toBeLessThan(14);
+    expect(has(points, [40, 30]) && has(points, [40, 65])).toBe(true);
+    await expectSynced(page);
+  });
+
+  await test.step("Undo puts the outline back", async () => {
+    await page.locator('[data-guide="workspace-viewer"]').hover();
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect.poll(async () => ring(page)).toEqual(drawn);
+    await expectSynced(page);
+  });
+
+  await test.step("Alt+G turns Magnetic off: the stroke goes where the hand went", async () => {
+    await page.keyboard.press("Alt+g");
+    await expect(magnetic).toHaveAttribute("aria-pressed", "false");
+    expect(await page.evaluate(() => localStorage.getItem("ygg-polygon-magnetic"))).toBe("off");
+    await stroke(page, HAND);
+    await expect
+      .poll(async () => {
+        const points = await ring(page);
+        return points.length > 4 && rightmost(points) > 90 && rightmost(points) < 93;
+      })
+      .toBe(true);
+    await expectSynced(page);
+  });
+
+  await test.step("a stroke that does not end on the outline is not used", async () => {
+    const before = await ring(page);
+    await stroke(page, [
+      [60, 30],
+      [60, 40],
+      [62, 48],
+    ]);
+    await expect(page.locator('[data-guide="shape-redraw-notice"]')).toBeVisible();
+    expect(await ring(page)).toEqual(before);
+  });
+
+  await test.step("Magnetic stays off after a reload", async () => {
+    await page.reload();
+    await unlockHere(page);
+    await page.locator('[data-guide="workspace-viewer"]').hover();
+    await page.keyboard.press("g");
+    await expect(magnetic).toHaveAttribute("aria-pressed", "false");
+    await magnetic.click();
+    await expect(magnetic).toHaveAttribute("aria-pressed", "true");
+  });
+});

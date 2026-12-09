@@ -44,6 +44,7 @@ import { isGroundTruth, isImported, type OpenedAnnotation } from "./api.ts";
 import { isConsensus, readerColours, readerKey } from "./consensus.ts";
 import { lastLabel } from "./LabelChooser.tsx";
 import { type LabelColours, withColours } from "./labelColours.ts";
+import { useMagneticRedraw } from "./magnetic.ts";
 import { annotatedFrame, type PlayerPosition } from "./player.ts";
 import { useProposalsHidden } from "./proposalsHidden.ts";
 import { isRegionField, missingRegions, regionParents, slotAnswers } from "./regions.ts";
@@ -372,6 +373,8 @@ export function useWorkspaceShapes({
   const name = (text: Name) => (typeof text === "string" ? text : "…");
   // Labels drawn on closed shapes (`shapeLabels.ts`): the reader's choice, else each task's.
   const labelsOnShapes = useReaderLabelsOnShapes();
+  // Redraw strokes on a polygon follow the image's edges (`magnetic.ts`).
+  const magnetic = useMagneticRedraw();
   const labelInfo = (entry: ShapeTask, labelId: string | undefined) => {
     const label = entry.labels.find(({ id }) => id === labelId);
     const shown = label ? name(label.name) : (labelId ?? "");
@@ -962,6 +965,7 @@ export function useWorkspaceShapes({
     },
     remove,
     disarm: () => setTool(null),
+    magnetic,
     brush,
     setBrush: (change) => setBrush((before) => ({ ...before, ...change })),
     placers,
