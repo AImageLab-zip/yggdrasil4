@@ -411,7 +411,7 @@ interface ClosedLabelled extends Labelled {
 /**
  * The config editor of the closed shape types (polygon, freehand, box, ellipse, oriented box):
  * their labels, and whether every reader sees each shape's label drawn at its centre by default
- * (`labelsOnShapes`, specs 1.69.0, written only when on).
+ * (`labelsOnShapes`, specs 1.69.0; on by default since 1.70.0, so written only when off).
  */
 export function ClosedShapeConfigEditor<Config extends ClosedLabelled>(
   props: ConfigEditorProps<Config>,
@@ -423,10 +423,10 @@ export function ClosedShapeConfigEditor<Config extends ClosedLabelled>(
       <LabelsConfigEditor {...props} />
       <div className="flex flex-col gap-1" data-guide="labels-on-shapes">
         <Checkbox
-          isSelected={value.labelsOnShapes === true}
+          isSelected={value.labelsOnShapes !== false}
           onChange={(on) => {
             const { labelsOnShapes: _, ...rest } = value;
-            onChange({ ...rest, ...(on && { labelsOnShapes: true }) } as unknown as Config);
+            onChange({ ...rest, ...(!on && { labelsOnShapes: false }) } as unknown as Config);
           }}
         >
           {intl.formatMessage(messages.onShapes)}

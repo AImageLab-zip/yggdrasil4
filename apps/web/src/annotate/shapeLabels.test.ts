@@ -27,11 +27,16 @@ describe("shapeCaption", () => {
 });
 
 describe("whether a task's shapes show their labels", () => {
-  it("follows the task's config for closed shapes only", () => {
+  it("shows them on closed shapes unless the task's config turns them off", () => {
     const polygon = task("ygg.geometry.polygon@1", { labelsOnShapes: true });
     expect(closedShapeTask(polygon)).toBe(true);
     expect(labelsOnShapesByDefault(polygon)).toBe(true);
-    expect(labelsOnShapesByDefault(task("ygg.geometry.box@1"))).toBe(false);
+    // On by default for everyone (specs 1.70.0): absent is on, false is off.
+    expect(labelsOnShapesByDefault(task("ygg.geometry.box@1"))).toBe(true);
+    expect(labelsOnShapesByDefault(task("ygg.geometry.box@1", { labelsOnShapes: false }))).toBe(
+      false,
+    );
+    expect(labelsOnShapesByDefault(task("ygg.geometry.line@1"))).toBe(false);
     expect(closedShapeTask(task("ygg.geometry.line@1"))).toBe(false);
     expect(labelsOnShapesByDefault(task("ygg.geometry.line@1", { labelsOnShapes: true }))).toBe(
       false,
@@ -43,6 +48,7 @@ describe("whether a task's shapes show their labels", () => {
     expect(showsLabelsOnShapes(polygon, null)).toBe(true);
     expect(showsLabelsOnShapes(polygon, false)).toBe(false);
     expect(showsLabelsOnShapes(task("ygg.geometry.ellipse@1"), true)).toBe(true);
+    expect(showsLabelsOnShapes(task("ygg.geometry.ellipse@1"), null)).toBe(true);
     expect(showsLabelsOnShapes(task("ygg.geometry.angle@1"), true)).toBe(false);
   });
 });

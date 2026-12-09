@@ -1,6 +1,7 @@
 /**
- * Labels drawn on shapes (spec §6, §12; specs 1.69.0 `labelsOnShapes`): a closed shape's label at
- * its centre, as a short text. The task's config sets the default for every reader; each reader
+ * Labels drawn on shapes (spec §6, §12; specs 1.69.0 `labelsOnShapes`, on unless a task turns them
+ * off since 1.70.0): a closed shape's label at its centre, as a short text. The task's config sets
+ * the default for every reader; each reader
  * may turn them on or off for themselves, a preference of this browser (never data: no patient's
  * text is stored), remembered across reloads and projects.
  */
@@ -21,11 +22,11 @@ export function closedShapeTask(task: Task): boolean {
   return CLOSED_TYPES.has(task.type.split("@")[0] ?? "");
 }
 
-/** The task's own default: its config's `labelsOnShapes`, for closed shapes only. */
+/** The task's own default: on for closed shapes, unless its config's `labelsOnShapes` is false. */
 export function labelsOnShapesByDefault(task: Task): boolean {
   return (
     closedShapeTask(task) &&
-    (task.config as { labelsOnShapes?: unknown } | undefined)?.labelsOnShapes === true
+    (task.config as { labelsOnShapes?: unknown } | undefined)?.labelsOnShapes !== false
   );
 }
 

@@ -78,6 +78,7 @@ import {
 import { defineMessage, defineMessages, type IntlShape, useIntl } from "react-intl";
 import { AssistOverlay } from "./AssistOverlay.tsx";
 import { applyCamera, type ShownCamera, shownCamera } from "./camera.ts";
+import { listenClickZoom } from "./clickZoom.ts";
 import { followSize, renderingEngine, startCornerstone } from "./engine.ts";
 import { causeMessages, type FailureCause, failureCause } from "./failure.ts";
 import {
@@ -136,7 +137,10 @@ const messages = defineMessages({
   windowLevel: { id: "volumeViewer.windowLevel", defaultMessage: "Window/level" },
   pan: { id: "volumeViewer.pan", defaultMessage: "Pan" },
   zoom: { id: "volumeViewer.zoom", defaultMessage: "Zoom" },
-  zoomNote: { id: "volumeViewer.zoomNote", defaultMessage: "Ctrl+wheel to zoom" },
+  zoomNote: {
+    id: "volumeViewer.zoomNote",
+    defaultMessage: "Click to zoom in, Alt+click to zoom out; drag or Ctrl+wheel",
+  },
   planes: { id: "volumeViewer.planes", defaultMessage: "Plane" },
   rendering: { id: "volumeViewer.rendering", defaultMessage: "3D" },
   reset: { id: "volumeViewer.reset", defaultMessage: "Reset the view" },
@@ -693,7 +697,12 @@ function VolumeViews({
         // Cornerstone makes the element focusable and cancels every key typed into it; the
         // viewer's keys are the shell's shortcuts (spec §12).
         element.removeAttribute("tabindex");
-        viewports.set(key, engine.getViewport(viewportId) as VolumeViewport);
+        const viewport = engine.getViewport(viewportId) as VolumeViewport;
+        viewports.set(key, viewport);
+        // The Zoom tool's click zooms in (Alt or Shift: out) around the clicked point.
+        unfollow.push(
+          listenClickZoom(viewport, () => toolRef.current === "zoom" && !armed.current),
+        );
       }
       let rendering: Types.IVolumeViewport | undefined;
       if (threeD) {

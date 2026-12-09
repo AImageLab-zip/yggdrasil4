@@ -40,10 +40,11 @@ import {
 } from "@yggdrasil/viewer-shell";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { defineMessage, useIntl } from "react-intl";
-import { isImported, type OpenedAnnotation } from "./api.ts";
+import { isGroundTruth, isImported, type OpenedAnnotation } from "./api.ts";
 import { isConsensus, readerColours, readerKey } from "./consensus.ts";
 import { lastLabel } from "./LabelChooser.tsx";
 import { type LabelColours, withColours } from "./labelColours.ts";
+import { useMagneticRedraw } from "./magnetic.ts";
 import { annotatedFrame, type PlayerPosition } from "./player.ts";
 import { useProposalsHidden } from "./proposalsHidden.ts";
 import { isRegionField, missingRegions, regionParents, slotAnswers } from "./regions.ts";
@@ -372,6 +373,8 @@ export function useWorkspaceShapes({
   const name = (text: Name) => (typeof text === "string" ? text : "…");
   // Labels drawn on closed shapes (`shapeLabels.ts`): the reader's choice, else each task's.
   const labelsOnShapes = useReaderLabelsOnShapes();
+  // Redraw strokes on a polygon follow the image's edges (`magnetic.ts`).
+  const magnetic = useMagneticRedraw();
   const labelInfo = (entry: ShapeTask, labelId: string | undefined) => {
     const label = entry.labels.find(({ id }) => id === labelId);
     const shown = label ? name(label.name) : (labelId ?? "");
@@ -498,13 +501,13 @@ export function useWorkspaceShapes({
       const own =
         actor.kind === "user" && actor.id === userId && !isConsensus(row) && !isImported(row);
       // Processors' proposals show while annotating too, until the reader takes one over;
-      // they open only with their processor's signature. A dataset's imported shapes show the
-      // same way (`ygg annotate`).
-      // On a task that is not independent, a dataset's shapes are the task's starting point:
-      // drawn as answers, and the reader's first edit of one makes their own copy of it
-      // (`copyOnEdit`). On a blind task they wait as proposals.
-      const reference = isImported(row) && entry.task.independent === false;
-      const proposal = (actor.kind === "processor" || isImported(row)) && !reference;
+      // they open only with their processor's signature.
+      // Ground truth (a dataset's imported shapes, `ygg annotate`, or a processor's that its
+      // task accepts as they are, `autoAccept`) is the task's starting point for everyone:
+      // drawn as answers, never as proposals, and the reader's first edit of one makes their
+      // own copy of it (`copyOnEdit`).
+      const reference = isGroundTruth(row);
+      const proposal = actor.kind === "processor" && !reference;
       const shown = reference
         ? !taken.has(row.id)
         : proposal
@@ -641,17 +644,15 @@ export function useWorkspaceShapes({
     handles.set(key, handle);
   };
   /**
-   * The dataset's annotation shape `key` shows (`saved|<id>`, an imported shape drawn as the
-   * task's starting point), when the reader may make it theirs.
+   * The ground-truth annotation shape `key` shows (`saved|<id>`, drawn as the task's starting
+   * point: `isGroundTruth`), when the reader may make it theirs.
    */
   const referenceAt = (key: string): OpenedAnnotation | undefined => {
     if (!key.startsWith("saved|") || !drawing) return undefined;
     const id = key.slice("saved|".length);
     const found = annotations?.find(({ row }) => row.id === id);
     const entry = found && tasks.get(found.row.task.split("@")[0] ?? "");
-    return found && isImported(found.row) && entry?.task.independent === false && found.payload
-      ? found
-      : undefined;
+    return found && isGroundTruth(found.row) && entry && found.payload ? found : undefined;
   };
 
   /**
@@ -964,6 +965,7 @@ export function useWorkspaceShapes({
     },
     remove,
     disarm: () => setTool(null),
+    magnetic,
     brush,
     setBrush: (change) => setBrush((before) => ({ ...before, ...change })),
     placers,

@@ -505,14 +505,34 @@ test("Ada browses the seed project in the workspace: worklist, viewer, focus mod
   await expect(viewer.locator('[data-guide="stack-voi"]')).not.toHaveText("W 400 L 40");
   await page.keyboard.press("r");
   await expect(viewer.locator('[data-guide="stack-voi"]')).toHaveText("W 400 L 40");
-  // The magnifier shows a loupe while the button is held.
-  await page.keyboard.press("m");
-  await expect(page.locator('[data-guide="stack-tool-magnify"]')).toBeChecked();
-  await page.mouse.move(centre.x + 40, centre.y + 30, { steps: 3 });
-  await page.mouse.down();
-  await expect(viewer.locator(".magnifyTool")).toBeVisible();
-  await page.mouse.up();
-  await expect(viewer.locator(".magnifyTool")).toBeHidden();
+  // No magnifier and no "Actual size" any more.
+  await expect(page.locator('[data-guide="stack-tool-magnify"]')).toHaveCount(0);
+  await expect(page.locator('[data-guide="stack-actual-size"]')).toHaveCount(0);
+  // The Zoom tool: a click zooms in around the point; Alt+click zooms out.
+  const zoomText = viewer.locator('[data-guide="stack-zoom"]');
+  const percent = async () => Number((await zoomText.textContent())?.replace(/\D/g, ""));
+  const fitted = await percent();
+  await page.keyboard.press("z");
+  await expect(page.locator('[data-guide="stack-tool-zoom"]')).toBeChecked();
+  const spot = { x: centre.x + 30, y: centre.y - 20 };
+  await page.mouse.click(spot.x, spot.y);
+  await expect.poll(percent).toBeGreaterThanOrEqual(fitted * 2 - 1);
+  expect(await percent()).toBeLessThanOrEqual(fitted * 2 + 1);
+  await page.keyboard.down("Alt");
+  await page.mouse.click(spot.x, spot.y);
+  await page.keyboard.up("Alt");
+  await expect.poll(async () => Math.abs((await percent()) - fitted)).toBeLessThanOrEqual(1);
+  // Mirror the view: right and left swap, and swap back on the second press.
+  await page.locator('[data-guide="stack-flip"]').click();
+  await expect(viewer.locator('[data-guide="stack-orientation-left"]')).toHaveText("L");
+  await page.locator('[data-guide="stack-flip"]').click();
+  await expect(viewer.locator('[data-guide="stack-orientation-left"]')).toHaveText("R");
+  // Fitting keeps a mirror.
+  await page.locator('[data-guide="stack-flip"]').click();
+  await page.locator('[data-guide="stack-fit"]').click();
+  await expect(viewer.locator('[data-guide="stack-orientation-left"]')).toHaveText("L");
+  await page.keyboard.press("r");
+  await expect(viewer.locator('[data-guide="stack-orientation-left"]')).toHaveText("R");
   await page.keyboard.press("w");
   // The uncompressed instances went to Cornerstone as ArrayBuffers only.
   expect(await leaks(page)).toEqual([]);

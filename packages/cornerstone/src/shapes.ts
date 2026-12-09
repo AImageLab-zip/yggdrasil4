@@ -74,6 +74,12 @@ export interface ViewShape {
    * crossing itself, or not inside the outer ring and apart from the other holes.
    */
   withHole(ring: readonly Vec3[]): Selector | undefined;
+  /**
+   * Polygons only: the polygon with ring `index` (0 the outer ring, then its holes) replaced by
+   * `ring` (world positions on the view's plane, not closed), or undefined when that is not valid:
+   * fewer than three vertices, or rings that did not cross made to cross.
+   */
+  withRing?(index: number, ring: readonly Vec3[]): Selector | undefined;
   /** Shown but not edited in this view: an oblique cross-section of a box (no handles). */
   readonly fixed?: boolean;
   /** The rings are open lines (lines, polylines, angles), drawn without closing them. */
@@ -486,6 +492,14 @@ function pixelShape(geometry: PlainGeometry2D, frame: number, pixels: PixelFrame
       const rest = withoutVertex(rings, index);
       return rest && pixelSelector(frame, polygon2d(rest));
     },
+    withRing: (index, ring) => {
+      if (index < 0 || index >= rings.length || ring.length < 3) return undefined;
+      const replaced = rings.map((r, i) =>
+        closed((i === index ? ring.map(local) : r).map((p) => [...p])),
+      );
+      const after = keepSimple(rings.map(plain), replaced, plain);
+      return after && pixelSelector(frame, polygon2d(after));
+    },
     withHole: (ring) => {
       const hole = ring.map(local);
       if (!holeFits(rings.map(plain), hole)) return undefined;
@@ -647,6 +661,21 @@ function spaceShape(
     removeVertex: (index) => {
       const rest = withoutVertex(rings, index);
       return rest && polygon(rest);
+    },
+    withRing: (index, ring) => {
+      if (index < 0 || index >= rings.length || ring.length < 3) return undefined;
+      // On the polygon's own plane.
+      const unitNormal = scaled(normal, 1 / length);
+      const anchor = outer[0] as Vec3;
+      const onPlane = ring.map((p) => sub(p, scaled(unitNormal, dot(sub(p, anchor), unitNormal))));
+      const flat = (r: readonly (readonly number[])[]): Vec2[] =>
+        r.map((p) => {
+          const q = vec3(p);
+          return [dot(q, plane.right), dot(q, plane.up)];
+        });
+      const replaced = rings.map((r, i) => closed((i === index ? onPlane : r).map((p) => [...p])));
+      const after = keepSimple(rings.map(flat), replaced, flat);
+      return after && polygon(after);
     },
     withHole: (ring) => {
       // On the polygon's own plane, in the view's screen axes.
