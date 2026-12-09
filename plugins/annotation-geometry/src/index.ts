@@ -40,10 +40,15 @@ import type {
 } from "@yggdrasil/specs";
 import { help } from "./help.ts";
 import { LabelInput } from "./LabelInput.tsx";
-import { LabelsConfigEditor } from "./LabelsEditor.tsx";
+import { ClosedShapeConfigEditor, LabelsConfigEditor } from "./LabelsEditor.tsx";
 
 export { LabelInput } from "./LabelInput.tsx";
-export { LabelsConfigEditor, LabelsEditor, type LabelsEditorProps } from "./LabelsEditor.tsx";
+export {
+  ClosedShapeConfigEditor,
+  LabelsConfigEditor,
+  LabelsEditor,
+  type LabelsEditorProps,
+} from "./LabelsEditor.tsx";
 
 /**
  * How a labelled shape is drawn: one label per annotation, coloured as its config says, with what
@@ -157,6 +162,8 @@ export const box: AnnotationTypePlugin<GeometryBoxBody, GeometryBoxConfig> = {
   config: specsSchema("urn:ygg:schema:types:ygg.geometry.box:config:1"),
   selector: { required: true, geometry: "Box" },
   shape: drawn("Box"),
+  // Closed: its label may show at its centre (`labelsOnShapes`).
+  configEditor: ClosedShapeConfigEditor,
   guidelines: itemGuidelines("labels"),
   ...areas,
 };
@@ -171,6 +178,8 @@ export const polygon: AnnotationTypePlugin<GeometryPolygonBody, GeometryPolygonC
   config: specsSchema("urn:ygg:schema:types:ygg.geometry.polygon:config:1"),
   selector: { required: true, geometry: "Polygon" },
   shape: drawn("Polygon"),
+  // Closed: its label may show at its centre (`labelsOnShapes`).
+  configEditor: ClosedShapeConfigEditor,
   guidelines: itemGuidelines("labels"),
   ...areas,
 };
@@ -258,6 +267,8 @@ export const ellipse: AnnotationTypePlugin<GeometryEllipseBody, GeometryEllipseC
   config: specsSchema("urn:ygg:schema:types:ygg.geometry.ellipse:config:1"),
   selector: { required: true, geometry: "Ellipse" },
   shape: drawn("Ellipse", "ellipse"),
+  // Closed: its label may show at its centre (`labelsOnShapes`).
+  configEditor: ClosedShapeConfigEditor,
   guidelines: itemGuidelines("labels"),
   ...areas,
 };
@@ -272,6 +283,8 @@ export const freehand: AnnotationTypePlugin<GeometryFreehandBody, GeometryFreeha
   config: specsSchema("urn:ygg:schema:types:ygg.geometry.freehand:config:1"),
   selector: { required: true, geometry: "Polygon" },
   shape: drawn("Polygon", "freehand"),
+  // Closed: its label may show at its centre (`labelsOnShapes`).
+  configEditor: ClosedShapeConfigEditor,
   guidelines: itemGuidelines("labels"),
   ...areas,
 };
@@ -301,6 +314,8 @@ export const orientedBox: AnnotationTypePlugin<GeometryOrientedBoxBody, Geometry
     config: specsSchema("urn:ygg:schema:types:ygg.geometry.oriented-box:config:1"),
     selector: { required: true, geometry: "OrientedBox" },
     shape: drawn("OrientedBox", "oriented-box"),
+    // Closed: its label may show at its centre (`labelsOnShapes`).
+    configEditor: ClosedShapeConfigEditor,
     guidelines: itemGuidelines("labels"),
     ...areas,
   };

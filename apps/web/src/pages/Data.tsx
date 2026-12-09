@@ -23,7 +23,7 @@ import { SeriesThumbnail } from "../workspace/SeriesThumbnail.tsx";
 import type { StatusFilter } from "../workspace/statusFilter.ts";
 import { Worklist, type WorklistView } from "../workspace/Worklist.tsx";
 import { matches, useRowWork, useWorkShowsOthers } from "../workspace/work.ts";
-import { firstSeriesOf, locate } from "../workspace/worklist.ts";
+import { firstSeriesOf, locate, studyToOpen } from "../workspace/worklist.ts";
 
 const route = getRouteApi("/app/keys/projects/$projectId/data");
 
@@ -239,7 +239,16 @@ function Data({ project }: { project: Project }) {
                   <span className="flex-1" />
                   <Button
                     variant="secondary"
-                    onPress={() => open(located.series?.id ?? located.study?.id ?? patient.id)}
+                    // A patient opens on a study, laid out in its grid (the first with work
+                    // left for the member): never on the overview the Data page already shows.
+                    onPress={() =>
+                      open(
+                        located.series?.id ??
+                          located.study?.id ??
+                          studyToOpen(data, patient.id, (id) => work.get(id)) ??
+                          patient.id,
+                      )
+                    }
                     data-guide="data-open-patient"
                   >
                     <PanelsTopLeft aria-hidden />

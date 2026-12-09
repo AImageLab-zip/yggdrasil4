@@ -39,6 +39,11 @@ export interface Shape {
   readonly kind?: ShapeKind;
   /** What was measured on it, as its body keeps it. */
   readonly measurements?: Measurements;
+  /**
+   * Text drawn at the shape's centre (its label, as the host shortens it), for tasks whose labels
+   * show on the shapes (`labelsOnShapes`); none when they do not.
+   */
+  readonly caption?: string;
 }
 
 /**

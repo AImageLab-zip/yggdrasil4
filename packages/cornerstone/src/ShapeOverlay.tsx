@@ -67,6 +67,7 @@ import {
   drawPoint,
   drawPolygon,
   type HandleRef,
+  labelPoint,
   moveTo,
   nudge as nudgeShape,
   type PixelFrame,
@@ -1581,6 +1582,12 @@ function Overlay({
                   onPointerDown={press(item, undefined)}
                 />
               )}
+              {shape.caption && !item.view.open && item.view.geometry !== "Point" && (
+                <LabelOnShape
+                  ring={(item.view.rings[0] ?? []).map(toCanvas)}
+                  text={shape.caption}
+                />
+              )}
               {shape.pending && <PendingMark at={item.view.rings.flat().map(toCanvas)} />}
               {/* Measurements are the measuring tools' captions; a region's area and statistics
                   would only cover the image (its task's statistics count them). */}
@@ -1722,6 +1729,43 @@ function Caption({ at, text }: { at: readonly [number, number][]; text: string }
       fontSize={12}
       data-guide="shape-measurement"
       style={{ pointerEvents: "none" }}
+    >
+      {text}
+    </text>
+  );
+}
+
+/** The smallest and largest size of a label drawn on a shape, in screen pixels. */
+const LABEL_SIZE = { min: 9, max: 14 } as const;
+
+/**
+ * A shape's label at its centre (`labelPoint`: the centroid, else the bounding box's centre),
+ * white with a dark halo so that it reads on photographs and grey images alike. Its size follows
+ * the shape on screen within `LABEL_SIZE`, so zooming out leaves small shapes legible and zooming
+ * in does not blow the text up; it takes no presses.
+ */
+function LabelOnShape({ ring, text }: { ring: readonly [number, number][]; text: string }) {
+  if (ring.length === 0) return null;
+  const [x, y] = labelPoint(ring);
+  const xs = ring.map((p) => p[0]);
+  const ys = ring.map((p) => p[1]);
+  const side = Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+  const size = Math.min(LABEL_SIZE.max, Math.max(LABEL_SIZE.min, side * 0.4));
+  return (
+    <text
+      x={x}
+      y={y}
+      textAnchor="middle"
+      dominantBaseline="central"
+      fill="white"
+      stroke="rgb(0 0 0 / 0.85)"
+      strokeWidth={3}
+      strokeLinejoin="round"
+      paintOrder="stroke"
+      fontSize={size}
+      fontWeight={600}
+      data-guide="shape-label"
+      style={{ pointerEvents: "none", userSelect: "none" }}
     >
       {text}
     </text>

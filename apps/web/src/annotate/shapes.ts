@@ -49,6 +49,7 @@ import { useProposalsHidden } from "./proposalsHidden.ts";
 import { isRegionField, missingRegions, regionParents, slotAnswers } from "./regions.ts";
 import { slotInReading } from "./research.ts";
 import { type AnnotationSession, editable, type SlotState } from "./session.ts";
+import { shapeCaption, showsLabelsOnShapes, useReaderLabelsOnShapes } from "./shapeLabels.ts";
 import { newShapeInfo, type RepeatReading, regionTasksOf } from "./tasks.ts";
 
 const addMessage = defineMessage<{ label: string }>({
@@ -369,9 +370,17 @@ export function useWorkspaceShapes({
   };
 
   const name = (text: Name) => (typeof text === "string" ? text : "…");
+  // Labels drawn on closed shapes (`shapeLabels.ts`): the reader's choice, else each task's.
+  const labelsOnShapes = useReaderLabelsOnShapes();
   const labelInfo = (entry: ShapeTask, labelId: string | undefined) => {
     const label = entry.labels.find(({ id }) => id === labelId);
-    return { color: label?.color ?? "#ffffff", name: label ? name(label.name) : (labelId ?? "") };
+    const shown = label ? name(label.name) : (labelId ?? "");
+    // Tasks whose labels show on the shapes: the label's short text at each shape's centre.
+    const caption =
+      labelId !== undefined && showsLabelsOnShapes(entry.task, labelsOnShapes)
+        ? shapeCaption(labelId, shown)
+        : undefined;
+    return { color: label?.color ?? "#ffffff", name: shown, caption };
   };
 
   // Shapes whose required region tasks are not all answered: marked in the list and the viewer.
@@ -444,6 +453,7 @@ export function useWorkspaceShapes({
         selector,
         color: label.color,
         label: label.name,
+        ...(label.caption !== undefined && { caption: label.caption }),
         editable: false,
         own: true,
       });
@@ -466,6 +476,7 @@ export function useWorkspaceShapes({
         selector,
         color: label.color,
         label: label.name,
+        ...(label.caption !== undefined && { caption: label.caption }),
         editable: drawing && editable(state),
         own: true,
         kind: shapeKind(entry.type.shape),
@@ -514,6 +525,7 @@ export function useWorkspaceShapes({
         selector,
         color: (byReader && colours.get(readerKey(row))) || label.color,
         label: label.name,
+        ...(label.caption !== undefined && { caption: label.caption }),
         editable: reference && drawing,
         // Drawn as an answer (solid), not as someone else's opinion.
         own: own || reference,
@@ -556,6 +568,7 @@ export function useWorkspaceShapes({
     onScreen,
     seriesId,
     player,
+    labelsOnShapes,
   ]);
 
   const interpolated = useMemo(

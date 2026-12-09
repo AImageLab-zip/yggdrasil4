@@ -25,8 +25,8 @@ import {
   ToggleButton,
 } from "@yggdrasil/ui";
 import { framedSelector, measurementText, ToolAction } from "@yggdrasil/viewer-shell";
-import { CircleAlert, Copy, Eraser, EyeOff, Scissors, Trash2 } from "lucide-react";
-import type { ReactNode } from "react";
+import { ChevronRight, CircleAlert, Copy, Eraser, EyeOff, Scissors, Trash2 } from "lucide-react";
+import { type ReactNode, useId } from "react";
 import { defineMessage, defineMessages, type IntlShape, useIntl } from "react-intl";
 import { ClearButton } from "./ClearButton.tsx";
 import { LabelChooser, LabelList, lastLabel } from "./LabelChooser.tsx";
@@ -36,6 +36,7 @@ import { NothingOnSlice, SliceScope, useSliceScope } from "./SliceScope.tsx";
 import type { SlotState } from "./session.ts";
 import { editable } from "./session.ts";
 import { SHAPE_KIND_ICONS, toolMessages } from "./shapeKinds.ts";
+import { setShapeListOpen, useShapeListOpen } from "./shapeList.ts";
 import {
   labelOf,
   measurementsOf,
@@ -97,6 +98,10 @@ const copyFrame = defineMessage<{ count: number; frame: number }>({
 const shapeCount = defineMessage<{ count: number }>({
   id: "shapes.count",
   defaultMessage: "{count, plural, one {# shape} other {# shapes}}",
+});
+const listToggle = defineMessage<{ count: number }>({
+  id: "shapes.listToggle",
+  defaultMessage: "Shapes ({count})",
 });
 const deleteShape = defineMessage<{ name: string }>({
   id: "shapes.deleteItem",
@@ -193,6 +198,16 @@ export function ShapeTaskField({
   const listed = onSlice
     ? states.filter(([key, state]) => onSlice.has(key) || key === selected || state.conflict)
     : states;
+  // Collapsed (the default): the selected shape and those in conflict only, so a shape picked on
+  // the image still shows here with its edits and region tasks.
+  const listOpen = useShapeListOpen();
+  const rows = listOpen
+    ? listed
+    : listed.filter(([key, state]) => key === selected || state.conflict);
+  const listId = useId();
+  const toggle = (
+    <ShapeListToggle open={listOpen} count={states.length} controls={listId} dense={compact} />
+  );
   /** Selects shape `key` and brings it on screen: its slice, image or video frame. */
   const focus = (key: string) => {
     shapes.focus(key);
@@ -262,7 +277,7 @@ export function ShapeTaskField({
   /** The reader's shapes, one row each: select, measure, delete; the selected one's edits under it. */
   const shapeList = (dense: boolean) => (
     <ul className="flex flex-col" data-guide="shape-list">
-      {listed.map(([key, state]) => {
+      {rows.map(([key, state]) => {
         const label = labels.get(labelOf(entry, state.value) ?? "");
         const name = names.get(key) ?? "";
         const isSelected = selected === key;
@@ -491,7 +506,7 @@ export function ShapeTaskField({
           />
         </PanelSection>
         <PanelSection
-          title={intl.formatMessage(messages.shapes)}
+          title={states.length > 0 ? toggle : intl.formatMessage(messages.shapes)}
           actions={
             <>
               {pendingKeys.length > 0 && (
@@ -523,10 +538,8 @@ export function ShapeTaskField({
             <p className="wrap-break-word px-3 py-1 text-xs text-fg-muted">
               {intl.formatMessage(messages.none)}
             </p>
-          ) : listed.length === 0 ? (
-            <NothingOnSlice />
           ) : (
-            shapeList(true)
+            <div id={listId}>{listed.length === 0 ? <NothingOnSlice /> : shapeList(true)}</div>
           )}
         </PanelSection>
         {canWrite && (
@@ -684,10 +697,11 @@ export function ShapeTaskField({
       )}
       {states.length === 0 ? (
         !compact && <p className="text-xs text-fg-muted">{intl.formatMessage(messages.none)}</p>
-      ) : listed.length === 0 ? (
-        <NothingOnSlice />
       ) : (
-        shapeList(false)
+        <div className="flex flex-col gap-1">
+          {toggle}
+          <div id={listId}>{listed.length === 0 ? <NothingOnSlice /> : shapeList(false)}</div>
+        </div>
       )}
       {compact && canWrite && states.some(([, state]) => editable(state)) && (
         <ClearButton
@@ -702,6 +716,46 @@ export function ShapeTaskField({
         />
       )}
     </div>
+  );
+}
+
+/**
+ * The disclosure of a task's shape list, with how many shapes it holds ("Shapes (28)"): collapsed
+ * by default, the reader's choice remembered by this browser (`shapeList.ts`).
+ */
+function ShapeListToggle({
+  open,
+  count,
+  controls,
+  dense,
+}: {
+  open: boolean;
+  count: number;
+  controls: string;
+  dense: boolean;
+}) {
+  const intl = useIntl();
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      aria-controls={controls}
+      onClick={() => setShapeListOpen(!open)}
+      className={cn(
+        "-ms-1 flex min-w-0 items-center gap-1 rounded-control px-1 text-start outline-none hover:text-fg focus-visible:focus-ring",
+        dense ? "tracking-wider uppercase" : "self-start py-0.5 text-xs font-medium text-fg-muted",
+      )}
+      data-guide="shape-list-toggle"
+    >
+      <ChevronRight
+        aria-hidden
+        className={cn(
+          "size-3.5 shrink-0 transition-transform",
+          open ? "rotate-90" : "rtl:rotate-180",
+        )}
+      />
+      <span className="wrap-break-word">{intl.formatMessage(listToggle, { count })}</span>
+    </button>
   );
 }
 

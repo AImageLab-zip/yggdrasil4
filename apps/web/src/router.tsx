@@ -290,8 +290,9 @@ const archiveRoute = createRoute({
  * worklist's status filter and site (`status`, `site`; never its search text, which names
  * pseudonyms), the view (`slice`, from 1, of the main view; the window `w` and level `l`; the
  * zoom `z` and pan `x`, `y`; the viewer `layout`), a study's hanging protocol (`protocol`) and its
- * cells' views (`cells`, `workspace/viewAddress.ts`) and, in annotation mode, the task page open
- * (`task`).
+ * cells' views (`cells`, `workspace/viewAddress.ts`), the modality entry a study is laid out by
+ * (`entry`: the worklist's modality row pressed; absent, the first with series) and, in
+ * annotation mode, the task page open (`task`).
  */
 const workspaceRoute = createRoute({
   getParentRoute: () => keysRoute,
@@ -319,6 +320,7 @@ const workspaceRoute = createRoute({
     protocol?: string;
     cells?: (CellView | null)[];
     task?: string;
+    entry?: string;
   } => {
     const volume = Number(search.volume);
     const frame = Number(search.frame);
@@ -343,6 +345,8 @@ const workspaceRoute = createRoute({
       ...(typeof search.protocol === "string" &&
         /^[A-Za-z0-9._-]{1,64}$/.test(search.protocol) && { protocol: search.protocol }),
       ...(cells && { cells }),
+      ...(typeof search.entry === "string" &&
+        /^[A-Za-z0-9._-]{1,64}$/.test(search.entry) && { entry: search.entry }),
       ...(typeof search.task === "string" &&
         search.task !== "" &&
         search.task.length <= 200 && { task: search.task }),

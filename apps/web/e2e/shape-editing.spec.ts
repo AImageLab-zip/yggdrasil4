@@ -11,6 +11,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { expectNoViolations } from "./axe.ts";
 import { FreshProject } from "./fresh.ts";
 import {
+  expandShapeLists,
   expectSynced,
   showTask,
   signInWithOtp,
@@ -72,6 +73,8 @@ const MANIFEST = JSON.stringify({
 });
 
 test.use({ launchOptions: { args: LOCAL_SERVICES_ARGS } });
+// These tests read the task panel's shape rows: the list expanded.
+test.beforeEach(({ context }) => expandShapeLists(context));
 test.describe.configure({ mode: "serial" });
 
 let project: FreshProject;

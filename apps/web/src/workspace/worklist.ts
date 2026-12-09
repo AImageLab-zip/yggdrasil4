@@ -2,6 +2,7 @@
  * The worklist's model (spec §12): the decrypted index as a patient → study → series tree.
  * Site scoping is the server's: the index holds only the rows the member may read.
  */
+import type { ManifestModality } from "@yggdrasil/specs";
 import type {
   PatientEntry,
   PatientQuery,
@@ -9,6 +10,7 @@ import type {
   SeriesEntry,
   StudyEntry,
 } from "../data/projectIndex.ts";
+import { inSequenceOrder } from "./order.ts";
 
 export type WorklistNode =
   | {
@@ -24,10 +26,14 @@ export type WorklistNode =
       readonly children: WorklistNode[];
     }
   | {
-      /** A folder of one modality entry's series in a patient (or a study): not an item. */
+      /**
+       * A folder of one modality entry's series in a patient (or a study): no item of its own,
+       * pressing it opens its study laid out by that entry (`study`).
+       */
       readonly kind: "group";
       readonly id: string;
       readonly modality: string;
+      readonly study: string;
       readonly children: WorklistNode[];
     }
   | { readonly kind: "series"; readonly id: string; readonly entry: SeriesEntry };
@@ -48,11 +54,14 @@ export function isGroupKey(key: unknown): key is string {
  */
 function byModality(
   container: string,
+  study: string,
   series: readonly SeriesEntry[],
   order: readonly string[],
+  entries: ReadonlyMap<string, ManifestModality> | undefined,
 ): WorklistNode[] {
   const groups = new Map<string, SeriesEntry[]>();
-  for (const entry of series) {
+  // Within an entry, its sequence order (T1, T1c, T2, FLAIR), then the others as they came.
+  for (const entry of entries ? inSequenceOrder(series, entries) : series) {
     const list = groups.get(entry.modality) ?? [];
     list.push(entry);
     groups.set(entry.modality, list);
@@ -68,7 +77,7 @@ function byModality(
       const [only] = nodes;
       return only && nodes.length === 1
         ? only
-        : { kind: "group", id: groupId(container, modality), modality, children: nodes };
+        : { kind: "group", id: groupId(container, modality), modality, study, children: nodes };
     });
 }
 
@@ -84,6 +93,7 @@ export function worklistTree(
   query: PatientQuery,
   keep?: (id: string) => boolean,
   order: readonly string[] = [],
+  entries?: ReadonlyMap<string, ManifestModality>,
 ): WorklistNode[] {
   const tree: WorklistNode[] = index.searchPatients(query).map((patient) => {
     const studies = index.studiesOf(patient.id);
@@ -94,12 +104,12 @@ export function worklistTree(
       entry: patient,
       children:
         single && studies.length === 1
-          ? byModality(patient.id, index.seriesOf(single.id), order)
+          ? byModality(patient.id, single.id, index.seriesOf(single.id), order, entries)
           : studies.map((study) => ({
               kind: "study",
               id: study.id,
               entry: study,
-              children: byModality(study.id, index.seriesOf(study.id), order),
+              children: byModality(study.id, study.id, index.seriesOf(study.id), order, entries),
             })),
     };
   });
@@ -174,4 +184,52 @@ export function ancestorKeys(located: Located, index?: ProjectIndex): string[] {
     if (siblings.length > 1) keys.push(groupId(container, series.modality));
   }
   return keys;
+}
+
+/**
+ * The worklist row that stands for study `study` laid out by modality entry `entry` (absent: the
+ * first in `order` with series in it, as the workspace lays it out): that entry's folder, when it
+ * has one (several series); undefined otherwise.
+ */
+export function studyRowKey(
+  index: ProjectIndex,
+  study: string,
+  entry: string | undefined,
+  order: readonly string[],
+): string | undefined {
+  const found = index.studies.get(study);
+  if (!found) return undefined;
+  const counts = new Map<string, number>();
+  for (const series of index.seriesOf(study)) {
+    counts.set(series.modality, (counts.get(series.modality) ?? 0) + 1);
+  }
+  const rank = (modality: string) => {
+    const at = order.indexOf(modality);
+    return at === -1 ? order.length : at;
+  };
+  const shown =
+    entry !== undefined && counts.has(entry)
+      ? entry
+      : [...counts.keys()].sort((a, b) => rank(a) - rank(b))[0];
+  if (shown === undefined || (counts.get(shown) ?? 0) < 2) return undefined;
+  const container = index.studiesOf(found.patientId).length > 1 ? found.id : found.patientId;
+  return groupId(container, shown);
+}
+
+/**
+ * The study "Open in the workspace" opens for a patient: the first (in the index's order) with
+ * work left for the member (to do or a draft), else the first with series, else the first; none
+ * without studies. `work` gives each row's status (`work.ts`).
+ */
+export function studyToOpen(
+  index: ProjectIndex,
+  patientId: string,
+  work?: (id: string) => { readonly status: "todo" | "draft" | "done" | undefined } | undefined,
+): string | undefined {
+  const studies = index.studiesOf(patientId);
+  const open = studies.find((study) => {
+    const status = work?.(study.id)?.status;
+    return status === "todo" || status === "draft";
+  });
+  return (open ?? studies.find((study) => index.seriesOf(study.id).length > 0) ?? studies[0])?.id;
 }

@@ -27,6 +27,7 @@ import { FreshProject } from "./fresh.ts";
 import {
   annotate,
   annotating,
+  expandShapeLists,
   expectSynced,
   showTask,
   signInWithOtp,
@@ -78,6 +79,8 @@ const MANIFEST = JSON.stringify({
 });
 
 test.use({ launchOptions: { args: LOCAL_SERVICES_ARGS } });
+// These tests read the task panel's shape rows: the list expanded.
+test.beforeEach(({ context }) => expandShapeLists(context));
 test.describe.configure({ mode: "serial" });
 
 /** Where the dev RustFS serves the presigned URLs (deploy/dev.env). */
