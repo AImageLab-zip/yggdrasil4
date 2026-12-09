@@ -906,12 +906,22 @@ export function voxelRange(scalars: ArrayLike<number>): {
 /** How many values `percentiles` sorts at most. */
 const PERCENTILE_SAMPLE = 1 << 16;
 
-/** The 1st and 99th percentiles of `scalars` from an even sample of them; `[min, max]` at worst. */
+/** The golden ratio's fractional part: the step of the low-discrepancy sequence `percentiles` samples with. */
+const GOLDEN = (Math.sqrt(5) - 1) / 2;
+
+/**
+ * The 1st and 99th percentiles of `scalars` from a sample of them; `[min, max]` at worst. The
+ * sample is spread over the whole array by the golden-ratio sequence, never a fixed stride: a
+ * stride that is a multiple of the row length (a 176-voxel-wide MRI and a stride of 176) would
+ * read one column of background and give a window of a few values.
+ */
 function percentiles(scalars: ArrayLike<number>, min: number, max: number): [number, number] {
-  const stride = Math.max(1, Math.floor(scalars.length / PERCENTILE_SAMPLE));
+  const count = Math.min(scalars.length, PERCENTILE_SAMPLE);
   const sample: number[] = [];
-  for (let i = 0; i < scalars.length; i += stride) {
-    const value = scalars[i] as number;
+  for (let k = 0, position = 0; k < count; k++, position = (position + GOLDEN) % 1) {
+    const value = scalars[
+      count === scalars.length ? k : Math.floor(position * scalars.length)
+    ] as number;
     if (Number.isFinite(value)) sample.push(value);
   }
   if (sample.length === 0) return [min, max];
