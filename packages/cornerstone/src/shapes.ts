@@ -229,6 +229,48 @@ export function ringsCross(rings: readonly (readonly Vec2[])[]): boolean {
   return false;
 }
 
+/** Rings longer than this are not checked for crossing themselves when placing a label. */
+const LABEL_CROSSING_LIMIT = 400;
+
+/**
+ * Where a closed shape's label goes, in the same 2D space as `ring` (its outer ring, open or
+ * closed): the polygon's centroid (area-weighted), or the centre of its bounding box when the
+ * ring is degenerate (fewer than three distinct points, no area) or crosses itself (checked up to
+ * `LABEL_CROSSING_LIMIT` vertices), where a centroid means nothing.
+ */
+export function labelPoint(ring: readonly Vec2[]): Vec2 {
+  const first = ring[0];
+  const last = ring[ring.length - 1];
+  const points =
+    ring.length > 1 && first && last && first[0] === last[0] && first[1] === last[1]
+      ? ring.slice(0, -1)
+      : ring;
+  if (points.length === 0) return [0, 0];
+  const xs = points.map((p) => p[0]);
+  const ys = points.map((p) => p[1]);
+  const box: Vec2 = [
+    (Math.min(...xs) + Math.max(...xs)) / 2,
+    (Math.min(...ys) + Math.max(...ys)) / 2,
+  ];
+  if (points.length < 3) return box;
+  const doubled = area2(points);
+  const extent = (Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys));
+  if (!Number.isFinite(doubled) || Math.abs(doubled) <= 1e-9 * Math.max(extent, 1)) return box;
+  if (points.length <= LABEL_CROSSING_LIMIT && points.length >= 4 && selfCrossing(points)) {
+    return box;
+  }
+  let cx = 0;
+  let cy = 0;
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i] as Vec2;
+    const b = points[(i + 1) % points.length] as Vec2;
+    const cross = a[0] * b[1] - b[0] * a[1];
+    cx += (a[0] + b[0]) * cross;
+    cy += (a[1] + b[1]) * cross;
+  }
+  return [cx / (3 * doubled), cy / (3 * doubled)];
+}
+
 /**
  * Polygon rings (closed) after a vertex moved, or undefined when the move made rings that did not
  * cross cross (a vertex dragged over an edge): the shape then stays as it was.

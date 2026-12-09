@@ -1,7 +1,13 @@
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { type CDPSession, expect, type Locator, type Page } from "@playwright/test";
+import {
+  type BrowserContext,
+  type CDPSession,
+  expect,
+  type Locator,
+  type Page,
+} from "@playwright/test";
 import { ok, Session } from "../../../scripts/seed/client.ts";
 import { SEED_PASSWORD } from "../../../scripts/seed/project.ts";
 import { ADMIN_COMMAND, API_PORT, apiEnv, MAILPIT_API, SITE_URL, WEB_URL } from "./env.ts";
@@ -703,4 +709,18 @@ export async function registerMode(dialog: Locator, mode: "hand" | "code"): Prom
   );
   if ((await shown.count()) === 0) await switcher.click();
   await expect(shown).toBeVisible();
+}
+
+/**
+ * Lists every shape of a geometry task in the task panel (collapsed by default, `shapeList.ts`), as
+ * a reader who expanded it once: for specs about the list's rows.
+ */
+export async function expandShapeLists(context: BrowserContext): Promise<void> {
+  await context.addInitScript(() => {
+    try {
+      localStorage.setItem("ygg-shape-list", "open");
+    } catch {
+      // No storage: the list stays collapsed.
+    }
+  });
 }

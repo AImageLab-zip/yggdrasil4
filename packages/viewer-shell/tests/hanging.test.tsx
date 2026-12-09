@@ -7,7 +7,9 @@ import { useEffect, useRef, useState } from "react";
 import { IntlProvider } from "react-intl";
 import { describe, expect, test } from "vitest";
 import {
+  AUTO_GRID,
   assignSeries,
+  autoGrid,
   type HangingSeries,
   HangingView,
   NavigationLink,
@@ -17,6 +19,7 @@ import {
   ViewerSlot,
   WorkspaceShell,
   type WorldPoint,
+  withAutoGrid,
 } from "../src/index.ts";
 
 const SEQUENCES = [
@@ -344,5 +347,97 @@ describe("HangingView", () => {
     await userEvent.click(screen.getByRole("radio", { name: "One series" }));
     expect(choices).toEqual(["single"]);
     expect(main.textContent).toContain("s-t1 in single cell 0");
+  });
+});
+
+describe("the automatic grid", () => {
+  test("is as square as it can be, never taller than wide", () => {
+    const shape = (count: number) => {
+      const grid = autoGrid(count);
+      return [grid.rows, grid.columns, grid.cells.length];
+    };
+    expect(shape(1)).toEqual([1, 1, 1]);
+    expect(shape(2)).toEqual([1, 2, 2]);
+    expect(shape(4)).toEqual([2, 2, 4]);
+    expect(shape(5)).toEqual([2, 3, 5]);
+    expect(shape(7)).toEqual([3, 3, 7]);
+    expect(autoGrid(5).linked).toBeUndefined();
+  });
+
+  test("lays out a modality without protocols; one with its own keeps them", () => {
+    expect(withAutoGrid(plugin, 4)).toBe(plugin);
+    const photos: ModalityPlugin = {
+      ...plugin,
+      descriptor: { ...plugin.descriptor, hangingProtocols: undefined },
+      hangingProtocols: undefined,
+    };
+    expect(withAutoGrid(photos, 1)).toBe(photos);
+    const laid = withAutoGrid(photos, 5);
+    expect(laid.descriptor.hangingProtocols).toEqual([AUTO_GRID]);
+    expect(laid.hangingProtocols?.[AUTO_GRID]).toEqual(autoGrid(5));
+  });
+
+  test("shows a study's photographs together; a click or Open shows one alone", async () => {
+    const photos: ModalityPlugin = {
+      ...plugin,
+      descriptor: { ...plugin.descriptor, layouts: ["mpr"], hangingProtocols: undefined },
+      hangingProtocols: undefined,
+    };
+    const views = [
+      { id: "frontal", name: "Frontal" },
+      { id: "right", name: "Right" },
+      { id: "left", name: "Left" },
+      { id: "upper", name: "Upper" },
+      { id: "lower", name: "Lower" },
+    ];
+    const opened: string[] = [];
+    render(
+      <IntlProvider locale="en">
+        <WorkspaceShell header="Demo" worklist="Patients" taskPanel="Tasks">
+          <HangingView
+            plugin={photos}
+            series={series(
+              ["p-lower", "lower"],
+              ["p-upper", "upper"],
+              ["p-frontal", "frontal"],
+              ["p-left", "left"],
+              ["p-right", "right"],
+            )}
+            sequences={views}
+            renderSeries={(item) => <p>photo {item.id}</p>}
+            onOpenSeries={(item) => opened.push(item.id)}
+            fallback="no protocol"
+          />
+        </WorkspaceShell>
+      </IntlProvider>,
+    );
+    const grid = document.querySelector<HTMLElement>('[data-guide="hanging-protocol"]');
+    expect(grid?.dataset.protocol).toBe(AUTO_GRID);
+    expect(grid?.style.gridTemplateColumns).toBe("repeat(3, minmax(0, 1fr))");
+    const cells = screen
+      .getAllByRole("region")
+      .filter((cell) => cell.dataset.guide === "hanging-cell");
+    // In the entry's sequence order, whatever order they came in.
+    expect(cells.map((cell) => cell.dataset.series)).toEqual([
+      "p-frontal",
+      "p-right",
+      "p-left",
+      "p-upper",
+      "p-lower",
+    ]);
+    // No protocols to switch between.
+    expect(screen.queryByRole("radiogroup", { name: "Hanging protocol" })).toBeNull();
+    const left = cells[2];
+    if (!left) throw new Error("no third cell");
+    fireEvent.pointerDown(left, { button: 0, clientX: 10, clientY: 10 });
+    fireEvent.pointerUp(left, { button: 0, clientX: 11, clientY: 10 });
+    expect(opened).toEqual(["p-left"]);
+    // A drag (a pan) opens nothing.
+    fireEvent.pointerDown(left, { button: 0, clientX: 10, clientY: 10 });
+    fireEvent.pointerUp(left, { button: 0, clientX: 60, clientY: 40 });
+    expect(opened).toEqual(["p-left"]);
+    await userEvent.click(screen.getByRole("button", { name: "Open upper alone" }));
+    expect(opened).toEqual(["p-left", "p-upper"]);
+    await expectNoAxeViolations();
   });
 });

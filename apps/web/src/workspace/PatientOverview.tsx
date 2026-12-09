@@ -11,6 +11,7 @@ import { defineMessages, FormattedMessage, type IntlShape, useIntl } from "react
 import type { ProjectIndex, SeriesEntry, StudyEntry } from "../data/projectIndex.ts";
 import { IncompleteBadge } from "./IncompleteUpload.tsx";
 import { modalityName, placedSeriesName, seriesName, studyMessage, studyName } from "./names.ts";
+import { inSequenceOrder } from "./order.ts";
 import { SeriesTile } from "./SeriesThumbnail.tsx";
 
 const messages = defineMessages({
@@ -84,7 +85,8 @@ export function PatientOverview({
         // One row per modality, its series side by side: a set (five intraoral photographs, two
         // arch scans) reads as one; a single study needs no heading of its own.
         const groups = new Map<string, SeriesEntry[]>();
-        for (const series of index.seriesOf(study.id)) {
+        // Each entry's series in its sequence order (T1, T1c, T2, FLAIR), then the others.
+        for (const series of inSequenceOrder(index.seriesOf(study.id), entries)) {
           groups.set(series.modality, [...(groups.get(series.modality) ?? []), series]);
         }
         const rows = [...groups.entries()].sort(([a], [b]) => rank(a) - rank(b));

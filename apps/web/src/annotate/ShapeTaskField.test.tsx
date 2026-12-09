@@ -15,10 +15,16 @@ import type { OpenedAnnotation } from "./api.ts";
 import { LabelmapStore, type WorkspaceLabelmaps } from "./labelmaps.ts";
 import { LeaveHooks } from "./leave.ts";
 import { AnnotationSession, type Backend, SaveError } from "./session.ts";
+import { setReaderLabelsOnShapes } from "./shapeLabels.ts";
+import { setShapeListOpen } from "./shapeList.ts";
 import { useWorkspaceShapes } from "./shapes.ts";
 import type { Section } from "./tasks.ts";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  setShapeListOpen(false);
+  setReaderLabelsOnShapes(null);
+});
 
 const registry = new PluginRegistry();
 for (const type of geometryTypes) registry.registerAnnotationType(type);
@@ -234,6 +240,17 @@ describe("geometry tasks in the panel", () => {
     // The viewer reports two points: two annotations, listed and drawn with the label's colour.
     act(() => layer.current?.add({ kind: "series", id: seriesId }, point(1)));
     act(() => layer.current?.add({ kind: "series", id: seriesId }, point(2)));
+    // The list is collapsed: its disclosure counts them, and the selected shape (the last drawn)
+    // is listed alone; nothing selected, none is.
+    const disclosure = screen.getByRole("button", { name: "Shapes (2)" });
+    expect(disclosure.getAttribute("aria-expanded")).toBe("false");
+    await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(1));
+    expect(screen.getByText("Spine 2")).toBeTruthy();
+    act(() => layer.current?.select(null));
+    await waitFor(() => expect(screen.queryAllByRole("listitem")).toHaveLength(0));
+    await user.click(disclosure);
+    expect(disclosure.getAttribute("aria-expanded")).toBe("true");
+    expect(localStorage.getItem("ygg-shape-list")).toBe("open");
     await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(2));
     expect(screen.getByText("Spine 1")).toBeTruthy();
     expect(layer.current?.shapes.map((shape) => shape.selector)).toEqual([point(1), point(2)]);
@@ -490,6 +507,7 @@ describe("others' shapes", () => {
 
 describe("the list on a volume", () => {
   it("follows the slice shown, lists all on request, and moves the view to a shape picked", async () => {
+    setShapeListOpen(true);
     const api = backend();
     const session = new AnnotationSession(api);
     const undo = new UndoStack();
@@ -551,4 +569,58 @@ describe("the list on a volume", () => {
     expect(screen.getAllByRole("listitem")).toHaveLength(3);
     session.dispose();
   }, 20_000);
+});
+
+describe("labels on shapes", () => {
+  const teeth: Task[] = [
+    {
+      id: "teeth",
+      name: "Teeth",
+      type: "ygg.geometry.polygon@1",
+      level: "series",
+      modality: "ct",
+      config: {
+        labels: [
+          { id: "11", name: "Tooth 11", color: "#E5484D" },
+          { id: "caries", name: "Caries", color: "#30A46C" },
+        ],
+        labelsOnShapes: true,
+      },
+    },
+  ];
+  const square = (x: number): Selector => ({
+    space: "patient-LPS",
+    frameOfReference: "series",
+    geometry: {
+      type: "Polygon",
+      coordinates: [
+        [
+          [x, 0, 0],
+          [x + 4, 0, 0],
+          [x + 4, 4, 0],
+          [x, 4, 0],
+          [x, 0, 0],
+        ],
+      ],
+    },
+  });
+
+  it("caption each shape as the task says, and the reader's choice wins", async () => {
+    const session = new AnnotationSession(backend());
+    const { layer } = renderShapes(session, new UndoStack(), { items: teeth });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("radio", { name: "Tooth 11" }));
+    act(() => layer.current?.add({ kind: "series", id: seriesId }, square(0)));
+    await user.click(screen.getByRole("radio", { name: "Caries" }));
+    act(() => layer.current?.add({ kind: "series", id: seriesId }, square(10)));
+    // A code-like ID as it is; a short name as it is.
+    await waitFor(() =>
+      expect(layer.current?.shapes.map((shape) => shape.caption)).toEqual(["11", "Caries"]),
+    );
+    act(() => setReaderLabelsOnShapes(false));
+    await waitFor(() =>
+      expect(layer.current?.shapes.map((shape) => shape.caption)).toEqual([undefined, undefined]),
+    );
+    expect(localStorage.getItem("ygg-labels-on-shapes")).toBe("off");
+  });
 });

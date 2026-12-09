@@ -33,6 +33,12 @@ const messages = defineMessages({
     id: "labels.neededHelp",
     defaultMessage: "Done when each needed label has a voxel.",
   },
+  onShapes: { id: "labels.onShapes", defaultMessage: "Show labels on the shapes" },
+  onShapesHelp: {
+    id: "labels.onShapesHelp",
+    defaultMessage:
+      "Each shape shows its label at its centre (short IDs such as 11 as they are). Readers can turn it off for themselves.",
+  },
   neededShapesHelp: {
     id: "labels.neededShapesHelp",
     defaultMessage: "Done when each needed label has a shape; none needed: done with any shape.",
@@ -394,5 +400,39 @@ export function LabelsConfigEditor<Config extends Labelled>({
       }}
       text={text}
     />
+  );
+}
+
+/** A config of a closed shape type: labelled, and whether the labels show on the shapes. */
+interface ClosedLabelled extends Labelled {
+  readonly labelsOnShapes?: boolean;
+}
+
+/**
+ * The config editor of the closed shape types (polygon, freehand, box, ellipse, oriented box):
+ * their labels, and whether every reader sees each shape's label drawn at its centre by default
+ * (`labelsOnShapes`, specs 1.69.0, written only when on).
+ */
+export function ClosedShapeConfigEditor<Config extends ClosedLabelled>(
+  props: ConfigEditorProps<Config>,
+) {
+  const intl = useIntl();
+  const { value, onChange } = props;
+  return (
+    <div className="flex flex-col gap-4">
+      <LabelsConfigEditor {...props} />
+      <div className="flex flex-col gap-1" data-guide="labels-on-shapes">
+        <Checkbox
+          isSelected={value.labelsOnShapes === true}
+          onChange={(on) => {
+            const { labelsOnShapes: _, ...rest } = value;
+            onChange({ ...rest, ...(on && { labelsOnShapes: true }) } as unknown as Config);
+          }}
+        >
+          {intl.formatMessage(messages.onShapes)}
+        </Checkbox>
+        <p className="text-sm text-fg-muted">{intl.formatMessage(messages.onShapesHelp)}</p>
+      </div>
+    </div>
   );
 }

@@ -8,8 +8,8 @@
  * `unlockWithDeviceKey` (or `signInWithDevice`).
  * `Account` sets up keys for someone who never opens a browser. `createActive` goes on to admit a
  * second admin (which makes the project active), add sites and publish a manifest, for uploads.
- * `createSeries` and `annotate` write a patient, study and series and annotations on them, as a
- * member's app does (`enc_meta` and payloads under epoch 1), for tests that need data.
+ * `createSeries` (with `addStudy` and `addSeries`) and `annotate` write a patient, study and series
+ * and annotations on them, as a member's app does (`enc_meta` and payloads under epoch 1), for tests that need data.
  * `registerProcessor` registers a processor entry of the manifest with fresh keys, and
  * `propose` has it write a result through the SDK (a job created as a member's client does, then
  * `ygg-processor run --once` with the suite's test processor, `processor/e2e_proposals.py`);
@@ -668,6 +668,34 @@ export class FreshProject {
       "creating a series",
     );
     return { patient, study, series };
+  }
+
+  /**
+   * Another series of the manifest entry `modality` (of `plugin`) in `study`, without assets;
+   * `fields` adds to its metadata (a sequence, a description). Returns its ID.
+   */
+  async addSeries(
+    study: string,
+    modality: string,
+    plugin: string,
+    fields: Record<string, unknown> = {},
+  ): Promise<string> {
+    const { api } = this.admin.session;
+    const series = uuidv7();
+    ok(
+      await api.POST("/v1/projects/{project_id}/series", {
+        params: this.params,
+        body: {
+          id: series,
+          studyId: study,
+          modality,
+          plugin,
+          encMeta: await this.meta(series, { ...fields, kind: "series" }, study),
+        },
+      }),
+      "creating a series",
+    );
+    return series;
   }
 
   /**

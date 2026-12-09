@@ -78,6 +78,12 @@ import { apiRecorderIo, SessionRecorder, useSessionRecorder } from "../annotate/
 import { inReading, withRatings } from "../annotate/research.ts";
 import { SyncIndicator, SyncLine, UnsavedBoard } from "../annotate/SyncIndicator.tsx";
 import { AnnotationSession } from "../annotate/session.ts";
+import {
+  closedShapeTask,
+  labelsOnShapesByDefault,
+  setReaderLabelsOnShapes,
+  useReaderLabelsOnShapes,
+} from "../annotate/shapeLabels.ts";
 import { useWorkspaceShapes } from "../annotate/shapes.ts";
 import { useWorkspaceSignals } from "../annotate/signals.ts";
 import { DraftSync } from "../annotate/sync.ts";
@@ -119,7 +125,14 @@ import { DerivedFrom, useDerivedNames } from "../workspace/DerivedFrom.tsx";
 import { fieldTypes, formFilterControls, type UrlFormFilters } from "../workspace/formFilters.ts";
 import { useIncompleteText } from "../workspace/IncompleteUpload.tsx";
 import { loadCounter } from "../workspace/loadProgress.ts";
-import { modalityName, seriesName, studyMessage, studyName } from "../workspace/names.ts";
+import {
+  modalityName,
+  placedSeriesName,
+  seriesName,
+  studyMessage,
+  studyName,
+} from "../workspace/names.ts";
+import { inSequenceOrder } from "../workspace/order.ts";
 import { CanvasNote, PatientOverview } from "../workspace/PatientOverview.tsx";
 import { SeriesThumbnail } from "../workspace/SeriesThumbnail.tsx";
 import {
@@ -288,12 +301,15 @@ function ViewerArea({
   layout,
   onLayout,
   hanging,
+  studyEntry,
   canUpload,
   visitor,
 }: {
   projectId: string;
   /** A study's hanging protocol and its cells' views, as the address keeps them. */
   hanging: HangingAddress;
+  /** The modality entry a study is laid out by (`?entry=`); absent, its first with series. */
+  studyEntry: string | undefined;
   /** The member may upload now: the empty project offers Upload. */
   canUpload: boolean;
   /** A visitor of a demo project: the empty project is a demo with nothing in it yet. */
@@ -341,6 +357,7 @@ function ViewerArea({
         index={index}
         study={study}
         entries={entries}
+        entryId={studyEntry}
         onOpenItem={onOpenItem}
         hanging={hanging}
       />
@@ -407,14 +424,17 @@ function ViewerArea({
 }
 
 /**
- * A study laid out by the hanging protocol of its first modality entry (in manifest order) that
- * has series in it (spec §5): its series of that entry, assigned to cells by sequence.
+ * A study laid out by the hanging protocol of a modality entry (spec §5): the one the worklist's
+ * modality row named (`entryId`), else its first entry (in manifest order) that has series in it;
+ * its series of that entry, assigned to cells by sequence. An entry whose plugin has no protocol
+ * lays several series out in the automatic grid; each cell opens its series alone.
  */
 function StudyViewer({
   projectId,
   index,
   study,
   entries,
+  entryId,
   onOpenItem,
   hanging,
 }: {
@@ -422,11 +442,13 @@ function StudyViewer({
   index: ProjectIndex;
   study: StudyEntry;
   entries: ReadonlyMap<string, ManifestModality>;
+  entryId: string | undefined;
   onOpenItem: (id: string) => void;
   hanging: HangingAddress;
 }) {
   const all = useMemo(() => index.seriesOf(study.id), [index, study.id]);
-  const entry = [...entries.values()].find(({ id }) => all.some((s) => s.modality === id));
+  const withSeries = [...entries.values()].filter(({ id }) => all.some((s) => s.modality === id));
+  const entry = withSeries.find(({ id }) => id === entryId) ?? withSeries[0];
   const plugin = entry && registry.modality(entry.plugin);
   // A name this member could not decrypt shows as its ID.
   const sequences = useMemo(
@@ -437,20 +459,22 @@ function StudyViewer({
       })),
     [entry],
   );
-  const series = useMemo(
-    (): HangingSeries[] =>
-      all
-        .filter((s) => s.modality === entry?.id)
-        .map(({ id, meta }) => ({
-          id,
-          sequence: meta.sequence,
-          label:
-            sequences.find(({ id: sequence }) => sequence === meta.sequence)?.name ??
-            meta.description ??
-            id,
-        })),
-    [all, entry, sequences],
-  );
+  const pseudonym = index.patients.get(study.patientId)?.meta.pseudonym;
+  const series = useMemo((): HangingSeries[] => {
+    // Each cell's label: its sequence's name, else its short name ("Right" for `IOP_Right_994`).
+    const list = inSequenceOrder(
+      all.filter((s) => s.modality === entry?.id),
+      entries,
+    );
+    return list.map((item, at) => ({
+      id: item.id,
+      sequence: item.meta.sequence,
+      label:
+        sequences.find(({ id: sequence }) => sequence === item.meta.sequence)?.name ??
+        placedSeriesName(entries, item, pseudonym, list.length > 1 ? at + 1 : undefined) ??
+        seriesName(entries, item),
+    }));
+  }, [all, entry, entries, sequences, pseudonym]);
   // No layout shows the study: its series, each a press away (or, without any, the note).
   const select = (
     <PatientOverview
@@ -471,6 +495,7 @@ function StudyViewer({
       sequences={sequences}
       chosen={hanging.protocol}
       onChoose={hanging.onProtocol}
+      onOpenSeries={(item) => onOpenItem(item.id)}
       renderSeries={(item, layout, volume, place) => {
         // The address' cells are the protocol's it names (or, naming none, the opening one's).
         const kept =
@@ -913,11 +938,12 @@ type WorkspaceSearch = {
   protocol?: string;
   cells?: (CellView | null)[];
   task?: string;
+  entry?: string;
 };
 
 /** What the address keeps of the open item's view and task page: kept by moves on the same item. */
 function heldOnItem(search: WorkspaceSearch): WorkspaceSearch {
-  const { slice, w, l, z, x, y, layout, protocol, cells, task } = search;
+  const { slice, w, l, z, x, y, layout, protocol, cells, task, entry } = search;
   return {
     ...(slice !== undefined && { slice }),
     ...(w !== undefined && l !== undefined && { w, l }),
@@ -927,6 +953,7 @@ function heldOnItem(search: WorkspaceSearch): WorkspaceSearch {
     ...(protocol !== undefined && { protocol }),
     ...(cells !== undefined && { cells }),
     ...(task !== undefined && { task }),
+    ...(entry !== undefined && { entry }),
   };
 }
 
@@ -952,6 +979,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     protocol: chosenProtocol,
     cells: cellViews,
     task: taskPage,
+    entry: studyEntry,
   } = route.useSearch();
   const routeNavigate = route.useNavigate();
   // The pop-out window shows decrypted work: a Lock or sign-out closes it with the keys (after
@@ -1057,7 +1085,8 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     void routeNavigate({
       search: (previous) => {
         const { item: _item, asset: _asset, volume: _volume, frame: _frame, ...others } = previous;
-        const { layout: _layout, task: _task, protocol: _p, cells: _cells, ...view } = others;
+        const { layout: _layout, task: _task, protocol: _p, cells: _cells, ...more } = others;
+        const { entry: _entry, ...view } = more;
         const rest = withoutView(view);
         const kept = unknownItem ? rest : previous;
         if (canWrite) return kept;
@@ -1279,6 +1308,51 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   // Videos: the player's position for temporal fields and tracked shapes, the frames it steps
   // between.
   const [player] = useState(() => new PlayerPosition());
+  // A study open in its grid (or a patient): its series whose modality has series- or image-level
+  // tasks, which the task panel offers to open when the item has no tasks of its own.
+  const seriesWithTasks = useMemo(() => {
+    const { study, series: inSeries, patient } = located;
+    if (!patient || inSeries || !index.data || !manifest) return [];
+    const data = index.data;
+    const withTasks = new Set(
+      manifest.tasks
+        .filter((task) => task.level === "series" || task.level === "asset")
+        .map((task) => task.modality),
+    );
+    // A study's series; a patient's, of every study (a patient of one study shows its series).
+    const studies = study ? [study] : data.studiesOf(patient.id);
+    const list = studies
+      .flatMap((one) => inSequenceOrder(data.seriesOf(one.id), entries))
+      .filter((item) => withTasks.has(item.modality));
+    const order = [...entries.keys()];
+    const rank = (modality: string) => {
+      const at = order.indexOf(modality);
+      return at === -1 ? order.length : at;
+    };
+    // The entry the grid shows first, then the others in manifest order.
+    return [...list]
+      .sort(
+        (a, b) =>
+          Number(b.modality === studyEntry) - Number(a.modality === studyEntry) ||
+          rank(a.modality) - rank(b.modality),
+      )
+      .map((item) => {
+        const siblings = list.filter((other) => other.modality === item.modality);
+        const place = siblings.length > 1 ? siblings.indexOf(item) + 1 : undefined;
+        const name =
+          placedSeriesName(entries, item, patient?.meta.pseudonym, place) ??
+          seriesName(entries, item);
+        return {
+          id: item.id,
+          name:
+            siblings.length < list.length
+              ? `${modalityName(entries, item.modality)} · ${name}`
+              : name,
+        };
+      });
+  }, [located, index.data, manifest, entries, studyEntry]);
+  // Labels drawn on closed shapes: the reader's choice of this browser, else each task's default.
+  const readerLabels = useReaderLabelsOnShapes();
   const shapes = useWorkspaceShapes({
     session,
     manifest,
@@ -1454,6 +1528,11 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   const seriesOverlays =
     series !== undefined &&
     (shownMasks.some(({ seriesId }) => seriesId === series.id) || shownShapes.length > 0);
+  // The open series' closed shape tasks: the Overlays group's "Labels on shapes" switch.
+  const closedTasks = (manifest?.tasks ?? []).filter(
+    (task) => series !== undefined && task.modality === series.modality && closedShapeTask(task),
+  );
+  const labelsShown = readerLabels ?? closedTasks.some(labelsOnShapesByDefault);
   const labelmapLayer = !overlaysShown
     ? { ...labelmaps.layer, labelmaps: [] }
     : assist.shownLabelmaps.length > 0
@@ -1727,7 +1806,10 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
         sites={sites.data ?? []}
         scopedSiteId={project.membership?.siteId ?? null}
         selected={item}
-        onSelect={(id) => void navigate({ search: { item: id } })}
+        selectedEntry={studyEntry}
+        onSelect={(id, entry) =>
+          void navigate({ search: { item: id, ...(entry !== undefined && { entry }) } })
+        }
         view={view}
         onViewChange={setView}
         entries={entries}
@@ -1893,6 +1975,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                           mode={mode}
                           onModeChange={setPanelMode}
                           onOpenItem={(id) => void navigate({ search: { item: id } })}
+                          seriesWithTasks={seriesWithTasks}
                           annotating={annotating}
                           leave={leaveHooks}
                           onAsset={(id) => void navigate({ search: { item, asset: id, volume } })}
@@ -1975,6 +2058,9 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                         <OverlaysControl
                           shown={overlaysShown}
                           onShown={setOverlaysShown}
+                          {...(closedTasks.length > 0 && {
+                            labels: { shown: labelsShown, onShown: setReaderLabelsOnShapes },
+                          })}
                           opacity={labelmaps.opacity}
                           onOpacity={labelmaps.setOpacity}
                           masks={shownMasks.length > 0}
@@ -1992,6 +2078,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                         onOpenItem={(id) => void navigate({ search: { item: id } })}
                         located={located}
                         entries={entries}
+                        studyEntry={studyEntry}
                         volume={volume}
                         onVolume={(next) =>
                           // Another volume opens on its own window (the viewer resets it), so the

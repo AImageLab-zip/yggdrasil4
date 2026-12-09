@@ -29,7 +29,14 @@ import {
 import { IncompleteBadge } from "./IncompleteUpload.tsx";
 import { modalityName, placedSeriesName, seriesName, studyMessage, studyName } from "./names.ts";
 import type { RowWork, StatusFilter } from "./work.ts";
-import { ancestorKeys, isGroupKey, locate, type WorklistNode, worklistTree } from "./worklist.ts";
+import {
+  ancestorKeys,
+  isGroupKey,
+  locate,
+  studyRowKey,
+  type WorklistNode,
+  worklistTree,
+} from "./worklist.ts";
 
 const messages = defineMessages({
   label: { id: "workspace.worklist.label", defaultMessage: "Patients, studies and series" },
@@ -165,7 +172,13 @@ export interface WorklistProps {
   /** The member's site, when the server scopes them to one. */
   scopedSiteId: string | null;
   selected: string | undefined;
-  onSelect: (id: string) => void;
+  /**
+   * The row pressed: an item, or a modality folder's study with that entry (`entry`), which
+   * opens the study laid out by it.
+   */
+  onSelect: (id: string, entry?: string) => void;
+  /** The modality entry the selected study is laid out by (its folder row is the selected one). */
+  selectedEntry?: string | undefined;
   /** Null until the user changes it: then the selected item's ancestors are expanded. */
   view: WorklistView | null;
   onViewChange: (view: WorklistView) => void;
@@ -271,6 +284,7 @@ export function Worklist({
   scopedSiteId,
   selected,
   onSelect,
+  selectedEntry,
   view,
   onViewChange,
   syncing,
@@ -285,6 +299,13 @@ export function Worklist({
   const intl = useIntl();
   // In the workspace a pick closes the panels on a phone; the Data page has none.
   const shell = useContext(ShellContext);
+  const order = useMemo(() => [...entries.keys()], [entries]);
+  // A study opens from its modality folder: that row stands for it (a patient of one study has
+  // no study row).
+  const selectedKey =
+    selected !== undefined && index.studies.has(selected)
+      ? (studyRowKey(index, selected, selectedEntry, order) ?? selected)
+      : selected;
   const current = view ?? {
     text: "",
     siteId: "",
@@ -292,6 +313,7 @@ export function Worklist({
     expanded: new Set([
       ...ancestorKeys(locate(index, selected), index),
       ...(selected ? [selected] : []),
+      ...(selectedKey ? [selectedKey] : []),
     ]),
     formText: {},
     filtersOpen: null,
@@ -312,7 +334,6 @@ export function Worklist({
   const filtersOpen = current.filtersOpen ?? activeFilters > 0;
   const filtersId = useId();
   const keep = status?.filter ? status.keep : undefined;
-  const order = useMemo(() => [...entries.keys()], [entries]);
   // Series rows say neither the patient nor the modality again: in a folder a file name
   // `ios_upper_DF0001` reads "Upper" (else its place in the folder); alone, a series whose name is a
   // file name is named by its modality.
@@ -322,8 +343,15 @@ export function Worklist({
     return placedSeriesName(entries, entry, pseudonym, place);
   };
   const nodes = useMemo(
-    () => worklistTree(index, { text, siteId: siteId || undefined, form: predicates }, keep, order),
-    [index, text, siteId, predicates, keep, order],
+    () =>
+      worklistTree(
+        index,
+        { text, siteId: siteId || undefined, form: predicates },
+        keep,
+        order,
+        entries,
+      ),
+    [index, text, siteId, predicates, keep, order, entries],
   );
   const labels = new Map<string, string>();
   const label = (list: readonly WorklistNode[], inGroup: boolean) => {
@@ -591,12 +619,13 @@ export function Worklist({
         items={nodes}
         selectionMode="single"
         disallowEmptySelection
-        selectedKeys={selected ? [selected] : []}
+        selectedKeys={selectedKey ? [selectedKey] : []}
         onSelectionChange={(keys) => {
           if (keys === "all") return;
           const [id] = keys;
           if (typeof id !== "string") return;
-          // Pressing a row opens it, as its arrow does: a folder only opens, it is no item.
+          // Pressing a row opens it, as its arrow does; a modality folder, no item of its own,
+          // opens its study laid out by that entry (the series together, in their grid).
           const node = findNode(nodes, id);
           if (node && node.kind !== "series") {
             const next = new Set(expanded);
@@ -604,8 +633,9 @@ export function Worklist({
             else next.add(id);
             update({ expanded: next });
           }
-          if (isGroupKey(id)) return;
-          onSelect(id);
+          if (node?.kind === "group") onSelect(node.study, node.modality);
+          else if (!isGroupKey(id)) onSelect(id);
+          else return;
           shell?.dismissPanels();
         }}
         expandedKeys={expanded}

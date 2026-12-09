@@ -4112,6 +4112,10 @@ export interface GeometryBoxConfig {
    * Since 1.67.0, optional: the IDs of the labels (of this task's `labels`, manifest rule 2) that must each have at least one live shape of the annotator's for the task to be done on a target (spec §6, "Submission mode"). Absent, every label is required; an empty list makes the task done once the annotator has any shape on the target.
    */
   requiredLabels?: LocalId[];
+  /**
+   * Since 1.69.0, optional: whether the workspace draws each shape's label at its centre (the polygon's centroid, else its bounding box's centre): a code-like label ID (one to four digits or capital letters, as FDI tooth numbers) as it is, else the name when at most 16 characters, else the shorter of the two. The default for every reader of the task; each reader may turn the labels on or off for themselves in the viewer (a preference of their browser). Absent: false.
+   */
+  labelsOnShapes?: boolean;
 }
 /**
  * Annotation body of `ygg.geometry.cobb@1`, carried in the encrypted payload. Cobb angles: the angle between two lines (for example along two vertebral endplates), each with a label.
@@ -4152,6 +4156,10 @@ export interface GeometryEllipseConfig {
    * Since 1.67.0, optional: the IDs of the labels (of this task's `labels`, manifest rule 2) that must each have at least one live shape of the annotator's for the task to be done on a target (spec §6, "Submission mode"). Absent, every label is required; an empty list makes the task done once the annotator has any shape on the target.
    */
   requiredLabels?: LocalId[];
+  /**
+   * Since 1.69.0, optional: whether the workspace draws each shape's label at its centre (the polygon's centroid, else its bounding box's centre): a code-like label ID (one to four digits or capital letters, as FDI tooth numbers) as it is, else the name when at most 16 characters, else the shorter of the two. The default for every reader of the task; each reader may turn the labels on or off for themselves in the viewer (a preference of their browser). Absent: false.
+   */
+  labelsOnShapes?: boolean;
 }
 /**
  * Annotation body of `ygg.geometry.freehand@1`, carried in the encrypted payload. Outlines drawn freehand, measured by their area and image values (ROI statistics), each with a label.
@@ -4172,6 +4180,10 @@ export interface GeometryFreehandConfig {
    * Since 1.67.0, optional: the IDs of the labels (of this task's `labels`, manifest rule 2) that must each have at least one live shape of the annotator's for the task to be done on a target (spec §6, "Submission mode"). Absent, every label is required; an empty list makes the task done once the annotator has any shape on the target.
    */
   requiredLabels?: LocalId[];
+  /**
+   * Since 1.69.0, optional: whether the workspace draws each shape's label at its centre (the polygon's centroid, else its bounding box's centre): a code-like label ID (one to four digits or capital letters, as FDI tooth numbers) as it is, else the name when at most 16 characters, else the shorter of the two. The default for every reader of the task; each reader may turn the labels on or off for themselves in the viewer (a preference of their browser). Absent: false.
+   */
+  labelsOnShapes?: boolean;
 }
 /**
  * Annotation body of `ygg.geometry.line@1`, carried in the encrypted payload. Lines measured by their length, each with a label.
@@ -4231,6 +4243,10 @@ export interface GeometryOrientedBoxConfig {
    * Since 1.67.0, optional: the IDs of the labels (of this task's `labels`, manifest rule 2) that must each have at least one live shape of the annotator's for the task to be done on a target (spec §6, "Submission mode"). Absent, every label is required; an empty list makes the task done once the annotator has any shape on the target.
    */
   requiredLabels?: LocalId[];
+  /**
+   * Since 1.69.0, optional: whether the workspace draws each shape's label at its centre (the polygon's centroid, else its bounding box's centre): a code-like label ID (one to four digits or capital letters, as FDI tooth numbers) as it is, else the name when at most 16 characters, else the shorter of the two. The default for every reader of the task; each reader may turn the labels on or off for themselves in the viewer (a preference of their browser). Absent: false.
+   */
+  labelsOnShapes?: boolean;
 }
 /**
  * Annotation body of `ygg.geometry.point@1`, carried in the encrypted payload. Points or landmarks, each with a label.
@@ -4271,6 +4287,10 @@ export interface GeometryPolygonConfig {
    * Since 1.67.0, optional: the IDs of the labels (of this task's `labels`, manifest rule 2) that must each have at least one live shape of the annotator's for the task to be done on a target (spec §6, "Submission mode"). Absent, every label is required; an empty list makes the task done once the annotator has any shape on the target.
    */
   requiredLabels?: LocalId[];
+  /**
+   * Since 1.69.0, optional: whether the workspace draws each shape's label at its centre (the polygon's centroid, else its bounding box's centre): a code-like label ID (one to four digits or capital letters, as FDI tooth numbers) as it is, else the name when at most 16 characters, else the shorter of the two. The default for every reader of the task; each reader may turn the labels on or off for themselves in the viewer (a preference of their browser). Absent: false.
+   */
+  labelsOnShapes?: boolean;
 }
 /**
  * Annotation body of `ygg.geometry.polyline@1`, carried in the encrypted payload. Open polylines measured by their length, each with a label.
