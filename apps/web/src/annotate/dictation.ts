@@ -1,17 +1,20 @@
 /**
  * Dictation (spec §6, §12): readers speak a free-text answer. On a free-text task bound to
- * an interactive processor of mode `transcribe`, the reader opens a session (a job of that
- * processor: no keys granted, since it reads nothing of the project; its statement signed), then
- * holds push-to-talk: the microphone's audio goes to the processor as it is captured, sealed
- * under the session key, and the text it hears so far comes back while they speak. Releasing
- * ends the utterance; its final text is a proposal the reader keeps (appended to the answer,
- * which autosaves like every answer) or discards.
+ * an interactive processor of mode `transcribe`, one button does it all: the first press opens
+ * the microphone and, if none is open, a session (a job of that processor: no keys granted, since
+ * it reads nothing of the project; its statement signed) at the same time; what is said while the
+ * session starts is held and sent once it is ready (`dictationTake.ts`). The audio goes to the
+ * processor as it is captured, sealed under the session key, and the text heard so far comes
+ * back into the answer's box while the reader speaks. The second press stops the microphone;
+ * each utterance's final text goes into the answer (which autosaves, and undoes, like any change).
+ * Long takes are cut into utterances the protocol accepts without the reader noticing.
  *
  * Audio lives only in page memory. On a task that keeps transcripts only (the default), samples
- * are sent and dropped; on one whose `voice` is `transcript-and-audio`, the utterance's samples
- * are held until the reader keeps or discards its text, and kept ones are stored encrypted with
- * the answer (`recordings.ts`). The session ends when the reader ends it, leaves the series or
- * the workspace, locks or signs out, and after the server's idle time.
+ * are sent and dropped; on one whose `voice` is `transcript-and-audio`, each utterance's samples
+ * are held until its text goes into the answer, and are stored encrypted with it
+ * (`recordings.ts`). The session stays open between takes, and ends when the reader leaves the
+ * series or the workspace, dictates on another task, locks or signs out, and after the server's
+ * idle time.
  */
 import { useQueryClient } from "@tanstack/react-query";
 import type { Manifest } from "@yggdrasil/specs";
@@ -24,8 +27,9 @@ import {
 } from "../processors/session.ts";
 import { isVisitor, type Project } from "../projects/data.ts";
 import { type AssistProcessor, interactiveByTask, useVerifiedProcessors } from "./assist.ts";
+import { DictationTake, type FinishedUtterance, type TakeMessage } from "./dictationTake.ts";
 import { Microphone, MicrophoneError } from "./microphone.ts";
-import { MAX_UTTERANCE_SECONDS, pcmBytes, SAMPLE_RATE } from "./pcm.ts";
+import { pcmBytes } from "./pcm.ts";
 import { interactiveTasks } from "./visitorTools.ts";
 
 /** What the workspace gives each free-text task's dictation. */
@@ -97,13 +101,26 @@ export function useDictationHost({
 
 export const DictationContext = createContext<DictationHost | null>(null);
 
-/** The final text of an utterance, with its samples when the task keeps voices. */
-export interface DictationProposal {
-  readonly utterance: number;
-  readonly text: string;
-  /** The utterance's samples (16 kHz), only on a task that keeps voices. */
-  readonly samples: readonly Int16Array[] | null;
-  readonly seconds: number;
+/** The microphone's level, read by the sound wave as often as it draws. */
+export class LevelMeter {
+  private value = 0;
+  private readonly listeners = new Set<() => void>();
+
+  get(): number {
+    return this.value;
+  }
+
+  set(level: number): void {
+    this.value = level;
+    for (const listener of this.listeners) listener();
+  }
+
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
 }
 
 export interface Dictation {
@@ -111,214 +128,253 @@ export interface Dictation {
   readonly processors: readonly AssistProcessor[];
   /** A visitor's dictation: shown, and refused when used (`visitorTools.ts`). */
   readonly refused: boolean;
-  /** The processor of the open session. */
+  /** The processor the next take uses (the reader's choice, else the first). */
   readonly processorId: string | null;
+  choose(processorId: string): void;
+  /** The session's status, while one is open. */
   readonly status: SessionStatus | null;
-  /** The microphone is open: the reader holds push-to-talk. */
-  readonly talking: boolean;
-  /** Seconds of the current utterance. */
-  readonly seconds: number;
-  /** What the processor heard so far of the current utterance. */
-  readonly partial: string;
-  /** The reader released push-to-talk; the final text has not come yet. */
+  /** The microphone is open: Dictate is pressed. */
+  readonly listening: boolean;
+  /** The reader stopped; the last final text has not come yet. */
   readonly finishing: boolean;
-  readonly proposal: DictationProposal | null;
-  /** The processor's message, or a microphone problem (`mic-denied`, `mic-absent`, …). */
+  /** Seconds captured in the take. */
+  readonly seconds: number;
+  /** What the processor heard so far, not final yet. */
+  readonly partial: string;
+  /** Some text of the take is in the answer already: the partial text continues it. */
+  readonly continues: boolean;
+  /** The processor's message, a microphone problem (`mic-denied`, …) or `ended:<reason>`. */
   readonly error: string | null;
-  start(processorId: string): void;
-  stop(): void;
-  press(): void;
-  release(): void;
-  /** Drops the proposal (and its samples). */
-  discard(): void;
+  readonly level: LevelMeter;
+  /** Starts listening, or stops. */
+  toggle(): void;
 }
 
 /**
  * The dictation of one free-text task. `keepAudio`: the task keeps voices, so each utterance's
- * samples are held for its proposal.
+ * samples come with its text. `onText` puts each final text into the answer, in order.
  */
-export function useDictation(taskId: string, keepAudio: boolean): Dictation {
+export function useDictation(
+  taskId: string,
+  keepAudio: boolean,
+  onText: (finished: FinishedUtterance) => void,
+): Dictation {
   const host = useContext(DictationContext);
   const queryClient = useQueryClient();
   const processors = host?.processorsFor(taskId) ?? [];
-  const [processorId, setProcessorId] = useState<string | null>(null);
+  const [chosen, setChosen] = useState<string | null>(null);
   const [status, setStatus] = useState<SessionStatus | null>(null);
-  const [talking, setTalking] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [finishing, setFinishing] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const [partial, setPartial] = useState("");
-  const [finishing, setFinishing] = useState(false);
-  const [proposal, setProposal] = useState<DictationProposal | null>(null);
+  const [continues, setContinues] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [level] = useState(() => new LevelMeter());
 
   const session = useRef<InteractiveSession | null>(null);
+  const sessionProcessor = useRef<string | null>(null);
   const release = useRef<(() => void) | null>(null);
   const microphone = useRef<Promise<Microphone | null> | null>(null);
-  /** The utterance being spoken or finished, its samples and count, its chunks sent. */
-  const utterance = useRef(0);
-  const held = useRef<Int16Array[]>([]);
-  const heard = useRef(0);
-  const chunks = useRef(0);
+  const take = useRef<DictationTake | null>(null);
+  /** The session's next utterance number. */
+  const nextUtterance = useRef(1);
   const keep = useRef(keepAudio);
   keep.current = keepAudio;
+  const insert = useRef(onText);
+  insert.current = onText;
+
+  const send = (messages: readonly TakeMessage[]) => {
+    for (const message of messages) {
+      void session.current?.send(
+        message.type === "audio"
+          ? {
+              header: { type: "audio", utterance: message.utterance, chunk: message.chunk },
+              body: pcmBytes(message.samples),
+            }
+          : { header: { type: "end", utterance: message.utterance }, body: new Uint8Array() },
+      );
+    }
+  };
 
   const closeMicrophone = async (): Promise<void> => {
     const opening = microphone.current;
     microphone.current = null;
-    setTalking(false);
+    level.set(0);
     const mic = await opening;
     await mic?.close();
   };
 
-  const stop = () => {
+  /** Ends the take without its remaining text (an error, the session gone): the box as it was. */
+  const abandon = (reason: string | null) => {
     void closeMicrophone();
+    if (take.current) nextUtterance.current = take.current.nextUtterance;
+    take.current = null;
+    setListening(false);
+    setFinishing(false);
+    setPartial("");
+    if (reason !== null) setError(reason);
+  };
+
+  /** Ends the session (and any take): leaving the series, another task's dictation, a lock. */
+  const close = () => {
+    abandon(null);
     session.current?.close();
     session.current = null;
+    sessionProcessor.current = null;
     release.current?.();
     release.current = null;
-    held.current = [];
-    setProcessorId(null);
+    nextUtterance.current = 1;
     setStatus(null);
-    setPartial("");
-    setFinishing(false);
-    setProposal(null);
-    setError(null);
     setSeconds(0);
+    setError(null);
   };
-  const stopRef = useRef(stop);
-  stopRef.current = stop;
+  const closeRef = useRef(close);
+  closeRef.current = close;
 
   // The session ends with the panel, another series, and before the keys lock.
-  useEffect(() => () => stopRef.current(), []);
+  useEffect(() => () => closeRef.current(), []);
   const seriesId = host?.seriesId;
   useEffect(() => {
-    stopRef.current();
+    closeRef.current();
   }, [seriesId]);
   useEffect(
     () =>
       beforeLock(async () => {
-        stopRef.current();
+        closeRef.current();
       }),
     [],
   );
 
-  const onMessage = (message: SessionMessage) => {
-    const { header } = message;
-    const about = typeof header.utterance === "number" ? header.utterance : null;
-    if (header.type === "partial" && about === utterance.current) {
-      if (typeof header.text === "string") setPartial(header.text);
-    } else if (header.type === "final" && about === utterance.current) {
-      const text = typeof header.text === "string" ? header.text.trim() : "";
+  /** A take's texts that can go into the answer; the take ends once the last one has. */
+  const hand = (current: DictationTake, finished: readonly FinishedUtterance[]) => {
+    for (const one of finished) insert.current(one);
+    setPartial(current.partial);
+    setContinues(current.opened);
+    if (current.done && take.current === current) {
+      nextUtterance.current = current.nextUtterance;
+      take.current = null;
       setFinishing(false);
-      setPartial("");
-      setProposal(
-        text === ""
-          ? null
-          : {
-              utterance: about,
-              text,
-              samples: keep.current ? held.current : null,
-              seconds: heard.current / SAMPLE_RATE,
-            },
-      );
-      held.current = [];
-    } else if (header.type === "error" && (about === null || about === utterance.current)) {
-      setFinishing(false);
-      setError(typeof header.message === "string" ? header.message : "error");
     }
   };
 
-  const send = (message: SessionMessage) => {
-    void session.current?.send(message);
+  const onMessage = (message: SessionMessage) => {
+    const current = take.current;
+    const { header } = message;
+    const about = typeof header.utterance === "number" ? header.utterance : null;
+    if (!current || (about !== null && !current.owns(about))) return;
+    if (header.type === "partial" && about !== null && typeof header.text === "string") {
+      current.heard(about, header.text);
+      setPartial(current.partial);
+    } else if (header.type === "final" && about !== null) {
+      hand(current, current.finish(about, typeof header.text === "string" ? header.text : ""));
+    } else if (header.type === "error") {
+      abandon(typeof header.message === "string" ? header.message : "error");
+    }
   };
 
-  const onChunk = (samples: Int16Array, number: number) => {
-    if (number !== utterance.current) return;
-    if (heard.current >= MAX_UTTERANCE_SECONDS * SAMPLE_RATE) return;
-    heard.current += samples.length;
-    if (keep.current) held.current.push(samples);
-    send({
-      header: { type: "audio", utterance: number, chunk: chunks.current++ },
-      body: pcmBytes(samples),
-    });
-    setSeconds(heard.current / SAMPLE_RATE);
-    // Five minutes at most: the utterance ends as if the reader released the button.
-    if (heard.current >= MAX_UTTERANCE_SECONDS * SAMPLE_RATE) releaseTalk();
-  };
-
-  const releaseTalk = () => {
-    if (!microphone.current) return;
-    const number = utterance.current;
-    setFinishing(true);
-    void closeMicrophone().then(() =>
-      send({ header: { type: "end", utterance: number }, body: new Uint8Array() }),
+  const openSession = (id: string): boolean => {
+    const choice = processors.find((p) => p.processor.id === id);
+    if (!choice || !host?.seriesId) return false;
+    const opened = new InteractiveSession(
+      queryClient,
+      host.projectId,
+      choice.processor,
+      { kind: "series", id: host.seriesId },
+      {
+        status: (next) => {
+          if (session.current !== opened) return;
+          setStatus(next);
+          if (next.kind === "ready" && take.current) send(take.current.setReady());
+          if (next.kind === "ended") {
+            const listened = take.current !== null;
+            session.current = null;
+            sessionProcessor.current = null;
+            nextUtterance.current = 1;
+            if (listened) abandon(`ended:${next.reason}`);
+          }
+        },
+        message: (message) => {
+          if (session.current === opened) onMessage(message);
+        },
+      },
     );
+    session.current = opened;
+    sessionProcessor.current = id;
+    release.current?.();
+    release.current = host.claim(() => closeRef.current());
+    nextUtterance.current = 1;
+    setStatus(opened.status);
+    opened.start({}).catch(() => {});
+    return true;
   };
 
-  const ready = status?.kind === "ready";
+  const start = () => {
+    const id = chosen ?? processors[0]?.processor.id;
+    if (!id || !host?.seriesId) return;
+    setError(null);
+    // Another processor chosen, or none open: a session, opened with the microphone.
+    if (!session.current || sessionProcessor.current !== id) {
+      session.current?.close();
+      session.current = null;
+      if (!openSession(id)) return;
+    }
+    const current = new DictationTake({
+      utterance: nextUtterance.current,
+      keepAudio: keep.current,
+    });
+    take.current = current;
+    if (session.current?.status.kind === "ready") send(current.setReady());
+    setListening(true);
+    setFinishing(false);
+    setPartial("");
+    setContinues(false);
+    setSeconds(0);
+    const opening = Microphone.open({
+      onChunk: (samples) => {
+        if (take.current !== current) return;
+        send(current.capture(samples));
+        setSeconds(current.seconds);
+      },
+      onLevel: (value) => level.set(value),
+    }).catch((failure: unknown) => {
+      const code = failure instanceof MicrophoneError ? failure.code : "failed";
+      if (microphone.current === opening) microphone.current = null;
+      if (take.current === current) abandon(`mic-${code}`);
+      return null;
+    });
+    microphone.current = opening;
+  };
+
+  const stop = () => {
+    const current = take.current;
+    if (!current) return;
+    setListening(false);
+    setFinishing(true);
+    // What the microphone still holds goes first; then the utterance ends.
+    void closeMicrophone().then(() => {
+      if (take.current !== current) return;
+      send(current.stop());
+      hand(current, []);
+    });
+  };
+
   return {
     refused: host?.refuses(taskId) ?? false,
     processors,
-    processorId,
+    processorId: chosen ?? processors[0]?.processor.id ?? null,
+    choose: setChosen,
     status,
-    talking,
+    listening,
+    finishing,
     seconds,
     partial,
-    finishing,
-    proposal,
+    continues,
     error,
-    start: (id) => {
-      const choice = processors.find((p) => p.processor.id === id);
-      if (!choice || !host?.seriesId) return;
-      stop();
-      const opened = new InteractiveSession(
-        queryClient,
-        host.projectId,
-        choice.processor,
-        { kind: "series", id: host.seriesId },
-        {
-          status: (next) => {
-            if (session.current !== opened) return;
-            setStatus(next);
-            if (next.kind === "ended") void closeMicrophone();
-          },
-          message: (message) => {
-            if (session.current === opened) onMessage(message);
-          },
-        },
-      );
-      session.current = opened;
-      release.current = host.claim(() => stopRef.current());
-      utterance.current = 0;
-      setProcessorId(id);
-      setStatus(opened.status);
-      opened.start({}).catch(() => {});
-    },
-    stop,
-    press: () => {
-      if (!ready || microphone.current || finishing || proposal) return;
-      const number = ++utterance.current;
-      held.current = [];
-      heard.current = 0;
-      chunks.current = 0;
-      setError(null);
-      setPartial("");
-      setSeconds(0);
-      setTalking(true);
-      const opening = Microphone.open({ onChunk: (samples) => onChunk(samples, number) }).catch(
-        (failure: unknown) => {
-          const code = failure instanceof MicrophoneError ? failure.code : "failed";
-          if (microphone.current === opening) microphone.current = null;
-          setTalking(false);
-          setError(`mic-${code}`);
-          return null;
-        },
-      );
-      microphone.current = opening;
-    },
-    release: releaseTalk,
-    discard: () => {
-      held.current = [];
-      setProposal(null);
+    level,
+    toggle: () => {
+      if (take.current && !finishing && listening) stop();
+      else if (!take.current) start();
     },
   };
 }

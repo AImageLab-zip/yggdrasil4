@@ -583,6 +583,12 @@ export interface InputProps<Body, Config> {
    * the host's. Hosts before 1.13.0 pass none, and controls may ignore it.
    */
   readonly proposed?: readonly Body[];
+  /**
+   * The empty field's hint (1.14.0), as the host words it for this field: "Start dictating…"
+   * where the reader can dictate a free-text answer. Controls with a hint of their own may
+   * prefer it; hosts before 1.14.0 pass none.
+   */
+  readonly placeholder?: string;
 }
 
 /** Props of a type's `display` (1.8.0): an answer, read only. */

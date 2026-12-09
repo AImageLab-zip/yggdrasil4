@@ -56,13 +56,20 @@ export function TextArea({
     const area = ref.current;
     if (!autoGrow || !area || typeof ResizeObserver === "undefined") return;
     let width = area.clientWidth;
+    let frame = 0;
     const observer = new ResizeObserver(() => {
       if (area.clientWidth === width) return;
       width = area.clientWidth;
-      fitHeight(area);
+      // On the next frame: resizing inside the observer's callback loops it ("ResizeObserver loop
+      // completed with undelivered notifications").
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => fitHeight(area));
     });
     observer.observe(area);
-    return () => observer.disconnect();
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
   }, [autoGrow]);
   return (
     <RACTextField {...props} className={withClassName(className, fieldClasses)}>
