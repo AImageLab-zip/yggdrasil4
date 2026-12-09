@@ -1,5 +1,10 @@
 # Changelog of `@yggdrasil/plugin-api`
 
+## 1.14.0 (9 December 2026)
+
+- **The host's hint for an empty field.** `InputProps.placeholder`: the hint the host gives an empty field ("Start dictating…" where a free-text answer can be dictated). The built-in free-text type shows it, else its own ("Write here…"). Optional on both sides: controls built against 1.13 ignore it, and hosts before 1.14 pass none.
+- **Testing:** `renderInput` takes `placeholder`.
+
 ## 1.13.0 (21 November 2026)
 
 - **Proposed answers on the question.** `InputProps.proposed`: the answers processors propose for the field, so a control marks them on the question itself (the option a proposal picks) instead of the host showing a second copy of the question. The built-in single and multiple choice, yes/no and ordinal scale types mark them. Optional on both sides: controls built against 1.12 ignore it, and hosts before 1.13 pass none.

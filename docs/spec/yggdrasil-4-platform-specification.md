@@ -263,7 +263,7 @@ A classification uses the same envelope with a tiny body, for example `{"choice"
 | Classification | Single choice, multi choice, boolean, ordinal scale (Likert, BI-RADS, PI-RADS) | Buttons, radio, chips, dropdown, keyboard digits |
 | Values | Number with unit, range, date offset, free text, structured text template | Inputs, sliders |
 | Ontology | Term from a code list (SNOMED CT, RadLex subsets loaded by the project) | Searchable combobox |
-| Voice | Dictated free text: the transcript, streamed live by an interactive transcription processor, is the answer; the recording (WAV) is kept only when the task says so | Push-to-talk in the task panel |
+| Voice | Dictated free text: the transcript, streamed live by an interactive transcription processor, is the answer; the recording (WAV) is kept only when the task says so | A Dictate toggle in the task panel: the text streams into the answer's box |
 | 2D geometry | Point/landmark, line, angle, box, ellipse, polygon, polyline, freehand | Drawing tools |
 | 3D geometry | 3D landmark, 3D box, oriented box | MPR tools |
 | Segmentation | Labelmap (2D/3D, multi-label), contour set, surface mesh | Brush (optionally within a value range), eraser, region grow, lasso, rectangle and circle fill, interpolation |

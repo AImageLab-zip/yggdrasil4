@@ -639,6 +639,28 @@ export function AnnotateSection({
     const state = slots.get(key);
     const writable = canWrite && !!state && editable(state);
     const hasKeys = registry.annotationType(task.type)?.numberKeys !== undefined;
+    /** The question, with what a dictation shows in it (`shown`, read-only while `busy`). */
+    const field = (shown: unknown, busy: boolean, placeholder: string | undefined) => (
+      <FieldRenderer
+        fields={[task]}
+        values={shown ? { ...values, [task.id]: shown } : values}
+        onChange={(_, value) => onChange(key, task, value)}
+        {...(onItemFocus && { onItemFocus: (_, item) => onItemFocus(key, item) })}
+        // Processors' answers, marked on the question (the reader's dismissed ones left out).
+        proposed={{
+          [task.id]: proposedAnswers(processorProposals(annotations, task.id, targetId)),
+        }}
+        registry={registry}
+        context={context}
+        showMissing={showMissing}
+        // Read-only while a take is under way: the text heard so far shows inside the box.
+        disabled={!canWrite || !state || !editable(state) || busy}
+        {...(placeholder !== undefined && { placeholders: { [task.id]: placeholder } })}
+        // Outside annotation mode, and for members who cannot answer: answers as text.
+        asText={!canWrite}
+        density="compact"
+      />
+    );
     return (
       <div
         key={key}
@@ -658,24 +680,7 @@ export function AnnotateSection({
         data-active={active === key || undefined}
         onFocusCapture={() => hasKeys && onActivate(key)}
       >
-        <FieldRenderer
-          fields={[task]}
-          values={values}
-          onChange={(_, value) => onChange(key, task, value)}
-          {...(onItemFocus && { onItemFocus: (_, item) => onItemFocus(key, item) })}
-          // Processors' answers, marked on the question (the reader's dismissed ones left out).
-          proposed={{
-            [task.id]: proposedAnswers(processorProposals(annotations, task.id, targetId)),
-          }}
-          registry={registry}
-          context={context}
-          showMissing={showMissing}
-          disabled={!canWrite || !state || !editable(state)}
-          // Outside annotation mode, and for members who cannot answer: answers as text.
-          asText={!canWrite}
-          density="compact"
-        />
-        {task.type.startsWith("ygg.value.text@") && (
+        {task.type.startsWith("ygg.value.text@") ? (
           <DictationPanel
             task={task}
             value={values[task.id] as ValueTextBody | undefined}
@@ -683,7 +688,11 @@ export function AnnotateSection({
             canWrite={canWrite && !!state && editable(state)}
             projectId={projectId}
             parent={recordParent}
-          />
+          >
+            {({ shown, busy, placeholder }) => field(shown, busy, placeholder)}
+          </DictationPanel>
+        ) : (
+          field(undefined, false, undefined)
         )}
         <Proposals
           projectId={projectId}

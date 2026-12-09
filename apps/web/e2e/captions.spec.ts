@@ -3,16 +3,18 @@
  * (`sdk/python-processor/examples/scripted-captions`, `ygg-processor serve`) and Chromium's fake
  * microphone (a tone), against the suite's API.
  *
- * On a free-text task that keeps transcripts only, the reader opens a session, holds the talk
- * button and sees the text arrive while speaking, releases, keeps the final text (autosaved) and
- * no audio is stored anywhere. On a task that keeps voices, the kept dictation's recording is an
- * encrypted WAV asset the answer lists, which plays back in the panel after a reload and is
- * exported with the answer. A study's free-text task, with the study open (its series side by
- * side), dictates the same way.
+ * One button: on a free-text task that keeps transcripts only, the reader presses Dictate once and
+ * the microphone and the session open together (what is said while the processor starts is not
+ * lost); a sound wave and the time show beside the button, and the text arrives inside the
+ * answer's box, read-only meanwhile; pressing Dictate again puts the final text in the answer
+ * (autosaved, undone and redone with the workspace's Undo) and no audio is stored anywhere. On a
+ * task that keeps voices, the dictation's recording is an encrypted WAV asset the answer lists,
+ * which plays back in the panel after a reload and is exported with the answer. A study's
+ * free-text task, with the study open (its series side by side), dictates the same way.
  */
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import { expect, type Locator, test } from "@playwright/test";
 import { ok } from "../../../scripts/seed/client.ts";
 import { expectNoViolations } from "./axe.ts";
 import { API_PORT, apiEnv, WEB_URL } from "./env.ts";
@@ -91,40 +93,43 @@ test.use({
   permissions: ["microphone"],
 });
 
-/** Opens a session on a task's dictation panel and waits until the processor is ready. */
-async function openDictation(task: Locator): Promise<Locator> {
+/**
+ * Dictates on a task with the one button: pressed, the sound wave and the time show beside it and
+ * the text heard so far arrives inside the box (read-only meanwhile); pressed again, the final
+ * text is the box's. Returns the box.
+ */
+async function dictate(task: Locator, name: string, before = ""): Promise<Locator> {
   const panel = task.locator('[data-guide="dictation"]');
-  await panel.locator('[data-guide="dictation-toggle"]').click();
-  await expect(panel.locator('[data-guide="dictation-status"]')).toHaveAttribute(
-    "data-status",
-    "ready",
-    { timeout: 60_000 },
-  );
-  return panel;
+  const toggle = panel.locator('[data-guide="dictation-toggle"]');
+  const box = task.getByRole("textbox", { name });
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(panel.locator('[data-guide="dictation-wave"]')).toBeVisible();
+  await expect(panel.locator('[data-guide="dictation-time"]')).toHaveText(/0:\d\d$/);
+  await expect(panel.locator('[data-guide="dictation-announce"]')).toHaveText("Listening");
+  // Partial text arrives in the box while the reader still speaks: a word per half second.
+  await expect(box).toHaveValue(new RegExp(`^${before}Hypodense lesion`), { timeout: 120_000 });
+  await expect(box).toBeDisabled();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  // The fake microphone's tone moves the wave.
+  await expect
+    .poll(async () =>
+      Number(await panel.locator('[data-guide="dictation-wave"]').getAttribute("data-level")),
+    )
+    .toBeGreaterThan(0);
+  await toggle.click();
+  await expect(box).toHaveValue(`${before}${SCRIPT}`, { timeout: 30_000 });
+  await expect(box).toBeEnabled();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await expect(panel.locator('[data-guide="dictation-wave"]')).toHaveCount(0);
+  await expect(panel.locator('[data-guide="dictation-announce"]')).toHaveText("Stopped");
+  return box;
 }
 
-/** Holds the talk button until the text heard so far shows, then releases it. */
-async function dictate(page: Page, panel: Locator): Promise<void> {
-  const talk = panel.locator('[data-guide="dictation-talk"]');
-  await talk.hover();
-  await page.mouse.down();
-  await expect(talk).toHaveAttribute("data-talking", "true");
-  // Partial text arrives while the reader still speaks: a word per half second of audio.
-  await expect(panel.locator('[data-guide="dictation-partial"]')).toContainText(
-    "Hypodense lesion",
-    { timeout: 30_000 },
-  );
-  await expect(talk).toHaveAttribute("data-talking", "true");
-  await page.mouse.up();
-  await expect(panel.locator('[data-guide="dictation-proposal"]')).toContainText(SCRIPT, {
-    timeout: 30_000,
-  });
-}
-
-test("dictation: live text, kept text autosaved, voices kept only where the task says", async ({
+test("dictation: one button, live text in the box, autosaved, voices kept only where the task says", async ({
   page,
 }, testInfo) => {
-  test.setTimeout(300_000);
+  test.setTimeout(420_000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {
@@ -206,23 +211,24 @@ test("dictation: live text, kept text autosaved, voices kept only where the task
     const answerOf = async (task: string) =>
       (await project.annotations(seriesId)).find(({ row }) => row.task.startsWith(`${task}@`));
 
-    await test.step("transcript only: the panel says the voice is not kept", async () => {
-      await expect(finding.locator('[data-guide="dictation-voice"]')).toHaveText(
-        "Voice goes to the processor (no images). Only text is kept.",
-      );
-      await expect(report.locator('[data-guide="dictation-voice"]')).toContainText(
-        "Recordings are kept encrypted",
+    await test.step("one button: no note, a dictation placeholder in the empty box", async () => {
+      await expect(page.locator('[data-guide="dictation-voice"]')).toHaveCount(0);
+      await expect(page.locator('[data-guide="dictation-talk"]')).toHaveCount(0);
+      await expect(finding.getByRole("textbox", { name: "Finding" })).toHaveAttribute(
+        "placeholder",
+        "Start dictating…",
       );
       await expectNoViolations(page);
     });
 
-    await test.step("hold to talk: text arrives while speaking; keep it; autosaved", async () => {
-      const panel = await openDictation(finding);
-      await dictate(page, panel);
+    await test.step("dictate: text arrives in the box, goes in on stop; autosaved, undoable", async () => {
+      const box = await dictate(finding, "Finding");
       await expectNoViolations(page);
-      await panel.locator('[data-guide="dictation-keep"]').click();
-      await expect(panel.locator('[data-guide="dictation-proposal"]')).toHaveCount(0);
-      await expect(finding.getByRole("textbox", { name: "Finding" })).toHaveValue(SCRIPT);
+      // The workspace's Undo takes the dictation out, Redo puts it back.
+      await page.locator('[data-guide="undo"]').click();
+      await expect(box).toHaveValue("");
+      await page.locator('[data-guide="redo"]').click();
+      await expect(box).toHaveValue(SCRIPT);
       await expectSynced(page);
       await expect
         .poll(async () => (await answerOf("finding"))?.payload.body)
@@ -237,11 +243,8 @@ test("dictation: live text, kept text autosaved, voices kept only where the task
     });
 
     await test.step("transcript and audio: the kept dictation's recording is stored", async () => {
-      // Opening a session here ends the other one.
-      const panel = await openDictation(report);
-      await expect(finding.locator('[data-guide="dictation-status"]')).toHaveCount(0);
-      await dictate(page, panel);
-      await panel.locator('[data-guide="dictation-keep"]').click();
+      // Dictating here ends the other task's session.
+      await dictate(report, "Report");
       await expect(report.locator('[data-guide="dictation-recording"]')).toHaveCount(1, {
         timeout: 30_000,
       });
@@ -260,7 +263,6 @@ test("dictation: live text, kept text autosaved, voices kept only where the task
       expect(Buffer.from(wav.subarray(0, 4)).toString("latin1")).toBe("RIFF");
       expect(wav.length).toBe(recording?.size);
       expect(derivedAssets()).toEqual([recording?.asset]);
-      await panel.locator('[data-guide="dictation-stop"]').click();
     });
 
     await test.step("after a reload, the recording plays back in the panel", async () => {
@@ -392,10 +394,7 @@ test("dictation: live text, kept text autosaved, voices kept only where the task
       await unlockWithDeviceKey(page, project.admin.device);
       await page.goto(`/projects/${project.id}/workspace?item=${studyId}&mode=annotate`);
       const impression = page.locator('[data-guide="task-impression"]');
-      const panel = await openDictation(impression);
-      await dictate(page, panel);
-      await panel.locator('[data-guide="dictation-keep"]').click();
-      await expect(impression.getByRole("textbox", { name: "Impression" })).toHaveValue(SCRIPT);
+      await dictate(impression, "Impression");
       await expectSynced(page);
     });
   } finally {
