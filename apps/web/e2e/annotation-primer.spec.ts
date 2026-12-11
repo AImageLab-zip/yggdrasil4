@@ -123,7 +123,8 @@ test("an account meets the guide once, and cannot skip it", async ({ page }) => 
   for (let step = 1; step < 4; step++) {
     await guide.getByRole("button", { name: "Next" }).click();
   }
-  await expect(guide).toContainText("Next item (N) opens the next image");
+  // The project submits explicitly (the default): Next item submits.
+  await expect(guide).toContainText("Next item (N) submits it");
   await guide.getByRole("button", { name: "Start annotating" }).click();
   await expect(guide).toHaveCount(0);
   // Recorded for the account: not again on this device after a reload.
