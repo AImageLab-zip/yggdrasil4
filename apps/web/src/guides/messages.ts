@@ -1114,10 +1114,15 @@ const generated = defineMessages({
     defaultMessage:
       "To cut a hole, select the polygon, press Cut a hole ({key}) and draw the hole inside it.",
   },
+  "guide.task.polygonTool": {
+    id: "guide.task.polygonTool",
+    defaultMessage:
+      "The polygon tool ({key}). Selecting a polygon, on the image or in the list, turns it on: drag a corner to move it, or draw from one point of the outline to another to replace the stretch between them, the quickest way to fix an outline. Magnetic ({magnetic}) makes the stroke follow the image's edges. Click another polygon to fix that one; Escape turns the tool off.",
+  },
   "guide.task.redraw": {
     id: "guide.task.redraw",
     defaultMessage:
-      "To redraw part of a polygon's outline, select it, keep the polygon tool and draw from one point of the outline to another: the shorter stretch between them is replaced (Undo puts it back). With Magnetic ({key}), on by default, the stroke follows the image's edges.",
+      "To redraw part of a polygon's outline, select it (the polygon tool turns on) and draw from one point of the outline to another: the shorter stretch between them is replaced (Undo puts it back). With Magnetic ({key}), on by default, the stroke follows the image's edges.",
   },
   "guide.task.labelmap": {
     id: "guide.task.labelmap",

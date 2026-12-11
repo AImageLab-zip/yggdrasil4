@@ -62,6 +62,13 @@ interface GuideApi {
   readonly untaken: boolean;
   /** A walkthrough is on screen (pages may show examples for it, `useGuideRunning`). */
   readonly running: boolean;
+  /**
+   * Whether the account has been through guide `key` (`useFirstTime`); undefined until its
+   * state is known.
+   */
+  done: (key: string) => boolean | undefined;
+  /** Records that the account has been through guide `key`. */
+  finish: (key: string) => void;
 }
 
 const GuideContext = createContext<GuideApi | null>(null);
@@ -206,6 +213,8 @@ export function GuideProvider({
     },
     untaken: state !== null && firstRun !== undefined && !tourTaken(state, firstRun),
     running: running !== null,
+    done: (key) => (state ? state.seen.includes(key) : undefined),
+    finish: (key) => update((s) => withSeen(s, key)),
   };
 
   return (
@@ -227,6 +236,8 @@ const NO_GUIDES: GuideApi = {
   dismissOffer: () => {},
   untaken: false,
   running: false,
+  done: () => true,
+  finish: () => {},
 };
 
 function useGuideApi(): GuideApi {
@@ -279,6 +290,16 @@ export function GuideDot({ className }: { className?: string }) {
       data-guide="guide-dot"
     />
   );
+}
+
+/**
+ * A guide every account goes through once (`AnnotationPrimer`): `due` once the account's state
+ * says it has not yet (never while that state is loading), `finish` records that it has, on the
+ * server as well, so no other device shows it again.
+ */
+export function useFirstTime(key: string): { due: boolean; finish: () => void } {
+  const { done, finish } = useGuideApi();
+  return { due: done(key) === false, finish: () => finish(key) };
 }
 
 /** Whether a walkthrough is on screen: pages show examples of what their tour points at. */

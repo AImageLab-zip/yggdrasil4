@@ -7,6 +7,7 @@ import { IntlProvider } from "react-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { messages } from "../i18n/index.ts";
 import type { Annotation, OpenedAnnotation } from "./api.ts";
+import { setOthersShown, shownKey, useOthersShown } from "./othersShown.ts";
 import { Proposals } from "./Proposals.tsx";
 
 // The reader's dismissals: none, kept by the server.
@@ -52,7 +53,10 @@ const importer = { kind: "processor", id: "importer" };
 /** The task's label order (FDI quadrant by quadrant). */
 const ORDER = ["11", "12", "16", "17", "21"];
 
-function renderRows(sources: OpenedAnnotation[], props: { correcting?: boolean } = {}) {
+function renderRows(
+  sources: OpenedAnnotation[],
+  props: { correcting?: boolean; task?: Task } = {},
+) {
   const onAdopt = vi.fn();
   const onAdoptAll = vi.fn();
   render(
@@ -60,7 +64,7 @@ function renderRows(sources: OpenedAnnotation[], props: { correcting?: boolean }
       <IntlProvider locale="en" messages={messages}>
         <Proposals
           projectId="p"
-          task={task}
+          task={props.task ?? task}
           proposals={sources}
           registry={new PluginRegistry()}
           withBodies
@@ -73,7 +77,7 @@ function renderRows(sources: OpenedAnnotation[], props: { correcting?: boolean }
             const label = (item.body as { label: string }).label;
             return { name: `Tooth ${label}`, color: COLOURS[label], order: ORDER.indexOf(label) };
           }}
-          {...props}
+          {...(props.correcting !== undefined && { correcting: props.correcting })}
         />
       </IntlProvider>
     </QueryClientProvider>,
@@ -139,5 +143,44 @@ describe("shape proposals as rows", () => {
     expect(
       [...sections].map((el) => el.querySelectorAll('[data-guide="proposal"]').length),
     ).toEqual([2, 2]);
+  });
+
+  it("shows others' work of a derive-any task as one line per reader: view and Use all", async () => {
+    const u1 = { kind: "user", id: "u1" };
+    const u2 = { kind: "user", id: "u2" };
+    const sources = [shape("a", "11", u1), shape("d", "21", u2), shape("e", "16", u1)];
+    const community = { ...task, independent: false, derive: "any" } as unknown as Task;
+    let shown: ReadonlySet<string> = new Set();
+    function Probe() {
+      shown = useOthersShown();
+      return null;
+    }
+    render(<Probe />);
+    const { onAdoptAll } = renderRows(sources, { correcting: true, task: community });
+    const lines = [...document.querySelectorAll('[data-guide="others-reader"]')] as HTMLElement[];
+    expect(lines.map((line) => line.textContent)).toEqual([
+      expect.stringContaining("Reader 1"),
+      expect.stringContaining("Reader 2"),
+    ]);
+    // No list of shapes, no per-shape Use.
+    expect(document.querySelector('[data-guide="proposal"]')).toBeNull();
+    expect(screen.queryByRole("button", { name: "Use" })).toBeNull();
+    const user = userEvent.setup();
+    // The eye shows the reader's work on the image, and hides it again.
+    const eye = within(lines[0] as HTMLElement).getByRole("button", { name: "Show on the image" });
+    await user.click(eye);
+    expect(shown.has(shownKey("photo", "u1"))).toBe(true);
+    await user.click(
+      within(lines[0] as HTMLElement).getByRole("button", { name: "Hide from the image" }),
+    );
+    expect(shown.has(shownKey("photo", "u1"))).toBe(false);
+    // Use all takes what is not taken yet, a single shape too.
+    await user.click(
+      within(lines[1] as HTMLElement).getByRole("button", {
+        name: /^Use all from Reader 2 \(1\)$/,
+      }),
+    );
+    expect(onAdoptAll).toHaveBeenCalledWith([sources[1]]);
+    setOthersShown("photo", "u1", false);
   });
 });

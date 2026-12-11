@@ -227,6 +227,7 @@ export async function signInWithOtp(
   { sharedComputer = false } = {},
 ): Promise<void> {
   await keepLooseFilesTogether(page);
+  passedFirstTimeGuides(email);
   await page.goto("/sign-in");
   const requested = new Date(Date.now() - 1000);
   await page.getByLabel("Email").fill(email);
@@ -235,6 +236,20 @@ export async function signInWithOtp(
   await page.getByLabel("Code").fill(await readOtp(email, requested));
   await expect(page).not.toHaveURL(/\/sign-in/);
   await completeWelcome(page, { sharedComputer });
+}
+
+/**
+ * The guides an account goes through once before annotating (`AnnotationPrimer`), recorded as
+ * done for `email` on the server, as for an account that went through them: they block the
+ * workspace until read to the end, which specs about something else would have to do first.
+ * Nothing for an account not created yet. annotation-primer.spec.ts shows the guide itself.
+ */
+export function passedFirstTimeGuides(email: string): void {
+  operatorSql(
+    "UPDATE users SET guide_tours = array_append(guide_tours, 'primer.polygon')" +
+      " WHERE email = %s AND NOT 'primer.polygon' = ANY(guide_tours)",
+    [email],
+  );
 }
 
 /**

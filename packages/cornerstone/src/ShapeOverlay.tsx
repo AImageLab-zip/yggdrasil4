@@ -807,6 +807,8 @@ function Overlay({
         )
       : undefined;
   const magnetic = layer.magnetic ?? true;
+  /** The polygon tool is armed with no shape in progress: a click on another shape selects it. */
+  const switches = armed !== null && !armed.hole && layer.tool?.kind === "polygon" && !draft;
   // While the keyboard is on a handle, it follows the pick (`.` and `,`); a shape placed from the
   // keyboard takes it on its centre.
   const placedAt = useRef<number | null>(null);
@@ -1619,6 +1621,8 @@ function Overlay({
     const wasSelected = layer.selected === item.shape.key;
     layer.select(item.shape.key);
     if (!item.shape.editable) return;
+    // With a tool armed, a press on another shape only selects it (`switches`).
+    if (current.current.armed && target === undefined) return;
     (event.currentTarget as Element).setPointerCapture?.(event.pointerId);
     setDrag({
       key: item.shape.key,
@@ -1827,8 +1831,12 @@ function Overlay({
         {visible.map((item) => {
           const { shape } = item;
           const selected = layer.selected === shape.key;
-          // With a tool armed, presses draw; only the selected shape's handles stay live.
-          const live = shape.editable && !armed && !otherTool;
+          // With a tool armed, presses draw; only the selected shape's handles stay live. The
+          // polygon tool with nothing in progress also selects another shape on a click
+          // (`switches`): selecting an outline arms it, so going from one to the next stays a click.
+          const live = shape.editable && !otherTool && (!armed || (switches && !selected));
+          // Under a tool, a press only selects: no move cursor.
+          const cursor = armed ? "pointer" : "move";
           const width = selected ? 2.5 : 1.5;
           const dash = shape.interpolated ? "2 3" : shape.own ? undefined : "5 3";
           const ring = item.view.rings[0] ?? [];
@@ -1871,7 +1879,7 @@ function Overlay({
                     fill="none"
                     stroke="transparent"
                     strokeWidth={12}
-                    style={{ pointerEvents: live ? "stroke" : "none", cursor: "move" }}
+                    style={{ pointerEvents: live ? "stroke" : "none", cursor }}
                     onPointerDown={press(item, undefined)}
                   />
                   <path
@@ -1897,7 +1905,7 @@ function Overlay({
                   stroke={pickedHere !== undefined ? "white" : shape.color}
                   strokeWidth={width}
                   strokeDasharray={dash}
-                  style={{ pointerEvents: live ? "visiblePainted" : "none", cursor: "move" }}
+                  style={{ pointerEvents: live ? "visiblePainted" : "none", cursor }}
                   onPointerDown={press(item, undefined)}
                   {...(focusable &&
                     handleProps(item, "centre", shape.label, pickedHere !== undefined))}
@@ -1912,7 +1920,7 @@ function Overlay({
                   stroke={shape.color}
                   strokeWidth={width}
                   strokeDasharray={dash}
-                  style={{ pointerEvents: live ? "visiblePainted" : "none", cursor: "move" }}
+                  style={{ pointerEvents: live ? "visiblePainted" : "none", cursor }}
                   onPointerDown={press(item, undefined)}
                 />
               )}
