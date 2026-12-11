@@ -8,7 +8,12 @@
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import type { ModalityPlugin, ViewerData, ViewerView } from "@yggdrasil/plugin-api";
+import {
+  type ModalityPlugin,
+  shapeKind,
+  type ViewerData,
+  type ViewerView,
+} from "@yggdrasil/plugin-api";
 import type { Manifest, ManifestModality } from "@yggdrasil/specs";
 import { buttonClasses, cn, EmptyState, LoadProgressContext, Tooltip } from "@yggdrasil/ui";
 import {
@@ -49,6 +54,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { Focusable } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { formatBytes } from "../admin/format.ts";
+import { AnnotationPrimer } from "../annotate/AnnotationPrimer.tsx";
 import {
   type NextItem,
   type OpenedAnnotation,
@@ -59,12 +65,14 @@ import { AssistContext, useAiAssist } from "../annotate/assist.ts";
 import { apiBackend, syncIo } from "../annotate/backend.ts";
 import { calibrationOf, storeCalibration } from "../annotate/calibration.ts";
 import { DictationContext, useDictationHost } from "../annotate/dictation.ts";
+import { MAGNETIC_KEY, NEXT_KEY } from "../annotate/keys.ts";
 import { useLabelColours } from "../annotate/labelColours.ts";
 import { type LabelmapIo, labelmapSelector, useWorkspaceLabelmaps } from "../annotate/labelmaps.ts";
 import { LeaveHooks } from "../annotate/leave.ts";
 import { useAutosaveLifecycle } from "../annotate/lifecycle.ts";
 import { NextItemButton } from "../annotate/NextItemButton.tsx";
 import { OverlaysControl } from "../annotate/Overlays.tsx";
+import { derivesAny } from "../annotate/Proposals.tsx";
 import { useWorkspacePhases } from "../annotate/phases.ts";
 import { annotationFrameRate, PlayerPosition, timeAxisServices } from "../annotate/player.ts";
 import {
@@ -106,7 +114,7 @@ import { projectIndexQuery } from "../data/sync.ts";
 import { errorMessage } from "../errors.ts";
 import { FieldRenderer } from "../fields/FieldRenderer.tsx";
 import { useGuideUntaken, usePageGuide, useStartGuide } from "../guides/GuideContext.tsx";
-import { workspaceTour } from "../guides/generate.ts";
+import { keyText, workspaceTour } from "../guides/generate.ts";
 import { useTourOptions } from "../guides/hooks.ts";
 import { registry } from "../plugins.ts";
 import { ItemJobs } from "../processors/ItemJobs.tsx";
@@ -1126,18 +1134,32 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   const canCalibrate = project.status === "active" && permissions.includes("data.upload");
   // The guide covers the zones and the tasks on screen, in the project's own words.
   const tourOptions = useTourOptions();
+  const tasksOnScreen = useMemo(
+    () =>
+      manifest ? sectionsOf(manifest, registry, open).flatMap((section) => section.tasks) : [],
+    [manifest, open],
+  );
   const tour = useMemo(
     () =>
       manifest
         ? workspaceTour({
             ...tourOptions,
             manifest,
-            tasks: sectionsOf(manifest, registry, open).flatMap((section) => section.tasks),
+            tasks: tasksOnScreen,
             canWrite,
             annotating,
           })
         : null,
-    [manifest, open, canWrite, annotating, tourOptions],
+    [manifest, tasksOnScreen, canWrite, annotating, tourOptions],
+  );
+  // The first-time guide to fixing outlines, over a polygon task in annotation mode.
+  const polygonTasks = useMemo(
+    () =>
+      tasksOnScreen.filter((task) => {
+        const shape = registry.annotationType(task.type)?.shape;
+        return shape !== undefined && shapeKind(shape) === "polygon";
+      }),
+    [tasksOnScreen],
   );
   usePageGuide(tour, `workspace.${project.membership?.role ?? "member"}`);
   const startGuide = useStartGuide();
@@ -2103,6 +2125,16 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                         hanging={hanging}
                       />
                     </WorkspaceShell>
+                    {annotating && polygonTasks.length > 0 && (
+                      <AnnotationPrimer
+                        others={polygonTasks.some(derivesAny)}
+                        submits={manifest?.settings?.submission === "explicit"}
+                        keys={{
+                          magnetic: keyText(MAGNETIC_KEY),
+                          next: keyText(NEXT_KEY),
+                        }}
+                      />
+                    )}
                   </DictationContext.Provider>
                 </AssistContext.Provider>
               </AssistLayerContext.Provider>

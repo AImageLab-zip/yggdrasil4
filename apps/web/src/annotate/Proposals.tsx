@@ -45,6 +45,7 @@ import {
   type OpenedAnnotation,
 } from "./api.ts";
 import { useDismissedProposals } from "./dismissed.ts";
+import { setOthersShown, shownKey, useOthersShown } from "./othersShown.ts";
 import { PanelSection } from "./PanelSection.tsx";
 import { setProposalsHidden, useProposalsHidden } from "./proposalsHidden.ts";
 
@@ -56,6 +57,14 @@ const messages = defineMessages({
     id: "proposals.othersHelp",
     defaultMessage: "Start from one and improve it: theirs stays as it is.",
   },
+  othersRowsHelp: {
+    id: "proposals.othersRowsHelp",
+    defaultMessage:
+      "Other readers' submitted work. The eye shows it on the image; Use all makes it your starting point. Theirs stays as it is.",
+  },
+  viewOn: { id: "proposals.viewOn", defaultMessage: "Show on the image" },
+  viewOff: { id: "proposals.viewOff", defaultMessage: "Hide from the image" },
+  allTaken: { id: "proposals.allTaken", defaultMessage: "In your shapes" },
   correctHelp: {
     id: "proposals.correctHelp",
     defaultMessage: "Start from one and correct it.",
@@ -103,6 +112,11 @@ const showAllMessage = defineMessage({
 const adoptAllMessage = defineMessage<{ author: string; count: number }>({
   id: "proposals.adoptAll",
   defaultMessage: "Use all from {author} ({count})",
+});
+
+const readerShapes = defineMessage<{ count: number }>({
+  id: "proposals.readerShapes",
+  defaultMessage: "{count, plural, one {# shape} other {# shapes}}",
 });
 
 const readerLabel = defineMessage<{ n: number }>({
@@ -332,6 +346,7 @@ export function Proposals({
   const proposer = useProposerName();
   const dismissed = useDismissedProposals(projectId);
   const [showDismissed, setShowDismissed] = useState(false);
+  const othersShown = useOthersShown();
   // A reader's corrections are never dismissed: only processors' proposals.
   const hidden = correcting ? [] : all.filter(({ row }) => dismissed.ids.has(row.id));
   const allHidden = useProposalsHidden();
@@ -448,6 +463,81 @@ export function Proposals({
       data-guide="proposals-dismissed"
     />
   );
+  if (compact && shapeLabel && building) {
+    // Others' work on a shape task: one line per reader, anonymous ("Reader 1"), with an eye that
+    // shows their shapes on the image and "Use all" that makes them the reader's own start.
+    return (
+      <PanelSection title={title} icon={PencilLine} className="pb-3" data-guide="corrections">
+        <div className="flex flex-col gap-1.5 px-3">
+          {canWrite && (
+            <p className="text-xs text-fg-muted" data-guide="others-help">
+              <FormattedMessage {...messages.othersRowsHelp} />
+            </p>
+          )}
+          <ul className="flex flex-col gap-1">
+            {authors.map((author) => {
+              const items = all.filter((item) => authorOf(item) === author);
+              const first = items[0] as OpenedAnnotation;
+              const name = authorName(first);
+              const { target, provenance } = first.row;
+              const on = othersShown.has(shownKey(target.id, provenance.actor.id));
+              const usable = items.filter(
+                (item) => item.body !== undefined && !authorUnverified(item),
+              );
+              const left = usable.filter((item) => !taken?.has(item.row.id));
+              const allIn = usable.length > 0 && left.length === 0;
+              return (
+                <li
+                  key={author}
+                  className="flex min-h-control min-w-0 items-center gap-1.5 rounded-panel border border-line-strong/50 bg-bark-950/50 py-1 ps-2.5 pe-1.5 text-[0.8125rem]"
+                  data-guide="others-reader"
+                >
+                  <span className="min-w-0 flex-1 wrap-break-word">
+                    <span className="font-medium" data-guide="proposal-author">
+                      {name}
+                    </span>{" "}
+                    <span className="text-fg-muted">
+                      {intl.formatMessage(readerShapes, { count: items.length })}
+                    </span>
+                  </span>
+                  <AuthorBadge item={first} />
+                  {allIn && (
+                    <Check
+                      role="img"
+                      aria-label={intl.formatMessage(messages.allTaken)}
+                      className="size-3.5 shrink-0 text-fg-muted"
+                      data-guide="proposal-taken"
+                    />
+                  )}
+                  <ToolButton
+                    icon={Eye}
+                    label={intl.formatMessage(on ? messages.viewOff : messages.viewOn)}
+                    isSelected={on}
+                    onChange={(next) => setOthersShown(target.id, provenance.actor.id, next)}
+                    className="size-control [&_svg]:size-4"
+                    data-guide="others-view"
+                  />
+                  {withBodies && canWrite && onAdoptAll && (
+                    <IconButton
+                      variant="primary"
+                      icon={ListChecks}
+                      label={intl.formatMessage(adoptAllMessage, {
+                        author: name,
+                        count: left.length,
+                      })}
+                      isDisabled={left.length === 0}
+                      onPress={() => onAdoptAll(left)}
+                      data-guide="proposals-adopt-all"
+                    />
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      </PanelSection>
+    );
+  }
   if (compact && shapeLabel) {
     const groups = authors
       .map((author) =>

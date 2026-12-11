@@ -522,17 +522,24 @@ test("Ada browses the seed project in the workspace: worklist, viewer, focus mod
   await page.mouse.click(spot.x, spot.y);
   await page.keyboard.up("Alt");
   await expect.poll(async () => Math.abs((await percent()) - fitted)).toBeLessThanOrEqual(1);
-  // Mirror the view: right and left swap, and swap back on the second press.
-  await page.locator('[data-guide="stack-flip"]').click();
+  // Mirror the view: right and left swap, and swap back on the second press. The button is a
+  // toggle, pressed while the view is mirrored.
+  const flip = page.locator('[data-guide="stack-flip"]');
+  await expect(flip).toHaveAttribute("aria-pressed", "false");
+  await flip.click();
   await expect(viewer.locator('[data-guide="stack-orientation-left"]')).toHaveText("L");
-  await page.locator('[data-guide="stack-flip"]').click();
+  await expect(flip).toHaveAttribute("aria-pressed", "true");
+  await flip.click();
   await expect(viewer.locator('[data-guide="stack-orientation-left"]')).toHaveText("R");
+  await expect(flip).toHaveAttribute("aria-pressed", "false");
   // Fitting keeps a mirror.
-  await page.locator('[data-guide="stack-flip"]').click();
+  await flip.click();
   await page.locator('[data-guide="stack-fit"]').click();
   await expect(viewer.locator('[data-guide="stack-orientation-left"]')).toHaveText("L");
+  await expect(flip).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.press("r");
   await expect(viewer.locator('[data-guide="stack-orientation-left"]')).toHaveText("R");
+  await expect(flip).toHaveAttribute("aria-pressed", "false");
   await page.keyboard.press("w");
   // The uncompressed instances went to Cornerstone as ArrayBuffers only.
   expect(await leaks(page)).toEqual([]);
