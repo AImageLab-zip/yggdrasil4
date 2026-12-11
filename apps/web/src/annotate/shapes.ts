@@ -45,6 +45,7 @@ import { isConsensus, readerColours, readerKey } from "./consensus.ts";
 import { lastLabel } from "./LabelChooser.tsx";
 import { type LabelColours, withColours } from "./labelColours.ts";
 import { useMagneticRedraw } from "./magnetic.ts";
+import { shownKey, useOthersShown } from "./othersShown.ts";
 import { annotatedFrame, type PlayerPosition } from "./player.ts";
 import { useProposalsHidden } from "./proposalsHidden.ts";
 import { isRegionField, missingRegions, regionParents, slotAnswers } from "./regions.ts";
@@ -414,6 +415,8 @@ export function useWorkspaceShapes({
 
   // "Hide processor proposals" (`proposalsHidden.ts`) takes their shapes off the viewer too.
   const proposalsOff = useProposalsHidden();
+  // The members whose work the reader looks at ("Others' work", the eye of their row).
+  const othersOn = useOthersShown();
   const [shapes, tweens] = useMemo((): [Shape[], ReadonlyMap<string, ShownTween>] => {
     const list: Shape[] = [];
     const held = new Set<string>();
@@ -508,13 +511,20 @@ export function useWorkspaceShapes({
       // own copy of it (`copyOnEdit`).
       const reference = isGroundTruth(row);
       const proposal = actor.kind === "processor" && !reference;
+      // Another member's submitted work the reader asked to see while annotating (the eye of
+      // their row in "Others' work"): drawn dashed, read-only, beside the reader's own.
+      const looked =
+        !own &&
+        actor.kind === "user" &&
+        row.status === "submitted" &&
+        othersOn.has(shownKey(row.target.id, actor.id));
       const shown = reference
         ? !taken.has(row.id)
         : proposal
           ? !proposalsOff && (opinions || !taken.has(row.id))
           : // Others' drafts are theirs alone; their submitted work shows among the opinions,
             // until the reader builds on it (`derive: "any"`): then their own copy stands for it.
-            own || (opinions && row.status !== "draft" && !taken.has(row.id));
+            own || ((opinions || looked) && row.status !== "draft" && !taken.has(row.id));
       if (!shown) continue;
       const label = labelInfo(entry, labelOf(entry, payload));
       const byReader = opinions && (entry.task.readers ?? 1) > 1 && !isConsensus(row);
@@ -559,6 +569,7 @@ export function useWorkspaceShapes({
     return [list, tweens];
   }, [
     proposalsOff,
+    othersOn,
     slots,
     annotations,
     tasks,
@@ -785,6 +796,23 @@ export function useWorkspaceShapes({
     return { entry, target: proposal.row.target as Target, value };
   };
 
+  /**
+   * What a shape taken over from `source` stands for (its `derivedFrom`): `source`, and the
+   * ground truth `source` was itself made from, when another member corrected a dataset's
+   * outline. The reader's copy then replaces that outline too (`taken`), instead of being drawn
+   * over it.
+   */
+  const replacedBy = (source: OpenedAnnotation): string[] => {
+    const truth = new Set(
+      (annotations ?? []).filter(({ row }) => isGroundTruth(row)).map(({ row }) => row.id),
+    );
+    const before = source.row.provenance.derivedFrom ?? [];
+    return [
+      source.row.id,
+      ...new Set(before.filter((id) => id !== source.row.id && truth.has(id))),
+    ];
+  };
+
   const addAll = (
     values: readonly {
       entry: ShapeTask;
@@ -863,12 +891,31 @@ export function useWorkspaceShapes({
     revealers.reveal(selector);
   };
 
+  /**
+   * Selects shape `key`. A polygon the reader may change arms the polygon tool on its task and
+   * label at once: an outline is selected to be fixed, and that tool both moves its corners and
+   * redraws a stretch of it (`ShapeOverlay`). A hole in progress keeps its tool.
+   */
+  const choose = (key: string | null) => {
+    setSelected(key);
+    if (key === null || !drawing || tool?.hole !== undefined) return;
+    const reference = referenceAt(key);
+    const state = reference ? undefined : session.get(key);
+    if (!reference && (!state || state.value === undefined || !editable(state))) return;
+    const entry = tasks.get(
+      reference ? (reference.row.task.split("@")[0] ?? "") : (state?.info.taskId ?? ""),
+    );
+    if (!entry || shapeKind(entry.type.shape) !== "polygon") return;
+    const labelId = labelOf(entry, reference ? reference.payload : state?.value);
+    if (labelId !== undefined) setTool({ taskId: entry.task.id, labelId });
+  };
+
   const layer: ShapeLayer = {
     shapes,
     tool: armedTool,
     series: drawing ? (seriesId ?? null) : null,
     selected,
-    select: setSelected,
+    select: choose,
     sketches,
     sketch: (target, geometry, points) => {
       if (!tool || !tasks.has(tool.taskId)) return;
@@ -993,7 +1040,7 @@ export function useWorkspaceShapes({
     },
     disarm: () => setTool(null),
     remove,
-    select: setSelected,
+    select: choose,
     relabel: (key, labelId) => {
       const reference = referenceAt(key);
       if (reference) {
@@ -1046,7 +1093,7 @@ export function useWorkspaceShapes({
     place: () => placers.place(),
     reveal: ({ row, payload }) => show(row.target, selectorOf(payload)),
     focus: (key) => {
-      setSelected(key);
+      choose(key);
       const state = session.get(key);
       if (state) show(state.info.target, selectorOf(state.value));
     },
@@ -1133,7 +1180,7 @@ export function useWorkspaceShapes({
       if (!manifest || !drawing) return;
       const values = proposals.flatMap((proposal) => {
         const adopted = taken.has(proposal.row.id) ? undefined : adoptedValue(proposal);
-        return adopted ? [{ ...adopted, derivedFrom: [proposal.row.id] }] : [];
+        return adopted ? [{ ...adopted, derivedFrom: replacedBy(proposal) }] : [];
       });
       addAll(values, intl.formatMessage(adoptAllMessage, { count: values.length }));
     },
@@ -1141,7 +1188,7 @@ export function useWorkspaceShapes({
       const adopted = adoptedValue(proposal);
       if (!manifest || !drawing || !adopted) return;
       const { entry, target, value } = adopted;
-      const derivedFrom = [proposal.row.id];
+      const derivedFrom = replacedBy(proposal);
       const key = session.add(
         shapeInfo(manifest, entry.task, target, uuidv7()),
         value,

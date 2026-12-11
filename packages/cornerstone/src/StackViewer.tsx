@@ -209,6 +209,8 @@ interface Overlay {
   readonly camera?: ShownCamera;
   /** The zoom in percent: 100 is one image pixel per CSS pixel. */
   readonly zoom?: number;
+  /** The view is mirrored left to right (the reader's Mirror toggle, undo and reset included). */
+  readonly mirrored?: boolean;
 }
 
 type Status =
@@ -535,6 +537,7 @@ function StackView({
           scale: hasSpacing ? scaleBar(worldPerPixel, host.clientWidth / 4) : undefined,
           camera: shownCamera(viewport),
           zoom: zoomPercent(imagePixel, worldPerPixel),
+          mirrored: isMirrored(viewport),
           edges: !(camera.viewUp && camera.viewPlaneNormal)
             ? undefined
             : placed.has(assetId)
@@ -1191,11 +1194,13 @@ function StackView({
             onPress={rotateView}
             data-guide="stack-rotate"
           />
-          <ToolAction
+          {/* Two states, as Invert: selected (green) while the view is mirrored. */}
+          <ToolButton
             icon={FlipHorizontal2}
             label={intl.formatMessage(messages.flip)}
             note={intl.formatMessage(messages.viewOnlyNote)}
-            onPress={flipView}
+            isSelected={overlay.mirrored ?? false}
+            onChange={flipView}
             data-guide="stack-flip"
           />
           <ToolAction

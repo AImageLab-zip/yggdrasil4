@@ -165,6 +165,17 @@ export function taskSteps(
           ? []
           : step("slice-scope", [message("task.sliceScope")], { within }),
       )
+      .concat(
+        // The toolbar's polygon tool: selecting a polygon turns it on, to fix the outline.
+        kind === "polygon" && labels.length > 0
+          ? step("palette-tool-polygon", [
+              message("task.polygonTool", {
+                key: keyText(TOOL_KEYS.polygon),
+                magnetic: keyText(MAGNETIC_KEY),
+              }),
+            ])
+          : [],
+      )
       .concat(geometry === "polygon" ? smart() : []);
   }
   if (type?.labelmap) {
@@ -479,10 +490,12 @@ export function projectRoleStep(role: string | undefined): TourStep {
   };
 }
 
-/** A key as the guides write it: `G`, `Shift+D`. */
-function keyText(value: string): string {
+/** A key as the guides write it: `G`, `Shift+D`, `Alt+G`. */
+export function keyText(value: string): string {
   return value
     .split("+")
-    .map((part) => (part === "shift" ? "Shift" : part.toUpperCase()))
+    .map((part) =>
+      part.length > 1 ? `${part.charAt(0).toUpperCase()}${part.slice(1)}` : part.toUpperCase(),
+    )
     .join("+");
 }
