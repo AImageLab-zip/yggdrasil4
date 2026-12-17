@@ -10,6 +10,7 @@ An **agent replay** is the step-by-step record of one AI agent run on one series
 - The file is named `agent-replay.json.gz` and has the media type `application/vnd.yggdrasil.agent-replay+gzip`. Its bytes are the gzip (RFC 1952) of the UTF-8 JSON document of §2.
 - Clients find replays by that media type on any attachment of the series. Nothing is project-specific: a client MUST NOT rely on the task, the file name or the processor to recognise one.
 - The file is an encrypted derived asset like every attachment (spec §6); this format adds nothing server-visible.
+- Exports (`export/native-v1.md`) write it as `annotations/assets/{asset id}.json.gz`; its name stays in the attachment's body.
 
 ## 2. Document
 
