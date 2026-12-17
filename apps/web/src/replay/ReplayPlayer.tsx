@@ -102,7 +102,7 @@ export function clockOf(seconds: number): string {
 
 /** A run's length for people ("12 min 5 s"), in the reader's locale. */
 export function durationText(intl: IntlShape, seconds: number): string {
-  const whole = Math.max(0, Math.round(seconds));
+  const whole = Math.max(0, Math.floor(seconds));
   const minutes = Math.floor(whole / 60);
   const parts: string[] = [];
   const unit = (value: number, name: "hour" | "minute" | "second") =>
