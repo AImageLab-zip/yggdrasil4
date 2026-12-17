@@ -59,7 +59,9 @@ gzipped JSON with the media type `application/vnd.yggdrasil.agent-replay+gzip`.
 
   It reads the tool server's log (`ws/log.jsonl`, the timeline), its actions and mask snapshots
   (`ws/actions.jsonl`, `ws/snapshots/`), the transcript (Claude Code's stream-json or Codex's JSON
-  lines) and `trace.json`, and refuses a folder whose files disagree rather than replaying it wrong.
+  lines) and `trace.json`. Transcript calls are matched to the log by sequence (parallel calls,
+  calls the host rejected, a transcript cut short by the time limit); a folder whose masks cannot
+  be matched exactly to the log is refused rather than replayed wrong.
 
 ## What leaves the machine
 
