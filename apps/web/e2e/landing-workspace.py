@@ -15,7 +15,8 @@ states the result, so the application shows it upright. Writes:
 
 `film` turns the numbered screenshots and `frames.json` into `loop.webm` (AV1), `loop.mp4` (H.264)
 and the still `still[-960].avif/webp`: it draws the pointer (a screenshot has none), zooms into the
-axial view between the marks `zoom` and `out`, and fades the last frames into the first.
+axial view between the marks `zoom` and `out`, starts once the case
+is open, and fades the last frames into the first.
 """
 
 # ruff: noqa: S603, S607 - ffmpeg found on PATH, fixed arguments
@@ -145,8 +146,10 @@ def film(shots: Path, out: Path) -> None:
         ],
         stdin=subprocess.PIPE,
     )
-    fade, first = round(0.4 * fps), picture(0)
-    for n in range(len(frames)):
+    # The film starts on the open case, not on the empty worklist before it.
+    start = marks["open"] + 2
+    fade, first = round(0.4 * fps), picture(start)
+    for n in range(start, len(frames)):
         im = picture(n)
         over = (n - (len(frames) - fade) + 1) / fade
         pipe.stdin.write((Image.blend(im, first, over) if over > 0 else im).tobytes())
@@ -197,7 +200,10 @@ def film(shots: Path, out: Path) -> None:
         im = still.resize((width, width * FILM[1] // FILM[0]), Image.LANCZOS)
         im.save(out / f"still{tag}.avif", quality=62, speed=2)
         im.save(out / f"still{tag}.webp", quality=82, method=6)
-    print(f"{len(frames) / fps:.1f} s", {k: round(v / fps, 2) for k, v in marks.items()})
+    print(
+        f"{(len(frames) - start) / fps:.1f} s",
+        {k: round((v - start) / fps, 2) for k, v in marks.items() if v >= start},
+    )
     for path in sorted(out.iterdir()):
         print(f"{path.stat().st_size / 1024:7.0f} KB  {path.name}")
 

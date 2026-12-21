@@ -5,7 +5,7 @@
  *
  * The scan goes in through the real ingest. The mask is the dataset's own reference labels, written
  * as a processor's proposal named "Reference labels" (no model made it), with one tooth taken out
- * of one slice (`landing-workspace.py`). On tape: the case is opened, the mask shown, the slices
+ * of one slice (`landing-workspace.py`). On tape: the open case, the mask shown, the slices
  * scrolled, the mask accepted, the missing tooth painted back with the brush, and the 3D view
  * turned. Every frame is a screenshot of the app after a real mouse event; the pointer is drawn
  * over it afterwards (a screenshot has none), waits are shortened, and the picture zooms in while
