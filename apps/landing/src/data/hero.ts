@@ -35,7 +35,7 @@ export function heroScenes(): HeroScene[] {
 }
 
 /** The picture's width in the page, for `sizes` (the poster is preloaded with the same). */
-export const heroSizes = "(min-width: 48rem) 58vw, 100vw";
+export const heroSizes = "(min-width: 100rem) 52vw, (min-width: 48rem) 55vw, 100vw";
 
 interface HeroText {
   scenes: string;

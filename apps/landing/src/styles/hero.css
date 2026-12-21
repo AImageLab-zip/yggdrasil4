@@ -19,6 +19,16 @@
     background: var(--stage-fg);
     color: #000;
   }
+  /* The rendering's share of the window from 48rem. Past the page container's width the text column
+   * stops growing, so wide windows give it a little more, and the headline keeps its size. */
+  .hero {
+    --hero-render: 55vw;
+  }
+  @media (width >= 100rem) {
+    .hero {
+      --hero-render: 52vw;
+    }
+  }
   .hero-in {
     position: relative;
     display: grid;
@@ -299,7 +309,7 @@
         calc((100% - var(--page-max)) / 2 + var(--page-pad))
       );
       /* The second track is the rendering's share of the window; the text gets what is left. */
-      grid-template-columns: minmax(0, 1fr) minmax(0, var(--hero-render, 58vw));
+      grid-template-columns: minmax(0, 1fr) minmax(0, var(--hero-render));
       grid-template-rows: minmax(0, 1fr) auto;
       grid-template-areas:
         "copy ."
@@ -322,7 +332,7 @@
     .hero-render {
       position: absolute;
       inset-block: 0;
-      inset-inline: calc(100% - var(--hero-render, 58vw)) 0;
+      inset-inline: calc(100% - var(--hero-render)) 0;
       z-index: 0;
       aspect-ratio: auto;
     }
