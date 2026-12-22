@@ -34,8 +34,26 @@ export function heroScenes(): HeroScene[] {
   return (JSON.parse(readFileSync(file, "utf8")) as { scenes: HeroScene[] }).scenes;
 }
 
-/** The picture's width in the page, for `sizes` (the poster is preloaded with the same). */
-export const heroSizes = "(min-width: 100rem) 52vw, (min-width: 48rem) 55vw, 100vw";
+/**
+ * The scans come in two framings. Up to the page container's full width the picture runs to the
+ * window's edge (6:5, cropped to its place); wider, it is a square that ends at the page's margin
+ * with the subject whole (`public/hero3d/square/`). The query is the one of `styles/hero.css`.
+ */
+export const heroWide = "(min-width: 84.0625rem)";
+export const heroNarrow = `not all and ${heroWide}`;
+export const heroPosters = [
+  { media: heroWide, base: "/hero3d/square/", full: 1280, sizes: "42rem" },
+  {
+    media: heroNarrow,
+    base: "/hero3d/",
+    full: 1440,
+    sizes: "(min-width: 48rem) 55vw, 100vw",
+  },
+];
+
+/** The two sizes of a still, as a `srcset`. */
+export const heroSrcset = (name: string, ext: "avif" | "webp", full: number) =>
+  `${name}-800.${ext} 800w, ${name}.${ext} ${full}w`;
 
 interface HeroText {
   scenes: string;
