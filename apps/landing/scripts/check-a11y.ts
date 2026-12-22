@@ -2,7 +2,7 @@
  * axe over every page of the built site (`dist/`, after `astro build`), with the WCAG 2.2 A and AA
  * rules, in the light and the dark theme, at desktop and phone widths, and checks that no page
  * scrolls sideways and none has a patterned ground (DESIGN.md, the Plain Ground Rule). On windows
- * wider than the page, the home page's rendering and its pause button must end at the header's right
+ * of 1600 px and more, the home page's rendering and its pause button must end at the header's right
  * margin. The pages are served from `dist/` by a small static server on 127.0.0.1, so
  * nothing else is needed.
  *
@@ -111,7 +111,7 @@ try {
     }
     await context.close();
   }
-  for (const width of [1366, 1440, 1920, 2560, 3440]) {
+  for (const width of [1600, 1728, 1920, 2560, 3440]) {
     const page = await browser.newPage({ viewport: { width, height: 900 } });
     await page.goto(`${origin}/`);
     const [margin, ...ends] = await page.evaluate(() =>

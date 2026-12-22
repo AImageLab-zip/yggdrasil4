@@ -12,7 +12,7 @@
  * stops while the stage is off the screen. With reduced motion nothing plays by itself and nothing
  * wipes: each scan is its final still with its last caption, until the visitor presses play.
  *
- * Windows wider than the page get the scans in their own square framing (`data-wide`, the same query
+ * Windows of 1600 px and more get the scans in their own square framing (`data-wide`, the same query
  * as the stylesheet's), from the `square/` folder; crossing that width restarts the current scan.
  */
 

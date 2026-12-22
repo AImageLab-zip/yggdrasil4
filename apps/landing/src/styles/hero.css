@@ -4,9 +4,9 @@
  * edges; the only pixel accent is the line that brings in the next scan. From 48rem the text column starts at the
  * page container's edge (the same gutter as every section and the header) and takes about two
  * fifths of the window; the rendering takes the rest, up to the window's right edge, and each scan
- * is framed to fill it, so no empty black opens between them. Once the window is wider than the page
- * container, the rendering ends at the container's right margin like everything below it: a square
- * framing with each scan's subject whole (`public/hero3d/square/`), its rim melting into the black.
+ * is framed to fill it, so no empty black opens between them. On windows of
+ * 1600 px and more, where the page's margin is far from the window's edge, the rendering ends at the
+ * container's right margin like everything below it: a square framing with each scan's subject whole (`public/hero3d/square/`), its rim melting into the black.
  */
 @layer components {
   .hero {
@@ -368,9 +368,9 @@
     }
   }
 
-  /* The window is wider than the page: the stage keeps the page's two margins. The same query picks
+  /* A large screen: the stage keeps the page's two margins. The same query picks
    * the framing in `data/hero.ts`. */
-  @media (width >= 84.0625rem) {
+  @media (width >= 100rem) {
     .hero {
       --hero-gutter: max(var(--page-pad), calc((100% - var(--page-max)) / 2 + var(--page-pad)));
       --hero-stage: clamp(34rem, calc(100svh - var(--header-h) - 2rem), 54rem);

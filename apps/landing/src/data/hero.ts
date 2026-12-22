@@ -35,11 +35,12 @@ export function heroScenes(): HeroScene[] {
 }
 
 /**
- * The scans come in two framings. Up to the page container's full width the picture runs to the
- * window's edge (6:5, cropped to its place); wider, it is a square that ends at the page's margin
- * with the subject whole (`public/hero3d/square/`). The query is the one of `styles/hero.css`.
+ * The scans come in two framings. On laptops the picture runs to the window's edge, which is close to
+ * the page's margin there (6:5, cropped to its place); from 1600 px, where the two part, it is a
+ * square that ends at the margin with the subject whole (`public/hero3d/square/`). The query is
+ * the one of `styles/hero.css`.
  */
-export const heroWide = "(min-width: 84.0625rem)";
+export const heroWide = "(min-width: 100rem)";
 export const heroNarrow = `not all and ${heroWide}`;
 export const heroPosters = [
   { media: heroWide, base: "/hero3d/square/", full: 1280, sizes: "42rem" },
