@@ -133,8 +133,13 @@ test("the setup wizard of a new project", async ({ page }) => {
   const card = page.locator('[data-guide="project-card"]').filter({ hasText: project.title });
   await card.locator('[data-guide="project-setup"]').click();
   await expect(page.getByRole("heading", { name: `Set up ${project.title}` })).toBeVisible();
-  await page.locator('[data-guide="wizard-step-structure"]').click();
-  await expect(page.getByRole("heading", { level: 2 })).toBeVisible();
+  // The tour starts by itself the first time: leave it, then the first question and its preview.
+  await expect(page.locator(".driver-popover")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.locator('[data-guide="guided-questions"]').click();
+  await page.locator('[data-guide="guided-option"][data-option="ygg.volume@1"]').click();
+  await page.locator('[data-guide="guided-choose"]').click();
+  await expect(page.locator('[data-guide="workspace-preview-shell"]')).toBeVisible();
   expect(violations, "CSP violations").toEqual([]);
 });
 
