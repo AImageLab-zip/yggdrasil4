@@ -797,7 +797,7 @@ export function TaskPanel({
     [registry, slots, manifest, item],
   );
 
-  // The task number keys go to: the one last used, else the first unanswered choice task.
+  // The task number keys go to: the one last focused, else the first unanswered choice task.
   const [focused, setFocused] = useState<string | undefined>();
   // The item each field's control says the reader is on (plugin API 1.10.0), for the digits.
   const focusedItems = useRef(new Map<string, string>());
@@ -933,8 +933,6 @@ export function TaskPanel({
       return;
     }
     if (!active || !activeKeys || !activeConfig?.ok) return;
-    // Answered with a digit, it keeps them: the next one changes this answer, not another's.
-    setFocused(active.key);
     const value = slots.get(active.key)?.value;
     const item = focusedItems.current.get(active.key);
     change(
