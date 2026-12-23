@@ -8,11 +8,12 @@
  * role allows it; nothing is decrypted. Only whether a waiting person needs a human confirmation
  * is decided here, on the verified log, and only in the projects where someone waits.
  */
-import { queryOptions, useQueries, useQuery } from "@tanstack/react-query";
+import { queryOptions, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { consensusCurrent } from "../annotate/consensusCurrent.ts";
 import { api, type Schemas, unwrap } from "../api/client.ts";
 import type { Project } from "./data.ts";
+import { knownEncryption, waitsForPeople } from "./encryption.ts";
 import { needsSetup } from "./home.ts";
 import { keyReviewQuery, memberName } from "./members.ts";
 
@@ -234,6 +235,7 @@ export function useNeeds(
   projects: readonly Project[],
   { queue = false }: { readonly queue?: boolean } = {},
 ): { needs: Need[]; loading: boolean } {
+  const queryClient = useQueryClient();
   const found = useQuery(needsQuery());
   const byId = useMemo(() => new Map(projects.map((p) => [p.id, p] as const)), [projects]);
   const rows = (found.data ?? []).flatMap((row) => {
@@ -242,7 +244,11 @@ export function useNeeds(
   });
   // Waiting people: the People page's review of each one's keys (the crypto worker, on the
   // verified log), only where someone waits.
-  const waitingIn = rows.filter(({ row }) => (row.awaitingKey ?? 0) > 0);
+  // End-to-end encrypted projects only: elsewhere the server lets people in.
+  const waitingIn = rows.filter(
+    ({ row, project }) =>
+      (row.awaitingKey ?? 0) > 0 && waitsForPeople(knownEncryption(queryClient, project)),
+  );
   const waitingQueries = useQueries({
     queries: waitingIn.map(({ project }) => waitingQuery(project.id)),
   });

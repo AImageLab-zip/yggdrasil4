@@ -1,6 +1,6 @@
 """Plain notices about a project, emailed one job per recipient: a member let in or removed, a
-project suspended or archived by the operators (to its admins), and new settings published (to
-its members).
+project suspended or archived by the operators, or given an admin by them (to its admins), and
+new settings published (to its members).
 
 Each job names the recipient, the project and what happened (plaintext metadata, spec §4; a
 superadmin's reason and an admin's note are what they typed to be emailed). The worker checks,
@@ -12,6 +12,7 @@ the project by its plaintext title and carry no patient data.
 import html
 import logging
 import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 import procrastinate
@@ -29,7 +30,9 @@ logger = logging.getLogger(__name__)
 
 TASK = "projects.send_project_notice"
 
-Kind = Literal["granted", "removed", "suspended", "archived", "settings"]
+Kind = Literal[
+    "granted", "removed", "suspended", "archived", "settings", "appointed", "appointed-you"
+]
 
 TEXTS = catalog(
     "project-notices",
@@ -37,6 +40,12 @@ TEXTS = catalog(
         "en": {
             "granted.subject": "You can now open {title}",
             "granted.body": "You now have access to the Yggdrasil project “{title}”.",
+            "appointed.subject": "{title} has a new admin",
+            "appointed.body": "An operator made {person} an admin of the Yggdrasil project "
+            "“{title}”.",
+            "appointed-you.subject": "You are now an admin of {title}",
+            "appointed-you.body": "An operator made you an admin of the Yggdrasil project "
+            "“{title}”.",
             "removed.subject": "You were removed from {title}",
             "removed.body": "An admin removed you from the Yggdrasil project “{title}”. You can "
             "no longer open it.",
@@ -59,6 +68,12 @@ TEXTS = catalog(
         "it": {
             "granted.subject": "Ora puoi aprire {title}",
             "granted.body": "Ora hai accesso al progetto Yggdrasil “{title}”.",
+            "appointed.subject": "{title} ha un nuovo amministratore",
+            "appointed.body": "Un gestore ha reso {person} amministratore del progetto Yggdrasil "
+            "“{title}”.",
+            "appointed-you.subject": "Ora sei amministratore di {title}",
+            "appointed-you.body": "Un gestore ti ha reso amministratore del progetto Yggdrasil "
+            "“{title}”.",
             "removed.subject": "Sei stato rimosso da {title}",
             "removed.body": "Un amministratore ti ha rimosso dal progetto Yggdrasil “{title}”. "
             "Non puoi più aprirlo.",
@@ -81,14 +96,23 @@ TEXTS = catalog(
     },
 )
 
+WAITED = timedelta(minutes=10)
+"""How long someone waits to be let in before they are emailed that they are."""
 MAX_NOTE = 1000
 """Characters of an admin's note to members on new settings."""
 
 
 async def notify_admins(
-    db: AsyncSession, project: Project, kind: Kind, *, reason: str | None = None
+    db: AsyncSession,
+    project: Project,
+    kind: Kind,
+    *,
+    reason: str | None = None,
+    person: str | None = None,
+    except_id: uuid.UUID | None = None,
 ) -> None:
-    """Queue ``kind`` for each active admin of ``project`` (in the caller's transaction)."""
+    """Queue ``kind`` for each active admin of ``project`` but ``except_id`` (in the caller's
+    transaction)."""
     admins = await db.scalars(
         select(Membership.user_id).where(
             Membership.project_id == project.id,
@@ -96,8 +120,8 @@ async def notify_admins(
             Membership.state == MembershipState.ACTIVE,
         )
     )
-    for user_id in sorted(set(admins)):
-        await notify(db, project.id, user_id, kind, reason=reason)
+    for user_id in sorted(set(admins) - {except_id}):
+        await notify(db, project.id, user_id, kind, reason=reason, person=person)
 
 
 async def notify_members(
@@ -115,6 +139,14 @@ async def notify_members(
         await notify(db, project.id, user_id, "settings", version=version, note=note)
 
 
+async def let_in(db: AsyncSession, membership: Membership) -> None:
+    """Tell a person who is being let in, if they have waited a while (call it before the
+    membership changes). One let in at once has the invitation's email or the page in front of
+    them already: one email, not two."""
+    if datetime.now(UTC) - membership.updated_at >= WAITED:
+        await notify(db, membership.project_id, membership.user_id, "granted")
+
+
 async def notify(
     db: AsyncSession,
     project_id: uuid.UUID,
@@ -124,6 +156,7 @@ async def notify(
     reason: str | None = None,
     version: int | None = None,
     note: str | None = None,
+    person: str | None = None,
 ) -> None:
     """Queue one notice (in the caller's transaction, so it goes only if the action commits)."""
     await jobs.defer(
@@ -135,6 +168,7 @@ async def notify(
         reason=reason,
         version=version,
         note=note,
+        person=person,
     )
 
 
@@ -148,6 +182,8 @@ def _holds(kind: str, project: Project, membership: Membership | None, version: 
         return False
     if kind in ("suspended", "archived"):
         return membership.role == Role.ADMIN and project.status is ProjectStatus(kind)
+    if kind in ("appointed", "appointed-you"):
+        return membership.role == Role.ADMIN
     if kind == "settings":
         return (project.manifest_version or 0) >= (version or 0)
     return kind == "granted"
@@ -161,6 +197,7 @@ async def send_project_notice(
     reason: str | None = None,
     version: int | None = None,
     note: str | None = None,
+    person: str | None = None,
 ) -> None:
     """One notice to one person, unless it no longer holds (``_holds``) or their account is no
     longer active."""
@@ -186,7 +223,7 @@ async def send_project_notice(
     locale = pick(chosen, settings.default_locale)
     texts = TEXTS[locale]
     name = " ".join(title.split())  # No line breaks in headers.
-    lines = [texts[f"{kind}.body"].format(title=name, version=version)]
+    lines = [texts[f"{kind}.body"].format(title=name, version=version, person=person)]
     if kind == "removed":
         lines.append(texts["removed.ask"])
     if reason:
@@ -195,7 +232,7 @@ async def send_project_notice(
         lines.append(texts["note"].format(note=note))
     lines.append(texts["why.admin" if admin else "why.member"])
     url = f"{settings.web_origins[0]}/projects/{project_id}"
-    button = kind in ("granted", "archived", "settings")
+    button = kind not in ("removed", "suspended")
     text = "\n\n".join([*lines[:-1], *([url] if button else []), lines[-1]]) + "\n"
     page = "".join(f"<p>{html.escape(line)}</p>" for line in lines[:-1])
     if button:

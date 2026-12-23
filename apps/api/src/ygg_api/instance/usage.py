@@ -124,6 +124,9 @@ class AdminProject(ApiModel):
     epoch: int
     open: bool
     """Open, not end-to-end encrypted (spec §8)."""
+    server_admin: bool
+    """Whether the server is an admin of an open project's log (specs/ygg1 1.16); until then its
+    members still wait for an admin in some cases, and a superadmin cannot appoint one."""
     demo: bool
     """A demo project, which every demo account may view (spec §9)."""
     creator_id: uuid.UUID
@@ -307,6 +310,7 @@ def _project_out(
         manifest_version=project.manifest_version,
         epoch=project.epoch,
         open=project.open,
+        server_admin=project.server_admin_at is not None,
         demo=project.demo,
         creator_id=project.creator_id,
         created_at=project.created_at,

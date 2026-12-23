@@ -12,11 +12,12 @@ The lifecycle of a membership:
 2. The invitee signs in and sets identity keys (``PUT /v1/me/keys``): `awaiting_key`.
 3. An admin's client signs a `member-key` record binding those keys and wraps the current epoch
    key to them, in one request: `active`. The same request with a `member-key` record without
-   an invitation records a confirmed key change (specs/ygg1 §14.3). In an open project whose
-   log names the server's escrow signer, the server admits an invitee (not one as admin) itself
-   with an `escrow-admission` record (``escrow.admit_waiting``, specs/ygg1 1.11).
+   an invitation records a confirmed key change (specs/ygg1 §14.3). In an open project the
+   server does both itself, at once and for everyone (``server.admit_waiting``).
 4. A removal is signed and, for a member who held keys, submitted with the rotation it requires,
    except in an open project (specs/ygg1 1.11), where the rotation is optional.
+
+Where the two kinds of project differ is decided in ``policy``.
 """
 
 import uuid
@@ -38,7 +39,7 @@ from ygg_api.db import Session
 from ygg_api.errors import ProblemError
 from ygg_api.processors import registration
 from ygg_api.processors.models import Processor
-from ygg_api.projects import demo, epochs, escrow, log, notices
+from ygg_api.projects import demo, epochs, log, notices, policy, server
 from ygg_api.projects.authz import Flag, Permission, ProjectAccess, Role, allowed, flags_of
 from ygg_api.projects.models import (
     KeyWrap,
@@ -295,7 +296,7 @@ async def invite(
     db: Session,
 ) -> MemberOut:
     """Invite someone by email with a signed `invitation` record, and email them. In an open
-    project the server admits an invitee who already has keys at once (specs/ygg1 1.11)."""
+    project the server lets in an invitee who already has keys at once (specs/ygg1 1.16)."""
     project = access.project
     # Each invitation emails an address of the admin's choosing (audit SEC2-19).
     await ratelimit.hit(
@@ -368,9 +369,9 @@ async def invite(
         object_id=user.id,
         project_id=project.id,
     )
-    if project.open and membership.state is MembershipState.AWAITING_KEY:
+    if membership.state is MembershipState.AWAITING_KEY:
         await db.flush()
-        await escrow.admit_waiting(db, settings, project, state, user.id)
+        await policy.policy_of(state).admit_waiting(db, settings, project, state, user.id)
     await db.commit()
     return await _out(db, membership, user)
 
@@ -401,7 +402,7 @@ async def admit(
         raise ProblemError(409, "no-identity", "The invitee has not set up identity keys yet.")
     if body.wrap is not None:
         epochs.check_current(project, body.wrap.epoch)
-    elif not project.open:
+    elif policy.policy_of(await log.log_state(db, project.id)).admission_needs_wrap:
         raise ProblemError(422, "wrap-required", "Wrap the current epoch key to the member.")
     if (user.x25519_public, user.ed25519_public) != (
         record.bytes_field("x25519"),
@@ -417,7 +418,7 @@ async def admit(
 
     if membership.state is not MembershipState.ACTIVE:
         # Let in (an invitee, or a member whose new keys were confirmed): they hear of it.
-        await notices.notify(db, project.id, user.id, "granted")
+        await notices.let_in(db, membership)
     membership.state = MembershipState.ACTIVE
     membership.record_seq = record.seq
     if body.wrap is not None:
@@ -427,7 +428,7 @@ async def admit(
             )
         )
     else:
-        await escrow.issue_wrap(db, settings, project, state, user)
+        await policy.policy_of(state).issue_wrap(db, settings, project, state, user)
     await audit.append(
         db,
         audit.AuditAction.MEMBER_KEY,
@@ -536,7 +537,7 @@ async def remove(
         raise ProblemError(422, "record-rejected", "No member or pending invitation has this ID.")
     state = await log.append(db, project, body.record, record)
     held_keys = membership.user_id == subject
-    if held_keys and body.rotation is None and state.escrow is None:
+    if held_keys and body.rotation is None and policy.policy_of(state).removal_rotates:
         raise ProblemError(
             422, "rotation-required", "Removing a member rotates the epoch in the same request."
         )
@@ -573,9 +574,9 @@ async def list_my_invitations(
     auth: CurrentAuth, settings: AppSettings, db: Session
 ) -> list[PendingMembership]:
     """Projects the caller was invited to and still waits on: for identity keys (`invited`) or
-    for an admin to share the project key (`awaiting_key`). An invitee with keys of an open
-    project is admitted first, by the server (``escrow.admit_me``), so they never wait there."""
-    if await escrow.admit_me(db, settings, auth.user):
+    for an admin to share the project key (`awaiting_key`). Whoever waits with keys for an open
+    project is let in first, by the server (``server.admit_me``), so they never wait there."""
+    if await server.admit_me(db, settings, auth.user):
         await db.commit()
     rows = await db.execute(
         select(Membership, Project)

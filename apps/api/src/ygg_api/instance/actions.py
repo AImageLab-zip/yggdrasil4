@@ -24,14 +24,17 @@ from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit, jobs
+from ygg_api.auth.models import UserStatus
 from ygg_api.auth.sessions import AppSettings, Superadmin
+from ygg_api.auth.users import Email, get_or_create_user, profile_of
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
 from ygg_api.instance import purge
 from ygg_api.instance.usage import AdminProject, admin_project
-from ygg_api.projects import notices, status
+from ygg_api.projects import log, notices, policy, status
+from ygg_api.projects.authz import Role
 from ygg_api.projects.models import Project, ProjectStatus
-from ygg_api.projects.notify import INVITATION_TASK
+from ygg_api.projects.notify import INVITATION_TASK, send_invitation_email
 from ygg_api.schema import ApiModel
 
 router = APIRouter(prefix="/admin/projects", tags=["admin"])
@@ -137,6 +140,57 @@ async def change_status(
     if to in (S.SUSPENDED, S.ARCHIVED):
         kind: notices.Kind = "suspended" if to is S.SUSPENDED else "archived"
         await notices.notify_admins(db, project, kind, reason=reason)
+    await db.commit()
+    return await admin_project(db, project_id)
+
+
+class Appointment(ApiModel):
+    email: Email
+    """Who becomes an admin: a member, or anyone else, whose account is created if needed."""
+
+
+@router.post("/{project_id}/admins")
+async def appoint_admin(
+    project_id: uuid.UUID, body: Appointment, auth: Superadmin, settings: AppSettings, db: Session
+) -> AdminProject:
+    """Make someone an admin of a server-encrypted project, without its admins (owner decision of
+    23 December 2026): for a project whose admins left or cannot be reached. The server signs it in
+    the project's log; both audit chains name the superadmin, and every admin of the project gets
+    an email, as does the person. Never in an end-to-end encrypted project (409
+    `project-not-open`), and in an open one only once the server is an admin of its log (409
+    `server-not-admin`)."""
+    project = await _locked(db, project_id)
+    if project.status is S.SUSPENDED:
+        raise ProblemError(409, "project-status", "The project is suspended.")
+    state = await log.log_state(db, project.id)
+    user = await get_or_create_user(db, body.email)
+    if user.status is not UserStatus.ACTIVE:
+        raise ProblemError(409, "account-suspended", "This account is suspended.")
+    active = await policy.policy_of(state).appoint(db, settings, project, state, user)
+    profile = profile_of(user)
+    person = f"{profile.given_name} {profile.family_name}" if profile else user.email
+    await notices.notify_admins(db, project, "appointed", person=person, except_id=user.id)
+    if active:
+        await notices.notify(db, project.id, user.id, "appointed-you")
+    else:
+        await jobs.defer(
+            db,
+            send_invitation_email,
+            to=user.email,
+            project_title=project.title,
+            role=Role.ADMIN.value,
+            project_id=str(project.id),
+            user_id=str(user.id),
+            first_admin="appointed",
+        )
+    await audit.append(
+        db,
+        audit.AuditAction.MEMBER_APPOINT,
+        actor_id=auth.user.id,
+        object_id=user.id,
+        project_id=project.id,
+        instance=True,
+    )
     await db.commit()
     return await admin_project(db, project_id)
 

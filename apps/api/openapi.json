@@ -539,6 +539,11 @@
       "AdminMembership": {
         "additionalProperties": false,
         "properties": {
+          "open": {
+            "description": "Server-encrypted (spec \u00a78): after an identity reset the person is back in as they sign in;\nan end-to-end encrypted project waits for one of its admins.",
+            "title": "Open",
+            "type": "boolean"
+          },
           "projectId": {
             "format": "uuid",
             "title": "Projectid",
@@ -568,6 +573,7 @@
           "slug",
           "title",
           "projectStatus",
+          "open",
           "role",
           "state"
         ],
@@ -936,6 +942,11 @@
             ],
             "description": "While suspended, the status that resuming restores."
           },
+          "serverAdmin": {
+            "description": "Whether the server is an admin of an open project's log (specs/ygg1 1.16); until then its\nmembers still wait for an admin in some cases, and a superadmin cannot appoint one.",
+            "title": "Serveradmin",
+            "type": "boolean"
+          },
           "slug": {
             "title": "Slug",
             "type": "string"
@@ -978,6 +989,7 @@
           "manifestVersion",
           "epoch",
           "open",
+          "serverAdmin",
           "demo",
           "creatorId",
           "createdAt",
@@ -1098,6 +1110,11 @@
             ],
             "description": "While suspended, the status that resuming restores."
           },
+          "serverAdmin": {
+            "description": "Whether the server is an admin of an open project's log (specs/ygg1 1.16); until then its\nmembers still wait for an admin in some cases, and a superadmin cannot appoint one.",
+            "title": "Serveradmin",
+            "type": "boolean"
+          },
           "sites": {
             "description": "The project's sites, by name, for the members' and jobs' site columns.",
             "items": {
@@ -1167,6 +1184,7 @@
           "manifestVersion",
           "epoch",
           "open",
+          "serverAdmin",
           "demo",
           "creatorId",
           "createdAt",
@@ -2331,6 +2349,21 @@
         "title": "AnnouncementResponse",
         "type": "object"
       },
+      "Appointment": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "description": "Who becomes an admin: a member, or anyone else, whose account is created if needed.",
+            "title": "Email",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "title": "Appointment",
+        "type": "object"
+      },
       "Approval": {
         "additionalProperties": false,
         "description": "The project shell to create for the requester.",
@@ -3033,6 +3066,7 @@
           "project.epoch",
           "project.open",
           "project.escrow-signer",
+          "project.server-admin",
           "project.demo",
           "project.public-tasks",
           "join.request",
@@ -3044,6 +3078,7 @@
           "project.end-notice",
           "member.invite",
           "member.key",
+          "member.appoint",
           "member.role",
           "member.update",
           "member.remove",
@@ -9660,7 +9695,7 @@
             "type": "string"
           },
           "signer": {
-            "description": "User ID of the signing admin; equals the record's signer. The project ID for a record\nthe server signs (`escrow-admission`, specs/ygg1 1.11).",
+            "description": "User ID of the signing admin; equals the record's signer. The project ID for a record\nthe server signs in an open project (specs/ygg1 1.11, 1.16).",
             "format": "uuid",
             "title": "Signer",
             "type": "string"
@@ -12542,6 +12577,11 @@
           "quotas": {
             "$ref": "#/components/schemas/Quotas"
           },
+          "serverAdmin": {
+            "description": "Whether the server is an admin of the project's log (specs/ygg1 1.16), so that nobody\nwaits for a person: false in an end-to-end encrypted project, and in an open one until an\nadmin's app opens it once. That app checks its verified log, not this.",
+            "title": "Serveradmin",
+            "type": "boolean"
+          },
           "slug": {
             "title": "Slug",
             "type": "string"
@@ -12584,6 +12624,7 @@
           "manifestVersion",
           "epoch",
           "open",
+          "serverAdmin",
           "demo",
           "publicTasks",
           "bannerAssetId",
@@ -15230,6 +15271,27 @@
         "title": "SeriesUpdate",
         "type": "object"
       },
+      "ServerAdmin": {
+        "additionalProperties": false,
+        "description": "The records that make the server an admin of an open project's log, in log order.",
+        "properties": {
+          "records": {
+            "description": "An `escrow-signer` record if the log has none, an `invitation` as admin whose email is\n`server`, and the `member-key` record that binds the server's keys, under the project's own\nID, to that invitation (specs/ygg1 1.16).",
+            "items": {
+              "$ref": "#/components/schemas/SignedRecord"
+            },
+            "maxItems": 3,
+            "minItems": 2,
+            "title": "Records",
+            "type": "array"
+          }
+        },
+        "required": [
+          "records"
+        ],
+        "title": "ServerAdmin",
+        "type": "object"
+      },
       "SessionBeat": {
         "additionalProperties": false,
         "properties": {
@@ -15788,7 +15850,7 @@
             "type": "string"
           },
           "signer": {
-            "description": "User ID of the signing admin; equals the record's signer. The project ID for a record\nthe server signs (`escrow-admission`, specs/ygg1 1.11).",
+            "description": "User ID of the signing admin; equals the record's signer. The project ID for a record\nthe server signs in an open project (specs/ygg1 1.11, 1.16).",
             "format": "uuid",
             "title": "Signer",
             "type": "string"
@@ -20668,6 +20730,70 @@
         ]
       }
     },
+    "/v1/admin/projects/{project_id}/admins": {
+      "post": {
+        "description": "Make someone an admin of a server-encrypted project, without its admins (owner decision of\n23 December 2026): for a project whose admins left or cannot be reached. The server signs it in\nthe project's log; both audit chains name the superadmin, and every admin of the project gets\nan email, as does the person. Never in an end-to-end encrypted project (409\n`project-not-open`), and in an open one only once the server is an admin of its log (409\n`server-not-admin`).",
+        "operationId": "admin_appoint_admin",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Appointment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminProject"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Appoint Admin",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/v1/admin/projects/{project_id}/audit": {
       "get": {
         "description": "A project's audit chain without encrypted reasons; also for a deleted project. Filters as\nthe instance chain's.",
@@ -21906,7 +22032,7 @@
     },
     "/v1/admin/users/{user_id}/reset-identity": {
       "post": {
-        "description": "Clear the account's identity keys after verifying the person out of band.\n\nTheir active memberships become `awaiting_key` until a project admin re-shares the key to\nthe new identity they set up. Every session of the account ends; their passkeys still sign\nthem in unless `removePasskeys` removes them too.",
+        "description": "Clear the account's identity keys after verifying the person out of band.\n\nTheir active memberships become `awaiting_key`: in a server-encrypted project until they sign\nin and set up a new identity, in an end-to-end encrypted one until one of its admins\nre-shares the key to it. Every session of the account ends; their passkeys still sign\nthem in unless `removePasskeys` removes them too.",
         "operationId": "admin_reset_user_identity",
         "parameters": [
           {
@@ -23494,7 +23620,7 @@
     },
     "/v1/me/invitations": {
       "get": {
-        "description": "Projects the caller was invited to and still waits on: for identity keys (`invited`) or\nfor an admin to share the project key (`awaiting_key`). An invitee with keys of an open\nproject is admitted first, by the server (``escrow.admit_me``), so they never wait there.",
+        "description": "Projects the caller was invited to and still waits on: for identity keys (`invited`) or\nfor an admin to share the project key (`awaiting_key`). Whoever waits with keys for an open\nproject is let in first, by the server (``server.admit_me``), so they never wait there.",
         "operationId": "me_list_my_invitations",
         "responses": {
           "200": {
@@ -23715,7 +23841,7 @@
     },
     "/v1/me/keys/start-over": {
       "post": {
-        "description": "Replace the account's identity with a new one, for a person who lost every way to unlock\n(no trusted device, no passkey, no device to approve this one): the email code that opened\nthis session is all it takes, so the server cannot tell the person from someone who took over\ntheir mailbox. Their memberships wait for an admin to confirm the new keys after comparing a\nsafety code with them (`awaiting_key`); the account's other sessions stay signed in and show\na notice, and its address gets one (specs/ygg1 \u00a710, \u00a714.4).",
+        "description": "Replace the account's identity with a new one, for a person who lost every way to unlock\n(no trusted device, no passkey, no device to approve this one): the email code that opened\nthis session is all it takes, so the server cannot tell the person from someone who took over\ntheir mailbox. In end-to-end encrypted projects their memberships wait for an admin to\nconfirm the new keys after comparing a safety code with them (`awaiting_key`); in open ones\nthe server binds the new keys at once. The account's other sessions stay signed in and show\na notice, and its address gets one (specs/ygg1 \u00a710, \u00a714.4).",
         "operationId": "me_start_over",
         "requestBody": {
           "content": {
@@ -29784,7 +29910,7 @@
     },
     "/v1/projects/{project_id}/escrow-key": {
       "get": {
-        "description": "The key an admin names in the `escrow` record that makes the project open; 404\n`open-projects-off` when this server takes no open projects.",
+        "description": "The keys an admin names in the `escrow` and `escrow-signer` records of an open project; 404\n`open-projects-off` when this server takes no open projects.",
         "operationId": "keys_get_escrow_key",
         "parameters": [
           {
@@ -30879,7 +31005,7 @@
     },
     "/v1/projects/{project_id}/invitations": {
       "post": {
-        "description": "Invite someone by email with a signed `invitation` record, and email them. In an open\nproject the server admits an invitee who already has keys at once (specs/ygg1 1.11).",
+        "description": "Invite someone by email with a signed `invitation` record, and email them. In an open\nproject the server lets in an invitee who already has keys at once (specs/ygg1 1.16).",
         "operationId": "members_invite",
         "parameters": [
           {
@@ -33315,7 +33441,7 @@
         ]
       },
       "post": {
-        "description": "Register a processor with its admin-signed `processor` record; the token is shown once.\n\nThe current manifest must enable the processor's entry with the same access. A processor\nwith full-project access then needs the current epoch key (``POST \u2026/{id}/wrap``).",
+        "description": "Register a processor with its admin-signed `processor` record; the token is shown once.\n\nThe current manifest must enable the processor's entry with the same access. A processor\nwith full-project access then needs the current epoch key (``POST \u2026/{id}/wrap``), which in\nan open project the server gives it here.",
         "operationId": "processors_register",
         "parameters": [
           {
@@ -34877,6 +35003,63 @@
         "summary": "Chain Series",
         "tags": [
           "data"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/server-admin": {
+      "post": {
+        "description": "Make the server an admin of an open project's log (specs/ygg1 1.16) with records an admin's\napp signs, once: everyone who waits gets in at once, and nobody waits for an admin again. In\nan archived project too, whose members may still lose their keys. 409 `project-not-open` for\nan end-to-end encrypted project, whose log would refuse the records anyway.",
+        "operationId": "keys_make_server_admin",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServerAdmin"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Make Server Admin",
+        "tags": [
+          "keys"
         ]
       }
     },

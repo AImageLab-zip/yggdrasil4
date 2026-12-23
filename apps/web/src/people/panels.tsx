@@ -43,6 +43,7 @@ import { meQuery } from "../auth/session.ts";
 import { DateTime } from "../i18n/DateTime.tsx";
 import { type Project, type ProjectKeys, projectKeysQuery } from "../projects/data.ts";
 import { dismissJoinRequest, joinRequestsQuery } from "../projects/demo.tsx";
+import { encryptionOf, useEncryption, waitsForPeople } from "../projects/encryption.ts";
 import { KeyNotice } from "../projects/KeyNotice.tsx";
 import {
   autoAdmitQuery,
@@ -101,9 +102,14 @@ export function useKeysAndShares(projectId: string) {
   return { keys, error: keys.error ?? shared.error };
 }
 
-/** Members whose new keys wait for the admin, each with the verdict of the admin's app. */
-function useReviews(projectId: string, members: readonly Member[]) {
-  const waiting = members.filter((member) => member.state === "awaiting_key" && !!member.keys);
+/**
+ * Members whose new keys wait for the admin, each with the verdict of the admin's app: in an
+ * end-to-end encrypted project (`waits`) only.
+ */
+function useReviews(projectId: string, members: readonly Member[], waits: boolean) {
+  const waiting = members.filter(
+    (member) => waits && member.state === "awaiting_key" && !!member.keys,
+  );
   const reviews = useQueries({
     queries: waiting.map((member) => keyReviewQuery(projectId, member)),
   });
@@ -117,14 +123,17 @@ function useReviews(projectId: string, members: readonly Member[]) {
 function MemberState({
   projectId,
   member,
+  waits,
   onConfirm,
 }: {
   projectId: string;
   member: Member;
+  /** Whether people wait for one another here: only then is there a key to review. */
+  waits: boolean;
   onConfirm: (review: ConfirmReview) => void;
 }) {
   const intl = useIntl();
-  const waiting = member.state === "awaiting_key" && !!member.keys;
+  const waiting = waits && member.state === "awaiting_key" && !!member.keys;
   const review = useQuery({ ...keyReviewQuery(projectId, member), enabled: waiting });
   // A log being read again may not hold the invitation yet: no verdict until it is read.
   const reading = useIsFetching({ queryKey: projectKeysQuery(projectId).queryKey }) > 0;
@@ -293,9 +302,10 @@ function NeedsYou({
 
 /**
  * Explains why a project with its first key is not active yet (spec §8: two admins hold the key).
- * An open project is active with its one admin: nothing to explain there.
+ * A server-encrypted project is active with its one admin: nothing to explain there.
  */
 export function ActivationNotice({ project, members }: { project: Project; members: Member[] }) {
+  const waits = waitsForPeople(useEncryption(project));
   if (project.status === "shell") {
     return (
       <p role="status" className="rounded-panel border border-line bg-subtle px-4 py-3 text-sm">
@@ -303,7 +313,7 @@ export function ActivationNotice({ project, members }: { project: Project; membe
       </p>
     );
   }
-  if (project.status !== "keyed" || project.open) return null;
+  if (project.status !== "keyed" || !waits) return null;
   // One line from where the second admin really stands.
   const admins = members.filter((m) => m.role === "admin");
   const holding = admins.filter((m) => m.state === "active").length;
@@ -365,6 +375,7 @@ export function PeopleBoard({
     );
   };
   const log = keys?.log;
+  const waits = waitsForPeople(encryptionOf(project, log));
   const inLog = (member: Member) => log?.alert === null && log.members.includes(member.userId);
   // React Aria caches rendered rows per item: rows carry what they show besides the member.
   const rows = members.map((member) => ({
@@ -373,8 +384,9 @@ export function PeopleBoard({
     inLog: inLog(member),
     isMe: member.userId === me?.id,
     menuOpen: menuFor === member.userId,
+    waits,
   }));
-  const needsYou = useReviews(project.id, members);
+  const needsYou = useReviews(project.id, members, waits);
   const onAction = (member: Member, key: string) => {
     if (key === "role" || key === "access" || key === "remove" || key === "code") {
       setDialog({ kind: key, member });
@@ -409,7 +421,7 @@ export function PeopleBoard({
             </Column>
           </TableHeader>
           <TableBody items={rows} renderEmptyState={() => intl.formatMessage(messages.noMembers)}>
-            {({ member, inLog, isMe, menuOpen }) => (
+            {({ member, inLog, isMe, menuOpen, waits }) => (
               <Row data-guide="member-row">
                 <Cell className="max-w-64">
                   <Person member={member} isMe={isMe} />
@@ -435,6 +447,7 @@ export function PeopleBoard({
                   <MemberState
                     projectId={project.id}
                     member={member}
+                    waits={waits}
                     onConfirm={(review) => setDialog({ kind: "confirm", member, review })}
                   />
                 </Cell>
@@ -464,7 +477,7 @@ export function PeopleBoard({
                         <SlidersHorizontal aria-hidden />
                         {intl.formatMessage(messages.editAccess)}
                       </MenuItem>
-                      {inLog && !isMe ? (
+                      {inLog && !isMe && waits ? (
                         <MenuItem id="code">
                           <ShieldCheck aria-hidden />
                           {intl.formatMessage(messages.showSafetyCode)}
@@ -484,9 +497,11 @@ export function PeopleBoard({
           </TableBody>
         </Table>
       </div>
-      <p className="shrink-0 text-xs text-fg-muted" data-guide="members-auto-access">
-        <FormattedMessage {...messages.autoAccess} />
-      </p>
+      {waits && (
+        <p className="shrink-0 text-xs text-fg-muted" data-guide="members-auto-access">
+          <FormattedMessage {...messages.autoAccess} />
+        </p>
+      )}
       {dialog?.kind === "role" && (
         <RoleDialog projectId={project.id} member={dialog.member} close={close} />
       )}
@@ -498,7 +513,7 @@ export function PeopleBoard({
           projectId={project.id}
           member={dialog.member}
           holdsKey={inLog(dialog.member)}
-          open={log?.alert === null && log.open}
+          waits={waits}
           close={close}
         />
       )}
@@ -563,7 +578,7 @@ export function MembersPanel({ project }: { project: Project }) {
         </p>
       )}
       {current && <PeopleBoard project={project} members={current} keys={keys.data} />}
-      {project.demo && <JoinRequests projectId={projectId} />}
+      {project.demo && <JoinRequests project={project} />}
       {current && <TaskAssignments project={project} members={current} />}
     </>
   );
@@ -589,7 +604,8 @@ export function Readers({ project, members }: { project: Project; members: Membe
  * Demo accounts that asked to join this demo project (spec §9): invite one (an invitation as any
  * other, which ends the request) or dismiss the request.
  */
-export function JoinRequests({ projectId }: { projectId: string }) {
+export function JoinRequests({ project }: { project: Project }) {
+  const projectId = project.id;
   const intl = useIntl();
   const queryClient = useQueryClient();
   const requests = useQuery(joinRequestsQuery(projectId));
@@ -646,7 +662,7 @@ export function JoinRequests({ projectId }: { projectId: string }) {
                 <Cell>
                   <div className="flex flex-wrap justify-end gap-1">
                     <InviteDialog
-                      projectId={projectId}
+                      project={project}
                       initialEmail={row.email}
                       guide="join-request-invite"
                       variant="secondary"

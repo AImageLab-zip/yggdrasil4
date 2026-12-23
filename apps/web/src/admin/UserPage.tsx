@@ -202,7 +202,7 @@ const messages = defineMessages({
   grantText: {
     id: "admin.user.grantText",
     defaultMessage:
-      "Full console access. No project data unless invited. Every superadmin is emailed.",
+      "Full console access, and can add an admin to any server-encrypted project. Every superadmin is emailed.",
   },
   grantNoPasskey: {
     id: "admin.user.grantNoPasskey",
@@ -238,7 +238,7 @@ const messages = defineMessages({
   },
   resetKeys: {
     id: "admin.user.resetKeys",
-    defaultMessage: "Their keys are deleted. Data stays encrypted until re-shared.",
+    defaultMessage: "Their keys are deleted, and their devices stop opening data.",
   },
   resetSetup: {
     id: "admin.user.resetSetup",
@@ -251,7 +251,7 @@ const messages = defineMessages({
   resetConfirm: { id: "admin.user.resetConfirm", defaultMessage: "Reset identity" },
   resetDone: {
     id: "admin.user.resetDone",
-    defaultMessage: "Identity reset. Admins re-share keys once new ones exist.",
+    defaultMessage: "Identity reset. They set up new keys at their next sign-in.",
   },
   resetPasskeys: {
     id: "admin.user.resetPasskeys",
@@ -316,7 +316,7 @@ const removeNamed = defineMessage<{ name: string }>({
 const resetReshare = defineMessage<{ count: number }>({
   id: "admin.user.resetReshare",
   defaultMessage:
-    "{count, plural, =0 {No projects need re-sharing.} one {# project needs an admin to re-share the key.} other {# projects need an admin to re-share the key.}}",
+    "{count, plural, =0 {Their projects open again once they sign in.} one {# end-to-end encrypted project waits for one of its admins to let them back in; the others open once they sign in.} other {# end-to-end encrypted projects wait for one of their admins to let them back in; the others open once they sign in.}}",
 });
 
 export const membershipStates = defineMessages({
@@ -449,7 +449,8 @@ function SuperadminDialog({ user, close }: { user: AdminUserDetail; close: () =>
 function ResetDialog({ user, close }: { user: AdminUserDetail; close: () => void }) {
   const intl = useIntl();
   const queryClient = useQueryClient();
-  const activeProjects = user.memberships.filter((m) => m.state === "active").length;
+  // Only end-to-end encrypted projects wait for one of their admins.
+  const waiting = user.memberships.filter((m) => m.state === "active" && !m.open).length;
   const [removePasskeys, setRemovePasskeys] = useState(false);
   const reset = useMutation({
     mutationFn: () => resetIdentity(queryClient, user.id, removePasskeys),
@@ -479,7 +480,7 @@ function ResetDialog({ user, close }: { user: AdminUserDetail; close: () => void
           <FormattedMessage {...messages.resetSetup} />
         </li>
         <li data-guide="console-reset-reshare">
-          <FormattedMessage {...resetReshare} values={{ count: activeProjects }} />
+          <FormattedMessage {...resetReshare} values={{ count: waiting }} />
         </li>
         <li>
           <FormattedMessage {...messages.resetSessions} />

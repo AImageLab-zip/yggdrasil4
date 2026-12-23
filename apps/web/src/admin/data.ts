@@ -299,6 +299,21 @@ export async function updateQuotas(
   await refresh(queryClient);
 }
 
+/** Makes someone an admin of a server-encrypted project, whose admins are emailed. */
+export async function appointAdmin(
+  queryClient: QueryClient,
+  projectId: string,
+  email: string,
+): Promise<void> {
+  unwrap(
+    await api.POST("/v1/admin/projects/{project_id}/admins", {
+      params: { path: { project_id: projectId } },
+      body: { email },
+    }),
+  );
+  await refresh(queryClient);
+}
+
 /** Crypto-shreds the project; `confirm` is the slug the superadmin typed. */
 export async function deleteProject(
   queryClient: QueryClient,

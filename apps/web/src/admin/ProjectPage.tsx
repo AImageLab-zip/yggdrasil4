@@ -48,7 +48,7 @@ import {
   projectAuditQuery,
 } from "./data.ts";
 import { formatBytes, formatWhen } from "./format.ts";
-import { ProjectActions } from "./ProjectActions.tsx";
+import { AppointAdmin, ProjectActions } from "./ProjectActions.tsx";
 import { membershipStates } from "./UserPage.tsx";
 
 const route = getRouteApi("/app/admin/projects/$projectId");
@@ -68,7 +68,7 @@ const jobStatusMessages = defineMessages({
 
 const operatorsSee = defineMessage({
   id: "admin.project.operatorsSee",
-  defaultMessage: "Operators see usage and membership only, never images, annotations or keys.",
+  defaultMessage: "This page shows usage and membership only, never images or annotations.",
 });
 
 /** The app's plugins, loaded apart from the console (only Storage by modality names them). */
@@ -450,6 +450,7 @@ function Members({ project }: { project: AdminProjectDetail }) {
   const shown = matchMembers(current, text);
   return (
     <div className="flex flex-col gap-3">
+      <AppointAdmin project={project} />
       {current.length > 5 && (
         <TextField
           label={intl.formatMessage(messages.searchMembers)}
@@ -692,19 +693,25 @@ const recoveryMessage = defineMessage<{ count: number }>({
   defaultMessage: "Key holders: {count, plural, =0 {no admin} one {# admin} other {# admins}}",
 });
 
-const openRecoveryMessage = defineMessage<{ count: number }>({
-  id: "admin.projects.openRecoveryState",
-  defaultMessage:
-    "Key holders: the server and {count, plural, =0 {no admin} one {# admin} other {# admins}}",
+const adminsMessage = defineMessage<{ count: number }>({
+  id: "admin.projects.admins",
+  defaultMessage: "{count, plural, =0 {No admin} one {# admin} other {# admins}}",
 });
 
 /**
- * Re-share needs an admin who holds the key; fewer than two leaves no spare. An open project's
- * key is also held by the server, which re-shares it to members but never admits an admin, so
- * only a project with no admin left is a warning there.
+ * An end-to-end encrypted project is kept by the admins who hold its key: fewer than two leaves
+ * no spare. A server-encrypted one needs an admin only to manage it, and a superadmin can add one.
  */
 function RecoveryCell({ project }: { project: AdminProject }) {
   const count = project.recovery.adminsWithKey;
+  if (project.open) {
+    return (
+      <Badge tone={count === 0 ? "warn" : "neutral"} data-guide="recovery-state">
+        {count === 0 && <TriangleAlert aria-hidden />}
+        <FormattedMessage {...adminsMessage} values={{ count }} />
+      </Badge>
+    );
+  }
   if (project.epoch === 0) {
     return (
       <Badge data-guide="recovery-state">
@@ -712,14 +719,10 @@ function RecoveryCell({ project }: { project: AdminProject }) {
       </Badge>
     );
   }
-  const warn = project.open ? count === 0 : count < 2;
   return (
-    <Badge tone={warn ? "warn" : "neutral"} data-guide="recovery-state">
-      {warn && <TriangleAlert aria-hidden />}
-      <FormattedMessage
-        {...(project.open ? openRecoveryMessage : recoveryMessage)}
-        values={{ count }}
-      />
+    <Badge tone={count < 2 ? "warn" : "neutral"} data-guide="recovery-state">
+      {count < 2 && <TriangleAlert aria-hidden />}
+      <FormattedMessage {...recoveryMessage} values={{ count }} />
     </Badge>
   );
 }
