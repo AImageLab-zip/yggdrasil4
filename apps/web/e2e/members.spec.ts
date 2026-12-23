@@ -3,6 +3,7 @@ import { ok } from "../../../scripts/seed/client.ts";
 import { expectNoViolations } from "./axe.ts";
 import { Account, FreshProject } from "./fresh.ts";
 import {
+  completeWelcome,
   openOtherWays,
   readMail,
   setUpKeys,
@@ -180,6 +181,7 @@ async function startOver(browser: Browser, email: string): Promise<{ page: Page;
   const newPassword = page.locator('[data-guide="password-first"]');
   await expect(later.or(newPassword)).toBeVisible({ timeout: 30_000 });
   if (await later.isVisible()) await later.click();
+  await completeWelcome(page);
   await setUpKeys(page, "a new data password");
   return { page, asked };
 }

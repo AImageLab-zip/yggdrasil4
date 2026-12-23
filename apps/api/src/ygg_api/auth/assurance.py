@@ -77,8 +77,8 @@ async def needs_own_keys(db: AsyncSession, user: User) -> bool:
     """Whether the person needs keys of their own, and so a data password: they are in an
     end-to-end encrypted project, or invited to one; or they are in a server-encrypted one that
     still goes by their own keys and cannot give them another identity yet: they are an admin of it
-    without a second step, or no admin has opened it since the server can sign there. Only what
-    the app asks for hangs on it."""
+    without a second step (also while they wait to be let back in after starting over), or no admin
+    has opened it since the server can sign there. Only what the app asks for hangs on it."""
     unproven_admin = Membership.role == _ADMIN if not has_proven_step(user) else false()
     found = await db.scalar(
         select(Membership.project_id)
@@ -93,7 +93,7 @@ async def needs_own_keys(db: AsyncSession, user: User) -> bool:
                     Membership.held_ed25519.is_(None),
                     or_(
                         Project.server_admin_at.is_(None),
-                        and_(Membership.state == MembershipState.ACTIVE, unproven_admin),
+                        and_(Membership.state != MembershipState.INVITED, unproven_admin),
                     ),
                 ),
             ),

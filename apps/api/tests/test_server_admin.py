@@ -288,6 +288,8 @@ async def test_the_only_admin_starts_over(
     await run_jobs()
     [waiting] = (await ring.admin.get("/v1/me/invitations")).json()
     assert (waiting["open"], waiting["needsConfirmation"]) == (True, True)
+    # Their app asks for a new data password now: a browser that forgot the new keys loses them.
+    assert (await ring.admin.get("/v1/me")).json()["needsOwnKeys"] is True
     for path in ("", "/wrap", "/log", "/members"):
         assert (await ring.admin.get(f"{ring.url}{path}")).status_code == 404
     assert (await opened_log(ring, sessionmaker)).head_seq == head
