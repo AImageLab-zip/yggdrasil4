@@ -229,6 +229,7 @@ async def ready_targets(
         column = {"series": Series.id, "study": Series.study_id, "patient": Study.patient_id}
         arrived = (
             select(column[level])
+            .select_from(Series)
             .join(Study, Study.id == Series.study_id)
             .where(
                 Series.project_id == access.project.id,

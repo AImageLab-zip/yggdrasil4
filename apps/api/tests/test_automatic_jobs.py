@@ -2,6 +2,7 @@
 before `projects.automatic_since` waits for a member (migration 0084), and a job worker without
 the projects' key says so instead of starting nothing in silence."""
 
+import copy
 import json
 import logging
 import re
@@ -23,7 +24,7 @@ from sqlalchemy import select, update
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from test_annotations import Lab, lab  # noqa: F401
-from test_data import Data, data  # noqa: F401
+from test_data import Data, data, meta  # noqa: F401
 from test_derived_series import derive
 from test_manifests import publication
 from test_pipelines import open_data, publish_pipeline  # noqa: F401
@@ -56,7 +57,7 @@ async def open_bench(
     monkeypatch.setattr(autorun, "SETTLE", timedelta(0))
     monkeypatch.setattr(autorun, "_reported", frozenset())
     await superadmin_of(sessionmaker, open_data.admin)
-    document = stacked_manifest()
+    document = copy.deepcopy(stacked_manifest())
     document["manifestVersion"] = 2
     document["processors"][0]["trigger"] = "on-upload"
     published = await open_data.admin.post(
@@ -151,7 +152,7 @@ async def test_a_study_or_patient_starts_once_it_gets_a_new_series(
             "studyId": tree.studies[0],
             "modality": "ct",
             "plugin": "ygg.volume@1",
-            "encMeta": {"enc": "AAAA", "epoch": 1},
+            "encMeta": meta(),
         },
     )
     await open_bench.lab.asset(later["id"])
@@ -167,8 +168,8 @@ async def test_a_processor_added_or_switched_to_automatic_later_starts_as_docume
     await goes_live(open_bench)
     before, _ = await open_bench.series_with_assets(1)
     await finding(open_bench, before)
-    steps = stacked_manifest()["processors"]
-    assert steps[0]["trigger"] == "manual"
+    steps = copy.deepcopy(stacked_manifest()["processors"])
+    steps[0]["trigger"] = "manual"
     published = await publish_pipeline(open_bench.ring, 1, steps)
     assert published.status_code == 201, published.text
     threshold = await open_bench.register()
@@ -210,7 +211,11 @@ def test_the_migration_starts_existing_projects_from_its_own_moment(settings: Se
         migrations.upgrade(url, "0083")
         user, project = uuid.uuid7(), uuid.uuid7()
         with psycopg.connect(url, autocommit=True) as conn:
-            conn.execute("INSERT INTO users (id, email) VALUES (%s, 'a@example.org')", (user,))
+            conn.execute(
+                "INSERT INTO users (id, email, status, is_superadmin, key_generation)"
+                " VALUES (%s, 'a@example.org', 'active', false, 0)",
+                (user,),
+            )
             conn.execute(
                 "INSERT INTO projects (id, slug, title, summary, status, quota_storage_bytes,"
                 " quota_members, quota_processors, epoch, creator_id, created_at)"
@@ -245,7 +250,7 @@ async def test_a_worker_without_the_key_logs_it_once(
     async with open_bench.sessionmaker() as db:
         for _ in range(3):
             assert await autorun._without_key(db, lacking) == {project_id}
-        [line] = caplog.records
+        [line] = [r for r in caplog.records if r.name == autorun.__name__]
         assert line.levelno == logging.ERROR
         assert "YGG_OPEN_PROJECTS_KEY" in line.getMessage()
         assert line.__dict__["projects"] == [str(project_id)]
