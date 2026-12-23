@@ -471,7 +471,7 @@ async def test_the_server_is_no_admin_of_an_end_to_end_project(
         stored = await db.scalar(
             select(func.count())
             .select_from(LogRecord)
-            .where(LogRecord.project_id == project.id, LogRecord.signer_id.is_(None))
+            .where(LogRecord.project_id == ring.setup.id, LogRecord.signer_id.is_(None))
         )
         assert stored == 0
     assert (await ring.state()).head_seq == head
@@ -486,21 +486,21 @@ async def test_an_admin_cannot_convert_an_end_to_end_project_even_if_asked(
     await ring.rotate()
     keys = await server_keys(ring)
     async with sessionmaker() as db:
-        project = await db.get_one(Project, ring.setup.id)
-        admin = await db.get_one(User, ring.setup.admin_id)
-        for signed in (
-            [ring.sign("escrow", x25519=keys["x25519"])],
-            [ring.sign("escrow-signer", ed25519=keys["ed25519"])],
-            await records(ring),
-        ):
+        for kind in ("escrow", "escrow-signer", "server"):
+            project = await db.get_one(Project, ring.setup.id)
+            admin = await db.get_one(User, ring.setup.admin_id)
+            if kind == "server":
+                signed = await records(ring)
+            elif kind == "escrow":
+                signed = [ring.sign(kind, x25519=keys["x25519"])]
+            else:
+                signed = [ring.sign(kind, ed25519=keys["ed25519"])]
             with pytest.raises(Exception, match=r"keyed already|end-to-end|of an open"):
                 for each in signed:
                     body = log.SignedRecord.model_validate(each)
                     await log.append(db, project, body, log.decode(body, project, admin))
             await db.rollback()
             await ring.resync()
-            project = await db.get_one(Project, ring.setup.id)
-            admin = await db.get_one(User, ring.setup.admin_id)
     assert (await ring.state()).escrow is None
 
 
