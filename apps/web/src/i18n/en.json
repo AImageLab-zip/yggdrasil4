@@ -135,6 +135,7 @@
   "admin.auditAction.maintenanceMissed": "Maintenance missed",
   "admin.auditAction.maintenanceReschedule": "Maintenance moved",
   "admin.auditAction.maintenanceSchedule": "Maintenance scheduled",
+  "admin.auditAction.memberAppoint": "Admin added to a project",
   "admin.auditAction.passkeyRemove": "Passkey removed",
   "admin.auditAction.pluginAdd": "Plugin added",
   "admin.auditAction.pluginDisable": "Plugin disabled",

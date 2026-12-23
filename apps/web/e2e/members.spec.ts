@@ -155,36 +155,103 @@ test("an open admin's app lets in a person with an account, and their emailed li
   });
 });
 
-test("an open project's admin invites an account as admin: in at once, no word of keys", async ({
+/** Starts over on a new browser: the person forgot the password and has nothing else left. */
+async function startOver(browser: Browser, email: string): Promise<{ page: Page; asked: string }> {
+  const page = await newPage(browser);
+  await signInWithOtp(page, email);
+  await page.getByRole("button", { name: "I lost them: start over" }).click();
+  const confirm = page.getByRole("alertdialog", { name: "Start over?" });
+  // Once the projects are read: what follows depends on them.
+  await expect(confirm.getByRole("button", { name: "Start over" })).toBeEnabled();
+  const asked = (await confirm.textContent()) ?? "";
+  await confirm.getByRole("button", { name: "Start over" }).click();
+  await setUpKeys(page, "a new data password");
+  return { page, asked };
+}
+
+test("a server-encrypted project: once an admin opened the app, nobody waits for anyone", async ({
   browser,
 }) => {
-  const project = await FreshProject.create("open-invite", { open: true });
-  const known = await Account.create(uniqueEmail("known-admin"));
+  test.slow();
+  // Keyed by its admin, as every open project before YGG1 1.16: the server is no admin yet.
+  const project = await FreshProject.create("server-held", { open: true });
+  const read = async () =>
+    ok(
+      await project.admin.session.api.GET("/v1/projects/{project_id}", {
+        params: { path: { project_id: project.id } },
+      }),
+      "reading the project",
+    );
+  const early = uniqueEmail("new-admin");
+  await project.invite(early, "admin");
+  const waiting = await newPage(browser);
+  await signInWithOtp(waiting, early);
+  await setUpKeys(waiting);
+  await waiting.goto(`/projects/${project.id}`);
+  const state = waiting.locator('[data-guide="project-waiting"]');
+  await expect(state).toContainText("Your access is being set up");
+  await expect(state).not.toContainText(/admin|numbers|key/i);
+  expect((await read()).serverAdmin).toBe(false);
+
+  // The admin's app opens on Home, and that is all: whoever waited is in, nothing is shown.
+  const admin = await adminPage(browser, project);
+  await expect(waiting.locator('[data-guide="project-protocol"]')).toContainText(project.protocol, {
+    timeout: 30_000,
+  });
+  expect((await read()).serverAdmin).toBe(true);
+  await expect(admin.getByRole("alertdialog")).toHaveCount(0);
+
+  // People speaks of no numbers, no admin's app, no second admin.
+  await openMembers(admin, project);
+  await expect(memberRow(admin, early)).toContainText("Has access");
+  await expect(admin.getByRole("main")).not.toContainText(/numbers|has the app open|two admins/i);
+  await memberRow(admin, early)
+    .getByRole("button", { name: /^Actions for/ })
+    .click();
+  await expect(admin.getByRole("menuitem", { name: "Remove" })).toBeVisible();
+  await expect(admin.getByRole("menuitem", { name: "Numbers to compare" })).toHaveCount(0);
+  await admin.keyboard.press("Escape");
+  await expectNoViolations(admin);
+  await admin.context().close();
+
+  // With no admin's app open: a new admin signs up and is in, by one email.
+  const later = uniqueEmail("later-admin");
+  await project.invite(later, "admin");
+  const mail = await readMail(later, new RegExp(project.title));
+  expect(mail).toContain("with this email address and it opens");
+  expect(mail).not.toMatch(/let you in|numbers/);
+  const person = await newPage(browser);
+  await signInWithOtp(person, later);
+  await setUpKeys(person);
+  await expectKey(person, project);
+
+  // They forget the password and have nothing else left: in again at once, with nobody's help.
+  const { page: phone, asked } = await startOver(browser, later);
+  expect(asked).toContain("your projects open again");
+  expect(asked).not.toMatch(/admin|call/i);
+  await expectKey(phone, project);
+});
+
+test("the only admin of a server-encrypted project starts over and still manages it", async ({
+  browser,
+}) => {
+  const project = await FreshProject.create("sole-admin", { open: true });
   const admin = await adminPage(browser, project);
   await openMembers(admin, project);
-  await admin.getByRole("button", { name: "Invite people" }).click();
-  const dialog = admin.getByRole("form", { name: "Invite people" });
-  await dialog.getByRole("textbox", { name: "Emails" }).fill(known.email);
-  await dialog.getByRole("button", { name: /Role$/ }).click();
-  await admin.getByRole("option", { name: "Admin" }).click();
+  await expect(admin.locator('[data-guide="people-sole-admin"]')).toHaveCount(0);
+  await admin.context().close();
+
+  const { page } = await startOver(browser, project.admin.email);
+  await expectKey(page, project);
+  await page.locator('[data-guide="project-members"]').click();
+  const invitee = uniqueEmail("invitee");
+  await page.getByRole("button", { name: "Invite people" }).click();
+  const dialog = page.getByRole("form", { name: "Invite people" });
+  await expect(dialog).toContainText("They sign in with this address and the project opens.");
+  await dialog.getByRole("textbox", { name: "Emails" }).fill(invitee);
   await dialog.getByRole("button", { name: "Send invitation" }).click();
   await expect(dialog).toBeHidden();
-  // Done as the dialog closes: nobody waits.
-  const invitations = ok(await known.session.api.GET("/v1/me/invitations"), "the invitations");
-  expect(invitations).toEqual([]);
-
-  // Without any admin's app, a new account invited as admin still waits: its page says only
-  // that access is being set up.
-  await admin.context().close();
-  const later = uniqueEmail("new-admin");
-  await project.invite(later, "admin");
-  const page = await newPage(browser);
-  await signInWithOtp(page, later);
-  await setUpKeys(page);
-  await page.goto(`/projects/${project.id}`);
-  const waiting = page.locator('[data-guide="project-waiting"]');
-  await expect(waiting).toContainText("Your access is being set up");
-  await expect(waiting).not.toContainText(/admin|numbers|key/i);
+  await expect(memberRow(page, invitee)).toContainText("Invited");
 });
 
 test("the page of a project one is not in says nothing about it, but with which account", async ({
@@ -200,38 +267,6 @@ test("the page of a project one is not in says nothing about it, but with which 
   await expect(state).toContainText(`You are signed in as ${stranger.email}.`);
   await expect(page.getByText(project.title)).toHaveCount(0);
   await expectNoViolations(page);
-});
-
-test("an open project's invitee gets the key from the server, no admin's app needed", async ({
-  browser,
-}) => {
-  // An open project keyed without the server's signing key, as before YGG1 1.11: the admin's
-  // app names it once it opens (an `escrow-signer` record), and never again.
-  const project = await FreshProject.create("open-invite", { open: true });
-  const types = async () =>
-    (
-      ok(
-        await project.admin.session.api.GET("/v1/projects/{project_id}/log", {
-          params: { path: { project_id: project.id } },
-        }),
-        "reading the log",
-      ) as { type: string }[]
-    ).map((entry) => entry.type);
-  expect(await types()).not.toContain("escrow-signer");
-  const admin = await adminPage(browser, project);
-  await openMembers(admin, project);
-  await expect.poll(types).toContain("escrow-signer");
-  await admin.context().close();
-
-  // With no admin's app open, the invitee sets up keys and the server admits them.
-  const email = uniqueEmail("open-invitee");
-  await project.invite(email, "annotator");
-  const invitee = await newPage(browser);
-  await signInWithOtp(invitee, email);
-  await setUpKeys(invitee);
-  await expect.poll(types).toContain("escrow-admission");
-  await invitee.reload();
-  await expectKey(invitee, project);
 });
 
 test("a changed key waits for the admin to confirm the safety code", async ({ browser }) => {

@@ -28,6 +28,10 @@ const labels = defineMessages({
     id: "admin.auditAction.projectSuspended",
     defaultMessage: "Project suspended",
   },
+  "member.appoint": {
+    id: "admin.auditAction.memberAppoint",
+    defaultMessage: "Admin added to a project",
+  },
   "project-request.approve": {
     id: "admin.auditAction.requestApprove",
     defaultMessage: "Request approved",
@@ -160,7 +164,7 @@ export type ActionGroup = keyof typeof groupNames;
 
 /** The code prefixes of each group (an action is `<prefix>.<verb>`). */
 const GROUP_PREFIXES: Readonly<Record<ActionGroup, readonly string[]>> = {
-  projects: ["project"],
+  projects: ["project", "member"],
   requests: ["project-request"],
   accounts: ["user"],
   catalog: ["processor-catalog"],

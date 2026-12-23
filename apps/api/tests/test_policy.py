@@ -26,6 +26,7 @@ QUERIES_COLUMN = {
     "projects/server.py",
     "processors/autorun.py",
     "auth/notices.py",
+    "instance/project_keys.py",
 }
 
 
