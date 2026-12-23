@@ -14,6 +14,8 @@ READS_LOG = {
     "projects/escrow.py",
     "projects/server.py",
     "projects/encryption.py",
+    # Signs a queued job again as the server, whose key the log must name.
+    "processors/api.py",
     # Serve or open the escrow of a project that has one.
     "projects/demo.py",
     "processors/autorun.py",
@@ -26,6 +28,7 @@ QUERIES_COLUMN = {
     "projects/server.py",
     "processors/autorun.py",
     "auth/notices.py",
+    "exports/instance.py",
     "instance/project_keys.py",
 }
 

@@ -4,8 +4,8 @@ Owner decision of 23 December 2026: in a server-encrypted (open) project the ser
 admin what a member would otherwise wait for. `signed_log.signer_id` is empty for every record it
 signs, no longer only for an `escrow-admission`; `projects.server_admin_at` says since when.
 
-Revision ID: 0084
-Revises: 0083
+Revision ID: 0086
+Revises: 0085
 Create Date: 2026-12-23 12:00:00.000000
 """
 
@@ -14,8 +14,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0084"
-down_revision: str | None = "0083"
+revision: str = "0086"
+down_revision: str | None = "0085"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
