@@ -50,7 +50,7 @@ from ygg_api.data import assets
 from ygg_api.exports.models import BundledWorker as BundledRow
 from ygg_api.exports.models import Export
 from ygg_api.processors.models import Processor
-from ygg_api.projects.models import Project
+from ygg_api.projects.models import Encryption, Project
 from yggdrasil_processor.export import DESCRIPTOR, WorkerSettings
 from yggdrasil_processor.export.bundled import BUNDLED_DESCRIPTOR, BundledWorker, StorageEndpoint
 from yggdrasil_processor.keys import ProcessorKeys
@@ -335,7 +335,7 @@ async def open_project(rig: Rig) -> None:
         await db.execute(
             update(Project)
             .where(Project.id == uuid.UUID(rig.project))
-            .values(open=True, encryption="server")
+            .values(open=True, encryption=Encryption.SERVER)
         )
         await db.commit()
 
