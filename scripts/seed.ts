@@ -53,7 +53,7 @@ import {
   type StudyMeta,
   validate,
 } from "@yggdrasil/specs";
-import { fromBase64, ok, type Schemas, toBase64 } from "./seed/client.ts";
+import { fromBase64, identityIn, ok, type Schemas, toBase64 } from "./seed/client.ts";
 import { createJob, registerProcessor } from "./seed/processors.ts";
 import {
   ADA,
@@ -843,7 +843,10 @@ async function annotate(
     new TextEncoder().encode(JSON.stringify(payload)),
     { context, objectId: id, revision: 1 },
   );
-  const signature = signAnnotation(by.identity.ed25519.privateKey, {
+  const identity = await identityIn(by.session, project.id, by.identity);
+  // Asking for it may have added a record to the log.
+  await project.replay();
+  const signature = signAnnotation(identity.ed25519.privateKey, {
     root: project.log.root,
     signer: by.userId,
     author: by.userId,

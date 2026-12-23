@@ -29,6 +29,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
+from ygg_api.auth.models import User
 from ygg_api.db import Base, IdMixin, TimestampMixin, enum_column, one_of
 
 
@@ -181,6 +182,7 @@ class Membership(TimestampMixin, Base):
             name="fk_memberships_log_record",
         ),
         UniqueConstraint("project_id", "invitation_id"),
+        CheckConstraint("(held_x25519 IS NULL) = (held_ed25519 IS NULL)", name="held_together"),
     )
 
     project_id: Mapped[uuid.UUID] = mapped_column(
@@ -199,6 +201,27 @@ class Membership(TimestampMixin, Base):
     record_seq: Mapped[int | None]
     """The signed record that last created or changed the membership; null for the creator
     until the genesis record."""
+    held_x25519: Mapped[bytes | None] = mapped_column(LargeBinary)
+    """In a server-encrypted project, the public half of the identity the server holds for this
+    member (``projects.identities``), which the log then binds instead of the account's keys; null
+    where the member still uses those, as in every end-to-end encrypted project."""
+    held_ed25519: Mapped[bytes | None] = mapped_column(LargeBinary)
+    held_generation: Mapped[int] = mapped_column(server_default="0", default=0)
+    """Which of the identities the server derives for this person here: the next one each time they
+    join."""
+
+    def forget_identity(self) -> None:
+        """Before joining again: the next identity is another one."""
+        self.held_x25519 = self.held_ed25519 = None
+
+    def keys_of(self, user: User) -> tuple[bytes, bytes] | None:
+        """The public keys this membership goes by (X25519, Ed25519): the ones the server holds for
+        it, else the account's own, if it has any."""
+        if self.held_x25519 is not None and self.held_ed25519 is not None:
+            return self.held_x25519, self.held_ed25519
+        if user.x25519_public is None or user.ed25519_public is None:
+            return None
+        return user.x25519_public, user.ed25519_public
 
 
 class JoinRequest(Base):

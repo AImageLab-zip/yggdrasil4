@@ -71,6 +71,12 @@ def is_admin(settings: Settings, state: LogState) -> bool:
     return state.server_is_admin() and signs(settings, state)
 
 
+def lacks_key(settings: Settings, state: LogState) -> bool:
+    """Whether the server is an admin of the log, but runs with another secret than it was made one
+    with."""
+    return state.server_is_admin() and not signs(settings, state)
+
+
 def _record(
     seed: bytes, project: Project, seq: int, previous: bytes, type_: str, fields: dict[str, Any]
 ) -> tuple[log.SignedRecord, Record]:
@@ -103,6 +109,45 @@ async def _sign(
     return await log.append(db, project, signed, record)
 
 
+def hold(settings: Settings, membership: Membership) -> None:
+    """Give the member the next identity the server holds for them in this project
+    (``escrow.member_identity``), which the caller binds in the log."""
+    membership.held_generation += 1
+    identity = escrow.member_identity(settings, membership)
+    if identity is None:  # pragma: no cover - the callers checked the log against this server's key
+        raise ProblemError(409, "escrow-key-missing", "The server holds no signing key.")
+    membership.held_x25519, membership.held_ed25519 = identity.x25519, identity.ed25519
+
+
+async def move(
+    db: AsyncSession,
+    settings: Settings,
+    project: Project,
+    state: LogState,
+    membership: Membership,
+    user: User,
+) -> LogState:
+    """Bind an identity the server holds in place of the account's keys of an active member
+    (``identities``), and wrap the current epoch key to it. What they signed before keeps verifying:
+    the log retires keys, it does not forget them. The caller holds the project row lock and
+    commits."""
+    hold(settings, membership)
+    after = await _bind(db, settings, project, state, membership, user, confirmed=False)
+    if after is None:  # pragma: no cover - an active member of a log the server is an admin of
+        raise ProblemError(409, "account-keys", "The server may not bind keys in this project.")
+    membership.record_seq = after.head_seq
+    await escrow.issue_wrap(db, settings, project, after, membership, user)
+    await audit.append(
+        db,
+        audit.AuditAction.MEMBER_KEY,
+        actor_id=user.id,
+        object_id=user.id,
+        project_id=project.id,
+        note="held by the server",
+    )
+    return after
+
+
 async def _bind(
     db: AsyncSession,
     settings: Settings,
@@ -113,18 +158,25 @@ async def _bind(
     *,
     confirmed: bool,
 ) -> LogState | None:
-    """The log with ``user``'s current keys bound to their membership; None if the server may not
+    """The log with the keys ``user``'s membership goes by bound to it; None if the server may not
     bind them there (yet)."""
-    if user.x25519_public is None or user.ed25519_public is None:
+    if policy.takes_held_identity(settings, state, membership, user, confirmed=confirmed):
+        hold(settings, membership)
+    current = membership.keys_of(user)
+    if current is None:
         return None
-    keys = {"x25519": user.x25519_public, "ed25519": user.ed25519_public}
+    keys = {"x25519": current[0], "ed25519": current[1]}
     member = state.members.get(str(user.id))
     if member is not None:
-        if (member.x25519, member.ed25519) == (user.x25519_public, user.ed25519_public):
+        if (member.x25519, member.ed25519) == current:
             return state
         if not is_admin(settings, state):
             return None
-        if policy.needs_confirmation(state, user) and not confirmed:
+        if (
+            membership.held_ed25519 is None
+            and policy.needs_confirmation(state, user)
+            and not confirmed
+        ):
             return None
         return await _sign(
             db,
@@ -184,16 +236,17 @@ async def admit_waiting(
     if user_id is not None:
         query = query.where(Membership.user_id == user_id)
     for membership, user in (await db.execute(query)).all():
+        since = membership.updated_at  # before anything about the membership changes
         after = await _bind(db, settings, project, state, membership, user, confirmed=confirmed)
         if after is None:
             continue
         if not confirmed:  # That has an email of its own.
-            await notices.let_in(db, membership)
+            await notices.let_in(db, membership, since)
         if after.head_seq != state.head_seq:
             membership.record_seq = after.head_seq
         state = after
         membership.state = MembershipState.ACTIVE
-        await escrow.issue_wrap(db, settings, project, state, user)
+        await escrow.issue_wrap(db, settings, project, state, membership, user)
         await audit.append(
             db,
             audit.AuditAction.MEMBER_KEY,
@@ -205,11 +258,13 @@ async def admit_waiting(
 
 
 async def admit_me(db: AsyncSession, settings: Settings, user: User) -> bool:
-    """Let ``user`` in to every open project where they wait with keys (``admit_waiting``), each
-    project locked in ID order. The person's own requests call it, so they get in at their next
-    request whatever became of the job ``admit_invitee`` (it once ran in a worker without the
-    escrow key and admitted nobody). True when it let them in somewhere; the caller commits."""
-    if escrow.signer_seed(settings) is None or user.x25519_public is None:
+    """Let ``user`` in to every open project where they wait (``admit_waiting``), each project
+    locked in ID order: with an identity the server holds where it is an admin of the log, so that
+    an invitee needs no keys of their own; elsewhere once they have some. The person's own requests
+    call it, so they get in at their next request whatever became of the job ``admit_invitee`` (it
+    once ran in a worker without the escrow key and admitted nobody). True when it let them in
+    somewhere; the caller commits."""
+    if escrow.signer_seed(settings) is None:
         return False
     project_ids = list(
         await db.scalars(
@@ -217,7 +272,7 @@ async def admit_me(db: AsyncSession, settings: Settings, user: User) -> bool:
             .join(Project, Project.id == Membership.project_id)
             .where(
                 Membership.user_id == user.id,
-                Membership.state == MembershipState.AWAITING_KEY,
+                Membership.state.in_((MembershipState.INVITED, MembershipState.AWAITING_KEY)),
                 Project.open.is_(True),
                 Project.epoch > 0,
             )
@@ -232,8 +287,17 @@ async def admit_me(db: AsyncSession, settings: Settings, user: User) -> bool:
         state = await log.log_state(db, project.id)
         if state is None:
             continue
+        membership = await db.get(
+            Membership, (project.id, user.id), with_for_update=True, populate_existing=True
+        )
+        if (
+            membership is not None
+            and membership.state is MembershipState.INVITED
+            and is_admin(settings, state)
+        ):
+            membership.state = MembershipState.AWAITING_KEY
+            await db.flush()
         await admit_waiting(db, settings, project, state, user.id)
-        membership = await db.get(Membership, (project.id, user.id))
         admitted = admitted or (
             membership is not None and membership.state is MembershipState.ACTIVE
         )
@@ -290,6 +354,16 @@ async def share_with_processors(
         )
 
 
+def invited_state(settings: Settings, state: LogState, user: User) -> MembershipState:
+    """Where an invitation leaves someone: `invited` until they come, else waiting to be let in,
+    which the server then does at once where it can. In a project whose log it is an admin of they
+    need to have signed in once, elsewhere to have keys."""
+    came = user.x25519_public is not None or (
+        is_admin(settings, state) and user.last_sign_in_at is not None
+    )
+    return MembershipState.AWAITING_KEY if came else MembershipState.INVITED
+
+
 async def _invite_admin(
     db: AsyncSession,
     settings: Settings,
@@ -301,6 +375,7 @@ async def _invite_admin(
     """Invite ``user`` as admin with a record the server signs; ``admit_waiting`` then lets them
     in, if they have keys."""
     membership.invitation_id = uuid.uuid7()
+    membership.forget_identity()
     state = await _sign(
         db,
         settings,
@@ -311,9 +386,7 @@ async def _invite_admin(
         email=user.email,
         role=Role.ADMIN.value,
     )
-    membership.state = (
-        MembershipState.INVITED if user.x25519_public is None else MembershipState.AWAITING_KEY
-    )
+    membership.state = invited_state(settings, state, user)
     membership.record_seq = state.head_seq
     return state
 

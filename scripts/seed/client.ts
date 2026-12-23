@@ -2,6 +2,7 @@
  * A signed-in API session for the seed script: the typed openapi-fetch client of the web app,
  * sending the web app's `Origin` and the session's access cookie, with codes read from Mailpit.
  */
+import { type Identity, openMemberIdentity, publicKeyOf } from "@yggdrasil/crypto";
 import createClient, { type Client } from "openapi-fetch";
 import type { components, paths } from "../../apps/web/src/api/schema.d.ts";
 
@@ -60,6 +61,29 @@ export class Session {
     if (verified.purpose !== "sign-in") throw new Error("unexpected verification purpose");
     return verified.user;
   }
+}
+
+/**
+ * The identity a member goes by in a project, as their app asks for it: the one the server holds in a
+ * server-encrypted project (spec §8), else `own`, the account's.
+ */
+export async function identityIn(
+  session: Session,
+  projectId: string,
+  own: Identity,
+): Promise<Identity> {
+  const privateKey = crypto.getRandomValues(new Uint8Array(32));
+  const answer = await session.api.POST("/v1/projects/{project_id}/identity", {
+    params: { path: { project_id: projectId } },
+    body: { recipient: toBase64(publicKeyOf(privateKey)) },
+  });
+  const sealed = ok(answer, "asking for the member's identity");
+  if (!sealed) return own;
+  return openMemberIdentity(privateKey, projectId, {
+    epoch: sealed.epoch,
+    x25519: fromBase64(sealed.x25519),
+    ed25519: fromBase64(sealed.ed25519),
+  });
 }
 
 interface MailpitSearch {

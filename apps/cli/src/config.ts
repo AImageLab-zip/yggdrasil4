@@ -26,10 +26,12 @@ export interface Account {
   readonly server: string;
   readonly email: string;
   readonly userId: string;
-  /** This machine's device slot in the account's key bundle. */
-  readonly deviceSlot: string;
-  /** The device key's raw bytes, base64. */
-  readonly deviceKey: string;
+  /**
+   * This machine's device slot in the account's key bundle and the device key's raw bytes (base64);
+   * absent for someone who needs no keys of their own (spec §8).
+   */
+  readonly deviceSlot?: string;
+  readonly deviceKey?: string;
   /** The refresh cookie of the session; empty when signed out. */
   readonly refresh: string;
   /** What tells the server that the account knows this machine (`Session.browser`). */
@@ -125,6 +127,8 @@ export interface Pin {
   readonly root: string;
   readonly seq: number;
   readonly head: string;
+  /** Whether that history is a server-encrypted project's; absent before it has a key. */
+  readonly open?: boolean;
 }
 
 const trustPath = () => join(configDir(), "trust.json");

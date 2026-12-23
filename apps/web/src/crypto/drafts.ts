@@ -117,9 +117,22 @@ export function legacyKindOf(text: string): LegacyKind | undefined {
   return undefined;
 }
 
-/** The drafts of `userId`, opened with its draft-store key, by kind and project. */
-export function draftStore(key: Uint8Array, userId: string) {
-  let migrated: Promise<void> | undefined;
+/** Whether the account's own keys sealed a draft of the project here; which kind, they alone tell. */
+export async function hasAccountDrafts(userId: string, projectId: string): Promise<boolean> {
+  for (const kind of DRAFT_KINDS) {
+    if (await withStore("readonly", (s) => s.getKey([userId, entryId(kind, projectId)]))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * The drafts of `userId`, opened with its draft-store key, by kind and project; under `prefix`, those
+ * of an identity the server holds (`trust.ts`, `HELD`).
+ */
+export function draftStore(key: Uint8Array, userId: string, prefix = "") {
+  let migrated: Promise<void> | undefined = prefix ? Promise.resolve() : undefined;
 
   /**
    * Moves the drafts of the earlier layout to the storage key of their kind, once per store.
@@ -156,7 +169,7 @@ export function draftStore(key: Uint8Array, userId: string) {
     const plaintext = new TextEncoder().encode(JSON.stringify({ kind, text } satisfies Sealed));
     const enc = sealSmallObject(key, plaintext, { type: TYPE, objectId: projectId });
     plaintext.fill(0);
-    return { userId, id: entryId(kind, projectId), enc };
+    return { userId, id: prefix + entryId(kind, projectId), enc };
   }
 
   return {
@@ -164,7 +177,7 @@ export function draftStore(key: Uint8Array, userId: string) {
       checkKind(kind);
       await migrate();
       const entry = (await withStore("readonly", (s) =>
-        s.get([userId, entryId(kind, projectId)]),
+        s.get([userId, prefix + entryId(kind, projectId)]),
       )) as StoredEntry | undefined;
       if (!entry) return null;
       let sealed: Partial<Sealed>;
@@ -194,7 +207,7 @@ export function draftStore(key: Uint8Array, userId: string) {
     async remove(kind: DraftKind, projectId: string): Promise<void> {
       checkKind(kind);
       await migrate();
-      await withStore("readwrite", (s) => s.delete([userId, entryId(kind, projectId)]));
+      await withStore("readwrite", (s) => s.delete([userId, prefix + entryId(kind, projectId)]));
     },
   };
 }

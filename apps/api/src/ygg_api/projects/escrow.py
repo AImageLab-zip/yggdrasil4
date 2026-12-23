@@ -13,24 +13,39 @@ processors the inputs of the automatic jobs it starts itself (``processors.autor
 never decrypts data. An end-to-end encrypted project is unaffected, and its clients never wrap to
 the escrow key, since their verified log has no `escrow` record.
 
+The server also derives from the key an identity for each member of such a project
+(``member_identity``), which their browser asks for in place of keys of its own (``identities``).
+
 What the server signs in such a project's log is in ``server``; which rules a project follows is
 decided in ``policy``.
 """
 
+import logging
 import uuid
+from dataclasses import dataclass
 
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ygg_api.auth.models import User
 from ygg_api.errors import ProblemError
-from ygg_api.projects.models import KeyEpoch, KeyWrap, Project
+from ygg_api.projects.models import KeyEpoch, KeyWrap, LogRecord, Membership, Project
 from ygg_api.settings import Settings
-from yggdrasil_processor.crypto import LogState, Ygg1Error, open_key, public_key_of, seal_key
+from yggdrasil_processor.crypto import (
+    LogState,
+    Ygg1Error,
+    decode_record,
+    open_key,
+    public_key_of,
+    seal_key,
+)
+
+logger = logging.getLogger(__name__)
 
 _SIGNER_INFO = b"ygg-api escrow-signer"
 """HKDF info of the server's Ed25519 seed, derived from the escrow key so that the one secret
@@ -64,6 +79,80 @@ def signer_public_key(settings: Settings) -> bytes | None:
     if seed is None:
         return None
     return Ed25519PrivateKey.from_private_bytes(seed).public_key().public_bytes_raw()
+
+
+_MEMBER_INFO = b"ygg-api member-identity"
+"""HKDF info of the identities the server holds for members (``member_identity``)."""
+
+
+@dataclass(frozen=True)
+class MemberIdentity:
+    """An identity (specs/ygg1 §10) the server holds for a member of one project."""
+
+    x25519_private: bytes
+    ed25519_seed: bytes
+
+    @property
+    def x25519(self) -> bytes:
+        return public_key_of(self.x25519_private)
+
+    @property
+    def ed25519(self) -> bytes:
+        seed = Ed25519PrivateKey.from_private_bytes(self.ed25519_seed)
+        return seed.public_key().public_bytes_raw()
+
+
+def member_identity(settings: Settings, membership: Membership) -> MemberIdentity | None:
+    """The identity the server holds for this member in this project, derived from its one secret,
+    the project, the person and how many times they joined; None when open projects are off. Never
+    stored: whoever holds the secret can derive every one, and nobody else any."""
+    key = private_key(settings)
+    if key is None:
+        return None
+    info = (
+        _MEMBER_INFO
+        + membership.project_id.bytes
+        + membership.user_id.bytes
+        + membership.held_generation.to_bytes(4, "big")
+    )
+    secret = HKDF(algorithm=hashes.SHA256(), length=64, salt=None, info=info).derive(key)
+    return MemberIdentity(secret[:32], secret[32:])
+
+
+async def named_keys(db: AsyncSession) -> list[tuple[str, bytes]]:
+    """Each server-encrypted project's slug and the server's key its log names."""
+    records = await db.execute(
+        select(Project.slug, LogRecord.record)
+        .join(LogRecord, LogRecord.project_id == Project.id)
+        .where(LogRecord.type == "escrow")
+        .order_by(Project.slug)
+    )
+    return [(slug, decode_record(record).bytes_field("x25519")) for slug, record in records]
+
+
+async def closed_projects(db: AsyncSession, settings: Settings) -> list[str]:
+    """The slugs of the server-encrypted projects whose log names another key than the server's: it
+    can open none of their data, give their members no identity and sign nothing in them. Empty is
+    what every start-up, and every copy of the key, should find."""
+    held = public_key(settings)
+    return [slug for slug, key in await named_keys(db) if key != held]
+
+
+async def report_closed(sessions: async_sessionmaker[AsyncSession], settings: Settings) -> None:
+    """At start-up, so that a wrong or missing secret is found before anybody signs in. The API
+    still starts: end-to-end encrypted projects work, and nothing is written with a wrong key."""
+    try:
+        async with sessions() as db:
+            closed = await closed_projects(db, settings)
+    except SQLAlchemyError:
+        logger.warning("The key of the server-encrypted projects was not checked", exc_info=True)
+        return
+    if closed:
+        logger.error(
+            "The server does not hold the key of its server-encrypted projects "
+            "(YGG_OPEN_PROJECTS_KEY, deploy/secrets/open_projects_key): put the right one back",
+            extra={"projects": closed},
+        )
 
 
 def _held_key(settings: Settings, state: LogState) -> bytes:
@@ -152,22 +241,36 @@ async def _store_wrap(
 
 
 async def issue_wrap(
-    db: AsyncSession, settings: Settings, project: Project, state: LogState, user: User
+    db: AsyncSession,
+    settings: Settings,
+    project: Project,
+    state: LogState,
+    membership: Membership,
+    user: User,
 ) -> bool:
-    """Wrap the current epoch key of an open project to ``user`` from its escrow, if the log
-    binds the user's current X25519 key as a member's (purpose `epoch-key`, as an admin's client
-    wraps it). False for an end-to-end encrypted project, or a user the log does not bind."""
+    """Wrap the current epoch key of an open project to a member from its escrow, if the log binds
+    the X25519 key the membership goes by (purpose `epoch-key`, as an admin's client wraps it).
+    False for an end-to-end encrypted project, or keys the log does not bind."""
     if state.escrow is None or project.epoch == 0:
         return False
     member = state.members.get(str(user.id))
-    if member is None or user.x25519_public is None or member.x25519 != user.x25519_public:
+    keys = membership.keys_of(user)
+    if member is None or keys is None or member.x25519 != keys[0]:
         return False
-    key = await _current_key(db, settings, project, state)
-    wrapped = seal_key(
-        member.x25519, key, purpose="epoch-key", subject_id=str(project.id), epoch=project.epoch
+    await _store_wrap(
+        db, project, user.id, await wrap_to(db, settings, project, state, member.x25519)
     )
-    await _store_wrap(db, project, user.id, wrapped)
     return True
+
+
+async def wrap_to(
+    db: AsyncSession, settings: Settings, project: Project, state: LogState, x25519: bytes
+) -> bytes:
+    """The current epoch key of an open project sealed to ``x25519``, as a member's wrap is."""
+    key = await _current_key(db, settings, project, state)
+    return seal_key(
+        x25519, key, purpose="epoch-key", subject_id=str(project.id), epoch=project.epoch
+    )
 
 
 async def share_with_processors(

@@ -4,10 +4,9 @@
  * `YGG_SIGN_IN_SHOTS=<folder>`, pictures of each state, on a laptop and on a phone.
  */
 
-import { createHmac } from "node:crypto";
-import { mkdirSync } from "node:fs";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { expectNoViolations } from "./axe.ts";
+import { giveOwnKeys } from "./fresh.ts";
 import {
   accountMenu,
   addVirtualAuthenticator,
@@ -26,64 +25,13 @@ import {
   unlockWithPassword,
   yggAdmin,
 } from "./helpers.ts";
-
-const SHOTS = process.env.YGG_SIGN_IN_SHOTS;
-
-/** The page as it is now, on a laptop and on a phone. */
-async function picture(page: Page, name: string): Promise<void> {
-  if (!SHOTS) return;
-  mkdirSync(SHOTS, { recursive: true });
-  // The axe sweep leaves the page in the other theme.
-  await page.emulateMedia({ colorScheme: "light" });
-  const before = page.viewportSize();
-  for (const [size, width, height] of [
-    ["laptop", 1366, 768],
-    ["phone", 390, 844],
-  ] as const) {
-    await page.setViewportSize({ width, height });
-    await page.waitForTimeout(150);
-    await page.screenshot({ path: `${SHOTS}/${name}-${size}.png` });
-  }
-  if (before) await page.setViewportSize(before);
-}
-
-/** The code an authenticator app shows (RFC 6238), `steps` half-minutes from now. */
-function appCode(secret: string, steps = 0): string {
-  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-  const bits = [...secret.replace(/\s/g, "")]
-    .map((c) => alphabet.indexOf(c).toString(2).padStart(5, "0"))
-    .join("");
-  const key = Buffer.from(bits.match(/.{8}/g)?.map((byte) => Number.parseInt(byte, 2)) ?? []);
-  const counter = Buffer.alloc(8);
-  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000) + steps));
-  const mac = createHmac("sha1", key).update(counter).digest();
-  const offset = (mac.at(-1) ?? 0) & 15;
-  return String((mac.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, "0");
-}
+import { appCode, picture, secondStepSetUp, useApp } from "./secondStep.ts";
 
 const secondStep = (page: Page) => page.locator('[data-guide="second-step"]');
-const setUp = (page: Page) => page.locator('[data-guide="second-step-setup"]');
 const console_ = (page: Page) => page.getByRole("heading", { name: "Overview" });
 
 async function fresh(browser: Browser): Promise<Page> {
   return (await browser.newContext()).newPage();
-}
-
-/** Sets the second step up with an authenticator app, wherever the page offers it. */
-async function useApp(page: Page): Promise<{ secret: string; codes: string[] }> {
-  await setUp(page).locator('[data-guide="second-step-setup-app"]').click();
-  const secret =
-    (await page.locator('[data-guide="authenticator-secret"]').textContent())?.trim() ?? "";
-  await picture(page, "setup-authenticator");
-  // The step before, so the current code is still good at the next sign-in.
-  await page.getByLabel("Code from the app").fill(appCode(secret, -1));
-  await page.locator('[data-guide="authenticator-confirm"]').click();
-  const shown = page.locator('[data-guide="recovery-codes"]');
-  await expect(shown.getByRole("listitem")).toHaveCount(8);
-  await picture(page, "setup-recovery-codes");
-  const codes = await shown.getByRole("listitem").allTextContents();
-  await page.locator('[data-guide="recovery-codes-kept"]').click();
-  return { secret, codes };
 }
 
 test("an admin sets the second step up while signing in, then signs in with it", async ({
@@ -104,9 +52,9 @@ test("an admin sets the second step up while signing in, then signs in with it",
   await enterEmailCode(page, email);
 
   // Same page: the set-up, which may still wait.
-  await expect(setUp(page).getByRole("heading")).toBeFocused();
+  await expect(secondStepSetUp(page).getByRole("heading")).toBeFocused();
   await expect(page).toHaveURL("/sign-in");
-  await expect(setUp(page).getByRole("button", { name: "Later" })).toBeVisible();
+  await expect(secondStepSetUp(page).getByRole("button", { name: "Later" })).toBeVisible();
   await expectNoViolations(page);
   await picture(page, "setup-choose");
   const { secret, codes } = await useApp(page);
@@ -155,7 +103,7 @@ test("a passkey made as the second step signs in by itself", async ({ page }) =>
   passedFirstTimeGuides(email);
   await page.goto("/sign-in");
   await enterEmailCode(page, email);
-  await setUp(page).locator('[data-guide="second-step-setup-passkey"]').click();
+  await secondStepSetUp(page).locator('[data-guide="second-step-setup-passkey"]').click();
   await page.locator('[data-guide="recovery-codes-kept"]').click();
   await completeWelcome(page);
   await expect(page).toHaveURL("/admin");
@@ -181,11 +129,12 @@ test("a new browser asks an admin the data password, then the second step, on on
   browser,
 }) => {
   const email = createUser(uniqueEmail("root"), { superadmin: true });
+  await giveOwnKeys(email);
   passedFirstTimeGuides(email);
   const page = await fresh(browser);
   await page.goto("/sign-in");
   await enterEmailCode(page, email);
-  await setUp(page).getByRole("button", { name: "Later" }).click();
+  await secondStepSetUp(page).getByRole("button", { name: "Later" }).click();
   await completeWelcome(page);
   await page.goto("/");
   await setUpKeys(page);
@@ -214,7 +163,7 @@ test("a new browser asks an admin the data password, then the second step, on on
   await unlockWithPassword(other, "not the data password");
   await expect(other.getByText("Wrong password.")).toBeVisible();
   await unlockWithPassword(other);
-  await expect(setUp(other)).toBeVisible();
+  await expect(secondStepSetUp(other)).toBeVisible();
   await useApp(other);
   await expect(other).toHaveURL("/admin");
   // Remembered, as the ticked box said: a reload asks nothing.
@@ -233,7 +182,7 @@ test("once the time is over the app asks for it first, on the spot, and then ope
   passedFirstTimeGuides(email);
   await page.goto("/sign-in");
   await enterEmailCode(page, email);
-  await setUp(page).getByRole("button", { name: "Later" }).click();
+  await secondStepSetUp(page).getByRole("button", { name: "Later" }).click();
   await completeWelcome(page);
   await expect(console_(page)).toBeVisible();
   operatorSql("UPDATE users SET second_step_due = now() - interval '1 day' WHERE email = %s", [
@@ -241,14 +190,14 @@ test("once the time is over the app asks for it first, on the spot, and then ope
   ]);
   // The page that was open is asked at its next request, not only after a reload.
   await page.getByRole("link", { name: "Users" }).first().click();
-  await expect(setUp(page)).toBeVisible();
-  await expect(setUp(page).getByRole("button", { name: "Later" })).toHaveCount(0);
+  await expect(secondStepSetUp(page)).toBeVisible();
+  await expect(secondStepSetUp(page).getByRole("button", { name: "Later" })).toHaveCount(0);
   await expectNoViolations(page);
   await picture(page, "required");
   await page.reload();
-  await expect(setUp(page)).toBeVisible();
+  await expect(secondStepSetUp(page)).toBeVisible();
   await useApp(page);
-  await expect(setUp(page)).toHaveCount(0);
+  await expect(secondStepSetUp(page)).toHaveCount(0);
   await page.goto("/admin");
   await expect(console_(page)).toBeVisible();
 });
@@ -282,14 +231,14 @@ test("a superadmin resets a person's second step; the server's command resets a 
   const again = await fresh(browser);
   await again.goto("/sign-in");
   await enterEmailCode(again, email);
-  await expect(setUp(again)).toBeVisible();
+  await expect(secondStepSetUp(again)).toBeVisible();
   await useApp(again);
   await again.context().close();
   yggAdmin("reset-second-step", email);
   const locked = await fresh(browser);
   await locked.goto("/sign-in");
   await enterEmailCode(locked, email);
-  await expect(setUp(locked)).toBeVisible();
+  await expect(secondStepSetUp(locked)).toBeVisible();
   await locked.context().close();
   expect(root).not.toBe(email);
 });
@@ -297,6 +246,8 @@ test("a superadmin resets a person's second step; the server's command resets a 
 test("a new browser is told by email, whose button signs it out", async ({ browser }) => {
   const email = createUser(uniqueEmail());
   passedFirstTimeGuides(email);
+  // In an end-to-end encrypted project, so that the new browser asks for the data password too.
+  await giveOwnKeys(email);
   const own = await fresh(browser);
   await own.goto("/sign-in");
   await enterEmailCode(own, email);
@@ -353,9 +304,9 @@ test("the sign-in fits a phone at every step, in Italian too", async ({ browser 
   await expectNoSidewaysScroll(page);
   await page.getByLabel("Codice ricevuto via email").fill(await readOtp(email, requested));
   await page.keyboard.press("Enter");
-  await expect(setUp(page)).toContainText("Configura il secondo passaggio di accesso");
+  await expect(secondStepSetUp(page)).toContainText("Configura il secondo passaggio di accesso");
   await expectNoSidewaysScroll(page);
-  await setUp(page).locator('[data-guide="second-step-setup-app"]').click();
+  await secondStepSetUp(page).locator('[data-guide="second-step-setup-app"]').click();
   await expect(page.locator('[data-guide="authenticator-secret"]')).toBeVisible();
   await expect(
     page.getByRole("link", { name: "Sei su questo telefono? Apri l'app" }),

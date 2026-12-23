@@ -136,7 +136,7 @@ export async function registerPasskey(
 /**
  * What adding a passkey did: `unlocks` (it signs in and has a key slot), `no-prf` (it signs in;
  * the authenticator gave no PRF, so it cannot unlock keys), `locked` (it signs in; the keys were
- * locked, so no slot was added) or `sign-in` (no keys set up yet: key setup can use it later).
+ * locked, so no slot was added) or `sign-in` (no keys set up yet, or none needed).
  */
 export type PasskeyAdded = "unlocks" | "no-prf" | "locked" | "sign-in";
 
@@ -149,7 +149,10 @@ export async function addPasskey(
   queryClient: QueryClient,
   userId: string,
   name = "",
+  { opensData = true } = {},
 ): Promise<{ passkey: PasskeyCredential; added: PasskeyAdded }> {
+  // Someone whose projects the server opens needs it to sign in, nothing else.
+  if (!opensData) return { passkey: (await registerPasskey(name)).passkey, added: "sign-in" };
   const status = await keyWorker().status();
   // A superadmin's passkey-less session may not read the keys: it adds a sign-in passkey only.
   const bundle = await queryClient

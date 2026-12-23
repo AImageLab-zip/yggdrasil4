@@ -6,6 +6,8 @@ import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "rea
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { meQuery } from "../auth/session.ts";
 import {
+  askedToRemember,
+  dropRememberChoice,
   hasPassword,
   isSharedBrowser,
   type KeyStatus,
@@ -41,7 +43,12 @@ const messages = defineMessages({
   password: { id: "unlock.password", defaultMessage: "Data password" },
   passwordHint: {
     id: "unlock.passwordHint",
-    defaultMessage: "This browser is new. The emailed code does not open your data.",
+    defaultMessage: "This browser is new. The emailed code does not open every project of yours.",
+  },
+  later: { id: "unlock.later", defaultMessage: "Not now" },
+  laterText: {
+    id: "unlock.laterText",
+    defaultMessage: "Only the projects that need it stay closed until you enter it.",
   },
   otherWays: { id: "unlock.otherWays", defaultMessage: "Forgot it, or another way in?" },
   withPassword: { id: "unlock.withPassword", defaultMessage: "Continue" },
@@ -96,6 +103,7 @@ export function Unlock({
   nested = false,
   onSignIn = false,
   remember,
+  onLater,
 }: {
   bundle: StoredBundle;
   nested?: boolean;
@@ -106,6 +114,8 @@ export function Unlock({
   onSignIn?: boolean;
   /** What the person said about this browser at sign-in; undefined: ask once the keys are open. */
   remember?: boolean | undefined;
+  /** "Not now": what does not need the keys opens without them. */
+  onLater?: (() => void) | undefined;
 }) {
   usePageGuide(onSignIn ? TOURS["sign-in"] : TOURS.unlock);
   const intl = useIntl();
@@ -135,7 +145,7 @@ export function Unlock({
     // unless they said it is shared.
     const forgets = method === "device" || hasDevice || isSharedBrowser(userId);
     if (forgets || remember === false) setKeyStatus(queryClient, status);
-    else if (remember) {
+    else if (remember || askedToRemember(userId)) {
       // Failing to remember it is no reason to keep them out: it asks again next time.
       void trustThisDevice(queryClient, userId)
         .catch(() => undefined)
@@ -164,7 +174,10 @@ export function Unlock({
   const pending = (kind: UnlockMethod["kind"]) =>
     unlock.isPending && unlock.variables?.kind === kind;
   const forget = useMutation({
-    mutationFn: () => keyWorker().forgetDevice(userId),
+    mutationFn: async () => {
+      dropRememberChoice(userId);
+      await keyWorker().forgetDevice(userId);
+    },
     onSuccess: () => {
       unlock.reset();
       void deviceSlot.refetch();
@@ -332,6 +345,16 @@ export function Unlock({
       </Button>
     </form>
   );
+  const notNow = onLater && (
+    <div className="flex flex-col items-start gap-1">
+      <Button variant="ghost" className="-ms-control-x" onPress={onLater} data-guide="unlock-later">
+        <FormattedMessage {...messages.later} />
+      </Button>
+      <p className="text-xs text-fg-muted">
+        <FormattedMessage {...messages.laterText} />
+      </p>
+    </div>
+  );
   const otherDevice = (
     <div className="flex flex-col items-start gap-2 border-t border-line pt-4">
       <h2 className="text-base font-semibold">
@@ -404,6 +427,7 @@ export function Unlock({
         {passwordForm}
         {!withPassword && passkeyButton}
         {!wrongPassword && alert}
+        {notNow}
         {single ? (
           <>
             {otherDevice}
@@ -436,6 +460,7 @@ export function Unlock({
         {deviceButton}
         {passkeyButton}
       </div>
+      {notNow}
       {otherDevice}
       {alert}
       {forgetDevice}

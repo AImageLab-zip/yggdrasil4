@@ -162,21 +162,23 @@ const appRoute = createRoute({
   component: lazyRouteComponent(() => import("./shell/Layout.tsx"), "Layout"),
 });
 
-const KeyGateRoute = lazyRouteComponent(() => import("./keys/KeyGate.tsx"), "KeyGate");
-const NestedKeyGate = lazyRouteComponent(() =>
-  import("./keys/KeyGate.tsx").then(({ KeyGate }) => ({ default: () => <KeyGate nested /> })),
-);
+/** The projects page: the data password first, of those who need one. */
+const homeRoute = createRoute({
+  getParentRoute: () => appRoute,
+  id: "home",
+  component: lazyRouteComponent(() => import("./keys/HomeGate.tsx"), "HomeGate"),
+});
 
-/** Pages that need the user's keys: setup or unlock first (`KeyGate`). */
+/** A project's pages: opened with the identity the server holds, or the person's own keys. */
 const keysRoute = createRoute({
   getParentRoute: () => appRoute,
   id: "keys",
-  component: KeyGateRoute,
+  component: lazyRouteComponent(() => import("./keys/ProjectGate.tsx"), "ProjectGate"),
 });
 
 const projectsRoute = createRoute({
   staticData: { title: "projects", phone: "full" },
-  getParentRoute: () => keysRoute,
+  getParentRoute: () => homeRoute,
   path: "/",
   validateSearch: parseProjectsSearch,
   component: lazyRouteComponent(() => import("./pages/Projects.tsx"), "ProjectsPage"),
@@ -452,7 +454,7 @@ const accountKeysRoute = createRoute({
   getParentRoute: () => accountRoute,
   id: "account-keys",
   // Inside the account's frame, whose h1 is "Account": the key screens' titles are h2 there.
-  component: NestedKeyGate,
+  component: lazyRouteComponent(() => import("./keys/SecurityGate.tsx"), "SecurityGate"),
 });
 
 /** `approve`: the code of a device approval, from the new device's QR code (specs/ygg1 §11.6). */
@@ -706,8 +708,8 @@ const routeTree = rootRoute.addChildren([
   newBrowserRoute,
   downloadRoute,
   appRoute.addChildren([
+    homeRoute.addChildren([projectsRoute]),
     keysRoute.addChildren([
-      projectsRoute,
       projectRoute,
       peopleRoute,
       membersRoute,

@@ -42,6 +42,7 @@ import {
   rotateEpoch,
   sealBoundObject,
   sealKey,
+  serverIsAdmin,
   signAnnotation,
   signJobStatement,
   signRecord,
@@ -49,7 +50,14 @@ import {
   uuidv7,
   wrapEpochKeyFor,
 } from "@yggdrasil/crypto";
-import { fromBase64, ok, type Schemas, Session, toBase64 } from "../../../scripts/seed/client.ts";
+import {
+  fromBase64,
+  identityIn,
+  ok,
+  type Schemas,
+  Session,
+  toBase64,
+} from "../../../scripts/seed/client.ts";
 import { importDeviceKey, seedPasswordSecret } from "../../../scripts/seed/project.ts";
 import { API_PORT, API_URL, WEB_URL } from "./env.ts";
 import { createUser, type DeviceKey, operatorSql, run, uniqueEmail, yggAdmin } from "./helpers.ts";
@@ -163,6 +171,17 @@ export class Account {
   }
 }
 
+let endToEnd: Promise<FreshProject> | undefined;
+
+/**
+ * Invites `email` to an end-to-end encrypted project, one per run of the suite: only then does an
+ * account need keys of its own, and a data password (spec §8).
+ */
+export async function giveOwnKeys(email: string): Promise<void> {
+  endToEnd ??= FreshProject.create("own-keys");
+  await (await endToEnd).invite(email);
+}
+
 let operator: Promise<Account> | undefined;
 
 /** The suite's operator: a superadmin who offers processors in the catalog. */
@@ -243,6 +262,8 @@ export class FreshProject {
   /** The key of epoch 1. */
   epoch: EpochKey | undefined;
   private state: LogState | undefined;
+  /** The identity the admin goes by here: their own, or the one the server holds (spec §8). */
+  private identity: Identity;
   /** The record `forkHead` replaced, for `restoreHead`. */
   private replaced: { seq: number; record: string; signature: string } | undefined;
   /** The processor `registerProcessor` registered: its entry, registration ID, keys and token. */
@@ -252,6 +273,7 @@ export class FreshProject {
     this.id = id;
     this.title = title;
     this.admin = admin;
+    this.identity = admin.identity;
   }
 
   /**
@@ -345,6 +367,9 @@ export class FreshProject {
       signature: fromBase64(e.signature),
     }));
     this.state = await replayLog(this.id, signed);
+    if (serverIsAdmin(this.state)) {
+      this.identity = await identityIn(this.admin.session, this.id, this.admin.identity);
+    }
     return this.state;
   }
 
@@ -451,7 +476,7 @@ export class FreshProject {
       previous: this.state?.head.hash ?? new Uint8Array(32),
       signer: this.admin.userId,
     } as LogRecord;
-    const signed = signRecord(this.admin.identity.ed25519.privateKey, record);
+    const signed = signRecord(this.identity.ed25519.privateKey, record);
     return {
       record: toBase64(signed.record),
       signature: toBase64(signed.signature),
@@ -463,12 +488,14 @@ export class FreshProject {
   private async openKey(): Promise<void> {
     const state = await this.replay();
     const wrap = ok(
-      await this.admin.session.api.GET("/v1/projects/{project_id}/wrap", { params: this.params }),
+      await this.admin.session.api.GET("/v1/projects/{project_id}/wrap", {
+        params: { ...this.params, query: { held: true } },
+      }),
       "reading the admin's wrap",
     );
     const keys = await openEpochChain(
       this.id,
-      this.admin.identity.x25519.privateKey,
+      this.identity.x25519.privateKey,
       { epoch: wrap.epoch, key: fromBase64(wrap.key), chain: [] },
       state.epochs,
     );
@@ -613,8 +640,10 @@ export class FreshProject {
       payload,
       revision,
     );
-    const { root } = this.state ?? (await this.replay());
-    const signature = signAnnotation(by.identity.ed25519.privateKey, {
+    const identity = await identityIn(by.session, this.id, by.identity);
+    // Asking for it may have added a record to the log.
+    const { root } = await this.replay();
+    const signature = signAnnotation(identity.ed25519.privateKey, {
       root,
       signer: by.userId,
       author: by.userId,
@@ -1096,7 +1125,7 @@ export class FreshProject {
     );
     const targets = [{ kind: "series" as const, id: seriesId }];
     // The admin's statement of the job (YGG1 1.3 §6.3), which the processor verifies.
-    const statement = signJobStatement(this.admin.identity.ed25519.privateKey, {
+    const statement = signJobStatement(this.identity.ed25519.privateKey, {
       root: state.root,
       jobId,
       signer: this.admin.userId,
@@ -1493,25 +1522,25 @@ export class FreshProject {
     return decryptAsset(key, assetId, container);
   }
 
-  /** Invites `member` and admits them with their keys and a wrap of epoch 1. */
-  async admit(member: Account, role: string): Promise<void> {
-    if (!this.epoch) throw new Error("the project is not keyed");
+  /** Invites `email`: where the server is an admin of the log, it lets them in at once. */
+  async invite(email: string, role = "viewer"): Promise<Schemas["MemberOut"]> {
     await this.replay();
-    const { api } = this.admin.session;
-    const invited = ok(
-      await api.POST("/v1/projects/{project_id}/invitations", {
+    return ok(
+      await this.admin.session.api.POST("/v1/projects/{project_id}/invitations", {
         params: this.params,
         body: {
-          record: this.sign({
-            type: "invitation",
-            invitationId: uuidv7(),
-            email: member.email,
-            role,
-          }),
+          record: this.sign({ type: "invitation", invitationId: uuidv7(), email, role }),
         },
       }),
-      `inviting ${member.email}`,
+      `inviting ${email}`,
     );
+  }
+
+  /** Invites `member` and admits them with their keys and a wrap of epoch 1. */
+  async admit(member: Account, role: string): Promise<void> {
+    if (!this.epoch) throw new Error("the project has no key yet");
+    const { api } = this.admin.session;
+    const invited = await this.invite(member.email, role);
     // Where the server is an admin of the log, it let them in as they were invited.
     if (invited.state === "active") return;
     await this.replay();
@@ -1648,18 +1677,6 @@ export class FreshProject {
     );
     this.replaced = undefined;
     await this.replay();
-  }
-
-  /** Invites `email` with a signed invitation, as the admin's app does. */
-  async invite(email: string, role = "viewer"): Promise<void> {
-    await this.replay();
-    ok(
-      await this.admin.session.api.POST("/v1/projects/{project_id}/invitations", {
-        params: this.params,
-        body: { record: this.sign({ type: "invitation", invitationId: uuidv7(), email, role }) },
-      }),
-      `inviting ${email}`,
-    );
   }
 }
 

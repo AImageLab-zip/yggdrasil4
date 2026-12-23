@@ -21,7 +21,7 @@ from datetime import datetime
 from typing import Annotated
 
 import procrastinate
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Query, Response
 from pydantic import Field, StringConstraints
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
@@ -47,7 +47,7 @@ from ygg_api.projects.models import (
     Project,
 )
 from ygg_api.projects.routes import ProjectOut
-from ygg_api.schema import ApiModel, Base64Bytes
+from ygg_api.schema import ApiModel, Base64Bytes, byte_length
 from ygg_api.settings import get_settings
 from yggdrasil_processor.crypto import open_key, seal_key
 
@@ -162,8 +162,11 @@ class Visit(ApiModel):
     chain below it."""
 
 
+RecipientKey = Annotated[Base64Bytes, byte_length(32, 32)]
+
+
 async def _visit_wrap(
-    db: AsyncSession, project: Project, key: bytes, user: User
+    db: AsyncSession, project: Project, key: bytes, recipient: bytes | None
 ) -> tuple[list[KeyEpoch], EpochWrap]:
     epochs = list(
         await db.scalars(
@@ -171,7 +174,7 @@ async def _visit_wrap(
         )
     )
     current = next((row for row in epochs if row.epoch == project.epoch), None)
-    if current is None or current.escrow is None or user.x25519_public is None:
+    if current is None or current.escrow is None or recipient is None:
         raise ProblemError(409, "no-wrap", "The project key cannot be shared with you yet.")
     state = await log.log_state(db, project.id)
     if state is None:
@@ -185,7 +188,7 @@ async def _visit_wrap(
         root=state.root,
     )
     sealed = seal_key(
-        user.x25519_public,
+        recipient,
         epoch_key,
         purpose="epoch-key",
         subject_id=str(project.id),
@@ -205,8 +208,13 @@ async def visit(
     auth: CurrentAuth,
     settings: AppSettings,
     db: Session,
+    recipient: Annotated[
+        RecipientKey | None,
+        Query(description="An X25519 key the client made for this visit (base64)."),
+    ] = None,
 ) -> Visit:
-    """A visitor's key to a demo project, sealed from its escrow to the caller's X25519 key, and
+    """A visitor's key to a demo project, sealed from its escrow to `recipient` (without it, as
+    clients from before ask, to the caller's own X25519 key: a visitor needs none now), and
     what its client checks it against. Members read the log and `GET …/wrap` instead (409
     `not-a-visitor`)."""
     if not access.visitor:
@@ -215,7 +223,9 @@ async def visit(
     key = escrow.private_key(settings)
     if key is None:
         raise ProblemError(409, "escrow-key-missing", "The server holds no escrow key.")
-    epochs, wrap = await _visit_wrap(db, project, key, auth.user)
+    epochs, wrap = await _visit_wrap(
+        db, project, key, auth.user.x25519_public if recipient is None else recipient
+    )
     state = await log.log_state(db, project.id)
     if state is None or state.escrow is None:
         raise ProblemError(409, "no-wrap", "The project key cannot be shared with you yet.")

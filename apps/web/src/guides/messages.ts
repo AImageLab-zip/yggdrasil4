@@ -435,7 +435,7 @@ const pageTours = defineMessages({
   },
   "guide.devices.list": {
     id: "guide.devices.list",
-    defaultMessage: "Your browsers, signed in or remembered, and the passkeys that open your data.",
+    defaultMessage: "The browsers you are signed in on, or that remember you.",
   },
   "guide.devices.revoke": {
     id: "guide.devices.revoke",
@@ -444,7 +444,7 @@ const pageTours = defineMessages({
   },
   "guide.passkeys.add": {
     id: "guide.passkeys.add",
-    defaultMessage: "Add a passkey to sign in without a code and to open your data.",
+    defaultMessage: "Add a passkey to sign in without a code.",
   },
   "guide.passkeys.list": {
     id: "guide.passkeys.list",

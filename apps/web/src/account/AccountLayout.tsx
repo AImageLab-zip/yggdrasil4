@@ -19,6 +19,7 @@ import { defineMessages, FormattedMessage, type MessageDescriptor, useIntl } fro
 import { meQuery } from "../auth/session.ts";
 import { keyStatusQuery, lockKeys } from "../crypto/keys.ts";
 import { useAutoUnlock } from "../keys/autoUnlock.ts";
+import { useNeedsOwnKeys } from "../keys/ownKeys.ts";
 import { useSignOut } from "../keys/SignOut.tsx";
 import { displayName } from "../shell/AccountMenu.tsx";
 import { RouteTabs } from "../shell/RouteTabs.tsx";
@@ -70,6 +71,8 @@ export function AccountLayout() {
   // too, so a reload on them does not leave a trusted browser locked.
   useAutoUnlock();
   const { signOut, dialog: signOutDialog } = useSignOut();
+  // Security and Lock are about keys of the person's own.
+  const needsOwnKeys = useNeedsOwnKeys();
   if (!me) return null;
   const name = displayName(me);
   return (
@@ -83,7 +86,7 @@ export function AccountLayout() {
         }
         actions={
           <>
-            {keyStatus?.unlocked && (
+            {needsOwnKeys && keyStatus?.unlocked && (
               <Button
                 onPress={() => void lockKeys(queryClient, "manual")}
                 data-guide="account-lock"
@@ -100,7 +103,9 @@ export function AccountLayout() {
         }
       />
       <RouteTabs
-        tabs={TABS.map(({ label, ...tab }) => ({ ...tab, label: <FormattedMessage {...label} /> }))}
+        tabs={TABS.filter((tab) => needsOwnKeys || tab.to !== "/account/security").map(
+          ({ label, ...tab }) => ({ ...tab, label: <FormattedMessage {...label} /> }),
+        )}
         label={intl.formatMessage(messages.sections)}
         guide="account-tabs"
         className="min-h-0"

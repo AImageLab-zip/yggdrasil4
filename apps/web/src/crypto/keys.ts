@@ -295,6 +295,23 @@ export async function setDataPassword(
   await saveBundle(queryClient, latest, await keyWorker().setPassword(latest, password));
 }
 
+/**
+ * The identity's signature of its stored keys, unchanged, when this tab holds them: it shows the
+ * server that more than the mailbox is behind the request, so that a second step turned on then can
+ * vouch for the account later (`auth/secondStep.ts`), or an admin's session for itself. Null while the keys are locked or not set up.
+ */
+export async function keysProof(queryClient: QueryClient, userId: string): Promise<string | null> {
+  const status = queryClient.getQueryData(keyStatusQuery.queryKey);
+  if (!status?.unlocked || status.userId !== userId) return null;
+  try {
+    const bundle = await queryClient.fetchQuery({ ...keysQuery(userId), staleTime: 0 });
+    return bundle ? toBase64(await keyWorker().signBundleChange(bundle, bundle)) : null;
+  } catch {
+    // Without it the step is turned on all the same; it only vouches for less.
+    return null;
+  }
+}
+
 /** Where the "shared computer" choice of an account is kept for this browser. */
 const sharedKey = (userId: string) => `ygg-shared:${userId}`;
 
@@ -312,10 +329,27 @@ export function isSharedBrowser(userId: string): boolean {
 
 export function setSharedBrowser(userId: string, shared: boolean): void {
   try {
-    if (shared) localStorage.setItem(sharedKey(userId), "1");
-    else localStorage.removeItem(sharedKey(userId));
+    localStorage.setItem(sharedKey(userId), shared ? "1" : "0");
   } catch {
     // Storage refused: the browser is remembered, as by default.
+  }
+}
+
+/** Whether they asked to be remembered here: a later unlock then does it without asking again. */
+export function askedToRemember(userId: string): boolean {
+  try {
+    return localStorage.getItem(sharedKey(userId)) === "0";
+  } catch {
+    return false;
+  }
+}
+
+/** Once they remove this browser: the next unlock asks again. */
+export function dropRememberChoice(userId: string): void {
+  try {
+    localStorage.removeItem(sharedKey(userId));
+  } catch {
+    // Nothing was kept.
   }
 }
 
@@ -329,6 +363,7 @@ export async function forgetSharedBrowser(
   userId: string,
 ): Promise<"forgotten" | "only-way" | "nothing"> {
   if (!isSharedBrowser(userId)) return "nothing";
+  await keyWorker().keepIndexHere(userId, false);
   const status = queryClient.getQueryData<KeyStatus>(keyStatusQuery.queryKey);
   if (!status?.unlocked || status.userId !== userId) return "nothing";
   const own = await keyWorker().deviceSlot(userId);
@@ -357,6 +392,20 @@ export function setKeyStatus(queryClient: QueryClient, status: KeyStatus): void 
   // Unlocked by the person (or by a device key while no manual lock stands): the lock is over.
   if (status.unlocked) rememberLock(false);
   queryClient.setQueryData(keyStatusQuery.queryKey, status);
+  if (status.unlocked) void dropRefusedIdentities(queryClient);
+}
+
+/**
+ * Once the account's keys are unlocked the worker knows more about the projects it had opened with an
+ * identity the server holds: those it let go (`unlock`) are opened again, with the account's keys.
+ */
+async function dropRefusedIdentities(queryClient: QueryClient): Promise<void> {
+  for (const [key, data] of queryClient.getQueriesData({ queryKey: KEYED })) {
+    const [, projectId, what] = key as readonly string[];
+    if (what !== "identity" || data !== "held" || !projectId) continue;
+    if (await keyWorker().holdsIdentity(projectId)) continue;
+    await queryClient.resetQueries({ queryKey: [...KEYED, projectId] });
+  }
 }
 
 export type LockReason = "manual" | "sign-out";

@@ -9,6 +9,7 @@ from typing import Any
 import httpx2
 import pytest
 from conftest import NewProject, SignIn, give_identity
+from held import before_the_move, held_identity
 from signing import Identity, b64, register
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -77,14 +78,33 @@ async def server_project(new_project: NewProject, *, signer: bool = True) -> Key
 
 
 async def opens(ring: Keyring, member: Member) -> LogState:
-    """The member's client opens the project: its log binds their keys, their wrap holds its key."""
+    """The member's client opens the project: its log binds the keys they go by, their wrap holds
+    its key."""
+    held = await held_identity(member.http, ring.url)
+    if held is not None:
+        member.identity = held
+        register(member.http, member.id, held)
+        if member.id in ring.recipients:
+            ring.recipients[member.id] = held.x25519
     state = await replay(member.http, ring.url)
     assert state.members[str(member.id)].ed25519 == member.identity.ed25519
-    response = await member.http.get(f"{ring.url}/wrap")
+    response = await member.http.get(f"{ring.url}/wrap", params={"held": held is not None})
     assert response.status_code == 200, response.text
     keys = open_wrap(ring.setup.id, member.identity, response.json(), state)
     assert keys[ring.epoch].private_key == bytes(ring.epochs[ring.epoch])
     return state
+
+
+async def store_keys(
+    sessionmaker: async_sessionmaker[AsyncSession], user_id: uuid.UUID, identity: Identity
+) -> None:
+    async with sessionmaker() as db:
+        await db.execute(
+            update(User)
+            .where(User.id == user_id)
+            .values(x25519_public=identity.x25519, ed25519_public=identity.ed25519)
+        )
+        await db.commit()
 
 
 async def start_over(
@@ -197,7 +217,17 @@ async def test_nobody_waits_in_a_converted_project(
         assert "Sign in at" in mail["Text"] and "it opens" in mail["Text"]
         assert "admins can let you in" not in mail["Text"]
 
-        # They start over: in again at once, but for an admin, whom another lets back in.
+        # Their account starts over: nothing here goes by its keys, so nothing happens.
+        _, started = await start_over(new.http, new.id, sessionmaker)
+        assert started.status_code == 200, started.text
+        assert await state_of(ring, new.id) == "active"
+        assert str(new.id) not in (await opens(ring, new)).retired_keys
+
+        # One who still goes by their own keys, as before the server held any: in again at once,
+        # but for an admin, whom another lets back in.
+        new.identity = Identity()
+        await store_keys(sessionmaker, new.id, new.identity)
+        await before_the_move(ring, new, sessionmaker)
         new.identity, started = await start_over(new.http, new.id, sessionmaker)
         assert started.status_code == 200, started.text
         if role == "admin":
@@ -206,7 +236,7 @@ async def test_nobody_waits_in_a_converted_project(
             assert admitted.status_code == 200, admitted.text
         assert (await new.http.get("/v1/me/invitations")).json() == []
         state = await opens(ring, new)
-        assert len(state.retired_keys[str(new.id)]) == 1
+        assert len(state.retired_keys[str(new.id)]) == 2
         await ring.resync()
 
         # Removed, then invited again.
@@ -221,11 +251,15 @@ async def test_nobody_waits_in_a_converted_project(
 
 
 async def test_an_operators_reset_waits_only_for_the_person(
-    new_project: NewProject, sign_in: SignIn, settings: Settings
+    new_project: NewProject,
+    sign_in: SignIn,
+    settings: Settings,
+    sessionmaker: async_sessionmaker[AsyncSession],
 ) -> None:
     ring = await server_project(new_project)
     await join_server(ring)
     member = await invited(ring, sign_in, "annotator")
+    await before_the_move(ring, member, sessionmaker)
     await reset_account_identity(settings, member.email)
     assert await state_of(ring, member.id) == "awaiting_key"
     member.http, _ = await sign_in(member.email)
@@ -327,11 +361,12 @@ async def test_who_may_let_an_admin_back_in(
     await join_server(ring)
     first_admin = (await ring.admin.get("/v1/me")).json()["email"]
     me = (await superadmin.get("/v1/me")).json()
-    await give_identity(sessionmaker, uuid.UUID(me["id"]))
+    own_keys = await give_identity(sessionmaker, uuid.UUID(me["id"]))
     console = f"/v1/admin/projects/{ring.setup.id}"
     appointed = await superadmin.post(f"{console}/admins", json={"email": me["email"]})
     assert appointed.status_code == 200, appointed.text
-    await ring.resync()
+    root = Member(superadmin, uuid.UUID(me["id"]), me["email"], own_keys, uuid.uuid7())
+    await before_the_move(ring, root, sessionmaker)
     annotator = await invited(ring, sign_in, "annotator")
 
     async def generation(user_id: str) -> int:
@@ -380,6 +415,7 @@ async def test_who_may_let_an_admin_back_in(
     # Reset by an operator, an admin still waits: their email is all it takes to sign in again.
     await ring.resync()
     other = await invited(ring, sign_in, "admin")
+    await before_the_move(ring, other, sessionmaker)
     await reset_account_identity(settings, other.email)
     other.http, _ = await sign_in(other.email)
     await set_keys(other.http, Identity())

@@ -17,11 +17,12 @@ import {
   type RecordBody,
   replayLog,
   type SlotSecret,
+  serverIsAdmin,
   signRecord,
   stretchPassword,
   unlockBundle,
 } from "@yggdrasil/crypto";
-import { fromBase64, ok, type Schemas, Session, toBase64 } from "./client.ts";
+import { fromBase64, identityIn, ok, type Schemas, Session, toBase64 } from "./client.ts";
 
 const root = new URL("../..", import.meta.url).pathname;
 
@@ -220,10 +221,13 @@ export class Project {
   readonly admin: Person;
   /** The replayed log; undefined while it is empty. */
   state: LogState | undefined;
+  /** The identity the admin goes by here: their own, or the one the server holds (spec §8). */
+  identity: Identity;
 
   constructor(id: string, admin: Person) {
     this.id = id;
     this.admin = admin;
+    this.identity = admin.identity;
   }
 
   get url(): `/v1/projects/${string}` {
@@ -247,6 +251,9 @@ export class Project {
               signature: fromBase64(e.signature),
             })),
           );
+    if (this.state && serverIsAdmin(this.state)) {
+      this.identity = await identityIn(this.admin.session, this.id, this.admin.identity);
+    }
     return this.state;
   }
 
@@ -264,7 +271,7 @@ export class Project {
       previous: this.state?.head.hash ?? new Uint8Array(32),
       signer: this.admin.userId,
     } as LogRecord;
-    const signed = signRecord(this.admin.identity.ed25519.privateKey, record);
+    const signed = signRecord(this.identity.ed25519.privateKey, record);
     return {
       record: toBase64(signed.record),
       signature: toBase64(signed.signature),
@@ -285,13 +292,16 @@ export class Project {
   async epochKeys(): Promise<Map<number, EpochKey>> {
     const wrap = ok(
       await this.admin.session.api.GET("/v1/projects/{project_id}/wrap", {
-        params: { path: { project_id: this.id } },
+        params: {
+          path: { project_id: this.id },
+          query: { held: this.identity !== this.admin.identity },
+        },
       }),
       "reading the epoch wrap",
     );
     return openEpochChain(
       this.id,
-      this.admin.identity.x25519.privateKey,
+      this.identity.x25519.privateKey,
       {
         epoch: wrap.epoch,
         key: fromBase64(wrap.key),

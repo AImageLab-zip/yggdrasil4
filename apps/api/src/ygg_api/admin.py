@@ -3,13 +3,14 @@
 import argparse
 import asyncio
 import logging
+import re
 import sys
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -30,7 +31,7 @@ from ygg_api.garage import GarageAdmin
 from ygg_api.instance import actions, maintenance, users
 from ygg_api.instance.health import WORKER_ALIVE
 from ygg_api.logs import configure_logging
-from ygg_api.projects import policy
+from ygg_api.projects import escrow, policy
 from ygg_api.projects.models import Encryption, Project
 from ygg_api.projects.routes import CreateProject, create_shell
 from ygg_api.settings import Settings, get_settings
@@ -152,6 +153,7 @@ def _restore(settings: Settings, args: argparse.Namespace) -> None:
         result = backup.restore(settings, args.directory)
     except (backup.BackupError, OSError) as exc:
         sys.exit(f"ygg-admin: restore: {exc}")
+    closed = asyncio.run(_in_session(settings, lambda db: escrow.closed_projects(db, settings)))
     print(
         "\n".join(
             [
@@ -159,6 +161,13 @@ def _restore(settings: Settings, args: argparse.Namespace) -> None:
                 f"  database  at revision {result.revision}",
                 f"  objects   {result.uploaded} uploaded, {result.skipped} already stored",
                 "  exports   " + " ".join(f"{k}={v}" for k, v in result.sweep.items()),
+                "  key       "
+                + (
+                    "NOT the one of these projects, which stay closed until deploy/secrets/"
+                    f"open_projects_key is put back: {', '.join(closed)}"
+                    if closed
+                    else "opens every server-encrypted project"
+                ),
                 "Start the stack again (docker compose … up -d --wait).",
             ]
         )
@@ -403,6 +412,19 @@ def _reset_identity(settings: Settings, args: argparse.Namespace) -> None:
         )
     except ProblemError as exc:
         sys.exit(f"ygg-admin: {exc.slug}: {exc.detail}")
+
+
+def _check_projects_key(settings: Settings, args: argparse.Namespace) -> None:
+    copy = args.copy.read().strip() if args.copy else None
+    if copy is not None:
+        if not re.fullmatch(r"[0-9a-f]{64}", copy):
+            sys.exit("ygg-admin: that is not a key: 64 hexadecimal digits are expected.")
+        settings = settings.model_copy(update={"open_projects_key": SecretStr(copy)})
+    closed = asyncio.run(_in_session(settings, lambda db: escrow.closed_projects(db, settings)))
+    which = "This copy" if copy is not None else "The key this server runs with"
+    if closed:
+        sys.exit(f"ygg-admin: {which} does not open these projects: {', '.join(closed)}")
+    print(f"{which} opens every server-encrypted project.")
 
 
 def _reset_second_step(settings: Settings, args: argparse.Namespace) -> None:
@@ -684,6 +706,15 @@ def parser() -> argparse.ArgumentParser:
         "then left without an admin for good (refused otherwise).",
     )
     reset.set_defaults(run=_reset_identity)
+
+    check = commands.add_parser(
+        "check-projects-key",
+        help="Check that the key of the server-encrypted projects "
+        "(deploy/secrets/open_projects_key) opens all of them: the one this server runs with, "
+        "or a copy of it given as a file or, with -, on standard input. It never shows a key.",
+    )
+    check.add_argument("copy", nargs="?", type=argparse.FileType("r"))
+    check.set_defaults(run=_check_projects_key)
 
     second = commands.add_parser(
         "reset-second-step",

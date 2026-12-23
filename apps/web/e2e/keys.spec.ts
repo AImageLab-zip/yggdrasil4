@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { projectSafetyCode } from "@yggdrasil/crypto";
 import { expectNoViolations } from "./axe.ts";
-import { Account, FreshProject } from "./fresh.ts";
+import { Account, FreshProject, giveOwnKeys } from "./fresh.ts";
 import {
   accountMenu,
   addVirtualAuthenticator,
@@ -51,6 +51,7 @@ test("the first sign-in makes the keys, then asks for the data password; a reloa
   page,
 }) => {
   const email = createUser(uniqueEmail());
+  await giveOwnKeys(email);
   await signInWithOtp(page, email);
   // The keys are made and this browser trusted without a prompt; the data password comes next,
   // with its warning, and the app does not open without it, even after a reload.
@@ -94,6 +95,7 @@ test("the first sign-in makes the keys, then asks for the data password; a reloa
 
 test("a new browser is approved by QR code from a trusted one", async ({ browser, page }) => {
   const email = createUser(uniqueEmail());
+  await giveOwnKeys(email);
   await signInWithOtp(page, email);
   await setUpKeys(page);
 
@@ -120,6 +122,7 @@ test("a new browser is approved by QR code from a trusted one", async ({ browser
 
 test("codes that differ approve nothing", async ({ browser, page }) => {
   const email = createUser(uniqueEmail());
+  await giveOwnKeys(email);
   await signInWithOtp(page, email);
   await setUpKeys(page);
   const context = await browser.newContext();
@@ -146,6 +149,7 @@ test("codes that differ approve nothing", async ({ browser, page }) => {
 
 test("after Lock, key operations fail until the keys are unlocked again", async ({ page }) => {
   const email = createUser(uniqueEmail());
+  await giveOwnKeys(email);
   await signInWithOtp(page, email);
   await setUpKeys(page);
   expect(await tryKeyOperation(page)).toBe("ok");
@@ -175,6 +179,7 @@ test("a new browser opens with the data password; changing it keeps the keys", a
   page,
 }) => {
   const email = createUser(uniqueEmail());
+  await giveOwnKeys(email);
   await signInWithOtp(page, email);
   await setUpKeys(page, "first data password");
 
@@ -212,6 +217,7 @@ test("a shared computer is forgotten at sign-out; the data password opens it aga
   page,
 }) => {
   const email = createUser(uniqueEmail());
+  await giveOwnKeys(email);
   await signInWithOtp(page, email, { remember: false });
   await setUpKeys(page);
   await accountMenu(page, email, "Sign out");
@@ -232,6 +238,7 @@ test("a passkey unlocks an untrusted browser, from sign-in or from the unlock sc
   // A key of the computer itself remembers the browser unasked; one carried around does not.
   await addVirtualAuthenticator(page, { roaming: true });
   const email = createUser(uniqueEmail());
+  await giveOwnKeys(email);
   await signInWithOtp(page, email);
   await setUpKeys(page);
   await accountMenu(page, email, "Security");
@@ -273,6 +280,7 @@ test("a session from an email code cannot replace the keys; the trusted browser 
   page,
 }) => {
   const email = createUser(uniqueEmail());
+  await giveOwnKeys(email);
   await signInWithOtp(page, email);
   await setUpKeys(page);
 
@@ -320,6 +328,7 @@ test("a device key whose slot is gone is kept until the user forgets it", async 
   page,
 }) => {
   const email = createUser(uniqueEmail());
+  await giveOwnKeys(email);
   await signInWithOtp(page, email);
   await setUpKeys(page);
 
@@ -363,6 +372,7 @@ test("a device key whose slot is gone is kept until the user forgets it", async 
 
 test("sign out everywhere else ends the other sessions only", async ({ browser, page }) => {
   const email = createUser(uniqueEmail());
+  await giveOwnKeys(email);
   await signInWithOtp(page, email);
   await setUpKeys(page);
   const context = await browser.newContext();

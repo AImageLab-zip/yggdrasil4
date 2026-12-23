@@ -316,7 +316,12 @@ async def reset_identity(
         )
     waiting = await db.scalars(
         update(Membership)
-        .where(Membership.user_id == user.id, Membership.state == MembershipState.ACTIVE)
+        .where(
+            Membership.user_id == user.id,
+            Membership.state == MembershipState.ACTIVE,
+            # Where the server holds their identity nothing was lost.
+            Membership.held_ed25519.is_(None),
+        )
         .values(state=MembershipState.AWAITING_KEY)
         .returning(Membership.project_id)
     )

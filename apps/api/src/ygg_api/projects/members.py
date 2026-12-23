@@ -76,7 +76,8 @@ class MemberOut(ApiModel):
     record_seq: int | None
     """The signed record that last created or changed the membership."""
     keys: PublicKeys | None
-    """The account's current public identity, to sign a `member-key` record and wrap to."""
+    """The public identity the member goes by here, to sign a `member-key` record and wrap to: the
+    account's, or in a server-encrypted project the one the server holds for them."""
     needs_confirmation: bool
     """An admin of a server-encrypted project who started over: they wait until another admin (this
     list's reader) or a superadmin says it was them (``policy.needs_confirmation``). Only the list
@@ -98,7 +99,7 @@ class MemberOut(ApiModel):
             site_id=membership.site_id,
             invitation_id=membership.invitation_id,
             record_seq=membership.record_seq,
-            keys=_public_keys(user),
+            keys=_public_keys(membership, user),
             needs_confirmation=needs_confirmation,
             created_at=membership.created_at,
             updated_at=membership.updated_at,
@@ -173,14 +174,15 @@ def _inviter_name(user: User) -> str:
     return f"{profile.given_name} {profile.family_name}" if profile else user.email
 
 
-def _public_keys(user: User) -> PublicKeys | None:
-    if user.x25519_public is None or user.ed25519_public is None:
+def _public_keys(membership: Membership, user: User) -> PublicKeys | None:
+    keys = membership.keys_of(user)
+    if keys is None:
         return None
     return PublicKeys(
         user_id=user.id,
-        x25519=user.x25519_public,
-        ed25519=user.ed25519_public,
-        fingerprint=fingerprint(user.x25519_public, user.ed25519_public),
+        x25519=keys[0],
+        ed25519=keys[1],
+        fingerprint=fingerprint(*keys),
         key_generation=user.key_generation,
     )
 
@@ -263,9 +265,9 @@ async def list_admins(
     """The project's active admins with keys, for any member: whom to compare a safety code with
     before resetting the trust a log alert stopped (specs/ygg1 §15). The member's app finds each
     admin's keys in the signed log, not here; this names them."""
-    rows = await db.scalars(
-        select(User)
-        .join(Membership, Membership.user_id == User.id)
+    rows = await db.execute(
+        select(Membership, User)
+        .join(User, User.id == Membership.user_id)
         .where(
             Membership.project_id == access.project.id,
             Membership.role == Role.ADMIN,
@@ -275,8 +277,8 @@ async def list_admins(
     )
     return [
         ProjectAdmin(email=admin.email, keys=keys)
-        for admin in rows
-        if (keys := _public_keys(admin))
+        for membership, admin in rows
+        if (keys := _public_keys(membership, admin))
     ]
 
 
@@ -366,9 +368,8 @@ async def invite(
     elif membership.state is not MembershipState.REMOVED:
         raise ProblemError(409, "already-member", "This person is already a member or invited.")
     membership.role = role
-    membership.state = (
-        MembershipState.INVITED if user.x25519_public is None else MembershipState.AWAITING_KEY
-    )
+    membership.state = server.invited_state(settings, state, user)
+    membership.forget_identity()
     membership.site_id = body.site_id
     membership.invitation_id = uuid.UUID(record.str_field("invitationId"))
     membership.record_seq = record.seq
@@ -442,7 +443,7 @@ async def admit(
 
     if membership.state is not MembershipState.ACTIVE:
         # Let in (an invitee, or a member whose new keys were confirmed): they hear of it.
-        await notices.let_in(db, membership)
+        await notices.let_in(db, membership, membership.updated_at)
     membership.state = MembershipState.ACTIVE
     membership.record_seq = record.seq
     if body.wrap is not None:
@@ -452,7 +453,7 @@ async def admit(
             )
         )
     else:
-        await policy.policy_of(state).issue_wrap(db, settings, project, state, user)
+        await policy.policy_of(state).issue_wrap(db, settings, project, state, membership, user)
     await audit.append(
         db,
         audit.AuditAction.MEMBER_KEY,
@@ -615,8 +616,8 @@ async def list_my_invitations(
     )
     pending = list(rows)
     admins: dict[uuid.UUID, list[ProjectAdmin]] = {}
-    for project_id, admin in await db.execute(
-        select(Membership.project_id, User)
+    for membership, admin in await db.execute(
+        select(Membership, User)
         .join(User, User.id == Membership.user_id)
         .where(
             Membership.project_id.in_([project.id for _, project in pending]),
@@ -625,8 +626,10 @@ async def list_my_invitations(
         )
         .order_by(User.email)
     ):
-        if keys := _public_keys(admin):
-            admins.setdefault(project_id, []).append(ProjectAdmin(email=admin.email, keys=keys))
+        if keys := _public_keys(membership, admin):
+            admins.setdefault(membership.project_id, []).append(
+                ProjectAdmin(email=admin.email, keys=keys)
+            )
     return [
         PendingMembership(
             project_id=project.id,

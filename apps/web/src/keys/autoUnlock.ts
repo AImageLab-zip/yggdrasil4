@@ -1,5 +1,6 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
+import type { Me } from "../api/client.ts";
 import { meQuery } from "../auth/session.ts";
 import {
   type KeyStatus,
@@ -55,6 +56,19 @@ async function attempt(bundle: StoredBundle, methods: readonly AutoMethod[]): Pr
     }
   }
   return null;
+}
+
+/**
+ * Unlocks the account's keys with this browser's device key, if it can without asking: for a project
+ * the server holds the person's identity in, which opens either way (`projectIdentityQuery`).
+ */
+export async function unlockQuietly(queryClient: QueryClient, me: Me): Promise<void> {
+  if (!me.hasKeys || !mayAutoUnlock()) return;
+  const status = await queryClient.ensureQueryData(keyStatusQuery);
+  if (status.unlocked && status.userId === me.id) return;
+  const bundle = await queryClient.ensureQueryData(keysQuery(me.id)).catch(() => null);
+  const result = bundle && (await tryAutoUnlock(bundle, ["device"]));
+  if (result) setKeyStatus(queryClient, result.status);
 }
 
 /**

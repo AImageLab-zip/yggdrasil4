@@ -123,6 +123,7 @@ export {
   serverIsAdmin,
   verifyEpochRecord,
 } from "./log.ts";
+export { openMemberIdentity, type SealedMemberIdentity } from "./memberIdentity.ts";
 export {
   checkKeyMode,
   checkNotAfterRemoval,

@@ -34,6 +34,7 @@ import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
 import { formatDateTime } from "../i18n/DateTime.tsx";
+import { useNeedsOwnKeys } from "../keys/ownKeys.ts";
 import { toasts } from "../toasts.ts";
 
 const messages = defineMessages({
@@ -41,6 +42,10 @@ const messages = defineMessages({
   intro: {
     id: "devices.intro",
     defaultMessage: "Browsers signed in or remembered, and passkeys that open your data.",
+  },
+  introSessions: {
+    id: "devices.introSessions",
+    defaultMessage: "Browsers you are signed in on.",
   },
   listLabel: { id: "devices.listLabel", defaultMessage: "Your devices" },
   thisDevice: { id: "devices.thisDevice", defaultMessage: "This device" },
@@ -52,6 +57,7 @@ const messages = defineMessages({
   remove: { id: "devices.remove", defaultMessage: "Remove" },
   removed: { id: "devices.removed", defaultMessage: "Device removed" },
   removeTitle: { id: "devices.removeTitle", defaultMessage: "Remove this device?" },
+  removeSession: { id: "devices.removeSession", defaultMessage: "It is signed out." },
   removeText: {
     id: "devices.removeText",
     defaultMessage: "It is signed out and no longer opens your data.",
@@ -96,12 +102,15 @@ export function DevicesPage() {
   const { data: me } = useQuery(meQuery);
   const userId = me?.id ?? "";
   const sessions = useQuery(sessionsQuery);
-  const bundle = useQuery({ ...keysQuery(userId), enabled: !!me });
+  // Which browsers and passkeys open the data matters to whoever needs keys of their own.
+  const ownKeys = useNeedsOwnKeys();
+  const stored = useQuery({ ...keysQuery(userId), enabled: !!me && ownKeys });
+  const bundle = ownKeys ? stored.data : undefined;
   const { data: status } = useQuery(keyStatusQuery);
   const passkeys = useQuery(passkeysQuery);
-  const ownSlot = useQuery({ ...browserLinkQuery(userId), enabled: !!me && !!bundle.data });
+  const ownSlot = useQuery({ ...browserLinkQuery(userId), enabled: !!me && !!bundle });
 
-  const slots = bundle.data?.slots ?? [];
+  const slots = bundle?.slots ?? [];
   const unlocked = !!status?.unlocked && status.userId === userId;
 
   const remove = useMutation({
@@ -200,7 +209,7 @@ export function DevicesPage() {
             <FormattedMessage {...messages.title} />
           </h2>
           <p className="text-xs text-fg-muted">
-            <FormattedMessage {...messages.intro} />
+            <FormattedMessage {...(ownKeys ? messages.intro : messages.introSessions)} />
           </p>
         </div>
         <Button
@@ -281,6 +290,7 @@ export function DevicesPage() {
                     {removable(row) && (
                       <ConfirmRemove
                         label={name(row)}
+                        ownKeys={ownKeys}
                         pending={remove.isPending && remove.variables?.id === row.id}
                         onRemove={(close) => remove.mutate(row, { onSettled: close })}
                       />
@@ -299,10 +309,12 @@ export function DevicesPage() {
 /** Asks before a device is removed. */
 function ConfirmRemove({
   label,
+  ownKeys,
   pending,
   onRemove,
 }: {
   label: string;
+  ownKeys: boolean;
   pending: boolean;
   onRemove: (close: () => void) => void;
 }) {
@@ -317,7 +329,8 @@ function ConfirmRemove({
           {({ close }) => (
             <>
               <p className="text-sm">
-                {label}. <FormattedMessage {...messages.removeText} />
+                {label}.{" "}
+                <FormattedMessage {...(ownKeys ? messages.removeText : messages.removeSession)} />
               </p>
               <div className="flex justify-end gap-2">
                 <Button onPress={close} autoFocus>

@@ -12,7 +12,7 @@ import {
   signBundleUpdate,
 } from "../src/bundleUpdate.ts";
 import { type EpochKey, epochSecret, sealChainEntry, wrapEpochKeyFor } from "../src/epoch.ts";
-import { publicKeyOf } from "../src/hpke.ts";
+import { publicKeyOf, sealKeyWithEphemeral } from "../src/hpke.ts";
 import {
   type Identity,
   identityFromSecret,
@@ -1457,5 +1457,53 @@ write("keys-device-approval.json", {
     },
     { name: "tampered", sealed: toHex(flip(approvalSealed, 50)), error: "authentication-failed" },
     { name: "truncated", sealed: toHex(approvalSealed.subarray(0, 79)), error: "malformed" },
+  ],
+});
+
+// An identity the server holds for a member of an open project (§10.7, 1.17), handed to a key the
+// member's client made for the answer. Its keys are the published ones of the vectors above.
+
+const heldSecret = seeded("identity bundle owner", 64);
+const heldIkm = seeded("ephemeral member identity", 32);
+const heldHalf = (purpose: "member-encryption-key" | "member-signing-key", key: Uint8Array) =>
+  sealKeyWithEphemeral(
+    approvalPublicKey,
+    key,
+    { purpose, subjectId: approvalRequestId, epoch: 3 },
+    heldIkm,
+  );
+const heldX25519 = await heldHalf("member-encryption-key", heldSecret.subarray(0, 32));
+const heldEd25519 = await heldHalf("member-signing-key", heldSecret.subarray(32));
+write("keys-member-identity.json", {
+  description:
+    "YGG1 a member's identity held by the server of an open project (specs/ygg1 §10.7, §16): its two halves sealed to a key of the member's client. Negative vectors open it with the listed overrides.",
+  projectId: approvalRequestId,
+  epoch: 3,
+  recipientPrivateKey: toHex(approvalPrivateKey),
+  ephemeralIkm: toHex(heldIkm),
+  x25519PrivateKey: toHex(heldSecret.subarray(0, 32)),
+  ed25519Seed: toHex(heldSecret.subarray(32)),
+  publicKeys: publicHex(identityFromSecret(heldSecret)),
+  x25519: toHex(heldX25519),
+  ed25519: toHex(heldEd25519),
+  negative: [
+    {
+      name: "halves-swapped",
+      x25519: toHex(heldEd25519),
+      ed25519: toHex(heldX25519),
+      error: "authentication-failed",
+    },
+    {
+      name: "other-project",
+      projectId: "0190f8a5-3000-7000-8000-000000000002",
+      error: "authentication-failed",
+    },
+    { name: "other-epoch", epoch: 4, error: "authentication-failed" },
+    {
+      name: "other-recipient",
+      recipientPrivateKey: toHex(seeded("epoch private key 1", 32)),
+      error: "authentication-failed",
+    },
+    { name: "tampered", ed25519: toHex(flip(heldEd25519, 50)), error: "authentication-failed" },
   ],
 });

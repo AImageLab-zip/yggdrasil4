@@ -1,6 +1,7 @@
 /**
  * What the sign-in page still asks once the session is open, and only of those who need it: the data
- * password, on a browser that does not hold the keys, then the second step of an admin who has not
+ * password of someone in an end-to-end encrypted project, on a browser that does not hold their keys
+ * ("Not now" leaves only those projects closed, so nobody who forgot it is kept from the others), then the second step of an admin who has not
  * set it up. In that order, so that the unlocked keys can vouch for the second step
  * (`secondStep.ts`). A reload here opens the app, which asks the same (`KeyGate`, `Layout`).
  */
@@ -9,6 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import { defineMessages, FormattedMessage } from "react-intl";
 import type { Me } from "../api/client.ts";
 import { keyStatusQuery, keysQuery, setSharedBrowser } from "../crypto/keys.ts";
+import { putOffKeys } from "../keys/ownKeys.ts";
 import { Unlock } from "../keys/Unlock.tsx";
 import { SecondStepSetup } from "./SecondStepSetup.tsx";
 import { asksSecondStep, putOffSecondStep } from "./secondStep.ts";
@@ -28,11 +30,13 @@ export function AfterSignIn({
   onDone: () => void;
 }) {
   const [stage, setStage] = useState<"keys" | "second-step" | "done">("keys");
-  const keys = useQuery({ ...keysQuery(me.id), enabled: me.hasKeys });
+  // Only people in end-to-end encrypted projects, say, have a data password to give.
+  const wanted = me.hasKeys && me.needsOwnKeys;
+  const keys = useQuery({ ...keysQuery(me.id), enabled: wanted });
   const status = useQuery(keyStatusQuery);
   const unlocked = !!status.data?.unlocked && status.data.userId === me.id;
   // No keys yet (the app sets them up), or none to be read now: the app takes it from here.
-  const noKeys = !me.hasKeys || keys.data === null || keys.isError || status.isError;
+  const noKeys = !wanted || keys.data === null || keys.isError || status.isError;
   const second = asksSecondStep(me);
   const told = useRef(false);
 
@@ -64,7 +68,17 @@ export function AfterSignIn({
     );
   }
   if (stage === "keys" && keys.data && status.data && !unlocked) {
-    return <Unlock bundle={keys.data} onSignIn remember={remember} />;
+    return (
+      <Unlock
+        bundle={keys.data}
+        onSignIn
+        remember={remember}
+        onLater={() => {
+          putOffKeys(me);
+          setStage(second ? "second-step" : "done");
+        }}
+      />
+    );
   }
   return (
     <p role="status" className="text-sm text-fg-muted">

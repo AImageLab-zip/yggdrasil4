@@ -161,7 +161,11 @@ export function importDeviceKey(raw: Uint8Array): Promise<CryptoKey> {
 export async function unlockWithDevice(session: Session, account: Account): Promise<Identity> {
   const stored = await storedKeys(session);
   const bundle = keyBundle(account.userId, stored);
-  if (!bundle.slots.some((slot) => slot.kind === "device" && slot.id === account.deviceSlot)) {
+  if (
+    !account.deviceSlot ||
+    !account.deviceKey ||
+    !bundle.slots.some((slot) => slot.kind === "device" && slot.id === account.deviceSlot)
+  ) {
     throw new KeysError(
       "no-device",
       "This machine is no longer one of your devices: run `ygg login` to approve it again.",

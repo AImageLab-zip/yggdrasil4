@@ -159,6 +159,11 @@ test("an open admin's app lets in a person with an account, and their emailed li
   });
 });
 
+/** An admin's app made the server an admin of a project from before the server founded them. */
+async function serverIsAdmin(project: FreshProject): Promise<void> {
+  await expect.poll(async () => (await project.read()).serverAdmin, { timeout: 30_000 }).toBe(true);
+}
+
 /** Starts over on a new browser: the person forgot the password and has nothing else left. */
 async function startOver(browser: Browser, email: string): Promise<{ page: Page; asked: string }> {
   const page = await newPage(browser);
@@ -185,13 +190,6 @@ test("a server-encrypted project: once an admin opened the app, nobody waits for
   test.slow();
   // Keyed by its admin, as every open project before YGG1 1.16: the server is no admin yet.
   const project = await FreshProject.create("server-held", { open: true, legacy: true });
-  const read = async () =>
-    ok(
-      await project.admin.session.api.GET("/v1/projects/{project_id}", {
-        params: { path: { project_id: project.id } },
-      }),
-      "reading the project",
-    );
   const early = uniqueEmail("new-admin");
   await project.invite(early, "admin");
   const waiting = await newPage(browser);
@@ -201,14 +199,14 @@ test("a server-encrypted project: once an admin opened the app, nobody waits for
   const state = waiting.locator('[data-guide="project-waiting"]');
   await expect(state).toContainText("Your access is being set up");
   await expect(state).not.toContainText(/admin|numbers|your key/i);
-  expect((await read()).serverAdmin).toBe(false);
+  expect((await project.read()).serverAdmin).toBe(false);
 
   // The admin's app opens on Home, and that is all: whoever waited is in, nothing is shown.
   const admin = await adminPage(browser, project);
   await expect(waiting.locator('[data-guide="project-protocol"]')).toContainText(project.protocol, {
     timeout: 30_000,
   });
-  expect((await read()).serverAdmin).toBe(true);
+  await serverIsAdmin(project);
   await expect(admin.getByRole("alertdialog")).toHaveCount(0);
 
   // People speaks of no numbers, no admin's app, no second admin.
@@ -234,16 +232,12 @@ test("a server-encrypted project: once an admin opened the app, nobody waits for
   await setUpKeys(person);
   await expectKey(person, project);
 
-  // An annotator forgets the password and has nothing else left: in again at once.
-  const reader = uniqueEmail("reader");
-  await project.invite(reader, "annotator");
-  const annotator = await newPage(browser);
-  await signInWithOtp(annotator, reader);
-  await setUpKeys(annotator);
-  await expectKey(annotator, project);
-  const { page: phone, asked } = await startOver(browser, reader);
-  expect(asked).toContain("your projects open again");
-  expect(asked).not.toMatch(/admin|call/i);
+  // An annotator has a data password from before and forgot it: nobody asks for it, on any browser.
+  const reader = await Account.create(uniqueEmail("reader"));
+  await project.admit(reader, "annotator");
+  const phone = await newPage(browser);
+  await signInWithOtp(phone, reader.email);
+  await expect(unlockScreen(phone)).toHaveCount(0);
   await expectKey(phone, project);
 });
 
@@ -251,8 +245,11 @@ test("an admin of a server-encrypted project who starts over waits for a person,
   browser,
 }) => {
   test.slow();
-  const project = await FreshProject.create("sole-admin", { open: true });
+  // Keyed by its admin, whose own keys the project goes by until their second step is on. In a
+  // project the server founded the admin has none to lose.
+  const project = await FreshProject.create("sole-admin", { open: true, legacy: true });
   const admin = await adminPage(browser, project);
+  await serverIsAdmin(project);
   await openMembers(admin, project);
   await expect(admin.locator('[data-guide="people-sole-admin"]')).toHaveCount(0);
   await admin.context().close();
@@ -311,15 +308,14 @@ test("another admin lets an admin who started over back in, with nothing to comp
   browser,
 }) => {
   test.slow();
-  const project = await FreshProject.create("two-admins", { open: true });
+  const project = await FreshProject.create("two-admins", { open: true, legacy: true });
+  // With keys and a data password from before, which an admin keeps until their second step is on.
+  const second = await Account.create(uniqueEmail("second"));
+  await project.admit(second, "admin");
+  const { email } = second;
   const admin = await adminPage(browser, project);
+  await serverIsAdmin(project);
   await openMembers(admin, project);
-  const email = uniqueEmail("second");
-  await project.invite(email, "admin");
-  const second = await newPage(browser);
-  await signInWithOtp(second, email);
-  await setUpKeys(second);
-  await expectKey(second, project);
   const { page } = await startOver(browser, email);
 
   await admin.reload();

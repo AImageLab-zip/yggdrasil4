@@ -50,6 +50,8 @@ export class ImportState {
     private readonly path: string,
     private readonly key: Uint8Array,
     private readonly projectId: string,
+    /** The account's own key, for what it sealed before the server held an identity (spec §8). */
+    private readonly earlier?: Uint8Array,
   ) {}
 
   static async of(
@@ -59,27 +61,32 @@ export class ImportState {
     projectId: string,
     dataset: string,
     folder: string,
+    own?: Identity,
   ): Promise<ImportState> {
     const name = await sha256Hex(`${server}\n${userId}\n${projectId}\n${dataset}\n${folder}`);
     const key = await draftStoreKey(identity, userId);
-    return new ImportState(join(configDir(), "imports", `${name}.ygg`), key, projectId);
+    const earlier = own && (await draftStoreKey(own, userId));
+    return new ImportState(join(configDir(), "imports", `${name}.ygg`), key, projectId, earlier);
   }
 
   async load(): Promise<void> {
     const sealed = await readOptional(this.path);
     if (!sealed) return;
-    try {
-      const plaintext = openSmallObject(this.key, sealed, {
-        type: "draft-store",
-        objectId: this.projectId,
-      });
-      const kept = JSON.parse(new TextDecoder().decode(plaintext)) as {
-        kind: string;
-        entries: [string, Entry][];
-      };
-      if (kept.kind === KIND) this.entries = new Map(kept.entries);
-    } catch {
-      // Another identity's, or damaged: started over.
+    for (const key of [this.key, ...(this.earlier ? [this.earlier] : [])]) {
+      try {
+        const plaintext = openSmallObject(key, sealed, {
+          type: "draft-store",
+          objectId: this.projectId,
+        });
+        const kept = JSON.parse(new TextDecoder().decode(plaintext)) as {
+          kind: string;
+          entries: [string, Entry][];
+        };
+        if (kept.kind === KIND) this.entries = new Map(kept.entries);
+        return;
+      } catch {
+        // Sealed under the other key, or damaged: started over.
+      }
     }
   }
 

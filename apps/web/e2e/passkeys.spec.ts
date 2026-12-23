@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { giveOwnKeys } from "./fresh.ts";
 import {
   accountMenu,
   addVirtualAuthenticator,
@@ -13,6 +14,7 @@ const passkeySlots = (page: Page) => page.locator('[data-guide="device"][data-sl
 test("register a passkey, then sign in with it", async ({ page }) => {
   await addVirtualAuthenticator(page);
   const email = createUser(uniqueEmail());
+  await giveOwnKeys(email);
   await signInWithOtp(page, email);
   await setUpKeys(page);
 
@@ -42,6 +44,7 @@ test("register a passkey, then sign in with it", async ({ page }) => {
 test("delete a passkey", async ({ page }) => {
   await addVirtualAuthenticator(page);
   const email = createUser(uniqueEmail());
+  await giveOwnKeys(email);
   await signInWithOtp(page, email);
   await setUpKeys(page);
   await page.goto("/passkeys");
@@ -89,6 +92,7 @@ test("a superadmin signs in with an email code and reaches the console", async (
 test("a passkey added on the Passkeys page unlocks the keys after a Lock", async ({ page }) => {
   await addVirtualAuthenticator(page);
   const email = createUser(uniqueEmail());
+  await giveOwnKeys(email);
   await signInWithOtp(page, email);
   await setUpKeys(page);
 
@@ -122,6 +126,7 @@ test("a passkey without PRF added on the Passkeys page says it does not unlock",
 }) => {
   await addVirtualAuthenticator(page, { prf: false });
   const email = createUser(uniqueEmail());
+  await giveOwnKeys(email);
   await signInWithOtp(page, email);
   await setUpKeys(page);
 
@@ -141,6 +146,7 @@ test("with the keys locked, the Passkeys page says a new passkey will not unlock
 }) => {
   await addVirtualAuthenticator(page);
   const email = createUser(uniqueEmail());
+  await giveOwnKeys(email);
   await signInWithOtp(page, email);
   await setUpKeys(page);
 

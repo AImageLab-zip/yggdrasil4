@@ -456,3 +456,39 @@ def test_device_approval_vector() -> None:
 @pytest.mark.parametrize("n", APPROVAL["negative"], ids=lambda n: n["name"])
 def test_device_approval_negative(n: dict[str, Any]) -> None:
     assert error_code(lambda: _open_approval(n)) == n["error"]
+
+
+# A member's identity held by the server of an open project (§10.7): Python is that server.
+
+HELD = load("keys-member-identity.json")
+
+
+def _open_held(n: dict[str, Any]) -> tuple[str, str]:
+    case = {**HELD, **n}
+    halves = [
+        crypto.open_key(
+            bytes.fromhex(case["recipientPrivateKey"]),
+            bytes.fromhex(case[half]),
+            purpose=purpose,
+            subject_id=case["projectId"],
+            epoch=case["epoch"],
+        ).hex()
+        for half, purpose in (
+            ("x25519", "member-encryption-key"),
+            ("ed25519", "member-signing-key"),
+        )
+    ]
+    return halves[0], halves[1]
+
+
+def test_member_identity_vector() -> None:
+    assert _open_held({}) == (HELD["x25519PrivateKey"], HELD["ed25519Seed"])
+    assert (
+        crypto.public_key_of(bytes.fromhex(HELD["x25519PrivateKey"])).hex()
+        == (HELD["publicKeys"]["x25519"])
+    )
+
+
+@pytest.mark.parametrize("n", HELD["negative"], ids=lambda n: n["name"])
+def test_member_identity_negative(n: dict[str, Any]) -> None:
+    assert error_code(lambda: _open_held(n)) == n["error"]

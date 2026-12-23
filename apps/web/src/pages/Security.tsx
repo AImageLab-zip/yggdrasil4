@@ -8,6 +8,7 @@ import { Card } from "../account/Card.tsx";
 import { meQuery } from "../auth/session.ts";
 import {
   type BundleSlot,
+  dropRememberChoice,
   keysQuery,
   keyWorker,
   latestBundle,
@@ -95,6 +96,7 @@ export function SecurityPage() {
         withoutSlots(latest, (slot) => slot.id === slotId),
       );
       await keyWorker().forgetDevice(userId);
+      dropRememberChoice(userId);
       relinkThisBrowser(queryClient, userId);
     },
     onSuccess: done(messages.removed),

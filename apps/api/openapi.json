@@ -7756,6 +7756,65 @@
         "title": "HeartbeatResponse",
         "type": "object"
       },
+      "HeldIdentity": {
+        "additionalProperties": false,
+        "description": "The caller's identity in this project (specs/ygg1 \u00a710), each half sealed to `recipient`.",
+        "properties": {
+          "ed25519": {
+            "contentEncoding": "base64",
+            "description": "The Ed25519 seed (purpose `member-signing-key`).",
+            "title": "Ed25519",
+            "type": "string"
+          },
+          "epoch": {
+            "description": "The project's current epoch, which the seals bind.",
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "x25519": {
+            "contentEncoding": "base64",
+            "description": "The X25519 private key (purpose `member-encryption-key`).",
+            "title": "X25519",
+            "type": "string"
+          }
+        },
+        "required": [
+          "epoch",
+          "x25519",
+          "ed25519"
+        ],
+        "title": "HeldIdentity",
+        "type": "object"
+      },
+      "IdentityRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "keysProof": {
+            "anyOf": [
+              {
+                "contentEncoding": "base64",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The account's identity's signature of its stored keys, unchanged (specs/ygg1 \u00a711.5), sent\nwhen they are unlocked: that more than the mailbox is behind this session.",
+            "title": "Keysproof"
+          },
+          "recipient": {
+            "contentEncoding": "base64",
+            "description": "An X25519 key the caller's crypto worker made for this answer.",
+            "title": "Recipient",
+            "type": "string"
+          }
+        },
+        "required": [
+          "recipient"
+        ],
+        "title": "IdentityRequest",
+        "type": "object"
+      },
       "IdentityReset": {
         "additionalProperties": false,
         "properties": {
@@ -10271,6 +10330,12 @@
             "description": "The maintenance window whose banner the account dismissed (on any device).",
             "title": "Maintenancedismissed"
           },
+          "needsOwnKeys": {
+            "default": true,
+            "description": "The person needs keys of their own, opened with a data password: they are in an end-to-end\nencrypted project, say (``assurance.needs_own_keys``). False: the app asks for no password.",
+            "title": "Needsownkeys",
+            "type": "boolean"
+          },
           "profile": {
             "anyOf": [
               {
@@ -10416,7 +10481,7 @@
                 "type": "null"
               }
             ],
-            "description": "The account's current public identity, to sign a `member-key` record and wrap to."
+            "description": "The public identity the member goes by here, to sign a `member-key` record and wrap to: the\naccount's, or in a server-encrypted project the one the server holds for them."
           },
           "needsConfirmation": {
             "description": "An admin of a server-encrypted project who started over: they wait until another admin (this\nlist's reader) or a superadmin says it was them (``policy.needs_confirmation``). Only the list\nof members says it.",
@@ -32015,6 +32080,78 @@
         ]
       }
     },
+    "/v1/projects/{project_id}/identity": {
+      "post": {
+        "description": "The identity the server holds for the caller in a server-encrypted project; one who still\ngoes by their account's keys moves to it here. `null`, an ordinary answer, where the account's\nown keys are used: an end-to-end encrypted project always, a server-encrypted one while the\ncaller is an admin of it without a second sign-in step, or until an admin's app has made the\nserver an admin of its log. An admin whose session has not passed their second step is asked for\nit (403 `second-step-required`).",
+        "operationId": "keys_get_identity",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IdentityRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HeldIdentity"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Keys Get Identity"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Get Identity",
+        "tags": [
+          "keys"
+        ]
+      }
+    },
     "/v1/projects/{project_id}/invitations": {
       "post": {
         "description": "Invite someone by email with a signed `invitation` record, and email them. In an open\nproject the server lets in an invitee who already has keys at once (specs/ygg1 1.16).",
@@ -37543,7 +37680,7 @@
     },
     "/v1/projects/{project_id}/visit": {
       "get": {
-        "description": "A visitor's key to a demo project, sealed from its escrow to the caller's X25519 key, and\nwhat its client checks it against. Members read the log and `GET \u2026/wrap` instead (409\n`not-a-visitor`).",
+        "description": "A visitor's key to a demo project, sealed from its escrow to `recipient` (without it, as\nclients from before ask, to the caller's own X25519 key: a visitor needs none now), and\nwhat its client checks it against. Members read the log and `GET \u2026/wrap` instead (409\n`not-a-visitor`).",
         "operationId": "projects_visit",
         "parameters": [
           {
@@ -37554,6 +37691,25 @@
               "format": "uuid",
               "title": "Project Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "An X25519 key the client made for this visit (base64).",
+            "in": "query",
+            "name": "recipient",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "contentEncoding": "base64",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "An X25519 key the client made for this visit (base64).",
+              "title": "Recipient"
             }
           }
         ],
@@ -37597,7 +37753,7 @@
     },
     "/v1/projects/{project_id}/wrap": {
       "get": {
-        "description": "The caller's newest epoch key wrap and the chain entries below it (specs/ygg1 \u00a712.4).\n\nIn an open project, a member whose keys the log binds and who holds no wrap of the current\nepoch gets one the server makes from the epoch's escrow (specs/ygg1 1.10).",
+        "description": "The caller's newest epoch key wrap and the chain entries below it (specs/ygg1 \u00a712.4).\n\nIn an open project, a member whose keys the log binds and who holds no wrap of the current\nepoch gets one the server makes from the epoch's escrow (specs/ygg1 1.10). One whose identity\nthe server holds (``identities``) gets it sealed to that with `held`; without, as clients from\nbefore ask, to their account's own keys: a tab still open, or an older `ygg`, goes on reading\nand, until the project's key changes, saving annotations.",
         "operationId": "keys_get_wrap",
         "parameters": [
           {
@@ -37608,6 +37764,18 @@
               "format": "uuid",
               "title": "Project Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "The client opens it with the identity the server holds for it.",
+            "in": "query",
+            "name": "held",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "The client opens it with the identity the server holds for it.",
+              "title": "Held",
+              "type": "boolean"
             }
           }
         ],

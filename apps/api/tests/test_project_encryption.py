@@ -9,6 +9,7 @@ from typing import Any
 import httpx2
 import pytest
 from conftest import NewProject, SignIn, give_identity
+from held import held_identity
 from signing import Identity, register
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -80,8 +81,10 @@ async def test_a_server_encrypted_project_is_ready_at_once(
     state = await replay(http, url)
     assert state.server_is_admin() and state.escrow == escrow.public_key(settings)
     assert state.members[str(admin.id)].role == "admin"
-    wrap = (await http.get(f"{url}/wrap")).json()
-    assert open_wrap(uuid.UUID(project["id"]), admin.identity, wrap, state)[1].epoch == 1
+    held = await held_identity(http, url)
+    assert held is not None
+    wrap = (await http.get(f"{url}/wrap", params={"held": True})).json()
+    assert open_wrap(uuid.UUID(project["id"]), held, wrap, state)[1].epoch == 1
     actions = [event["action"] for event in (await http.get(f"{url}/audit")).json()]
     assert {"project.genesis", "project.open", "project.epoch", "project.active"} <= set(actions)
 
@@ -167,8 +170,8 @@ async def test_only_a_superadmin_chooses(
     assert allowed.status_code == 200, allowed.text
     own = await http.post("/v1/projects", json={"title": "Mine"})
     assert (own.json()["encryption"], own.json()["status"]) == ("server", "active")
-    # Theirs from the start: an own project is an ordinary one, opened with their keys.
-    assert (await http.get(f"/v1/projects/{own.json()['id']}/wrap")).status_code == 200
+    # Theirs from the start: an own project is an ordinary one.
+    assert await held_identity(http, f"/v1/projects/{own.json()['id']}") is not None
     refused = await http.post("/v1/projects", json={"title": "Mine", "encryption": "e2e"})
     assert (refused.status_code, problem_type(refused)) == (403, "encryption-choice")
     chosen = await superadmin.post("/v1/projects", json={"title": "Ours", "encryption": "e2e"})
@@ -220,9 +223,10 @@ async def test_a_founded_log_names_only_the_servers_keys(
     server from anyone else."""
     http, body = await sign_in()
     user_id = uuid.UUID(body["user"]["id"])
-    identity = await give_identity(sessionmaker, user_id)
+    own = await give_identity(sessionmaker, user_id)
     project = await create(superadmin, body["user"]["email"], "server")
     url = f"/v1/projects/{project['id']}"
+    held = await held_identity(http, url)
     entries = [
         decode_record(base64.b64decode(entry["record"]))
         for entry in (await http.get(f"{url}/log")).json()
@@ -232,4 +236,6 @@ async def test_a_founded_log_names_only_the_servers_keys(
     assert genesis.fields["ed25519"] == signer.fields["ed25519"]
     state = await replay(http, url)
     assert set(state.members) == {project["id"], str(user_id)}
-    assert state.members[str(user_id)].x25519 == identity.x25519
+    # And the admin goes by the identity the server holds for them, not by their own keys.
+    assert held is not None and held.x25519 != own.x25519
+    assert state.members[str(user_id)].x25519 == held.x25519

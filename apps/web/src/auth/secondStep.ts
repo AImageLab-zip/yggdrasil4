@@ -8,7 +8,7 @@ import {
 } from "@simplewebauthn/browser";
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { ApiError, api, type Me, type Schemas, unwrap } from "../api/client.ts";
-import { keyStatusQuery, keysQuery, keyWorker, toBase64 } from "../crypto/keys.ts";
+import { KEYED, keysProof } from "../crypto/keys.ts";
 import { addPasskey } from "../crypto/passkeys.ts";
 import { meQuery, passkeysQuery } from "./session.ts";
 
@@ -56,23 +56,6 @@ export async function passSecondStep(token: string, code: string): Promise<Me> {
   return unwrap(await api.POST("/v1/auth/second-step", { body: { token, code } }));
 }
 
-/**
- * The identity's signature of its stored keys, unchanged, when this tab holds them: it shows the
- * server that more than the mailbox is behind the request, so that the second step can vouch for
- * the account later. Null while the keys are locked or not set up.
- */
-async function keysProof(queryClient: QueryClient, userId: string): Promise<string | null> {
-  const status = queryClient.getQueryData(keyStatusQuery.queryKey);
-  if (!status?.unlocked || status.userId !== userId) return null;
-  try {
-    const bundle = await queryClient.fetchQuery({ ...keysQuery(userId), staleTime: 0 });
-    return bundle ? toBase64(await keyWorker().signBundleChange(bundle, bundle)) : null;
-  } catch {
-    // Without it the step is turned on all the same; it only vouches for less.
-    return null;
-  }
-}
-
 /** The second step as it is once turned on or moved, and the recovery codes to show, if new. */
 export type TurnedOn = Schemas["SecondStepOn"];
 
@@ -90,6 +73,10 @@ export async function settleSecondStep(
     me ? { ...me, secondStep: { on, due: due ?? null, required } } : me,
   );
   await queryClient.invalidateQueries({ queryKey: passkeysQuery.queryKey });
+  // It may stand in for the data password from now on: whether they need one is asked again, and
+  // so is the identity each project opens with (`projectIdentityQuery`).
+  await queryClient.invalidateQueries({ queryKey: meQuery.queryKey, exact: true });
+  queryClient.removeQueries({ queryKey: KEYED });
 }
 
 /**
@@ -101,7 +88,10 @@ export async function usePasskeyAsSecondStep(
   userId: string,
 ): Promise<TurnedOn> {
   const passkeys = await queryClient.fetchQuery({ ...passkeysQuery, staleTime: 0 });
-  if (passkeys.length === 0) await addPasskey(queryClient, userId);
+  if (passkeys.length === 0) {
+    const me = queryClient.getQueryData<Me | null>(meQuery.queryKey);
+    await addPasskey(queryClient, userId, "", { opensData: !!me?.needsOwnKeys });
+  }
   const body = { keysProof: await keysProof(queryClient, userId) };
   return unwrap(await api.POST("/v1/me/second-step/passkey", { body }));
 }

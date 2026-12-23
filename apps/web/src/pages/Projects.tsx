@@ -56,7 +56,7 @@ import { RoleName, StatusBadge } from "../projects/ProjectBadges.tsx";
 import { ProjectBanner } from "../projects/ProjectBanner.tsx";
 import { progressQuery } from "../projects/progress.ts";
 
-const route = getRouteApi("/app/keys/");
+const route = getRouteApi("/app/home/");
 
 const messages = defineMessages({
   title: { id: "projects.title", defaultMessage: "Projects" },
@@ -339,11 +339,11 @@ export function ProjectsPage() {
   // Projects that left the list without being opened again forget their kept index here.
   const listed = projects.data?.map((project) => project.id).join(",");
   useEffect(() => {
-    if (listed === undefined) return;
+    if (listed === undefined || !me) return;
     keyWorker()
-      .forgetUnlisted(listed ? listed.split(",") : [])
+      .forgetUnlisted(listed ? listed.split(",") : [], me.id)
       .catch(() => undefined);
-  }, [listed]);
+  }, [listed, me]);
   return (
     <div className="mx-auto flex w-full frame:h-full max-w-[120rem] flex-col gap-4">
       {/* With no project yet, the empty state holds the action instead. */}

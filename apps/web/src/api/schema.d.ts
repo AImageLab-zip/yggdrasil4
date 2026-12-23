@@ -3883,6 +3883,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects/{project_id}/identity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Get Identity
+         * @description The identity the server holds for the caller in a server-encrypted project; one who still
+         *     goes by their account's keys moves to it here. `null`, an ordinary answer, where the account's
+         *     own keys are used: an end-to-end encrypted project always, a server-encrypted one while the
+         *     caller is an admin of it without a second sign-in step, or until an admin's app has made the
+         *     server an admin of its log. An admin whose session has not passed their second step is asked for
+         *     it (403 `second-step-required`).
+         */
+        post: operations["keys_get_identity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects/{project_id}/invitations": {
         parameters: {
             query?: never;
@@ -5097,7 +5122,8 @@ export interface paths {
         };
         /**
          * Visit
-         * @description A visitor's key to a demo project, sealed from its escrow to the caller's X25519 key, and
+         * @description A visitor's key to a demo project, sealed from its escrow to `recipient` (without it, as
+         *     clients from before ask, to the caller's own X25519 key: a visitor needs none now), and
          *     what its client checks it against. Members read the log and `GET …/wrap` instead (409
          *     `not-a-visitor`).
          */
@@ -5122,7 +5148,10 @@ export interface paths {
          * @description The caller's newest epoch key wrap and the chain entries below it (specs/ygg1 §12.4).
          *
          *     In an open project, a member whose keys the log binds and who holds no wrap of the current
-         *     epoch gets one the server makes from the epoch's escrow (specs/ygg1 1.10).
+         *     epoch gets one the server makes from the epoch's escrow (specs/ygg1 1.10). One whose identity
+         *     the server holds (``identities``) gets it sealed to that with `held`; without, as clients from
+         *     before ask, to their account's own keys: a tab still open, or an older `ygg`, goes on reading
+         *     and, until the project's key changes, saving annotations.
          */
         get: operations["keys_get_wrap"];
         put?: never;
@@ -8887,6 +8916,41 @@ export interface components {
             expires: string;
             status: components["schemas"]["JobStatus"];
         };
+        /**
+         * HeldIdentity
+         * @description The caller's identity in this project (specs/ygg1 §10), each half sealed to `recipient`.
+         */
+        HeldIdentity: {
+            /**
+             * Ed25519
+             * @description The Ed25519 seed (purpose `member-signing-key`).
+             */
+            ed25519: string;
+            /**
+             * Epoch
+             * @description The project's current epoch, which the seals bind.
+             */
+            epoch: number;
+            /**
+             * X25519
+             * @description The X25519 private key (purpose `member-encryption-key`).
+             */
+            x25519: string;
+        };
+        /** IdentityRequest */
+        IdentityRequest: {
+            /**
+             * Keysproof
+             * @description The account's identity's signature of its stored keys, unchanged (specs/ygg1 §11.5), sent
+             *     when they are unlocked: that more than the mailbox is behind this session.
+             */
+            keysProof?: string | null;
+            /**
+             * Recipient
+             * @description An X25519 key the caller's crypto worker made for this answer.
+             */
+            recipient: string;
+        };
         /** IdentityReset */
         IdentityReset: {
             /**
@@ -10222,6 +10286,13 @@ export interface components {
              * @description The maintenance window whose banner the account dismissed (on any device).
              */
             maintenanceDismissed?: string | null;
+            /**
+             * Needsownkeys
+             * @description The person needs keys of their own, opened with a data password: they are in an end-to-end
+             *     encrypted project, say (``assurance.needs_own_keys``). False: the app asks for no password.
+             * @default true
+             */
+            needsOwnKeys: boolean;
             /** @description Who the person is; null until given (the web app asks before anything else). */
             profile?: components["schemas"]["AccountProfile"] | null;
             /**
@@ -10288,7 +10359,10 @@ export interface components {
              * @description The invitation that admitted or will admit the member; absent for the creator.
              */
             invitationId: string | null;
-            /** @description The account's current public identity, to sign a `member-key` record and wrap to. */
+            /**
+             * @description The public identity the member goes by here, to sign a `member-key` record and wrap to: the
+             *     account's, or in a server-encrypted project the one the server holds for them.
+             */
             keys: components["schemas"]["PublicKeys"] | null;
             /**
              * Needsconfirmation
@@ -23190,6 +23264,50 @@ export interface operations {
             };
         };
     };
+    keys_get_identity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IdentityRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeldIdentity"] | null;
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     members_invite: {
         parameters: {
             query?: never;
@@ -26654,7 +26772,10 @@ export interface operations {
     };
     projects_visit: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description An X25519 key the client made for this visit (base64). */
+                recipient?: string | null;
+            };
             header?: never;
             path: {
                 project_id: string;
@@ -26694,7 +26815,10 @@ export interface operations {
     };
     keys_get_wrap: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The client opens it with the identity the server holds for it. */
+                held?: boolean;
+            };
             header?: never;
             path: {
                 project_id: string;

@@ -1,8 +1,10 @@
 import { expect, test } from "@playwright/test";
+import { giveOwnKeys } from "./fresh.ts";
 import { createUser, setUpKeys, signInWithOtp, uniqueEmail, unlockScreen } from "./helpers.ts";
 
 test("revoking another session signs that browser out", async ({ browser }) => {
   const email = createUser(uniqueEmail());
+  await giveOwnKeys(email);
   const first = await browser.newContext();
   const second = await browser.newContext();
   const a = await first.newPage();

@@ -15,11 +15,12 @@ from typing import ClassVar
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ygg_api.auth.assurance import has_proven_step
 from ygg_api.auth.models import User
 from ygg_api.errors import ProblemError
 from ygg_api.projects import escrow, server
 from ygg_api.projects.authz import Role
-from ygg_api.projects.models import Encryption, Project
+from ygg_api.projects.models import Encryption, Membership, Project
 from ygg_api.settings import Settings
 from yggdrasil_processor.crypto import LogState
 
@@ -42,6 +43,22 @@ def needs_confirmation(state: LogState, user: User) -> bool:
         and (member.x25519, member.ed25519) != (user.x25519_public, user.ed25519_public)
         and not user.keys_vouched
     )
+
+
+def takes_held_identity(
+    settings: Settings, state: LogState, membership: Membership, user: User, *, confirmed: bool
+) -> bool:
+    """Whether someone being let in goes by an identity the server holds (``identities``), needing
+    no keys of their own: in a project whose log the server is an admin of, everyone who joins, and
+    every annotator or viewer who comes back. An **admin** who has keys of their own there keeps
+    them, with the data password that opens them, until their second sign-in step stands in for it:
+    otherwise whoever took their mailbox would have what the password kept from them."""
+    if membership.held_ed25519 is not None or not server.is_admin(settings, state):
+        return False
+    member = state.members.get(str(user.id))
+    if member is None or member.role != Role.ADMIN:
+        return True
+    return not confirmed and has_proven_step(user) and user.keys_vouched
 
 
 class MemberHeld:
@@ -73,7 +90,13 @@ class MemberHeld:
         """Let in ``user_id``, who waits with keys, if the server may."""
 
     async def issue_wrap(
-        self, db: AsyncSession, settings: Settings, project: Project, state: LogState, user: User
+        self,
+        db: AsyncSession,
+        settings: Settings,
+        project: Project,
+        state: LogState,
+        membership: Membership,
+        user: User,
     ) -> bool:
         """Wrap the current key to a member the log binds, if the server holds it."""
         return False
@@ -132,9 +155,15 @@ class ServerHeld(MemberHeld):
         await server.admit_waiting(db, settings, project, state, user_id)
 
     async def issue_wrap(
-        self, db: AsyncSession, settings: Settings, project: Project, state: LogState, user: User
+        self,
+        db: AsyncSession,
+        settings: Settings,
+        project: Project,
+        state: LogState,
+        membership: Membership,
+        user: User,
     ) -> bool:
-        return await escrow.issue_wrap(db, settings, project, state, user)
+        return await escrow.issue_wrap(db, settings, project, state, membership, user)
 
     async def share_with_processors(
         self, db: AsyncSession, settings: Settings, project: Project, state: LogState

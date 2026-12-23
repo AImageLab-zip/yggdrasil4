@@ -167,11 +167,11 @@ def person_name(user: User) -> str:
     return f"{profile.given_name} {profile.family_name}" if profile else user.email
 
 
-async def let_in(db: AsyncSession, membership: Membership) -> None:
+async def let_in(db: AsyncSession, membership: Membership, since: datetime) -> None:
     """Tell a person who is being let in, if they have waited a while (call it before the
     membership changes). One let in at once has the invitation's email or the page in front of
     them already: one email, not two."""
-    if datetime.now(UTC) - membership.updated_at >= WAITED:
+    if datetime.now(UTC) - since >= WAITED:
         await notify(db, membership.project_id, membership.user_id, "granted")
 
 

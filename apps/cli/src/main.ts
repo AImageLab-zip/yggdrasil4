@@ -46,7 +46,7 @@ import {
 } from "./keys.ts";
 import { Terminal } from "./output.ts";
 import { buildPlan, mergeMapping, type PlanPatient } from "./plan.ts";
-import { Project, ProjectError } from "./project.ts";
+import { myProjects, Project, ProjectError } from "./project.ts";
 import { runUpload, UploadRun } from "./run.ts";
 import { UploadState } from "./state.ts";
 
@@ -128,11 +128,17 @@ type Values = ReturnType<
   typeof parseArgs<{ options: typeof OPTIONS; allowPositionals: true }>
 >["values"];
 
-/** A session of the account, the identity unlocked with this machine's device key. */
+/** A session of the account. */
 interface SignedIn {
   readonly account: Account;
   readonly session: Session;
-  readonly identity: Identity;
+  /**
+   * The account's own identity, for a project that goes by it (an end-to-end encrypted one): opened
+   * with this machine's device key, or, the first time, with the data password.
+   */
+  readonly own: () => Promise<Identity>;
+  /** The same if this machine can open it without asking; undefined otherwise. */
+  readonly ownQuietly: () => Promise<Identity | undefined>;
 }
 
 async function login(values: Values, out: Terminal): Promise<void> {
@@ -157,31 +163,51 @@ async function login(values: Values, out: Terminal): Promise<void> {
   );
   const me = await signIn(session, email, out);
   const base = { server, email, userId: me.id, browser: session.browser };
-  if (previous && previous.userId === me.id) {
+  const kept = previous?.userId === me.id ? previous : undefined;
+  const account: Account = { ...kept, ...base, refresh };
+  await saveAccount(account);
+  // Only someone in an end-to-end encrypted project, say, needs keys of their own here. Without
+  // them the others open all the same.
+  if (me.needsOwnKeys) {
     try {
-      const account = { ...previous, refresh, browser: session.browser };
-      await unlockWithDevice(session, account);
-      await saveAccount({ ...account, refresh });
-      out.info(`Signed in to ${server} as ${email}.`);
-      return;
+      await ownIdentity(session, account, out, (device) =>
+        saveAccount({ ...account, ...device, refresh }),
+      );
+    } catch (error) {
+      if (!(error instanceof KeysError)) throw error;
+      out.info(error.message);
+      out.info("Until then, only your end-to-end encrypted projects stay closed on this machine.");
+    }
+  }
+  out.info(`Signed in to ${server} as ${email}.`);
+}
+
+/**
+ * The account's own identity: with this machine's device key, else with the data password (keys
+ * without one need a trusted device's approval), which leaves a device key here for the next time.
+ */
+async function ownIdentity(
+  session: Session,
+  account: Account,
+  out: Terminal,
+  save: (device: Pick<Account, "deviceSlot" | "deviceKey">) => Promise<void>,
+): Promise<Identity> {
+  if (account.deviceKey) {
+    try {
+      return await unlockWithDevice(session, account);
     } catch (error) {
       if (!(error instanceof KeysError && error.code === "no-device")) throw error;
     }
   }
-  const keep = async ({ deviceSlot, deviceKey }: { deviceSlot: string; deviceKey: Uint8Array }) =>
-    saveAccount({ ...base, deviceSlot, deviceKey: toBase64(deviceKey), refresh });
-  const replacing = previous?.userId === me.id ? { replaces: previous.deviceSlot } : {};
-  // The data password opens the keys here; keys without one need a trusted device's approval.
+  const keep = ({ deviceSlot, deviceKey }: { deviceSlot: string; deviceKey: Uint8Array }) =>
+    save({ deviceSlot, deviceKey: toBase64(deviceKey) });
+  const replacing = account.deviceSlot ? { replaces: account.deviceSlot } : {};
   const approved =
-    (await unlockWithPassword(session, me.id, out, keep, replacing)) ??
-    (await approveThisDevice(session, me.id, out, keep, replacing));
-  await saveAccount({
-    ...base,
-    deviceSlot: approved.deviceSlot,
-    deviceKey: toBase64(approved.deviceKey),
-    refresh,
-  });
-  out.info(`Signed in to ${server} as ${email}. This machine can now open your data.`);
+    (await unlockWithPassword(session, account.userId, out, keep, replacing)) ??
+    (await approveThisDevice(session, account.userId, out, keep, replacing));
+  await keep(approved);
+  out.info("This machine can now open your end-to-end encrypted projects.");
+  return approved.identity;
 }
 
 /** The current account's session and identity; signs in again by email code when it ended. */
@@ -210,8 +236,17 @@ async function signedIn(values: Values, out: Terminal): Promise<SignedIn> {
       throw new KeysError("no-device", "The account changed: run `ygg login` again.");
     }
   } else unwrap(me);
-  const identity = await unlockWithDevice(session, account);
-  return { account, session, identity };
+  return {
+    account,
+    session,
+    own: () =>
+      ownIdentity(session, account, out, async (device) => {
+        account = { ...account, ...device };
+        await saveAccount(account);
+      }),
+    ownQuietly: async () =>
+      account.deviceKey ? unlockWithDevice(session, account).catch(() => undefined) : undefined,
+  };
 }
 
 async function logout(values: Values, out: Terminal): Promise<void> {
@@ -241,7 +276,7 @@ async function logout(values: Values, out: Terminal): Promise<void> {
 
 async function projects(values: Values, out: Terminal): Promise<void> {
   const { session } = await signedIn(values, out);
-  const list = unwrap(await session.api.GET("/v1/projects", { params: { query: { limit: 500 } } }));
+  const list = await myProjects(session);
   for (const project of list) {
     const role = project.membership?.role ?? "";
     const upload = project.membership?.permissions.includes("data.upload") ? "upload" : "";
@@ -346,14 +381,8 @@ async function upload(folder: string | undefined, values: Values, out: Terminal)
     throw new UsageError(`The mapping file ${mappingPath} is missing or empty; or use --assign.`);
   }
 
-  const { account, session, identity } = await signedIn(values, out);
-  const project = await Project.open(
-    session,
-    account.server,
-    account.userId,
-    identity,
-    values.project,
-  );
+  const { account, session, own, ownQuietly } = await signedIn(values, out);
+  const project = await Project.open(session, account.server, account.userId, own, values.project);
   const manifest = await project.manifest();
   const host = new IngestHost(manifest.modalities);
   if (!host.acceptsFiles) throw new UsageError("This project's modalities take no files.");
@@ -398,7 +427,14 @@ async function upload(folder: string | undefined, values: Values, out: Terminal)
     siteId: site.id,
   });
 
-  const state = await UploadState.of(identity, account.userId, account.server, project.id, root);
+  const state = await UploadState.of(
+    project.identity,
+    account.userId,
+    account.server,
+    project.id,
+    root,
+    project.held ? await ownQuietly() : undefined,
+  );
   if (values.restart) await state.discard();
   const kept = await state.load();
   // A resumed upload keeps the timepoints its studies were given when it started.
@@ -687,14 +723,8 @@ async function annotate(
   for (const task of plan.skipped) {
     out.info(`Task ${task}: not imported by the command yet; its output is left out.`);
   }
-  const { account, session, identity } = await signedIn(values, out);
-  const project = await Project.open(
-    session,
-    account.server,
-    account.userId,
-    identity,
-    values.project,
-  );
+  const { account, session, own, ownQuietly } = await signedIn(values, out);
+  const project = await Project.open(session, account.server, account.userId, own, values.project);
   if (!project.summary.membership?.permissions.includes("annotations.import")) {
     throw new UsageError("Importing annotations needs annotations.import (project admins).");
   }
@@ -730,12 +760,13 @@ async function annotate(
   if (candidates.length === 0) return matched.problems.length > 0 ? 1 : 0;
 
   const state = await ImportState.of(
-    identity,
+    project.identity,
     account.userId,
     account.server,
     project.id,
     plan.dataset,
     root,
+    project.held ? await ownQuietly() : undefined,
   );
   if (values.restart) await state.discard();
   else await state.load();

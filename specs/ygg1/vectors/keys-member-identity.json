@@ -1,0 +1,43 @@
+{
+  "description": "YGG1 a member's identity held by the server of an open project (specs/ygg1 §10.7, §16): its two halves sealed to a key of the member's client. Negative vectors open it with the listed overrides.",
+  "projectId": "0190f8a5-3000-7000-8000-000000000001",
+  "epoch": 3,
+  "recipientPrivateKey": "4d126f5b60701b94161c95112b5c4440c5aa5f26b0cda1acb0b1c4770f93acd4",
+  "ephemeralIkm": "08f8e8c91b8ae7f3cd4b800b60a21d528798848bd445289c6089ce8c0ed19914",
+  "x25519PrivateKey": "e9ddc37ec712e46d99d8df4b0a12e54ff157877956a53d24b5a8dc672f7a0424",
+  "ed25519Seed": "9bdc7ade69c99a9f3cb4abddb872ed1b7dfba0357926ccde31049e483977416b",
+  "publicKeys": {
+    "x25519": "7494be7d47cec8b2d320f87a90596d52f1ec0a3c980540885765dc9720b02976",
+    "ed25519": "7af05a441d29a4e9179cfa49e938d7bc63ed322912a78b3c3094ca7f00ad9660"
+  },
+  "x25519": "b1179a111bf6b9329ad93fdd2ac24cfc124069513741bcddf1dac5b5a764896bf74e0678980bf2d5addc0faa84cd3a3b971fd2da76d5f08fae49a46eb0454c0b011fea5c279f10814f58cea0e48906fc",
+  "ed25519": "b1179a111bf6b9329ad93fdd2ac24cfc124069513741bcddf1dac5b5a764896b53800c4461fad341d818ad9fe22548769ccaa2549fb5563ba855ef688359fa00912aed3e5c70297e0e6873a863188761",
+  "negative": [
+    {
+      "name": "halves-swapped",
+      "x25519": "b1179a111bf6b9329ad93fdd2ac24cfc124069513741bcddf1dac5b5a764896b53800c4461fad341d818ad9fe22548769ccaa2549fb5563ba855ef688359fa00912aed3e5c70297e0e6873a863188761",
+      "ed25519": "b1179a111bf6b9329ad93fdd2ac24cfc124069513741bcddf1dac5b5a764896bf74e0678980bf2d5addc0faa84cd3a3b971fd2da76d5f08fae49a46eb0454c0b011fea5c279f10814f58cea0e48906fc",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "other-project",
+      "projectId": "0190f8a5-3000-7000-8000-000000000002",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "other-epoch",
+      "epoch": 4,
+      "error": "authentication-failed"
+    },
+    {
+      "name": "other-recipient",
+      "recipientPrivateKey": "d7600f3a5a16e8671ecd42dd29d649776381c0ef5363927fefb32c849836f75d",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "tampered",
+      "ed25519": "b1179a111bf6b9329ad93fdd2ac24cfc124069513741bcddf1dac5b5a764896b53800c4461fad341d818ad9fe22548769ccaa3549fb5563ba855ef688359fa00912aed3e5c70297e0e6873a863188761",
+      "error": "authentication-failed"
+    }
+  ]
+}

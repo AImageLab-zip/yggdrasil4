@@ -153,6 +153,12 @@ interface StoredEntry {
   readonly id: string;
   /** The identity that sealed it; absent on entries older clients wrote. */
   readonly keyId?: string;
+  /**
+   * A project's entry: whether the history pinned in it is a server-encrypted project's. In
+   * plaintext, so that it can be told while the account's keys are locked; absent on entries from
+   * before the server held identities, and while the project has no key.
+   */
+  readonly open?: boolean;
   readonly enc: Uint8Array;
 }
 
@@ -187,11 +193,36 @@ function decode<T>(bytes: Uint8Array): T {
 }
 
 /**
- * The trust store of `userId`, opened with its trust-store key, for the identity whose Ed25519
- * public key is `keyId` (hex).
+ * What this browser keeps about the project in the account's own trust store, read without its key:
+ * `e2e` or `open` as the verified history said, `unknown` for an entry that does not say; undefined
+ * when there is none.
  */
-export function trustStore(key: Uint8Array, userId: string, keyId: string) {
-  let migrated: Promise<void> | undefined;
+export async function keptKind(
+  userId: string,
+  projectId: string,
+): Promise<"e2e" | "open" | "unknown" | undefined> {
+  const id = projectEntryId(projectId);
+  const entry = (await withStore("readonly", (s) => s.get([userId, id]))) as
+    | StoredEntry
+    | undefined;
+  if (!entry) return undefined;
+  if (entry.open === undefined) return "unknown";
+  return entry.open ? "open" : "e2e";
+}
+
+/**
+ * The storage prefix of what is kept under an identity the server holds (`takeIdentity`): apart from
+ * the account's own entries, which it can neither read nor replace.
+ */
+export const HELD = "held:";
+
+/**
+ * The trust store of `userId`, opened with its trust-store key, for the identity whose Ed25519
+ * public key is `keyId` (hex); under `prefix`, one of an identity the server holds.
+ */
+export function trustStore(key: Uint8Array, userId: string, keyId: string, prefix = "") {
+  // The earlier layout is the account's: nothing under a prefix was ever kept that way.
+  let migrated: Promise<void> | undefined = prefix ? Promise.resolve() : undefined;
 
   /**
    * Moves the entries of the earlier layout (storage key = object ID, review finding R1-I2) to
@@ -231,7 +262,7 @@ export function trustStore(key: Uint8Array, userId: string, keyId: string) {
     ofKind: (value: unknown) => value is T,
   ): Promise<T | typeof UNREADABLE | undefined> {
     await migrate();
-    const entry = (await withStore("readonly", (s) => s.get([userId, id]))) as
+    const entry = (await withStore("readonly", (s) => s.get([userId, prefix + id]))) as
       | StoredEntry
       | undefined;
     if (!entry) return undefined;
@@ -243,7 +274,7 @@ export function trustStore(key: Uint8Array, userId: string, keyId: string) {
       if (!(error instanceof Ygg1Error)) throw error;
       if (entry.keyId !== undefined && entry.keyId !== keyId) {
         // Sealed by an earlier identity of this account: its trust does not carry over.
-        await withStore("readwrite", (s) => s.delete([userId, id]));
+        await withStore("readwrite", (s) => s.delete([userId, prefix + id]));
         return undefined;
       }
       return UNREADABLE;
@@ -253,7 +284,22 @@ export function trustStore(key: Uint8Array, userId: string, keyId: string) {
   async function write(id: string, objectId: string, value: unknown): Promise<void> {
     await migrate();
     const enc = sealSmallObject(key, encode(value), { type: TYPE, objectId });
-    const entry: StoredEntry = { userId, id, keyId, enc };
+    // An entry left with its pin alone (the project went away) still says which kind it was.
+    const open = isProjectTrust(value)
+      ? (kindOf(value) ??
+        (
+          (await withStore("readonly", (s) => s.get([userId, prefix + id]))) as
+            | StoredEntry
+            | undefined
+        )?.open)
+      : undefined;
+    const entry: StoredEntry = {
+      userId,
+      id: prefix + id,
+      keyId,
+      enc,
+      ...(open === undefined ? {} : { open }),
+    };
     await withStore("readwrite", (s) => s.put(entry));
   }
 
@@ -276,6 +322,13 @@ export function trustStore(key: Uint8Array, userId: string, keyId: string) {
     saveSeenKeys: (keys: SeenKeys) =>
       write(SEEN_KEYS_ENTRY, userId, { kind: SEEN_KEYS_ENTRY, ...keys }),
   };
+}
+
+/** Whether a pinned history is a server-encrypted project's; undefined before it has a key. */
+function kindOf({ state }: ProjectTrust): boolean | undefined {
+  if (!state) return undefined;
+  if (state.escrow) return true;
+  return state.epoch > 0 ? false : undefined;
 }
 
 /** A project's trust as `saveProject` writes it: never a `Map`, always with `alert`. */

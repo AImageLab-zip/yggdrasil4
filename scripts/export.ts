@@ -289,7 +289,7 @@ async function start(apiUrl: string, values: Values): Promise<void> {
     objectId: parametersId,
   });
   // The admin's export statement (YGG1 1.3 §6.3): the worker refuses an export without it.
-  const statement = signExportStatement(project.admin.identity.ed25519.privateKey, {
+  const statement = signExportStatement(project.identity.ed25519.privateKey, {
     root,
     exportId,
     signer: project.admin.userId,

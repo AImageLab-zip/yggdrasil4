@@ -224,6 +224,7 @@ async def start_session(
         user,
         creation=await project_creation(db, user),
         second_step=await assurance.settle(db, settings, user),
+        needs_own_keys=await assurance.needs_own_keys(db, user),
     )
 
 
@@ -476,6 +477,7 @@ async def get_me(auth: SettingUpAuth, db: Session, settings: AppSettings) -> Me:
         session_started=auth.session.created_at,
         creation=await project_creation(db, auth.user),
         second_step=second_step,
+        needs_own_keys=await assurance.needs_own_keys(db, auth.user),
     )
 
 

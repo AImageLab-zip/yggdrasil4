@@ -24,7 +24,8 @@ const messages = defineMessages({
 
 /** Whether forgetting this browser at sign-out would leave the account without a way in. */
 async function onlyWayHere(me: Me, bundle: StoredBundle | null | undefined): Promise<boolean> {
-  if (!bundle || !isSharedBrowser(me.id) || bundle.slots.length !== 1) return false;
+  if (!me.needsOwnKeys || !bundle || !isSharedBrowser(me.id) || bundle.slots.length !== 1)
+    return false;
   return (await keyWorker().deviceSlot(me.id)) === bundle.slots[0]?.id;
 }
 

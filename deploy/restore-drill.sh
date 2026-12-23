@@ -17,6 +17,11 @@
 #     restored instance with a browser that holds their device key and opens the photo (pixels
 #     checked) and the annotation (phase `after`).
 #
+# Steps 2 and 5 do the same in a server-encrypted project, for a member who has no keys of their own:
+# the emailed code alone opens it, before and after. Between them deploy/secrets/open_projects_key is
+# deleted and put back from an offline copy, as the guide says to keep one: without it that project,
+# and the server-encrypted ones only, stays closed.
+#
 #   deploy/restore-drill.sh                  # needs Docker, pnpm install and Playwright's Chromium
 #   YGG_SMOKE_BUILD=0 deploy/restore-drill.sh   # use the yggdrasil-*:local images as they are
 #   YGG_SMOKE_KEEP=1 deploy/restore-drill.sh    # leave the restored stack running
@@ -149,6 +154,10 @@ echo "drill: seeded, and export $export_id is ready with its archive under expor
 browser_phase before
 echo "drill: a member's photo and annotation open before the backup"
 
+# The offline copy of the server's key, checked as the guide says to.
+cp "$secrets_dir/open_projects_key" "$work/offline-copy"
+"${compose[@]}" exec -T api ygg-admin check-projects-key - < "$work/offline-copy"
+
 # --- 3. The backup, as the install guide takes it ---------------------------------------------
 # The guide's command, with this user's IDs so the directory stays readable by the drill.
 admin_run=("${compose[@]}" run --rm --no-deps --user "$(id -u):$(id -g)" -v "$backup:/backup" api
@@ -164,16 +173,24 @@ echo "drill: backed up the database ($(wc -c < "$backup/database.dump") bytes) a
 
 # --- 4. A fresh instance, restored ------------------------------------------------------------
 "${compose[@]}" down --volumes --remove-orphans >/dev/null 2>&1
+# The host is lost with its secrets; the key of the server-encrypted projects comes back from the
+# copy kept apart. A new host makes a key of its own (deploy/init-env.sh), which is not that one.
+openssl rand -hex 32 > "$secrets_dir/open_projects_key"
 "${compose[@]}" up -d --wait --wait-timeout 300
 "${compose[@]}" stop api worker export-worker >/dev/null 2>&1
 if "${admin_run[@]}" restore /backup 2>/dev/null; then
   echo "drill: restore ran without --yes" >&2
   exit 1
 fi
-"${admin_run[@]}" restore /backup --yes | tail -n 3
+restored_with="$("${admin_run[@]}" restore /backup --yes)"
+tail -n 4 <<<"$restored_with"
+grep -q 'key       NOT the one of these projects' <<<"$restored_with" \
+  || { echo "drill: a restore with another open_projects_key did not say so" >&2; exit 1; }
+cat "$work/offline-copy" > "$secrets_dir/open_projects_key"
 "${compose[@]}" up -d --wait --wait-timeout 300
 ca
-echo "drill: restored into a fresh stack"
+"${compose[@]}" exec -T api ygg-admin check-projects-key
+echo "drill: restored into a fresh stack, with the key of its server-encrypted projects"
 
 # --- 5. What the restored instance holds -------------------------------------------------------
 if [[ -n "$(rclone lsf -R ygg:"$bucket"/exports/)" ]]; then

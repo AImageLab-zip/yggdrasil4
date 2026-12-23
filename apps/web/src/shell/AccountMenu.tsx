@@ -20,6 +20,7 @@ import { meQuery } from "../auth/session.ts";
 import { keyStatusQuery, lockKeys } from "../crypto/keys.ts";
 import { LOCALE_NAMES, useLocale } from "../i18n/index.ts";
 import { otherLocale, useChooseLocale } from "../i18n/LocaleSwitch.tsx";
+import { useNeedsOwnKeys } from "../keys/ownKeys.ts";
 import { useSignOut } from "../keys/SignOut.tsx";
 import { chooseTheme, THEMES, type Theme, useTheme } from "../theme.ts";
 
@@ -83,6 +84,8 @@ export function useAccountEntries(): { entries: ReactNode; dialog: ReactNode } |
   const nextLocale = otherLocale(locale);
   const theme = useTheme();
   const { signOut, dialog } = useSignOut();
+  // Security and Lock are about keys of the person's own.
+  const needsOwnKeys = useNeedsOwnKeys();
   if (!me) return null;
   const entries = (
     <>
@@ -94,14 +97,16 @@ export function useAccountEntries(): { entries: ReactNode; dialog: ReactNode } |
         <IdCard aria-hidden />
         <FormattedMessage {...messages.profile} />
       </MenuItem>
-      <MenuItem
-        id="security"
-        onAction={() => void navigate({ to: "/account/security" })}
-        data-guide="menu-security"
-      >
-        <ShieldCheck aria-hidden />
-        <FormattedMessage {...messages.security} />
-      </MenuItem>
+      {needsOwnKeys && (
+        <MenuItem
+          id="security"
+          onAction={() => void navigate({ to: "/account/security" })}
+          data-guide="menu-security"
+        >
+          <ShieldCheck aria-hidden />
+          <FormattedMessage {...messages.security} />
+        </MenuItem>
+      )}
       <MenuItem
         id="passkeys"
         onAction={() => void navigate({ to: "/account/passkeys" })}
@@ -118,7 +123,7 @@ export function useAccountEntries(): { entries: ReactNode; dialog: ReactNode } |
         <MonitorSmartphone aria-hidden />
         <FormattedMessage {...messages.devices} />
       </MenuItem>
-      {keyStatus?.unlocked && (
+      {needsOwnKeys && keyStatus?.unlocked && (
         <MenuItem
           id="lock"
           onAction={() => void lockKeys(queryClient, "manual")}

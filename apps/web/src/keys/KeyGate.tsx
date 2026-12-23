@@ -6,7 +6,6 @@ import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { meQuery } from "../auth/session.ts";
 import { browserLinkQuery, hasPassword, keyStatusQuery, keysQuery } from "../crypto/keys.ts";
 import { errorMessage } from "../errors.ts";
-import { AutoAdmit } from "../projects/AutoAdmit.tsx";
 import { KeySetup } from "./KeySetup.tsx";
 import { SetPassword } from "./SetPassword.tsx";
 import { Unlock } from "./Unlock.tsx";
@@ -35,11 +34,18 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
 }
 
 /**
- * Pages below this route need the user's keys: they show first-time setup until the account
+ * Pages below this need the keys of the person's own (`ProjectGate`, `HomeGate` say when): they show first-time setup until the account
  * has a key bundle, and the unlock screen until this tab's worker holds the identity. `nested`:
  * inside a page that has its own h1, so the key screens' titles are h2.
  */
-export function KeyGate({ nested = false }: { nested?: boolean } = {}) {
+export function KeyGate({
+  nested = false,
+  onLater,
+}: {
+  nested?: boolean;
+  /** "Not now", where something opens without the keys too. */
+  onLater?: () => void;
+} = {}) {
   const intl = useIntl();
   const { data: me } = useQuery(meQuery);
   const userId = me?.id ?? "";
@@ -98,7 +104,7 @@ export function KeyGate({ nested = false }: { nested?: boolean } = {}) {
     return (
       <>
         {wayOut}
-        <Unlock bundle={keys.data} nested={nested} />
+        <Unlock bundle={keys.data} nested={nested} onLater={onLater} />
       </>
     );
   }
@@ -112,10 +118,5 @@ export function KeyGate({ nested = false }: { nested?: boolean } = {}) {
       </>
     );
   }
-  return (
-    <>
-      <AutoAdmit />
-      <Outlet />
-    </>
-  );
+  return <Outlet />;
 }

@@ -74,6 +74,8 @@ from ygg_api.projects import (
     drafts,
     encryption,
     epochs,
+    escrow,
+    identities,
     log,
     manifests,
     members,
@@ -110,6 +112,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.sessionmaker = db.create_sessionmaker(engine)
             app.state.storage = Storage.from_settings(settings)
             app.state.sessions = session_relay.SessionHub(settings.database_dsn, pool)
+            await escrow.report_closed(app.state.sessionmaker, settings)
             try:
                 yield
             finally:
@@ -151,6 +154,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         needs.router,
         admissions.router,
         epochs.router,
+        identities.router,
         encryption.router,
         demo.router,
         llm.router,

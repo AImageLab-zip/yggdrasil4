@@ -39,7 +39,7 @@ const messages = defineMessages({
   passkeys: { id: "admin.users.passkeys", defaultMessage: "Passkeys" },
   projects: { id: "admin.users.projects", defaultMessage: "Projects" },
   never: { id: "admin.users.never", defaultMessage: "Never" },
-  noKeys: { id: "admin.users.noKeys", defaultMessage: "Not set up" },
+  noKeys: { id: "admin.users.noKeys", defaultMessage: "None" },
   keysSet: { id: "admin.users.keysSet", defaultMessage: "Set up" },
   help: {
     id: "admin.users.help",
@@ -102,7 +102,7 @@ export function CreatorBadge() {
   );
 }
 
-/** "Set up" or "Not set up": whether the account has keys. */
+/** "Set up" or "None": whether the account has keys. */
 export function KeysText({ user }: { user: Pick<AdminUser, "hasKeys"> }) {
   const intl = useIntl();
   return intl.formatMessage(user.hasKeys ? messages.keysSet : messages.noKeys);

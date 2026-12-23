@@ -289,7 +289,7 @@ export async function createJob(
   });
   const jobTargets = targets.map((id) => ({ kind: "series" as const, id }));
   // The member's statement of the job (YGG1 1.3 §6.3): processors refuse a job without it.
-  const statement = signJobStatement(project.admin.identity.ed25519.privateKey, {
+  const statement = signJobStatement(project.identity.ed25519.privateKey, {
     root: project.log.root,
     jobId,
     signer: project.admin.userId,

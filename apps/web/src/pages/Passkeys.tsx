@@ -20,6 +20,7 @@ import {
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
+import { useNeedsOwnKeys } from "../keys/ownKeys.ts";
 import { OperatorContact } from "../shell/OperatorContact.tsx";
 import { toasts } from "../toasts.ts";
 
@@ -29,6 +30,10 @@ const messages = defineMessages({
   intro: {
     id: "passkeys.intro",
     defaultMessage: "Sign in without a code; most also open your data.",
+  },
+  introSignIn: {
+    id: "passkeys.introSignIn",
+    defaultMessage: "Sign in with your fingerprint, face or a security key, without a code.",
   },
   nameLabel: { id: "passkeys.nameLabel", defaultMessage: "Name (optional)" },
   nameDescription: {
@@ -85,6 +90,11 @@ const messages = defineMessages({
     defaultMessage: "Locked: a new passkey will only sign in.",
   },
   lockedUnlock: { id: "passkeys.lockedUnlock", defaultMessage: "Unlock" },
+  notRemovableSignIn: {
+    id: "passkeys.notRemovableSignIn",
+    defaultMessage:
+      "To delete a passkey, sign in with one first. Lost it? Ask this server's operator.",
+  },
   notRemovable: {
     id: "passkeys.notRemovable",
     defaultMessage:
@@ -118,9 +128,13 @@ export function PasskeysPage() {
   const { data: me } = useQuery(meQuery);
   const passkeys = useQuery(passkeysQuery);
   const [name, setName] = useState("");
-  const bundle = useQuery({ ...keysQuery(me?.id ?? ""), enabled: !!me });
+  // A passkey also opens the data of whoever needs keys of their own; for everybody else it signs in,
+  // which is all their projects ask.
+  const ownKeys = useNeedsOwnKeys();
+  const stored = useQuery({ ...keysQuery(me?.id ?? ""), enabled: !!me && ownKeys });
+  const bundle = ownKeys ? stored.data : undefined;
   const keyStatus = useQuery(keyStatusQuery);
-  const locked = !!bundle.data && keyStatus.data?.unlocked === false;
+  const locked = !!bundle && keyStatus.data?.unlocked === false;
   const warning = useRef<string | undefined>(undefined);
   // With the second sign-in step on, passkeys are part of it: changing them asks for it again.
   const { guarded, dialog } = useStepUp();
@@ -128,7 +142,7 @@ export function PasskeysPage() {
   // With the keys unlocked here, the same ceremony also adds the passkey's key slot.
   const register = useMutation({
     mutationFn: (passkeyName: string) =>
-      guarded(() => addPasskey(queryClient, me?.id ?? "", passkeyName)),
+      guarded(() => addPasskey(queryClient, me?.id ?? "", passkeyName, { opensData: ownKeys })),
     onSuccess: async ({ added }) => {
       setName("");
       const title = intl.formatMessage(ADDED[added]);
@@ -142,7 +156,7 @@ export function PasskeysPage() {
   });
   // Which passkeys hold a key slot: "Unlocks keys" says so, not merely PRF support.
   const slotted = new Set(
-    (bundle.data?.slots ?? []).flatMap((slot) =>
+    (bundle?.slots ?? []).flatMap((slot) =>
       slot.credentialId ? [toBase64(slot.credentialId)] : [],
     ),
   );
@@ -244,7 +258,7 @@ export function PasskeysPage() {
         guide="passkeys-card"
       >
         <p className="text-xs text-fg-muted">
-          <FormattedMessage {...messages.intro} />
+          <FormattedMessage {...(ownKeys ? messages.intro : messages.introSignIn)} />
         </p>
         {passkeys.isPending && (
           <p className="text-sm text-fg-muted">
@@ -267,7 +281,9 @@ export function PasskeysPage() {
         {passkeys.data?.some((passkey) => !passkey.removable) && (
           <div className="flex flex-col gap-1">
             <p className="text-sm text-fg-muted">
-              <FormattedMessage {...messages.notRemovable} />
+              <FormattedMessage
+                {...(ownKeys ? messages.notRemovable : messages.notRemovableSignIn)}
+              />
             </p>
             <OperatorContact />
           </div>
@@ -300,7 +316,7 @@ export function PasskeysPage() {
                         <FormattedMessage {...messages.prf} />
                       </Badge>
                     )}
-                    {bundle.data && !slotted.has(passkey.credentialId) && (
+                    {bundle && !slotted.has(passkey.credentialId) && (
                       <Badge data-guide="passkey-no-slot">
                         <FormattedMessage {...messages.prfNoSlot} />
                       </Badge>
@@ -316,7 +332,7 @@ export function PasskeysPage() {
                     />
                   </span>
                 </div>
-                {passkey.prf && bundle.data && !locked && !slotted.has(passkey.credentialId) && (
+                {passkey.prf && bundle && !locked && !slotted.has(passkey.credentialId) && (
                   <Button
                     variant="secondary"
                     className="h-7 px-2 text-xs"

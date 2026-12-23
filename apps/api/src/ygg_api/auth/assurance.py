@@ -17,12 +17,12 @@ the second step replace a person's confirmation where one is needed (``projects.
 
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import and_, false, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api.auth.models import Session, User
 from ygg_api.errors import ProblemError
-from ygg_api.projects.models import Membership, MembershipState
+from ygg_api.projects.models import Encryption, Membership, MembershipState, Project, ProjectStatus
 from ygg_api.schema import ApiModel
 from ygg_api.settings import Settings
 
@@ -73,6 +73,36 @@ async def settle(db: AsyncSession, settings: Settings, user: User) -> SecondStep
     return SecondStepState(on=False, due=user.second_step_due, required=user.second_step_due <= now)
 
 
+async def needs_own_keys(db: AsyncSession, user: User) -> bool:
+    """Whether the person needs keys of their own, and so a data password: they are in an
+    end-to-end encrypted project, or invited to one; or they are in a server-encrypted one that
+    still goes by their own keys and cannot give them another identity yet: they are an admin of it
+    without a second step, or no admin has opened it since the server can sign there. Only what
+    the app asks for hangs on it."""
+    unproven_admin = Membership.role == _ADMIN if not has_proven_step(user) else false()
+    found = await db.scalar(
+        select(Membership.project_id)
+        .join(Project, Project.id == Membership.project_id)
+        .where(
+            Membership.user_id == user.id,
+            Membership.state != MembershipState.REMOVED,
+            Project.status != ProjectStatus.SUSPENDED,
+            or_(
+                Project.encryption == Encryption.E2E,
+                and_(
+                    Membership.held_ed25519.is_(None),
+                    or_(
+                        Project.server_admin_at.is_(None),
+                        and_(Membership.state == MembershipState.ACTIVE, unproven_admin),
+                    ),
+                ),
+            ),
+        )
+        .limit(1)
+    )
+    return found is not None
+
+
 async def overdue(db: AsyncSession, user: User) -> bool:
     """Whether this admin's time to turn the second step on is over. Costs a query only for
     those."""
@@ -92,14 +122,15 @@ def setup_required() -> ProblemError:
     )
 
 
+def has_proven_step(user: User) -> bool:
+    """Whether the account has a second step that its owner turned on, not just its mailbox."""
+    return user.second_step_at is not None and user.second_step_proven
+
+
 def vouches(user: User, session: Session) -> bool:
     """Whether ``session`` shows more than the account's mailbox: it passed a second step that
     whoever holds the account turned on."""
-    return (
-        user.second_step_at is not None
-        and user.second_step_proven
-        and session.second_step_at is not None
-    )
+    return has_proven_step(user) and session.second_step_at is not None
 
 
 def require_recent(user: User, session: Session) -> None:

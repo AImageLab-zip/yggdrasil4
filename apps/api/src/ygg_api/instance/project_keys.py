@@ -15,10 +15,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api.instance.models import JobWorker
 from ygg_api.projects import escrow
-from ygg_api.projects.models import LogRecord, Project
 from ygg_api.schema import ApiModel
 from ygg_api.settings import Settings
-from yggdrasil_processor.crypto import decode_record
 
 logger = logging.getLogger(__name__)
 
@@ -55,12 +53,7 @@ async def announce(db: AsyncSession, settings: Settings) -> None:
 
 async def check(db: AsyncSession, settings: Settings) -> ProjectKeysHealth:
     """Compare the keys that open projects' logs name with the API's and the worker's."""
-    records = await db.scalars(
-        select(LogRecord.record)
-        .join(Project, Project.id == LogRecord.project_id)
-        .where(LogRecord.type == "escrow", Project.open.is_(True))
-    )
-    named = [decode_record(record).bytes_field("x25519") for record in records]
+    named = [key for _, key in await escrow.named_keys(db)]
     api = escrow.public_key(settings)
     worker = await db.scalar(select(JobWorker.escrow_public).where(JobWorker.id == 1))
     api_holds = all(key == api for key in named)

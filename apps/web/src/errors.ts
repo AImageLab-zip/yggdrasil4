@@ -43,7 +43,12 @@ const messages = defineMessages({
   },
   passkeySessionRequired: {
     id: "errors.passkeySessionRequired",
-    defaultMessage: "Sign in with a passkey that opens your data to delete passkeys.",
+    defaultMessage: "Sign in with a passkey to delete passkeys.",
+  },
+  serverKeyMissing: {
+    id: "errors.serverKeyMissing",
+    defaultMessage:
+      "This server is missing the key of its server-encrypted projects. Tell its operator: nothing is lost.",
   },
   passkeyUnavailable: {
     id: "errors.passkeyUnavailable",
@@ -328,6 +333,8 @@ export function errorMessage(intl: IntlShape, error: unknown): string {
         return intl.formatMessage(messages.emailMismatch);
       case "confirmation-required":
         return intl.formatMessage(messages.passkeyConfirmationRequired);
+      case "escrow-key-missing":
+        return intl.formatMessage(messages.serverKeyMissing);
       case "second-step-required":
         return intl.formatMessage(messages.secondStepRequired);
       case "second-step-invalid":

@@ -8,7 +8,7 @@ import { SEED_PASSWORD } from "../../../scripts/seed/project.ts";
 import { ctSeries, newUid } from "../../../scripts/seed/synthetic.ts";
 import { WEB_URL } from "./env.ts";
 import { FreshProject, openRowMeta } from "./fresh.ts";
-import { readOtp, signInWithDevice } from "./helpers.ts";
+import { createUser, readOtp, signInWithDevice, uniqueEmail } from "./helpers.ts";
 import { openSeries } from "./phantom.ts";
 
 // The `ygg` command line: signed in by email code and the data password,
@@ -110,7 +110,7 @@ async function login(email: string, configDir: string): Promise<void> {
   await ygg.waitFor(/Wrong password\. Try again\./);
   ygg.write(SEED_PASSWORD);
   expect(await ygg.code()).toBe(0);
-  expect(ygg.text).toContain("This machine can now open your data.");
+  expect(ygg.text).toContain("This machine can now open your end-to-end encrypted projects.");
   expect(ygg.text).not.toContain("/security?approve=");
 }
 
@@ -250,4 +250,46 @@ test("the ygg command line uploads a folder that opens in the web app, resuming 
   const after = new Ygg(["whoami"], configDir);
   expect(await after.code()).toBe(2);
   expect(after.text).toContain("Not signed in");
+});
+
+test("in a server-encrypted project the command line asks for the emailed code alone", async ({
+  browser: _,
+}, testInfo) => {
+  test.setTimeout(180_000);
+  const { project } = await FreshProject.createActive("cli-server", MANIFEST, ["Modena"], {
+    open: true,
+  });
+  // Somebody who never opened the web app: no keys, no data password.
+  const email = createUser(uniqueEmail("cli-person"));
+  await project.invite(email, "admin");
+  const configDir = testInfo.outputPath("config");
+  const asked = new Date(Date.now() - 1000);
+  const signIn = new Ygg(["login", "--server", WEB_URL, "--email", email], configDir);
+  await signIn.waitFor(/Code from the email: /);
+  signIn.write(await readOtp(email, asked));
+  expect(await signIn.code()).toBe(0);
+  expect(signIn.text).not.toContain("Data password");
+
+  const folder = testInfo.outputPath("dataset");
+  mkdirSync(folder, { recursive: true });
+  const ct = ctSeries(REAL_NAME, {
+    slices: 4,
+    size: 32,
+    description: "CHEST CT",
+    patientId: REAL_ID,
+    studyUid: newUid(),
+    studyDate: "20240301",
+  });
+  for (const [i, bytes] of ct.files.entries()) writeFileSync(join(folder, `${i}.dcm`), bytes);
+  const mapping = testInfo.outputPath("mapping.csv");
+  const args = ["upload", folder, "--project", project.id, "--mapping", mapping, "--batch", "2"];
+  // Stopped half way and run again: what it kept is sealed under the identity the server holds.
+  const first = new Ygg([...args, "--assign", "SRV-"], configDir, {
+    YGG_CLI_INTERRUPT_AFTER_BATCHES: "1",
+  });
+  expect(await first.code(), first.text).toBe(130);
+  const second = new Ygg(args, configDir);
+  expect(await second.code(), second.text).toBe(0);
+  expect(second.text).toContain("Continuing the earlier upload of this folder");
+  expect(second.text).toContain("CHEST CT: 4 of 4 files stored");
 });

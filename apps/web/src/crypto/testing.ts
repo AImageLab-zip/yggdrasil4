@@ -4,6 +4,7 @@
  */
 import {
   type BoundContext,
+  createProjectEpoch,
   type EpochKey,
   generateIdentity,
   type Identity,
@@ -72,6 +73,20 @@ export class ProjectLog {
     const { x25519, ed25519 } = admin.identity;
     await log.append({ type: "genesis", x25519: x25519.publicKey, ed25519: ed25519.publicKey });
     return log;
+  }
+
+  /**
+   * A server-encrypted project (YGG1 1.16): the server founds its log, as the member whose ID is the
+   * project's own, and names its escrow key; then epoch 1, whose key it holds.
+   */
+  static async founded(projectId = uuidv7()): Promise<{ log: ProjectLog; epoch: EpochKey }> {
+    const identity = generateIdentity();
+    const log = await ProjectLog.create({ userId: projectId, identity }, projectId);
+    await log.append({ type: "escrow", x25519: identity.x25519.publicKey });
+    await log.append({ type: "escrow-signer", ed25519: identity.ed25519.publicKey });
+    const epoch = createProjectEpoch();
+    await log.publishEpoch(epoch);
+    return { log, epoch };
   }
 
   async append(body: RecordBody, signer: Person = this.admin): Promise<void> {
@@ -143,6 +158,28 @@ export async function reload(bundle: StoredBundle): Promise<Remote<KeyService>> 
   const keys = worker();
   await keys.unlock(bundle, { kind: "device" });
   return keys;
+}
+
+/** The server's answer to `POST …/identity`: `identity`, sealed to the worker's one-time key. */
+export async function answerIdentity(
+  keys: Remote<KeyService>,
+  userId: string,
+  projectId: string,
+  identity: Identity,
+): Promise<void> {
+  const recipient = await keys.recipientFor(userId, projectId);
+  const context = { subjectId: projectId, epoch: 1 };
+  await keys.takeIdentity(projectId, {
+    epoch: 1,
+    x25519: await sealKey(recipient, identity.x25519.privateKey, {
+      ...context,
+      purpose: "member-encryption-key",
+    }),
+    ed25519: await sealKey(recipient, identity.ed25519.privateKey, {
+      ...context,
+      purpose: "member-signing-key",
+    }),
+  });
 }
 
 /** What the page does: fetch from the worker's cursor and hand the records over. */

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { expectNoViolations } from "./axe.ts";
+import { giveOwnKeys } from "./fresh.ts";
 import {
   accountMenu,
   addVirtualAuthenticator,
@@ -77,6 +78,7 @@ test("the theme chosen in the account menu overrides the system's and survives a
 
 test("key setup, unlock and security pages have no axe violations", async ({ page }) => {
   const email = createUser(uniqueEmail());
+  await giveOwnKeys(email);
   await signInWithOtp(page, email);
   await setUpKeys(page);
   await accountMenu(page, email, "Security");
@@ -110,6 +112,7 @@ test("a failed key setup and toasts on the Passkeys page have no axe violations"
 }) => {
   await addVirtualAuthenticator(page);
   const email = createUser(uniqueEmail());
+  await giveOwnKeys(email);
   // The first save of the new keys fails: the setup page says so and offers Try again.
   let failed = false;
   await page.route("**/v1/me/keys", async (route) => {

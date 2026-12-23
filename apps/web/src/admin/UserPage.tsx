@@ -246,7 +246,7 @@ const messages = defineMessages({
   },
   resetSetup: {
     id: "admin.user.resetSetup",
-    defaultMessage: "New keys are set up at next sign-in. They are notified.",
+    defaultMessage: "They set up new keys at the next sign-in if they need any. They are notified.",
   },
   resetSessions: {
     id: "admin.user.resetSessions",
@@ -255,7 +255,7 @@ const messages = defineMessages({
   resetConfirm: { id: "admin.user.resetConfirm", defaultMessage: "Reset identity" },
   resetDone: {
     id: "admin.user.resetDone",
-    defaultMessage: "Identity reset. They set up new keys at their next sign-in.",
+    defaultMessage: "Identity reset.",
   },
   resetPasskeys: {
     id: "admin.user.resetPasskeys",

@@ -19,7 +19,7 @@ then no data can be written.
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from pydantic import Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -221,17 +221,39 @@ async def wrap_of(
     )
     if wrap is None:
         return None
+    return await _with_chain(db, project_id, wrap.epoch, wrap.key)
+
+
+async def _with_chain(db: AsyncSession, project_id: uuid.UUID, epoch: int, key: bytes) -> EpochWrap:
     epochs = await db.scalars(
         select(KeyEpoch)
         .where(
             KeyEpoch.project_id == project_id,
-            KeyEpoch.epoch <= wrap.epoch,
+            KeyEpoch.epoch <= epoch,
             KeyEpoch.chain.is_not(None),
         )
         .order_by(KeyEpoch.epoch.desc())
     )
     chain = [ChainEntry(epoch=e.epoch - 1, key=e.chain) for e in epochs if e.chain is not None]
-    return EpochWrap(epoch=wrap.epoch, key=wrap.key, chain=chain)
+    return EpochWrap(epoch=epoch, key=key, chain=chain)
+
+
+async def _legacy_wrap(
+    db: AsyncSession, settings: Settings, project: Project, user: User
+) -> EpochWrap:
+    """The project key for an app that knows only the account's own keys: those the member went by
+    here before, which the log names as retired. Never keys set since: whoever starts over in a
+    session that would not be given the member's identity gets nothing here either."""
+    state = await log.log_state(db, project.id)
+    earlier = state.retired_keys.get(str(user.id), ()) if state else ()
+    if (
+        state is None
+        or user.x25519_public is None
+        or user.ed25519_public not in [key.ed25519 for key in earlier]
+    ):
+        raise ProblemError(404, "no-wrap", "Reload the page, or update ygg, to open this project.")
+    key = await escrow.wrap_to(db, settings, project, state, user.x25519_public)
+    return await _with_chain(db, project.id, project.epoch, key)
 
 
 @router.get("/wrap")
@@ -240,17 +262,26 @@ async def get_wrap(
     auth: CurrentAuth,
     settings: AppSettings,
     db: Session,
+    held: Annotated[
+        bool, Query(description="The client opens it with the identity the server holds for it.")
+    ] = False,
 ) -> EpochWrap:
     """The caller's newest epoch key wrap and the chain entries below it (specs/ygg1 §12.4).
 
     In an open project, a member whose keys the log binds and who holds no wrap of the current
-    epoch gets one the server makes from the epoch's escrow (specs/ygg1 1.10)."""
+    epoch gets one the server makes from the epoch's escrow (specs/ygg1 1.10). One whose identity
+    the server holds (``identities``) gets it sealed to that with `held`; without, as clients from
+    before ask, to their account's own keys: a tab still open, or an older `ygg`, goes on reading
+    and, until the project's key changes, saving annotations."""
     project = access.project
+    membership = access.membership
+    if membership.held_ed25519 is not None and not held:
+        return await _legacy_wrap(db, settings, project, auth.user)
     found = await wrap_of(db, project.id, access.membership.user_id)
     if found is None or found.epoch < project.epoch:
         state = await log.log_state(db, project.id)
         rules = policy.policy_of(state)
-        if state and await rules.issue_wrap(db, settings, project, state, auth.user):
+        if state and await rules.issue_wrap(db, settings, project, state, membership, auth.user):
             await db.commit()
             found = await wrap_of(db, project.id, access.membership.user_id)
     if found is None:

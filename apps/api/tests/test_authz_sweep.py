@@ -309,6 +309,8 @@ GATES: dict[str, GateSpec] = {
     "members_update_member": P.MEMBERS_MANAGE,
     "members_remove": P.MEMBERS_MANAGE,
     "keys_get_wrap": P.DATA_READ,
+    # The caller's own identity only; the log decides whether the server holds one.
+    "keys_get_identity": P.PROJECT_READ,
     "keys_post_epoch": P.MEMBERS_MANAGE,
     "keys_get_escrow_key": P.USAGE_READ,
     "keys_make_open": P.MEMBERS_MANAGE,
@@ -468,6 +470,7 @@ project."""
 # Bodies for operations whose handler picks the permission from the body: without one, every
 # caller would fail validation before the gate.
 SAMPLE_BODIES: dict[str, Callable[[], Any]] = {
+    "keys_get_identity": lambda: {"recipient": b64(os.urandom(32))},
     "data_request_slots": lambda: {
         "assets": [
             {

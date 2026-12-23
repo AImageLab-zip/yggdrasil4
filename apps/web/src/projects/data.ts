@@ -3,10 +3,21 @@
  * fetches the signed log and the caller's wrap and hands them to the worker, which verifies and
  * opens them (`crypto/service.ts`); decrypted texts come back one object at a time.
  */
-import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+
+import { infiniteQueryOptions, type QueryClient, queryOptions } from "@tanstack/react-query";
+import { RpcError } from "@yggdrasil/plugin-api/rpc";
 import { ApiError, api, type Schemas, unwrap } from "../api/client.ts";
-import { fromBase64, KEYED, keyWorker } from "../crypto/keys.ts";
+import { meQuery } from "../auth/session.ts";
+import {
+  fromBase64,
+  isSharedBrowser,
+  KEYED,
+  keysProof,
+  keyWorker,
+  toBase64,
+} from "../crypto/keys.ts";
 import type { LogEntryBytes, LogStatus } from "../crypto/service.ts";
+import { unlockQuietly } from "../keys/autoUnlock.ts";
 
 export type Project = Schemas["ProjectOut"];
 export type ProjectStatus = Schemas["ProjectStatus"];
@@ -165,12 +176,62 @@ export async function fetchLog(
   }));
 }
 
+/** A key of the worker's for the server to seal a visitor's project key to. */
+async function visitKey(client: QueryClient, projectId: string): Promise<Uint8Array> {
+  const me = await client.ensureQueryData(meQuery);
+  if (!me) throw new Error("signed out");
+  return keyWorker().recipientFor(me.id, projectId);
+}
+
 export interface ProjectKeys {
   /** Null while the project's log has not started: a shell before its genesis record. */
   readonly log: LogStatus | null;
   /** Epochs whose keys the worker holds; empty before the project is keyed or wrapped to us. */
   readonly epochs: readonly number[];
 }
+
+/**
+ * Which identity opens the project here: the one the server holds for the account in a
+ * server-encrypted project (spec §8), taken into the worker, sealed to a key it made; or the
+ * account's own keys (`account`), which must then be unlocked. The server only says that it holds
+ * one: the worker refuses it for a project it knows, or whose log says, to be end-to-end encrypted.
+ *
+ * This browser's device key unlocks the account's keys first, without asking, where it has one:
+ * what they opened here before is then carried over, and they vouch for the session.
+ */
+export const projectIdentityQuery = (projectId: string) =>
+  queryOptions({
+    queryKey: [...KEYED, projectId, "identity"],
+    queryFn: async ({ client }): Promise<"held" | "account"> => {
+      const me = await client.ensureQueryData(meQuery);
+      if (!me) throw new Error("signed out");
+      await unlockQuietly(client, me);
+      const worker = keyWorker();
+      const recipient = await worker.recipientFor(me.id, projectId);
+      const identity = unwrap<Schemas["HeldIdentity"] | null>(
+        await api.POST("/v1/projects/{project_id}/identity", {
+          params: { path: { project_id: projectId } },
+          body: { recipient: toBase64(recipient), keysProof: await keysProof(client, me.id) },
+        }),
+      );
+      if (!identity) return "account";
+      try {
+        await worker.takeIdentity(projectId, {
+          epoch: identity.epoch,
+          x25519: fromBase64(identity.x25519),
+          ed25519: fromBase64(identity.ed25519),
+        });
+      } catch (error) {
+        // This browser knows better: the project opens with the account's keys, or not at all.
+        if (error instanceof RpcError && error.code === "not-server-held") return "account";
+        throw error;
+      }
+      await worker.keepIndexHere(me.id, !isSharedBrowser(me.id));
+      return "held";
+    },
+    retry: false,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
 
 /**
  * Verifies the project's log in the worker, then opens the caller's wrap there. A log alert
@@ -187,7 +248,10 @@ export const projectKeysQuery = (projectId: string) =>
       if (project && isVisitor(project)) {
         const visit = unwrap(
           await api.GET("/v1/projects/{project_id}/visit", {
-            params: { path: { project_id: projectId } },
+            params: {
+              path: { project_id: projectId },
+              query: { recipient: toBase64(await visitKey(client, projectId)) },
+            },
           }),
         );
         const log = await worker.openVisit(projectId, {
@@ -213,6 +277,7 @@ export const projectKeysQuery = (projectId: string) =>
         });
         return { log, epochs: visit.epochs.map((entry) => entry.epoch) };
       }
+      const held = (await client.ensureQueryData(projectIdentityQuery(projectId))) === "held";
       const after = await worker.logCursor(projectId);
       const entries = await fetchLog(projectId, after);
       // Nothing to verify or pin yet: the creator has not posted the genesis record.
@@ -223,7 +288,7 @@ export const projectKeysQuery = (projectId: string) =>
       try {
         wrap = unwrap(
           await api.GET("/v1/projects/{project_id}/wrap", {
-            params: { path: { project_id: projectId } },
+            params: { path: { project_id: projectId }, query: { held } },
           }),
         );
       } catch (error) {

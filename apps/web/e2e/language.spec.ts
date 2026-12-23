@@ -3,6 +3,7 @@
  * account's choice follows it across reloads and to its other browsers.
  */
 import { expect, test } from "@playwright/test";
+import { giveOwnKeys } from "./fresh.ts";
 import { createUser, setUpKeys, signInWithOtp, uniqueEmail, unlockScreen } from "./helpers.ts";
 
 test.describe("an Italian browser", () => {
@@ -24,6 +25,7 @@ test.describe("an Italian browser", () => {
 
 test("the account keeps its language across reloads and browsers", async ({ page, browser }) => {
   const email = createUser(uniqueEmail("lingua"));
+  await giveOwnKeys(email);
   await signInWithOtp(page, email);
   await setUpKeys(page);
 

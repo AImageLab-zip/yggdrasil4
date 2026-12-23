@@ -56,6 +56,8 @@ export class UploadState {
     readonly path: string,
     private readonly key: Uint8Array,
     private readonly projectId: string,
+    /** The account's own key, for what it sealed before the server held an identity (spec §8). */
+    private readonly earlier?: Uint8Array,
   ) {}
 
   static async of(
@@ -64,26 +66,31 @@ export class UploadState {
     server: string,
     projectId: string,
     folder: string,
+    own?: Identity,
   ): Promise<UploadState> {
     const name = await sha256Hex(`${server}\n${userId}\n${projectId}\n${folder}`);
     const key = await draftStoreKey(identity, userId);
-    return new UploadState(join(configDir(), "uploads", `${name}.ygg`), key, projectId);
+    const earlier = own && (await draftStoreKey(own, userId));
+    return new UploadState(join(configDir(), "uploads", `${name}.ygg`), key, projectId, earlier);
   }
 
   /** The kept upload, if there is one; one that does not open (another identity) is dropped. */
   async load(): Promise<KeptUpload | undefined> {
     const sealed = await readOptional(this.path);
     if (!sealed) return undefined;
-    try {
-      const plaintext = openSmallObject(this.key, sealed, {
-        type: "draft-store",
-        objectId: this.projectId,
-      });
-      const kept = JSON.parse(new TextDecoder().decode(plaintext)) as KeptUpload;
-      return kept.kind === KIND && kept.projectId === this.projectId ? kept : undefined;
-    } catch {
-      return undefined;
+    for (const key of [this.key, ...(this.earlier ? [this.earlier] : [])]) {
+      try {
+        const plaintext = openSmallObject(key, sealed, {
+          type: "draft-store",
+          objectId: this.projectId,
+        });
+        const kept = JSON.parse(new TextDecoder().decode(plaintext)) as KeptUpload;
+        return kept.kind === KIND && kept.projectId === this.projectId ? kept : undefined;
+      } catch {
+        // Sealed under the other key, or damaged.
+      }
     }
+    return undefined;
   }
 
   save(kept: Omit<KeptUpload, "kind">): Promise<void> {

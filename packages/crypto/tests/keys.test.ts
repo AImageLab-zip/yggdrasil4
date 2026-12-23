@@ -59,6 +59,7 @@ import {
   wrapEpochKeyFor,
   Ygg1Error,
 } from "../src/index.ts";
+import { openMemberIdentity } from "../src/memberIdentity.ts";
 import { type JobStatement, verifyJobStatement } from "../src/statement.ts";
 
 // The key-management vectors of specs/ygg1 §16 and unit tests of the public API.
@@ -906,5 +907,37 @@ describe("local store keys", () => {
     expect(toHex(await derive(identity, uuidv7()))).not.toBe(toHex(expected));
     // The identity's private keys are left intact.
     expect(toHex(identity.x25519.privateKey)).toBe(toHex(secret.subarray(0, 32)));
+  });
+});
+
+describe("a member's identity held by the server (§10.7)", () => {
+  interface Sealed {
+    projectId: string;
+    epoch: number;
+    recipientPrivateKey: string;
+    x25519: string;
+    ed25519: string;
+  }
+  const v = load<
+    Sealed & {
+      publicKeys: { x25519: string; ed25519: string };
+      negative: (Partial<Sealed> & { name: string; error: string })[];
+    }
+  >("keys-member-identity.json");
+  const open = (s: Sealed) =>
+    openMemberIdentity(fromHex(s.recipientPrivateKey), s.projectId, {
+      epoch: s.epoch,
+      x25519: fromHex(s.x25519),
+      ed25519: fromHex(s.ed25519),
+    });
+
+  test("opens to the identity whose public keys the log binds", async () => {
+    const identity = await open(v);
+    expect(toHex(identity.x25519.publicKey)).toBe(v.publicKeys.x25519);
+    expect(toHex(identity.ed25519.publicKey)).toBe(v.publicKeys.ed25519);
+  });
+
+  test.each(v.negative)("$name", async (n) => {
+    expect(await errorCode(() => open({ ...v, ...n }))).toBe(n.error);
   });
 });

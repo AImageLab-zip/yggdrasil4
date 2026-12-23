@@ -63,6 +63,7 @@ import {
   openBundle,
   openEpochChain,
   openKey,
+  openMemberIdentity,
   openSessionMessage,
   openSmallObject,
   openUnderDeviceKey,
@@ -75,6 +76,7 @@ import {
   recordHash,
   replayLog,
   rotateEpoch,
+  type SealedMemberIdentity,
   type SignedRecordBytes,
   type SignedStatement,
   type SlotKind,
@@ -131,8 +133,16 @@ import {
   type VerifyOutput,
   verifyAsset,
 } from "./data.ts";
-import { deleteDeviceKey, generateDeviceKey, getDeviceKey, putDeviceKey } from "./deviceKeys.ts";
-import { type DraftKind, type DraftStore, draftStore } from "./drafts.ts";
+import {
+  deleteCacheKey,
+  deleteDeviceKey,
+  ensureCacheKey,
+  generateDeviceKey,
+  getCacheKey,
+  getDeviceKey,
+  putDeviceKey,
+} from "./deviceKeys.ts";
+import { type DraftKind, type DraftStore, draftStore, hasAccountDrafts } from "./drafts.ts";
 import {
   addIndexDelta,
   cachedProjectIds,
@@ -157,7 +167,9 @@ import {
   sealParameters,
 } from "./processors.ts";
 import {
+  HELD,
   type KeyChange,
+  keptKind,
   type LogAlert,
   type PinAlert,
   type ProjectTrust,
@@ -437,6 +449,8 @@ export type KeyErrorCode =
   /** A device approval this worker did not start, or a step out of order (specs/ygg1 §11.6). */
   | "no-approval"
   | "wrong-bundle"
+  /** The server answered with an identity of its own for a project it has no such say in. */
+  | "not-server-held"
   /** The project's log has not been verified in this worker yet. */
   | "log-unverified"
   /** The project's log raised an alert: key operations stay blocked. */
@@ -521,9 +535,13 @@ function wipeIdentity(identity: Identity): void {
   identity.ed25519.privateKey.fill(0);
 }
 
-interface Unlocked {
+/** Who acts in a project: the account, and the identity it goes by there. */
+interface Actor {
   readonly userId: string;
   readonly identity: Identity;
+}
+
+interface Unlocked extends Actor {
   readonly bundleKey: Uint8Array;
 }
 
@@ -563,10 +581,10 @@ interface ProjectKeys {
    */
   readonly epochSeen: { highest: number };
   /**
-   * A demo project this account visits without being a member (spec §9): its state is the
+   * The account that visits this demo project without being a member (spec §9): its state is the
    * server's word (`openVisit`), not a verified log, and nothing is sealed or signed in it.
    */
-  readonly visitor?: boolean;
+  readonly visitor?: string;
 }
 
 /** What a visitor's client holds in place of the verified log (`GET …/visit`, spec §9). */
@@ -978,6 +996,17 @@ interface ApprovalAnswered {
 
 export function createKeyService() {
   let unlocked: Unlocked | undefined;
+  /**
+   * The identities the server holds for this account, by server-encrypted project (spec §8): what
+   * the project is opened and signed with there, in place of the account's own keys, which may be
+   * locked or not exist. Never kept for a project whose verified log does not name the server.
+   */
+  const held = new Map<string, Actor & { readonly trust: TrustStore; readonly key: Uint8Array }>();
+  /** The key pairs that answers of the server are sealed to, by project (`recipientFor`). */
+  const recipients = new Map<
+    string,
+    { readonly userId: string; readonly privateKey: Uint8Array }
+  >();
   let passkey: PasskeyOutput | undefined;
   const asked = new Map<string, ApprovalAsked>();
   const answered = new Map<string, ApprovalAnswered>();
@@ -1012,10 +1041,7 @@ export function createKeyService() {
   ): Promise<{ snapshot: Uint8Array<ArrayBuffer>; deltas: Uint8Array<ArrayBuffer>[] } | null> {
     const key = indexKey(userId, projectId);
     indexGenerations.delete(key);
-    const [device, parts] = await Promise.all([
-      getDeviceKey(userId),
-      getIndexParts(userId, projectId),
-    ]);
+    const [device, parts] = await Promise.all([localKey(userId), getIndexParts(userId, projectId)]);
     if (parts.length === 0) return null;
     try {
       if (!device) throw new Ygg1Error("authentication-failed", "no device key");
@@ -1025,7 +1051,7 @@ export function createKeyService() {
         if (part.part !== number || part.generation !== generation) {
           throw new Ygg1Error("malformed", "the index cache's parts do not follow each other");
         }
-        opened.push(await openIndexPart(device.key, projectId, generation, number, part.sealed));
+        opened.push(await openIndexPart(device, projectId, generation, number, part.sealed));
       }
       const [snapshot, ...deltas] = opened;
       if (!snapshot) throw new Ygg1Error("malformed", "no snapshot");
@@ -1041,6 +1067,11 @@ export function createKeyService() {
       await deleteIndexEntries(userId, projectId);
       return null;
     }
+  }
+
+  /** The key this browser seals the index cache under, if it is remembered here. */
+  async function localKey(userId: string): Promise<CryptoKey | undefined> {
+    return (await getDeviceKey(userId))?.key ?? (await getCacheKey(userId));
   }
 
   /** The keys of open interactive sessions, by project and job. */
@@ -1063,22 +1094,60 @@ export function createKeyService() {
     return key;
   }
 
-  /** Drops the trust store key and every project's keys: on lock, or for another identity. */
-  function forgetProjects(): void {
-    for (const key of sessionKeys.values()) key.fill(0);
-    sessionKeys.clear();
-    for (const project of projects.values()) wipeProject(project);
-    projects.clear();
-    syncing.clear();
-    seals.clear();
+  /**
+   * Drops what the account's own keys opened: its stores' keys and its projects' keys, on lock, or
+   * for another identity. Projects opened with an identity the server holds stay open but on a lock
+   * (`everything`), which forgets those identities too.
+   */
+  function forgetProjects({ everything = false } = {}): void {
+    const stays = (projectId: string) =>
+      !everything && (held.has(projectId) || !!projects.get(projectId)?.visitor);
+    for (const [id, key] of sessionKeys) {
+      if (stays(id.split("|", 1)[0] ?? "")) continue;
+      key.fill(0);
+      sessionKeys.delete(id);
+    }
+    for (const [seal, { projectId }] of seals) if (!stays(projectId)) seals.delete(seal);
+    for (const [projectId, project] of projects) {
+      if (stays(projectId)) continue;
+      wipeProject(project);
+      projects.delete(projectId);
+      syncing.delete(projectId);
+    }
     trust?.key.fill(0);
     trust = undefined;
     drafts?.key.fill(0);
     drafts = undefined;
+    if (!everything) return;
+    for (const projectId of [...held.keys()]) letGo(projectId);
+    for (const { privateKey } of recipients.values()) privateKey.fill(0);
+    recipients.clear();
+  }
+
+  /** Forgets the identity the server holds for a project, and what it opened. */
+  function letGo(projectId: string): void {
+    const actor = held.get(projectId);
+    if (!actor) return;
+    wipeIdentity(actor.identity);
+    actor.key.fill(0);
+    held.delete(projectId);
+    const project = projects.get(projectId);
+    if (project) wipeProject(project);
+    projects.delete(projectId);
+  }
+
+  /** Who acts in the project: with the identity the server holds there, else the account's own. */
+  function actorIn(projectId: string): Actor {
+    return held.get(projectId) ?? requireUnlocked();
+  }
+
+  /** The account whose rows and drafts a project's are here; a visitor has no identity there. */
+  function userIn(projectId: string): string {
+    return projects.get(projectId)?.visitor ?? actorIn(projectId).userId;
   }
 
   /** The trust store of the unlocked identity. */
-  async function requireTrust(): Promise<TrustStore> {
+  async function accountTrust(): Promise<TrustStore> {
     const { identity, userId } = requireUnlocked();
     if (!trust) {
       const key = await trustStoreKey(identity, userId);
@@ -1087,8 +1156,13 @@ export function createKeyService() {
     return trust.store;
   }
 
+  /** What this browser verified of a project is kept under the identity that opens it. */
+  async function requireTrust(projectId: string): Promise<TrustStore> {
+    return held.get(projectId)?.trust ?? accountTrust();
+  }
+
   /** The draft store of the unlocked identity. */
-  async function requireDrafts(): Promise<DraftStore> {
+  async function accountDrafts(): Promise<DraftStore> {
     const { identity, userId } = requireUnlocked();
     if (!drafts) {
       const key = await draftStoreKey(identity, userId);
@@ -1097,11 +1171,87 @@ export function createKeyService() {
     return drafts.store;
   }
 
+  /**
+   * The drafts of a project, under the identity that opens it. Those the account's own keys sealed
+   * before the server held one here are taken over as they are read, while the account's keys are
+   * unlocked; until then they stay where they are (`waitingDrafts`).
+   */
+  async function requireDrafts(projectId: string): Promise<DraftStore> {
+    const actor = held.get(projectId);
+    if (!actor) return accountDrafts();
+    const key = await draftStoreKey(actor.identity, actor.userId);
+    const store = draftStore(key, actor.userId, HELD);
+    return {
+      ...store,
+      async read(kind, id) {
+        const kept = await store.read(kind, id);
+        if (kept !== null || !unlocked || unlocked.userId !== actor.userId) return kept;
+        const earlier = await accountDrafts();
+        const text = await earlier.read(kind, id);
+        if (text !== null) {
+          await store.write(kind, id, text);
+          await earlier.remove(kind, id);
+        }
+        return text;
+      },
+    };
+  }
+
+  /**
+   * What this browser knows, from the account's own trust store, about a project the server says it
+   * holds an identity for: false when it is end-to-end encrypted, as the history the browser
+   * verified says, or stands under an alert. The server's word never makes such a project another
+   * kind. Undefined when nothing is known, or the account's keys are locked and the entry was kept
+   * before entries said it; then the pinned history, if any, is carried over once they are unlocked.
+   */
+  async function knownOpen(
+    projectId: string,
+    userId: string,
+  ): Promise<ProjectTrust | false | undefined> {
+    const kind = await keptKind(userId, projectId);
+    if (kind === undefined) return undefined;
+    if (unlocked?.userId === userId) {
+      const kept = await (await accountTrust()).project(projectId);
+      if (!kept) return undefined;
+      if (kept.alert) return awaitsRestored(kept) ? kept : false;
+      // A log without a key yet may still be opened to the server, by its admin; one with a key and
+      // without the server's never can.
+      if (kept.state && !kept.state.escrow && kept.state.epoch > 0) return false;
+      return kind === "e2e" && !kept.state ? false : kept;
+    }
+    return kind === "e2e" ? false : undefined;
+  }
+
+  const rootOf = (kept: ProjectTrust | undefined) => kept?.state?.root ?? kept?.pin?.root;
+
+  /** Whether two entries pin different histories of a project. */
+  function rootsDiffer(a: ProjectTrust | undefined, b: ProjectTrust | undefined): boolean {
+    const [one, other] = [rootOf(a), rootOf(b)];
+    return !!one && !!other && !sameBytes(one, other);
+  }
+
+  /**
+   * After the account's keys are unlocked: identities taken while they were locked, checked against
+   * what the account's own store pinned. One of a project that turns out to be end-to-end
+   * encrypted, or of another history, is let go: the project is then opened from that pin, which
+   * raises its alert.
+   */
+  async function recheckHeld(userId: string): Promise<void> {
+    for (const [projectId, actor] of held) {
+      const known = actor.userId === userId ? await knownOpen(projectId, userId) : false;
+      if (known === false || rootsDiffer(known, await actor.trust.project(projectId))) {
+        letGo(projectId);
+      }
+    }
+  }
+
   /** The project's verified log and keys; refuses projects whose log raised an alert. */
   function requireProject(projectId: string): VerifiedProject {
-    requireUnlocked();
     const project = projects.get(projectId);
-    if (!project) throw keyError("log-unverified", "the project's log was not verified");
+    if (!project) {
+      actorIn(projectId);
+      throw keyError("log-unverified", "the project's log was not verified");
+    }
     if (project.trust.alert)
       throw keyError("log-alert", `the project's log: ${project.trust.alert}`);
     return project as VerifiedProject;
@@ -1186,7 +1336,7 @@ export function createKeyService() {
     state: LogState,
     body: RecordBody,
   ): Promise<{ signed: SignedByMe; state: LogState }> {
-    const { identity, userId } = requireUnlocked();
+    const { identity, userId } = actorIn(projectId);
     const record = {
       ...body,
       projectId,
@@ -1212,8 +1362,12 @@ export function createKeyService() {
    * history of the project that lists the real people's real keys gives another code (review
    * finding G2-H1).
    */
-  function safetyCodeWith(root: Uint8Array, other: IdentityPublicKeys): Promise<string> {
-    const { identity } = requireUnlocked();
+  function safetyCodeWith(
+    projectId: string,
+    root: Uint8Array,
+    other: IdentityPublicKeys,
+  ): Promise<string> {
+    const { identity } = actorIn(projectId);
     const own = { x25519: identity.x25519.publicKey, ed25519: identity.ed25519.publicKey };
     return projectSafetyCode(root, own, other);
   }
@@ -1256,7 +1410,11 @@ export function createKeyService() {
   }
 
   /** Applies the wrap policy of §14.3 to `candidate` (see `KeyReview`). */
-  async function review(project: VerifiedProject, candidate: KeyCandidate): Promise<KeyReview> {
+  async function review(
+    projectId: string,
+    project: VerifiedProject,
+    candidate: KeyCandidate,
+  ): Promise<KeyReview> {
     const { state } = project.trust;
     const member = state.members.get(candidate.userId);
     const keys = keysHex(candidate);
@@ -1273,13 +1431,13 @@ export function createKeyService() {
     ) {
       return { kind: "unknown" };
     }
-    const seen = await (await requireTrust()).seenKeys();
+    const seen = await (await requireTrust(projectId)).seenKeys();
     // What this client saw is unknown: nothing is wrapped without a safety code (L18).
     if (seen === UNREADABLE) {
       return {
         kind: "confirm",
         reason: "trust-unreadable",
-        safetyCode: await safetyCodeWith(state.root, candidate),
+        safetyCode: await safetyCodeWith(projectId, state.root, candidate),
       };
     }
     // The email the person is known by in this log: the pending invitation's, or the one the
@@ -1303,7 +1461,7 @@ export function createKeyService() {
     return {
       kind: "confirm",
       reason: ofOthers ? "keys-of-another" : member ? "key-change" : "known-person",
-      safetyCode: await safetyCodeWith(state.root, candidate),
+      safetyCode: await safetyCodeWith(projectId, state.root, candidate),
     };
   }
 
@@ -1347,7 +1505,7 @@ export function createKeyService() {
   ): Promise<ProjectTrust> {
     const restored = await restoredLog(projectId, trust, entries);
     if (!restored) return trust;
-    const { userId } = requireUnlocked();
+    const { userId } = actorIn(projectId);
     const next = { ...restored, alert: null, ...(trust.resets ? { resets: trust.resets } : {}) };
     await store.saveProject(projectId, next);
     await noteSeenKeys(store, restored.history);
@@ -1359,13 +1517,23 @@ export function createKeyService() {
     return next;
   }
 
+  /**
+   * An identity the server holds opens only a project whose verified log names the server as an
+   * admin: in any other the server has no such say, whatever it answered (`takeIdentity`).
+   */
+  function checkHeld(projectId: string, state: LogState): void {
+    if (!held.has(projectId) || (state.escrow && serverIsAdmin(state))) return;
+    letGo(projectId);
+    throw keyError("not-server-held", "the project's log does not name the server as an admin");
+  }
+
   /** `syncLog` itself (see there). */
   async function sync(
     projectId: string,
     after: number,
     entries: readonly LogEntryBytes[],
   ): Promise<LogStatus> {
-    const store = await requireTrust();
+    const store = await requireTrust(projectId);
     const stored = await store.project(projectId);
     if ((!stored?.alert || awaitsRestored(stored)) && after !== cursorOf(stored)) {
       throw keyError("log-stale", "the log was fetched before the head moved: fetch it again");
@@ -1374,6 +1542,7 @@ export function createKeyService() {
     if (stored?.alert) next = await takeRestored(projectId, store, stored, entries);
     else {
       const result = await continueLog(projectId, stored, entries);
+      if (typeof result !== "string") checkHeld(projectId, result.state);
       if (typeof result === "string") {
         // `stored` exists and opened: a first contact throws instead of alerting.
         next = { ...(stored as ProjectTrust), alert: result };
@@ -1404,7 +1573,7 @@ export function createKeyService() {
     entries: readonly LogEntryBytes[],
     admin: { readonly userId: string; readonly email?: string; readonly code: string },
   ): Promise<LogStatus> {
-    const store = await requireTrust();
+    const store = await requireTrust(projectId);
     const stored = await store.project(projectId);
     if (!stored?.alert) throw keyError("no-alert", "the project's log raised no alert");
     let state: LogState;
@@ -1435,7 +1604,7 @@ export function createKeyService() {
     // computes it over the root it pinned, so a forged history, even one listing the real
     // admin's real keys, gives another code and is not pinned (review finding G2-H1).
     const digits = (code: string) => code.replace(/\D/g, "");
-    if (digits(admin.code) !== digits(await safetyCodeWith(state.root, keys))) {
+    if (digits(admin.code) !== digits(await safetyCodeWith(projectId, state.root, keys))) {
       throw keyError("safety-code-mismatch", "the safety code is not the one of these keys");
     }
     const done: TrustReset = {
@@ -1573,6 +1742,7 @@ export function createKeyService() {
   /** Deletes this browser's device key for `userId` and the index it sealed. */
   async function forgetDevice(userId: string): Promise<void> {
     await deleteDeviceKey(userId);
+    await deleteCacheKey(userId);
     for (const key of [...indexGenerations.keys()]) {
       if (key.startsWith(`${userId} `)) indexGenerations.delete(key);
     }
@@ -1597,25 +1767,26 @@ export function createKeyService() {
   }
 
   /** `forgetProject` (see there). */
-  async function forgetOne(projectId: string): Promise<boolean> {
-    const { userId } = requireUnlocked();
+  async function forgetOne(projectId: string, userId: string): Promise<boolean> {
     const kept = await openKeptIndex(userId, projectId);
     const index = kept && ProjectIndex.fromKept(kept.snapshot, kept.deltas);
     indexGenerations.delete(indexKey(userId, projectId));
     const deleted = (await deleteIndexEntries(userId, projectId)) > 0;
     const dropped = deleted && !(index && !index.holdsRows());
     const floors = index?.floorsOnly();
-    const device = floors && (await getDeviceKey(userId));
-    if (floors && device) {
+    const key = floors && (await localKey(userId));
+    if (floors && key) {
       const generation = randomGeneration();
-      const sealed = await sealIndexPart(device.key, projectId, generation, 0, floors.serialize());
+      const sealed = await sealIndexPart(key, projectId, generation, 0, floors.serialize());
       await putIndexSnapshot({ userId, projectId, part: 0, generation, sealed });
     }
     const project = projects.get(projectId);
     if (project) wipeProject(project);
     projects.delete(projectId);
+    // Without the identity that sealed it, what is left here is ciphertext nobody opens any more.
+    if (!held.has(projectId) && unlocked?.userId !== userId) return dropped;
     return serialized(projectId, async () => {
-      const store = await requireTrust();
+      const store = await requireTrust(projectId);
       const stored = await store.project(projectId);
       if (!stored?.state) return dropped;
       const { root, head } = stored.state;
@@ -1625,12 +1796,101 @@ export function createKeyService() {
         pin: { root, head },
         ...(stored.resets ? { resets: stored.resets } : {}),
       });
+      letGo(projectId);
       return true;
     });
   }
 
+  /** The key an answer of the server was asked for with, for one use. */
+  function takeRecipient(projectId: string): { userId: string; privateKey: Uint8Array } {
+    const recipient = recipients.get(projectId);
+    if (!recipient) throw keyError("record-refused", "nothing was asked of the server here");
+    recipients.delete(projectId);
+    return recipient;
+  }
+
   return {
     status,
+
+    /**
+     * A new X25519 key for one answer of the server about a project: the identity it holds for the
+     * account there (`takeIdentity`), or a visitor's key to a demo project (`openVisit`). Its private
+     * half never leaves this worker, so neither does what is sealed to it.
+     */
+    recipientFor(userId: string, projectId: string): Uint8Array {
+      recipients.get(projectId)?.privateKey.fill(0);
+      const privateKey = crypto.getRandomValues(new Uint8Array(32));
+      recipients.set(projectId, { userId, privateKey });
+      return publicKeyOf(privateKey);
+    },
+
+    /**
+     * Takes the identity the server holds for the account in a server-encrypted project (spec §8)
+     * and opens the project with it from now on, whether or not the account's own keys are unlocked.
+     * Refused (`not-server-held`) when this browser knows the project as an end-to-end encrypted
+     * one: there the server has no say, and the project stays closed until the account's own keys
+     * open it. What the browser pinned with the account's keys is carried over. The project's log
+     * has to name the server too, which `syncLog` checks before anything is opened.
+     */
+    async takeIdentity(projectId: string, sealed: SealedMemberIdentity): Promise<void> {
+      const { userId, privateKey } = takeRecipient(projectId);
+      const known = await knownOpen(projectId, userId);
+      if (known === false) {
+        privateKey.fill(0);
+        throw keyError("not-server-held", "this browser knows the project as end-to-end encrypted");
+      }
+      try {
+        const identity = await openMemberIdentity(privateKey, projectId, sealed);
+        const key = await trustStoreKey(identity, userId);
+        const store = trustStore(
+          key,
+          userId,
+          hex(identity.ed25519.publicKey),
+          `${HELD}${projectId}:`,
+        );
+        const mine = await store.project(projectId);
+        if (known && (!mine || rootsDiffer(known, mine))) {
+          await store.saveProject(projectId, known);
+        }
+        // The account's keys opened it until now: what they opened gives way.
+        letGo(projectId);
+        const project = projects.get(projectId);
+        if (project) wipeProject(project);
+        projects.delete(projectId);
+        held.set(projectId, { userId, identity, key, trust: store });
+      } finally {
+        privateKey.fill(0);
+      }
+    },
+
+    /** Whether the project is opened with an identity the server holds. */
+    holdsIdentity(projectId: string): boolean {
+      return held.has(projectId);
+    },
+
+    /**
+     * Whether this browser keeps unfinished work of the project that only the account's own keys
+     * open, from before the server held an identity there.
+     */
+    async waitingDrafts(projectId: string): Promise<boolean> {
+      const actor = held.get(projectId);
+      return !!actor && !unlocked && (await hasAccountDrafts(actor.userId, projectId));
+    },
+
+    /**
+     * Whether to keep the index of projects between visits for an account that may have no device
+     * key: only where the person asked to be remembered.
+     */
+    async keepIndexHere(userId: string, keep: boolean): Promise<void> {
+      if (keep) return ensureCacheKey(userId);
+      await deleteCacheKey(userId);
+      // Under a device key it goes with the device (`forgetDevice`).
+      if (await getDeviceKey(userId)) return;
+      for (const key of [...indexGenerations.keys()]) {
+        if (key.startsWith(`${userId} `)) indexGenerations.delete(key);
+      }
+      await deleteIndexEntries(userId);
+    },
 
     /** The slot of this browser's device key for `userId`, if it has one. */
     async deviceSlot(userId: string): Promise<string | null> {
@@ -1773,6 +2033,7 @@ export function createKeyService() {
       if (unlocked) wipeIdentity(unlocked.identity);
       forgetProjects();
       unlocked = opened;
+      await recheckHeld(opened.userId);
       return status();
     },
 
@@ -1833,7 +2094,7 @@ export function createKeyService() {
      * head, so `syncLog` sees whether the log still holds it. 0 on first contact.
      */
     async logCursor(projectId: string): Promise<number> {
-      return cursorOf(await (await requireTrust()).project(projectId));
+      return cursorOf(await (await requireTrust(projectId)).project(projectId));
     },
 
     /**
@@ -1858,14 +2119,19 @@ export function createKeyService() {
      * be sealed or signed with it. A later `syncLog` (the visitor became a member) starts afresh.
      */
     async openVisit(projectId: string, visit: Visit): Promise<LogStatus> {
-      const { identity } = requireUnlocked();
+      const recipient = takeRecipient(projectId);
       const epochs = new Map(
         visit.epochs.map((entry) => [
           entry.epoch,
           { publicKey: entry.publicKey, recordHash: new Uint8Array(32) },
         ]),
       );
-      const keys = await openEpochChain(projectId, identity.x25519.privateKey, visit.wrap, epochs);
+      const keys = await openEpochChain(
+        projectId,
+        recipient.privateKey,
+        visit.wrap,
+        epochs,
+      ).finally(() => recipient.privateKey.fill(0));
       const state: LogState = {
         projectId,
         root: visit.root,
@@ -1893,7 +2159,7 @@ export function createKeyService() {
         verifiedOutputs: new Map(),
         annotationFloors: new Map(),
         epochSeen: { highest: 0 },
-        visitor: true,
+        visitor: recipient.userId,
       });
       return statusOf(trust);
     },
@@ -1903,7 +2169,7 @@ export function createKeyService() {
      * verified log. Returns the epochs whose keys this worker now holds.
      */
     async openWrap(projectId: string, wrap: EpochWrap): Promise<number[]> {
-      const { identity } = requireUnlocked();
+      const { identity } = actorIn(projectId);
       const project = requireProject(projectId);
       const keys = await openEpochChain(
         projectId,
@@ -1970,7 +2236,7 @@ export function createKeyService() {
       annotation: AnnotationToSeal,
       plaintext: Uint8Array,
     ): Promise<SealedAnnotation> {
-      const { identity, userId } = requireUnlocked();
+      const { identity, userId } = actorIn(projectId);
       const project = requireProject(projectId);
       const context = { type: "annotation-payload", ...annotation.context } as const;
       const ref = bound(projectId, {
@@ -2095,7 +2361,7 @@ export function createKeyService() {
      * annotation's key derived for the current epoch (specs/ygg1 §10.4).
      */
     async saveAnnotationDraft(projectId: string, annotationId: string, text: string) {
-      const { userId } = requireUnlocked();
+      const userId = userIn(projectId);
       const project = requireProject(projectId);
       const { epoch } = project.trust.state;
       await draftsOf(userId, projectId, project).write(annotationId, epoch, text);
@@ -2106,13 +2372,13 @@ export function createKeyService() {
      * comes back with its error (`no-epoch-key` while its epoch's key is not held).
      */
     async loadAnnotationDrafts(projectId: string): Promise<OpenedDraft[]> {
-      const { userId } = requireUnlocked();
+      const userId = userIn(projectId);
       const project = requireProject(projectId);
       return draftsOf(userId, projectId, project).readAll();
     },
 
     async deleteAnnotationDraft(projectId: string, annotationId: string): Promise<void> {
-      const { userId } = requireUnlocked();
+      const userId = userIn(projectId);
       const project = requireProject(projectId);
       await draftsOf(userId, projectId, project).remove(annotationId);
     },
@@ -2128,7 +2394,7 @@ export function createKeyService() {
       assetId: string,
       plaintext: Uint8Array,
     ): Promise<void> {
-      const { userId } = requireUnlocked();
+      const userId = userIn(projectId);
       const project = requireProject(projectId);
       const { epoch } = project.trust.state;
       try {
@@ -2148,7 +2414,7 @@ export function createKeyService() {
      * transferred). A draft that does not open comes back with its error.
      */
     async loadLabelmapDrafts(projectId: string): Promise<OpenedLabelmapDraft[]> {
-      const { userId } = requireUnlocked();
+      const userId = userIn(projectId);
       const project = requireProject(projectId);
       const opened = await maskDraftsOf(userId, projectId, project).readAll();
       return transfer(
@@ -2163,7 +2429,7 @@ export function createKeyService() {
       annotationId: string,
       assetId?: string,
     ): Promise<void> {
-      const { userId } = requireUnlocked();
+      const userId = userIn(projectId);
       const project = requireProject(projectId);
       await maskDraftsOf(userId, projectId, project).remove(annotationId, assetId);
     },
@@ -2173,18 +2439,18 @@ export function createKeyService() {
      * `logBatches.ts`): ciphertext only, replacing the batch kept under the same ID.
      */
     async keepLogBatch(projectId: string, batch: KeptLogBatch): Promise<void> {
-      const { userId } = requireUnlocked();
+      const userId = userIn(projectId);
       await logBatches(userId, projectId).keep(batch);
     },
 
     /** The sealed process log batches kept on this device for the project, oldest first. */
     async keptLogBatches(projectId: string): Promise<KeptLogBatch[]> {
-      const { userId } = requireUnlocked();
+      const userId = userIn(projectId);
       return logBatches(userId, projectId).readAll();
     },
 
     async forgetLogBatch(projectId: string, id: string): Promise<void> {
-      const { userId } = requireUnlocked();
+      const userId = userIn(projectId);
       await logBatches(userId, projectId).remove(id);
     },
 
@@ -2334,12 +2600,12 @@ export function createKeyService() {
      * bytes written, or null, storing nothing, on an untrusted device.
      */
     async saveIndex(projectId: string, snapshot: Uint8Array): Promise<number | null> {
-      const { userId } = requireUnlocked();
+      const userId = userIn(projectId);
       requireProject(projectId);
-      const device = await getDeviceKey(userId);
-      if (!device) return null;
+      const local = await localKey(userId);
+      if (!local) return null;
       const generation = randomGeneration();
-      const sealed = await sealIndexPart(device.key, projectId, generation, 0, snapshot);
+      const sealed = await sealIndexPart(local, projectId, generation, 0, snapshot);
       await putIndexSnapshot({ userId, projectId, part: 0, generation, sealed });
       indexGenerations.set(indexKey(userId, projectId), {
         generation,
@@ -2360,15 +2626,15 @@ export function createKeyService() {
       projectId: string,
       delta: Uint8Array,
     ): Promise<number | "snapshot" | null> {
-      const { userId } = requireUnlocked();
+      const userId = userIn(projectId);
       requireProject(projectId);
-      const device = await getDeviceKey(userId);
-      if (!device) return null;
+      const local = await localKey(userId);
+      if (!local) return null;
       const key = indexKey(userId, projectId);
       const known = indexGenerations.get(key);
       if (!known || known.parts >= MAX_INDEX_PARTS) return "snapshot";
       const { generation, parts } = known;
-      const sealed = await sealIndexPart(device.key, projectId, generation, parts, delta);
+      const sealed = await sealIndexPart(local, projectId, generation, parts, delta);
       if (known.deltaBytes + sealed.length > known.snapshotBytes / 2) return "snapshot";
       if (!(await addIndexDelta({ userId, projectId, part: parts, generation, sealed }))) {
         indexGenerations.delete(key);
@@ -2388,7 +2654,7 @@ export function createKeyService() {
      * all deleted.
      */
     async loadIndex(projectId: string): Promise<KeptIndex | null> {
-      const { userId } = requireUnlocked();
+      const userId = userIn(projectId);
       requireProject(projectId);
       const kept = await openKeptIndex(userId, projectId);
       return kept && transfer(kept, [kept.snapshot.buffer, ...kept.deltas.map((d) => d.buffer)]);
@@ -2396,7 +2662,7 @@ export function createKeyService() {
 
     /** Deletes the kept index of a project (the project went away, or its index is reset). */
     async dropIndex(projectId: string): Promise<void> {
-      const { userId } = requireUnlocked();
+      const userId = userIn(projectId);
       indexGenerations.delete(indexKey(userId, projectId));
       await deleteIndexEntries(userId, projectId);
     },
@@ -2407,8 +2673,8 @@ export function createKeyService() {
      * (and an alert, if one stands), and the index's revision floors (G2-M4), so that a return is
      * checked against them. Returns whether anything was deleted.
      */
-    async forgetProject(projectId: string): Promise<boolean> {
-      return forgetOne(projectId);
+    async forgetProject(projectId: string, userId = userIn(projectId)): Promise<boolean> {
+      return forgetOne(projectId, userId);
     },
 
     /**
@@ -2417,8 +2683,10 @@ export function createKeyService() {
      * removed without being visited again no longer keeps its decrypted index here. Floors,
      * pinned roots and heads stay. Returns the projects forgotten.
      */
-    async forgetUnlisted(listed: readonly string[]): Promise<string[]> {
-      const { userId } = requireUnlocked();
+    async forgetUnlisted(
+      listed: readonly string[],
+      userId = requireUnlocked().userId,
+    ): Promise<string[]> {
       const keep = new Set(listed);
       const forgotten: string[] = [];
       for (const projectId of await cachedProjectIds(userId)) {
@@ -2427,7 +2695,7 @@ export function createKeyService() {
         const index = kept && ProjectIndex.fromKept(kept.snapshot, kept.deltas);
         // Already forgotten: only its floors are kept.
         if (index && !index.holdsRows()) continue;
-        await forgetOne(projectId);
+        await forgetOne(projectId, userId);
         forgotten.push(projectId);
       }
       return forgotten;
@@ -2438,7 +2706,7 @@ export function createKeyService() {
      * Readable while an alert stands (what was verified before it).
      */
     async keyHistory(projectId: string): Promise<KeyHistory> {
-      const stored = await (await requireTrust()).project(projectId);
+      const stored = await (await requireTrust(projectId)).project(projectId);
       return { changes: stored?.history ?? [], resets: stored?.resets ?? [] };
     },
 
@@ -2475,7 +2743,7 @@ export function createKeyService() {
       if (options.admin && member.role !== "admin") {
         throw keyError("record-refused", "not an admin of the verified log");
       }
-      return safetyCodeWith(state.root, member);
+      return safetyCodeWith(projectId, state.root, member);
     },
 
     /**
@@ -2483,8 +2751,8 @@ export function createKeyService() {
      * once this browser has verified a log of the project.
      */
     async signGenesis(projectId: string): Promise<SignedByMe> {
-      const { identity, userId } = requireUnlocked();
-      if (projects.has(projectId) || (await (await requireTrust()).project(projectId))) {
+      const { identity, userId } = actorIn(projectId);
+      if (projects.has(projectId) || (await (await requireTrust(projectId)).project(projectId))) {
         throw keyError("record-refused", "the project's log has started");
       }
       const record = {
@@ -2508,7 +2776,7 @@ export function createKeyService() {
      * `server` one the log must name the server's key, so that neither kind is keyed as the other.
      */
     async createFirstEpoch(projectId: string, kind: "server" | "e2e"): Promise<FirstEpoch> {
-      const { identity, userId } = requireUnlocked();
+      const { identity, userId } = actorIn(projectId);
       const { state } = requireProject(projectId).trust;
       if (state.epoch !== 0) throw keyError("record-refused", "the project is keyed already");
       const me = state.members.get(userId);
@@ -2538,16 +2806,16 @@ export function createKeyService() {
 
     /** This identity's draft of `kind` for the project, or null (§10.2, `drafts.ts`). */
     async loadDraft(kind: DraftKind, projectId: string): Promise<string | null> {
-      return (await requireDrafts()).read(kind, projectId);
+      return (await requireDrafts(projectId)).read(kind, projectId);
     },
 
     /** Stores `text` as the project's draft of `kind`, encrypted under the draft-store key. */
     async saveDraft(kind: DraftKind, projectId: string, text: string): Promise<void> {
-      await (await requireDrafts()).write(kind, projectId, text);
+      await (await requireDrafts(projectId)).write(kind, projectId, text);
     },
 
     async deleteDraft(kind: DraftKind, projectId: string): Promise<void> {
-      await (await requireDrafts()).remove(kind, projectId);
+      await (await requireDrafts(projectId)).remove(kind, projectId);
     },
 
     /**
@@ -2652,7 +2920,7 @@ export function createKeyService() {
 
     /** Whether the project key may be wrapped to `candidate` without asking (see `KeyReview`). */
     async reviewKey(projectId: string, candidate: KeyCandidate): Promise<KeyReview> {
-      return review(requireProject(projectId), candidate);
+      return review(projectId, requireProject(projectId), candidate);
     },
 
     /**
@@ -2667,7 +2935,7 @@ export function createKeyService() {
       { confirmed, withoutCode = false }: { confirmed: boolean; withoutCode?: boolean },
     ): Promise<Admission> {
       const project = requireProject(projectId);
-      const verdict = await review(project, candidate);
+      const verdict = await review(projectId, project, candidate);
       if (verdict.kind === "bound" || verdict.kind === "unknown") {
         throw keyError("record-refused", `nothing to admit: the keys are ${verdict.kind}`);
       }
@@ -2906,7 +3174,7 @@ export function createKeyService() {
         readonly grants: readonly { object: string; epoch: number; key: Uint8Array }[] | null;
       },
     ): SignedStatement {
-      const { identity, userId } = requireUnlocked();
+      const { identity, userId } = actorIn(projectId);
       const project = requireProject(projectId);
       const { state } = project.trust;
       const entry = jobProcessorOf(state, fields.processorId);
@@ -2985,7 +3253,7 @@ export function createKeyService() {
         readonly notes: Uint8Array<ArrayBuffer>;
       },
     ): Promise<SignedStatement> {
-      const { identity, userId } = requireUnlocked();
+      const { identity, userId } = actorIn(projectId);
       const { state } = requireProject(projectId).trust;
       if (state.members.get(userId)?.role !== "admin") {
         throw keyError("record-refused", "only an admin of the verified log makes a snapshot");
@@ -3056,7 +3324,7 @@ export function createKeyService() {
       days: number,
       plaintext: Uint8Array,
     ): Promise<GrantedParameters & { readonly statement: SignedStatement }> {
-      const { identity, userId } = requireUnlocked();
+      const { identity, userId } = actorIn(projectId);
       const project = requireProject(projectId);
       const { state } = project.trust;
       const entry = exportWorkerOf(state, workerId);
@@ -3168,7 +3436,7 @@ export function createKeyService() {
 
     /** Wipes every secret from memory. Device keys stay in IndexedDB. */
     lock(): void {
-      forgetProjects();
+      forgetProjects({ everything: true });
       if (unlocked) {
         wipeIdentity(unlocked.identity);
         unlocked.bundleKey.fill(0);

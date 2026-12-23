@@ -268,7 +268,7 @@ test("a superadmin suspends, reinstates and resets an account", async ({ page })
   await project.admit(await Account.create(uniqueEmail("users-admin2")), "admin");
   await reset.getByRole("button", { name: "Reset identity" }).click();
   await expect(reset).toBeHidden();
-  await expect(page.locator('[data-guide="console-user-keys"]')).toHaveText("Not set up");
+  await expect(page.locator('[data-guide="console-user-keys"]')).toHaveText("None");
   await page.getByRole("tab", { name: "Projects" }).click();
   await expect(page.locator('[data-guide="console-user-project"]')).toContainText(
     "Waiting for the key",

@@ -5,6 +5,7 @@
  */
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { api, type Schemas, unwrap } from "../api/client.ts";
+import { meQuery } from "../auth/session.ts";
 import { KEYED, keyWorker } from "../crypto/keys.ts";
 import { fetchLog, projectKeysQuery } from "./data.ts";
 
@@ -50,7 +51,10 @@ export async function resetTrust(
 export const forgetProjectQuery = (projectId: string) =>
   queryOptions({
     queryKey: [...KEYED, projectId, "forget"],
-    queryFn: () => keyWorker().forgetProject(projectId),
+    queryFn: async ({ client }) => {
+      const me = await client.ensureQueryData(meQuery);
+      return !!me && keyWorker().forgetProject(projectId, me.id);
+    },
     staleTime: Number.POSITIVE_INFINITY,
     retry: false,
   });

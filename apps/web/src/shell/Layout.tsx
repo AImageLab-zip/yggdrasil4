@@ -12,6 +12,8 @@ import { meQuery } from "../auth/session.ts";
 import { keyStatusQuery } from "../crypto/keys.ts";
 import { GuideOffer } from "../guides/GuideContext.tsx";
 import { KeysReplacedNotice, useKeysReplaced } from "../keys/KeysReplaced.tsx";
+import { useNeedsOwnKeys } from "../keys/ownKeys.ts";
+import { useProjectOpen } from "../keys/ProjectGate.tsx";
 import { Footer } from "./Footer.tsx";
 import { usePhone, usePhoneScope, WiderScreen } from "./phone.tsx";
 import { Rail } from "./Rail.tsx";
@@ -22,6 +24,11 @@ export { AccountMenu } from "./AccountMenu.tsx";
 
 /** The welcome form loads only for the accounts that need it. */
 const Welcome = lazy(async () => ({ default: (await import("../account/Welcome.tsx")).Welcome }));
+
+/** Only for admins of end-to-end encrypted projects, and to let the server do it in the others. */
+const AutoAdmit = lazy(async () => ({
+  default: (await import("../projects/AutoAdmit.tsx")).AutoAdmit,
+}));
 
 /** So does the second step's set-up, which asks more code than it is worth to everybody else. */
 const SecondStepSetup = lazy(async () => ({
@@ -109,11 +116,13 @@ function Drawer() {
 /**
  * The signed-in app: the navigation rail and the page, filling the window below the maintenance
  * banner, with the slim footer under it; the page scrolls inside its own area. On a phone the rail is a drawer behind a top bar.
- * Immersive pages (the workspace) bring their own chrome once the keys are unlocked; until then
- * they get the usual one, around the unlock screen.
+ * Immersive pages (the workspace) bring their own chrome once the project is open; until then they
+ * get the usual one, around what the project waits for (`ProjectGate`).
  */
 export function Layout() {
   const { data: keyStatus } = useQuery(keyStatusQuery);
+  const open = useProjectOpen();
+  const needsOwnKeys = useNeedsOwnKeys();
   const { data: me } = useQuery(meQuery);
   const keysReplaced = useKeysReplaced();
   const [chosen, setChosen] = useState(readCollapsed);
@@ -132,7 +141,20 @@ export function Layout() {
   // An admin whose time to set the second step up is over does that before anything else (the server
   // answers nothing else either).
   const secondStep = !!me?.secondStep?.required;
-  if (immersive && keyStatus?.unlocked && !welcome && !secondStep) return <Outlet />;
+  // An admin's app lets people in wherever they are in it, once their own keys are unlocked.
+  const admits = keyStatus?.unlocked && (
+    <Suspense fallback={null}>
+      <AutoAdmit />
+    </Suspense>
+  );
+  if (immersive && open && !welcome && !secondStep) {
+    return (
+      <>
+        {admits}
+        <Outlet />
+      </>
+    );
+  }
 
   const toggle = () => {
     setChosen(!collapsed);
@@ -171,7 +193,10 @@ export function Layout() {
           className="relative min-h-0 min-w-0 flex-1 overflow-auto px-4 py-5 outline-none lg:px-6"
         >
           <InLayout value={true}>
-            {keysReplaced && <KeysReplacedNotice key={keysReplaced} at={keysReplaced} />}
+            {admits}
+            {keysReplaced && needsOwnKeys && (
+              <KeysReplacedNotice key={keysReplaced} at={keysReplaced} />
+            )}
             {!secondStep && me && asksSecondStep(me) && <SecondStepNotice me={me} />}
             {secondStep ? (
               <div className="mx-auto max-w-md py-6">

@@ -191,6 +191,9 @@ class Me(ApiModel):
     """Whether the account may create its own projects and how many it has; null where it
     was not counted (`GET /v1/me` always counts)."""
 
+    needs_own_keys: bool = True
+    """The person needs keys of their own, opened with a data password: they are in an end-to-end
+    encrypted project, say (``assurance.needs_own_keys``). False: the app asks for no password."""
     second_step: SecondStepState | None = None
     """The second sign-in step: on or off, and by when this admin has to turn it on. Null where
     it was not looked up (`GET /v1/me` always does)."""
@@ -204,6 +207,7 @@ class Me(ApiModel):
         session_started: datetime | None = None,
         creation: ProjectCreation | None = None,
         second_step: SecondStepState | None = None,
+        needs_own_keys: bool = True,
     ) -> Me:
         replaced = user.keys_replaced_at
         if (
@@ -227,4 +231,5 @@ class Me(ApiModel):
             maintenance_dismissed=user.maintenance_dismissed,
             project_creation=creation,
             second_step=second_step,
+            needs_own_keys=needs_own_keys,
         )

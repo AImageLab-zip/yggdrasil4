@@ -14,9 +14,12 @@ import {
   type LogState,
   openBoundObject,
   openEpochChain,
+  openMemberIdentity,
+  publicKeyOf,
   recordHash,
   replayLog,
   sealBoundObject,
+  serverIsAdmin,
   signAnnotation,
   uuidv7,
 } from "@yggdrasil/crypto";
@@ -50,7 +53,8 @@ export class ProjectError extends Error {
       | "log-alert"
       | "manifest-mismatch"
       | "no-secret"
-      | "no-wrap",
+      | "no-wrap"
+      | "second-step",
     message: string,
     options?: ErrorOptions,
   ) {
@@ -110,6 +114,59 @@ export class ProjectIndex {
   }
 }
 
+/**
+ * The projects the person is in. Their invitations are read first, as the web app's start page does:
+ * a server-encrypted project lets them in as it hears from them.
+ */
+export async function myProjects(session: Session): Promise<Schemas["ProjectOut"][]> {
+  unwrap(await session.api.GET("/v1/me/invitations"));
+  const projects: Schemas["ProjectOut"][] = [];
+  let after: string | undefined;
+  for (;;) {
+    const page = unwrap(
+      await session.api.GET("/v1/projects", {
+        params: { query: { limit: 500, ...(after ? { after } : {}) } },
+      }),
+    );
+    projects.push(...page);
+    if (page.length < 500) return projects;
+    after = page.at(-1)?.id;
+  }
+}
+
+/**
+ * The identity the server holds for this member in a server-encrypted project (spec §8), as the web
+ * app asks for it, or undefined where the account's own keys are used. Never asked for in a project
+ * this machine knows to be end-to-end encrypted.
+ */
+async function heldIdentity(session: Session, projectId: string): Promise<Identity | undefined> {
+  const privateKey = crypto.getRandomValues(new Uint8Array(32));
+  try {
+    const sealed = unwrap(
+      await session.api.POST("/v1/projects/{project_id}/identity", {
+        params: { path: { project_id: projectId } },
+        body: { recipient: toBase64(publicKeyOf(privateKey)) },
+      }),
+    );
+    if (!sealed) return undefined;
+    return await openMemberIdentity(privateKey, projectId, {
+      epoch: sealed.epoch,
+      x25519: fromBase64(sealed.x25519),
+      ed25519: fromBase64(sealed.ed25519),
+    });
+  } catch (error) {
+    if (error instanceof ApiError && error.slug === "second-step-required") {
+      throw new ProjectError(
+        "second-step",
+        "Give your second sign-in step: run `ygg login` again.",
+      );
+    }
+    throw error;
+  } finally {
+    privateKey.fill(0);
+  }
+}
+
 /** A project the member opened: its verified state and keys. */
 export class Project {
   /** Epoch secrets by epoch, from the member's wrap. */
@@ -120,7 +177,9 @@ export class Project {
     readonly session: Session,
     readonly server: string,
     readonly userId: string,
-    private readonly identity: Identity,
+    readonly identity: Identity,
+    /** Whether the server holds that identity (spec §8), rather than the account's own keys. */
+    readonly held: boolean,
     readonly summary: Schemas["ProjectOut"],
     public log: LogState,
   ) {}
@@ -138,22 +197,10 @@ export class Project {
     session: Session,
     server: string,
     userId: string,
-    identity: Identity,
+    own: () => Promise<Identity>,
     ref: string,
   ): Promise<Project> {
-    const projects: Schemas["ProjectOut"][] = [];
-    let after: string | undefined;
-    for (;;) {
-      const page = unwrap(
-        await session.api.GET("/v1/projects", {
-          params: { query: { limit: 500, ...(after ? { after } : {}) } },
-        }),
-      );
-      projects.push(...page);
-      if (page.length < 500) break;
-      after = page.at(-1)?.id;
-    }
-    const summary = projects.find((p) => p.slug === ref || p.id === ref);
+    const summary = (await myProjects(session)).find((p) => p.slug === ref || p.id === ref);
     if (!summary) throw new ProjectError("not-found", `No project ${ref} among yours.`);
     if (!summary.membership?.permissions.includes("data.upload")) {
       throw new ProjectError("not-allowed", `You may not upload to ${summary.slug}.`);
@@ -161,8 +208,18 @@ export class Project {
     if (summary.status !== "active") {
       throw new ProjectError("not-active", `${summary.slug} is ${summary.status}: no uploads.`);
     }
+    const kept = await readPin(server, userId, summary.id);
+    const held = kept?.open === false ? undefined : await heldIdentity(session, summary.id);
     const log = await verifiedLog(session, server, userId, summary.id);
-    const project = new Project(session, server, userId, identity, summary, log);
+    if (held && !(log.escrow && serverIsAdmin(log))) {
+      throw new ProjectError(
+        "log-alert",
+        "The server answered for this project as only its members may, so nothing was sent. " +
+          "Ask the project's admins.",
+      );
+    }
+    const identity = held ?? (await own());
+    const project = new Project(session, server, userId, identity, !!held, summary, log);
     await project.refreshKeys();
     return project;
   }
@@ -171,7 +228,9 @@ export class Project {
   async refreshKeys(): Promise<void> {
     this.log = await verifiedLog(this.session, this.server, this.userId, this.id);
     const wrap = await this.session.api
-      .GET("/v1/projects/{project_id}/wrap", this.params)
+      .GET("/v1/projects/{project_id}/wrap", {
+        params: { ...this.params.params, query: { held: this.held } },
+      })
       .then(unwrap)
       .catch((error: unknown) => {
         if (error instanceof ApiError && error.status === 404) {
@@ -564,6 +623,7 @@ async function verifiedLog(
     root: toHex(state.root),
     seq: state.head.seq,
     head: toHex(state.head.hash),
+    ...(state.epoch > 0 ? { open: !!state.escrow } : {}),
   });
   return state;
 }
