@@ -427,6 +427,8 @@ export async function signInWithDevice(page: Page, email: string, key: DeviceKey
 export async function unlockWithDeviceKey(page: Page, key: DeviceKey): Promise<void> {
   await holdDeviceKey(page, key);
   await page.reload();
+  // A new account's welcome comes after the sign-in page, which asked for the keys first.
+  await completeWelcome(page);
   await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
 }
 

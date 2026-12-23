@@ -333,7 +333,9 @@ async def open_project(rig: Rig) -> None:
     """Makes the rig's project open in the server's eyes; its log stays an end-to-end one."""
     async with rig.sessionmaker() as db:
         await db.execute(
-            update(Project).where(Project.id == uuid.UUID(rig.project)).values(open=True)
+            update(Project)
+            .where(Project.id == uuid.UUID(rig.project))
+            .values(open=True, encryption="server")
         )
         await db.commit()
 
