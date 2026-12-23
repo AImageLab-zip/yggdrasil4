@@ -219,3 +219,17 @@ class InstanceSetting(Base):
     )
     """The superadmin who last changed it; null once that account is deleted."""
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class JobWorker(Base):
+    """The job worker as it last started (`ygg-worker`): which escrow key it holds, so that the
+    console can say when it is not the one open projects name (`instance.project_keys`). One row
+    at most."""
+
+    __tablename__ = "job_worker"
+    __table_args__ = (CheckConstraint("id = 1", name="one_row"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True, default=1)
+    escrow_public: Mapped[bytes | None] = mapped_column(LargeBinary)
+    """The public key of its ``YGG_OPEN_PROJECTS_KEY``; null when it has none."""
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

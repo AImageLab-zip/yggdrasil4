@@ -119,7 +119,7 @@ export interface paths {
         /**
          * Instance Health
          * @description Probe the database, storage and SMTP server; report storage use, the job queue, the
-         *     export worker, the last backup and migrations.
+         *     export worker, the keys of open projects, the last backup and migrations.
          */
         get: operations["admin_instance_health"];
         put?: never;
@@ -8684,11 +8684,13 @@ export interface components {
             email: components["schemas"]["EmailHealth"];
             exportWorker: components["schemas"]["ExportWorkerHealth"];
             migrations: components["schemas"]["MigrationState"];
+            projectKeys: components["schemas"]["ProjectKeysHealth"];
             queue: components["schemas"]["QueueHealth"];
             /**
              * Status
              * @description `degraded` when any probe failed, no worker is alive, the export worker is configured
-             *     but not seen, or migrations are pending.
+             *     but not seen, the API or the worker lacks the key of open projects, or migrations are
+             *     pending.
              * @enum {string}
              */
             status: "ok" | "degraded";
@@ -11005,6 +11007,36 @@ export interface components {
              * Format: date-time
              */
             updated: string;
+        };
+        /**
+         * ProjectKeysHealth
+         * @description Whether the server holds the key of its open projects (server-managed keys).
+         */
+        ProjectKeysHealth: {
+            /**
+             * Api
+             * @description `missing`: a project names a key the API does not hold, so it cannot let members in.
+             * @enum {string}
+             */
+            api: "ok" | "missing";
+            /**
+             * Projects
+             * @description Open projects whose key the API or the worker does not hold.
+             */
+            projects: number;
+            /**
+             * Status
+             * @description `missing` when `api` or `worker` is.
+             * @enum {string}
+             */
+            status: "ok" | "missing";
+            /**
+             * Worker
+             * @description `missing`: the job worker holds another key than the API's or a project's, or none, so
+             *     automatic processors do not start by themselves.
+             * @enum {string}
+             */
+            worker: "ok" | "missing";
         };
         /**
          * ProjectNeeds
