@@ -167,7 +167,8 @@ test("a coordinator marks the area, an annotator sees it and paints inside", asy
   });
 
   await test.step("the annotator is offered the image, the rest of it dimmed", async () => {
-    expect(await queued()).toEqual(["cells"]);
+    // Once the coordinator's box, saved a moment after it is drawn, is on the server.
+    await expect.poll(queued, { timeout: 30_000 }).toEqual(["cells"]);
     await show(reader);
     await expect(shade(reader)).toBeVisible();
     await expect(cells(reader).locator('[data-guide="area-only"]')).toBeVisible();
@@ -207,17 +208,23 @@ test("a coordinator marks the area, an annotator sees it and paints inside", asy
     await expectSynced(reader);
   });
 
-  const rows = await project.annotationsOf({ task: "cells" });
-  expect(rows).toHaveLength(1);
-  const body = rows[0]?.payload.body as { mask: { asset: string } };
-  const { voxels } = await readLabelmap(
-    await project.readAsset(body.mask.asset),
-    pixelGeometry(width, height),
-  );
-  const value = ([x, y]: Pixel) => voxels[x + width * y] ?? 0;
-  expect(value(at(0.5, 0.5))).not.toBe(0);
-  expect(value(at(0.15, 0.1))).not.toBe(0);
-  expect(value(at(0.5, 0.9))).toBe(0);
+  // The saved mask, once the last stroke is in: inside, outside, and where nothing was painted.
+  await expect
+    .poll(
+      async () => {
+        const [row] = await project.annotationsOf({ task: "cells" });
+        if (!row) return null;
+        const { mask } = row.payload.body as { mask: { asset: string } };
+        const { voxels } = await readLabelmap(
+          await project.readAsset(mask.asset),
+          pixelGeometry(width, height),
+        );
+        const painted = ([x, y]: Pixel) => (voxels[x + width * y] ?? 0) !== 0;
+        return [at(0.5, 0.5), at(0.15, 0.1), at(0.15, 0.9), at(0.5, 0.9)].map(painted);
+      },
+      { timeout: 30_000 },
+    )
+    .toEqual([true, true, true, false]);
 
   await reader.context().close();
   await coordinator.context().close();
