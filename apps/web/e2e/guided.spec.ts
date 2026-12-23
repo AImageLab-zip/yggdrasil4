@@ -169,7 +169,7 @@ test("five questions make a project, each answer a change with Undo, then versio
     await page.getByRole("button", { name: "Record declarations" }).click();
     await expect(page.locator('[data-guide="declarations-recorded"]')).toBeVisible();
     // The encryption was chosen when the project was created: the key makes itself.
-    await expect(page.getByRole("radio")).toHaveCount(0);
+    await expect(page.locator('[data-guide="guided-privacy"]').getByRole("radio")).toHaveCount(0);
     // Decided, the panel closes on its own.
     await expect(decision(page, "privacy")).toHaveAttribute("data-state", "decided", {
       timeout: 30_000,
