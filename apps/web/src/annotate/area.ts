@@ -139,12 +139,11 @@ export function useWorkspaceArea({
   useEffect(() => setShown(true), [image]);
   const on = (targetId: string) =>
     shapes.filter(({ target }) => target.id === targetId).map(({ selector }) => selector);
-  // Said once per task and image: the card keeps the count.
+  // Said once per image, whatever the task: the card keeps the count.
   const said = useRef(new Set<string>());
-  const say = (task: string, targetId: string) => {
-    const key = `${task}|${targetId}`;
-    if (said.current.has(key)) return;
-    said.current.add(key);
+  const say = (targetId: string) => {
+    if (said.current.has(targetId)) return;
+    said.current.add(targetId);
     toasts.add(
       {
         title: intl.formatMessage(messages.outside),
@@ -175,15 +174,15 @@ export function useWorkspaceArea({
             ),
         add: (target, selector, measurements) => {
           layer.add(target, selector, measurements);
-          if (layer.tool && outsideArea(selector, on(target.id))) {
-            say(layer.tool.taskId, target.id);
+          if (outsideArea(selector, on(target.id))) {
+            say(target.id);
           }
         },
         change: (key, selector, measurements, how) => {
           layer.change(key, selector, measurements, how);
           const shape = layer.shapes.find((candidate) => candidate.key === key);
           if (shape && how !== "nudge" && outsideArea(selector, on(shape.target.id))) {
-            say(shape.taskId, shape.target.id);
+            say(shape.target.id);
           }
         },
       };
@@ -199,7 +198,7 @@ export function useWorkspaceArea({
           const columns = mask?.geometry.dimensions[0];
           if (!target || !columns) return;
           if (strokeOutsideArea(diff, columns, on(target.target.id))) {
-            say(target.taskId, target.target.id);
+            say(target.target.id);
           }
         },
       };
