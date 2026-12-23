@@ -284,6 +284,7 @@ async def new_project(
             "slug": f"p-{uuid.uuid4().hex[:10]}",
             "title": "Glioma follow-up",
             "adminEmail": signed_in["user"]["email"],
+            "encryption": "e2e",
             **fields,
         }
         created = await superadmin.post("/v1/admin/projects", json=body)

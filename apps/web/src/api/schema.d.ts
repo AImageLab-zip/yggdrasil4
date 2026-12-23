@@ -575,7 +575,8 @@ export interface paths {
         put?: never;
         /**
          * Create Project
-         * @description Create a project shell, make `adminEmail` its first admin (on-prem path) and email them.
+         * @description Create a project with the encryption the superadmin chose, make `adminEmail` its first
+         *     admin and email them.
          */
         post: operations["admin_create_project"];
         delete?: never;
@@ -2635,8 +2636,8 @@ export interface paths {
         put?: never;
         /**
          * Create Own Project
-         * @description Create a project shell with the caller as its first admin, for an account a superadmin
-         *     allowed to (403 `not-allowed-to-create`), while it has fewer than its limit of such projects
+         * @description Create a server-encrypted project with the caller as its first admin, for an account a
+         *     superadmin allowed to (403 `not-allowed-to-create`), while it has fewer than its limit of such projects
          *     (409 `project-limit-reached`; superadmins have none). The slug comes from the title (a
          *     number is added when another project has it) and the quotas are the installation's
          *     defaults; the instance chain records `project.create` with the note `self`.
@@ -5480,6 +5481,8 @@ export interface components {
              * @description A demo project, which every demo account may view (spec §9).
              */
             demo: boolean;
+            /** @description What was chosen when the project was created. */
+            encryption: components["schemas"]["Encryption"];
             /** Epoch */
             epoch: number;
             /**
@@ -5556,6 +5559,8 @@ export interface components {
              * @description A demo project, which every demo account may view (spec §9).
              */
             demo: boolean;
+            /** @description What was chosen when the project was created. */
+            encryption: components["schemas"]["Encryption"];
             /** Epoch */
             epoch: number;
             /**
@@ -6218,6 +6223,8 @@ export interface components {
          * @description The project shell to create for the requester.
          */
         Approval: {
+            /** @description Who holds the project's key, as in ``CreateProject``. */
+            encryption: components["schemas"]["Encryption"];
             /** @description Storage, member and processor quotas agreed with the requester (spec §16). */
             quotas?: components["schemas"]["Quotas"];
             /**
@@ -6529,7 +6536,7 @@ export interface components {
          * AuditAction
          * @enum {string}
          */
-        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.open" | "project.escrow-signer" | "project.server-admin" | "project.demo" | "project.public-tasks" | "join.request" | "join.dismiss" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "project.end-notice" | "member.invite" | "member.key" | "member.appoint" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "pipeline.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "patient.migrate" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "series.chain" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "banner.upload" | "banner.delete" | "annotation.create" | "annotation.import" | "annotation.supersede" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "annotation.undelete" | "annotation.publish" | "annotation.dismiss" | "annotation.restore" | "annotation.archive" | "annotation.migrate" | "annotation-session.start" | "annotation-session.end" | "annotation-session.discard" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "processor.claim" | "processor.offer" | "processor.pairing-create" | "processor.pairing-redeem" | "processor.pairing-complete" | "processor.pairing-cancel" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "job.seen" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "snapshot.create" | "snapshot.delete" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.superadmin-grant" | "user.superadmin-revoke" | "user.sessions-revoke" | "user.passkey-remove" | "user.projects-grant" | "user.projects-revoke" | "user.project-limit" | "user.purge" | "user.delete" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw" | "processor-catalog.delete" | "plugin.add" | "plugin.enable" | "plugin.disable" | "plugin.remove" | "instance.terms-notice" | "instance.backup" | "maintenance.schedule" | "maintenance.reschedule" | "maintenance.cancel" | "maintenance.end" | "maintenance.missed" | "feedback.close" | "feedback.reopen" | "setting.apply" | "setting.reset" | "setting.undo";
+        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.encryption" | "project.open" | "project.escrow-signer" | "project.server-admin" | "project.demo" | "project.public-tasks" | "join.request" | "join.dismiss" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "project.end-notice" | "member.invite" | "member.key" | "member.appoint" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "pipeline.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "patient.migrate" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "series.chain" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "banner.upload" | "banner.delete" | "annotation.create" | "annotation.import" | "annotation.supersede" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "annotation.undelete" | "annotation.publish" | "annotation.dismiss" | "annotation.restore" | "annotation.archive" | "annotation.migrate" | "annotation-session.start" | "annotation-session.end" | "annotation-session.discard" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "processor.claim" | "processor.offer" | "processor.pairing-create" | "processor.pairing-redeem" | "processor.pairing-complete" | "processor.pairing-cancel" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "job.seen" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "snapshot.create" | "snapshot.delete" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.superadmin-grant" | "user.superadmin-revoke" | "user.sessions-revoke" | "user.passkey-remove" | "user.projects-grant" | "user.projects-revoke" | "user.project-limit" | "user.purge" | "user.delete" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw" | "processor-catalog.delete" | "plugin.add" | "plugin.enable" | "plugin.disable" | "plugin.remove" | "instance.terms-notice" | "instance.backup" | "maintenance.schedule" | "maintenance.reschedule" | "maintenance.cancel" | "maintenance.end" | "maintenance.missed" | "feedback.close" | "feedback.reopen" | "setting.apply" | "setting.reset" | "setting.undo";
         /**
          * AuditEventOut
          * @description One audit event, with the hashes that chain it.
@@ -6959,6 +6966,12 @@ export interface components {
              */
             requestReplyTo: string | null;
             /**
+             * Serverencryption
+             * @description Whether this server holds a key for server-encrypted projects (YGG_OPEN_PROJECTS_KEY):
+             *     without one, only end-to-end encrypted projects can be created.
+             */
+            serverEncryption: boolean;
+            /**
              * Unreadrequests
              * @description Pending requests that arrived after this superadmin last opened the inbox.
              */
@@ -7041,7 +7054,7 @@ export interface components {
         CreateProject: {
             /**
              * Adminemail
-             * @description The first admin, who keys the project. Created as an account if needed.
+             * @description The first admin. Created as an account if needed.
              */
             adminEmail: string;
             /**
@@ -7050,6 +7063,12 @@ export interface components {
              *     (a request's approval copies the request's own project fields here). Never sent anywhere.
              */
             brief?: string | null;
+            /**
+             * @description Who holds the project's key, for good (spec §8). `server`: this server, which sets the
+             *     project up at once (409 `open-projects-off` when it holds no key for such projects). `e2e`:
+             *     only the members' devices; the first admin's app makes the key.
+             */
+            encryption: components["schemas"]["Encryption"];
             quotas?: components["schemas"]["Quotas"];
             /**
              * Slug
@@ -7096,7 +7115,7 @@ export interface components {
         };
         /**
          * Declarations
-         * @description What a project admin declares before keying a project (spec §7, §8).
+         * @description What a project admin declares before the project holds data (spec §7, §8).
          */
         Declarations: {
             /**
@@ -7107,10 +7126,11 @@ export interface components {
             anonymization: true;
             /**
              * Unrecoverabledata
-             * @description The data cannot be recovered by anyone if every admin loses access (spec §8).
-             * @constant
+             * @description The data cannot be recovered by anyone if every admin loses access (spec §8): required in
+             *     an end-to-end encrypted project (422 `declaration-required`), not true in another.
+             * @default false
              */
-            unrecoverableData: true;
+            unrecoverableData: boolean;
         };
         /** Decline */
         Decline: {
@@ -7535,6 +7555,12 @@ export interface components {
              */
             id: string;
         };
+        /**
+         * Encryption
+         * @description Who holds a project's key (spec §8): chosen when the project is created, for good.
+         * @enum {string}
+         */
+        Encryption: "server" | "e2e";
         /** EndNotice */
         EndNotice: {
             /**
@@ -10311,6 +10337,11 @@ export interface components {
         /** OwnProject */
         OwnProject: {
             /**
+             * @description Always `server` but for a superadmin, who may choose (403 `encryption-choice`).
+             * @default server
+             */
+            encryption: components["schemas"]["Encryption"];
+            /**
              * Summary
              * @description Public summary, which members see; it can be written later in the setup.
              * @default
@@ -11146,6 +11177,8 @@ export interface components {
              * @description A demo project (spec §9): every demo account may view it without being a member.
              */
             demo: boolean;
+            /** @description What was chosen when the project was created. The verified log says what it is (`open`). */
+            encryption: components["schemas"]["Encryption"];
             /**
              * Epoch
              * @description The current key epoch; 0 until the project is keyed.

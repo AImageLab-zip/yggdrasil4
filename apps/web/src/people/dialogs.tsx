@@ -220,7 +220,7 @@ export function InviteDialog({
   guide = "members-invite",
   variant = "primary",
 }: {
-  project: Pick<Project, "id" | "open">;
+  project: Pick<Project, "id" | "encryption">;
   /** The address to invite, when the dialog answers a request to join. */
   initialEmail?: string;
   guide?: string;
@@ -335,7 +335,7 @@ export function InviteForm({
   project,
   onDone,
 }: {
-  project: Pick<Project, "id" | "open">;
+  project: Pick<Project, "id" | "encryption">;
   onDone: () => void;
 }) {
   const projectId = project.id;

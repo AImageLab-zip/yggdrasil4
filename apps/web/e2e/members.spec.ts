@@ -174,7 +174,7 @@ test("a server-encrypted project: once an admin opened the app, nobody waits for
 }) => {
   test.slow();
   // Keyed by its admin, as every open project before YGG1 1.16: the server is no admin yet.
-  const project = await FreshProject.create("server-held", { open: true });
+  const project = await FreshProject.create("server-held", { open: true, legacy: true });
   const read = async () =>
     ok(
       await project.admin.session.api.GET("/v1/projects/{project_id}", {

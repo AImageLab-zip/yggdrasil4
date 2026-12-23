@@ -18,11 +18,12 @@ from test_projects import problem_type
 from test_requests_users import mail_to
 
 from ygg_api import jobs
+from ygg_api.admin import set_encryption
 from ygg_api.projects import escrow as server_escrow
 from ygg_api.projects import log as server_log
 from ygg_api.projects import server
-from ygg_api.projects.models import KeyEpoch, KeyWrap, Project
-from ygg_api.settings import Settings
+from ygg_api.projects.models import Encryption, KeyEpoch, KeyWrap, Project
+from ygg_api.settings import Settings, get_settings
 from yggdrasil_processor.crypto import open_key, public_key_of, seal_key
 
 
@@ -33,6 +34,9 @@ async def escrow_key(ring: Keyring) -> bytes:
 
 
 async def make_open(ring: Keyring) -> bytes:
+    """Open, by its admin's hand: as a project created before superadmins chose the encryption, or
+    one an operator marked server-encrypted since."""
+    await set_encryption(get_settings(), ring.setup.body["slug"], Encryption.SERVER)
     key = await escrow_key(ring)
     record = ring.sign("escrow", x25519=key)
     response = await ring.admin.post(f"{ring.url}/escrow", json=record)

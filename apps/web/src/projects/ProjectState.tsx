@@ -8,7 +8,7 @@ import { ApiError } from "../api/client.ts";
 import { meQuery } from "../auth/session.ts";
 import { isVisitor, type Project, projectQuery, projectsQuery } from "./data.ts";
 import { JoinRequestButton } from "./demo.tsx";
-import { type Invitation, InvitationCodes } from "./InvitationCodes.tsx";
+import { type Invitation, InvitationCodes, InvitationEncryption } from "./InvitationCodes.tsx";
 import { ProjectForgotten } from "./ProjectForgotten.tsx";
 import { StatusText } from "./StatusNotice.tsx";
 import { standingQuery } from "./standing.ts";
@@ -121,18 +121,20 @@ function ProjectWaiting({ invitation }: { invitation: Invitation }) {
       }
       action={backToProjects}
       details={
-        !invitation.open &&
-        admins.length > 0 && (
-          <div className="flex flex-col gap-2 border-t border-line pt-3">
-            <p className="wrap-anywhere text-sm">
-              <FormattedMessage
-                {...whoMessage}
-                values={{ admins: intl.formatList(admins, { type: "unit" }) }}
-              />
-            </p>
-            <InvitationCodes invitation={invitation} />
-          </div>
-        )
+        <div className="flex flex-col gap-3">
+          <InvitationEncryption invitation={invitation} />
+          {!invitation.open && admins.length > 0 && (
+            <div className="flex flex-col gap-2 border-t border-line pt-3">
+              <p className="wrap-anywhere text-sm">
+                <FormattedMessage
+                  {...whoMessage}
+                  values={{ admins: intl.formatList(admins, { type: "unit" }) }}
+                />
+              </p>
+              <InvitationCodes invitation={invitation} />
+            </div>
+          )}
+        </div>
       }
       data-guide="project-waiting"
     />

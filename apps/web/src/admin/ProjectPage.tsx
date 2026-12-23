@@ -37,7 +37,7 @@ import { formatDateTime } from "../i18n/DateTime.tsx";
 import { modalityName } from "../pluginText.ts";
 import { AccessBadge } from "../processors/ProcessorBadges.tsx";
 import { DemoBadge } from "../projects/demo.tsx";
-import { EncryptionBadge, RoleName, StatusBadge } from "../projects/ProjectBadges.tsx";
+import { ConsoleEncryptionBadge, RoleName, StatusBadge } from "../projects/ProjectBadges.tsx";
 import { AuditTable, ExportButton, shortId } from "./AuditTable.tsx";
 import { ConsolePage } from "./ConsolePage.tsx";
 import { BarList, DailyColumns, fillDays, lastDays, StatTile } from "./charts.tsx";
@@ -775,7 +775,7 @@ export function AdminProjectPage() {
       badges={
         <>
           <StatusBadge status={project.status} />
-          <EncryptionBadge project={project} />
+          <ConsoleEncryptionBadge project={project} />
           <DemoBadge project={project} />
           <RecoveryCell project={project} />
         </>

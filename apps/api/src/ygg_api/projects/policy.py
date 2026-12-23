@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ygg_api.auth.models import User
 from ygg_api.errors import ProblemError
 from ygg_api.projects import escrow, server
-from ygg_api.projects.models import Project
+from ygg_api.projects.models import Encryption, Project
 from ygg_api.settings import Settings
 from yggdrasil_processor.crypto import LogState
 
@@ -81,7 +81,7 @@ class MemberHeld:
 class ServerHeld(MemberHeld):
     """A server-encrypted project: the server holds the key, so nobody waits for a person."""
 
-    active_admins = 1
+    active_admins = 0  # The server keeps the key: the project is active as soon as it has one.
     removal_rotates = False
     admission_needs_wrap = False
 
@@ -129,6 +129,23 @@ def policy_of(state: LogState | None) -> MemberHeld:
     """The rules of the project whose log this is: `ServerHeld` only when it has the `escrow`
     record."""
     return _MEMBER_HELD if state is None or state.escrow is None else _SERVER_HELD
+
+
+def declares_loss(project: Project) -> bool:
+    """Whether its admins must declare that the data is lost if they all lose access."""
+    return project.encryption is Encryption.E2E
+
+
+def check_choice(project: Project, state: LogState) -> None:
+    """The log a project is keyed on must be of the kind chosen when it was created (409
+    `encryption-mismatch`): an app from before that choice still offered its own."""
+    if (state.escrow is not None) != (project.encryption is Encryption.SERVER):
+        raise ProblemError(
+            409,
+            "encryption-mismatch",
+            f"This project was created as {project.encryption.value}: reload the page and "
+            "continue its setup.",
+        )
 
 
 def is_open(project: Project) -> bool:
