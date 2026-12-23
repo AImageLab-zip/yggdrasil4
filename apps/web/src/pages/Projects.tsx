@@ -191,7 +191,9 @@ function InvitationItem({ invitation, card = false }: { invitation: Invitation; 
                 : messages.awaitingKeyText)}
         />
       </p>
-      {awaiting && <InvitationEncryption invitation={invitation} />}
+      {awaiting && !invitation.needsConfirmation && (
+        <InvitationEncryption invitation={invitation} />
+      )}
       {awaiting && !invitation.open && invitation.admins.length > 0 && (
         <InvitationCodes invitation={invitation} />
       )}

@@ -135,8 +135,12 @@ function ProjectWaiting({ invitation }: { invitation: Invitation }) {
       action={backToProjects}
       details={
         <div className="flex flex-col gap-3">
-          <InvitationEncryption invitation={invitation} />
-          {invitation.needsConfirmation && <OperatorContact />}
+          {/* An admin who started over was in the project already: one line is all they need. */}
+          {invitation.needsConfirmation ? (
+            <OperatorContact />
+          ) : (
+            <InvitationEncryption invitation={invitation} />
+          )}
           {!invitation.open && admins.length > 0 && (
             <div className="flex flex-col gap-2 border-t border-line pt-3">
               <p className="wrap-anywhere text-sm">
