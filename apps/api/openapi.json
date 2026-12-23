@@ -25690,7 +25690,7 @@
     },
     "/v1/me/second-step/passkey": {
       "post": {
-        "description": "Turn the second step on with a passkey the caller has here: one asserted now, or registered\nor signed in with in this session (409 `no-passkey` without one, 403 `confirmation-required`\nwhen the account has only others). Signing in with an emailed code then needs a passkey, or a\nrecovery code. The account's other passkeys go, but those that open its keys: they could be\nanybody's who had the mailbox, and the email names them.",
+        "description": "Turn the second step on with a passkey the caller has here: one asserted now, or registered\nor signed in with in this session (409 `no-passkey` without one, 403 `confirmation-required`\nwhen the account has only others). Signing in with an emailed code then needs a passkey, or a\nrecovery code. The account's other passkeys go, but those that open its keys when `keysProof`\nshows them: they could be anybody's who had the mailbox, and the email names them.",
         "operationId": "me_use_passkeys",
         "requestBody": {
           "content": {

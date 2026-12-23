@@ -2066,8 +2066,8 @@ export interface paths {
          * @description Turn the second step on with a passkey the caller has here: one asserted now, or registered
          *     or signed in with in this session (409 `no-passkey` without one, 403 `confirmation-required`
          *     when the account has only others). Signing in with an emailed code then needs a passkey, or a
-         *     recovery code. The account's other passkeys go, but those that open its keys: they could be
-         *     anybody's who had the mailbox, and the email names them.
+         *     recovery code. The account's other passkeys go, but those that open its keys when `keysProof`
+         *     shows them: they could be anybody's who had the mailbox, and the email names them.
          */
         post: operations["me_use_passkeys"];
         delete?: never;

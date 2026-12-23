@@ -24,8 +24,8 @@ not keep the owner out.
 
 **What it starts from** (``_begin``). Before it is on, an emailed code makes sessions and passkeys,
 and turns it on. So the moment it is turned on, and again the moment it is proven
-(``auth.assurance``), the account keeps what whoever did that has just shown, and what the
-account's keys vouch for (a passkey that opens them): every other passkey, authenticator app,
+(``auth.assurance``), the account keeps what whoever did that has just shown (with the account's
+keys, the passkeys that open them): every other passkey, authenticator app,
 recovery code and session goes, and the email says which passkeys. **Proving** it later takes the
 account's keys together with the authenticator app or a passkey (``POST …/prove``).
 
@@ -444,20 +444,31 @@ async def _proven(db: AsyncSession, user: User, proof: bytes | None) -> bool:
     """Whether whoever asks showed more than the mailbox, as ``assurance`` describes."""
     if user.key_generation == 0:
         return not assurance.time_is_over(user)
+    return await _shows_keys(db, user, proof)
+
+
+async def _shows_keys(db: AsyncSession, user: User, proof: bytes | None) -> bool:
     return user.keys_vouched and proof is not None and await keys.proves(db, user, proof)
 
 
 async def _begin(
-    db: AsyncSession, user: User, session: SessionRow, *, shown: set[uuid.UUID], app: bool
+    db: AsyncSession,
+    user: User,
+    session: SessionRow,
+    *,
+    shown: set[uuid.UUID],
+    app: bool,
+    by_keys: bool,
 ) -> tuple[list[str], list[str]]:
-    """Leave the account what ``session`` has just shown and what its keys vouch for: the passkeys
-    in ``shown``, those of the session and those that open the keys; the authenticator app if it was
-    shown too (``app``). New recovery codes, and the names of the passkeys that went. Everything
-    else could have been made with an emailed code, or by whoever turned the step on."""
+    """Leave the account what ``session`` has just shown: the passkeys in ``shown`` and those of the
+    session; the authenticator app (``app``); and, if it showed the account's keys (``by_keys``),
+    the passkeys that open them. New recovery codes, and the names of the passkeys that went.
+    Everything else could have been made with an emailed code, or by whoever turned the step on."""
     if not app:
         user.totp_secret = None
         user.totp_counter = None
-    kept, dropped = await drop_others(db, user, shown | await shown_in(db, session))
+    shown = shown | await shown_in(db, session)
+    kept, dropped = await drop_others(db, user, shown, by_keys=by_keys)
     await revoke_other_sessions(db, session, kept_passkeys=kept)
     await db.execute(delete(SecondStepChallenge).where(SecondStepChallenge.user_id == user.id))
     return await _new_recovery_codes(db, user), dropped
@@ -495,7 +506,8 @@ async def _turn_on(
     proven = (first or not user.second_step_proven) and await _proven(db, user, proof)
     codes, dropped = None, list[str]()
     if first or proven:
-        codes, dropped = await _begin(db, user, session, shown=shown, app=app)
+        by_keys = await _shows_keys(db, user, proof)
+        codes, dropped = await _begin(db, user, session, shown=shown, app=app, by_keys=by_keys)
     if first:
         user.second_step_at = now()
         user.second_step_proven = False
@@ -557,8 +569,8 @@ async def use_passkeys(
     """Turn the second step on with a passkey the caller has here: one asserted now, or registered
     or signed in with in this session (409 `no-passkey` without one, 403 `confirmation-required`
     when the account has only others). Signing in with an emailed code then needs a passkey, or a
-    recovery code. The account's other passkeys go, but those that open its keys: they could be
-    anybody's who had the mailbox, and the email names them."""
+    recovery code. The account's other passkeys go, but those that open its keys when `keysProof`
+    shows them: they could be anybody's who had the mailbox, and the email names them."""
     assurance.require_recent(auth.user, auth.session)
     if await _passkeys(db, auth.user.id) == 0:
         raise ProblemError(409, "no-passkey", "Register a passkey first.")
@@ -611,7 +623,12 @@ async def prove_second_step(
     if user.second_step_proven or not await _proven(db, user, body.keys_proof):
         return await _done(db, settings, user, None, [])
     codes, dropped = await _begin(
-        db, user, session, shown=set() if passkey is None else {passkey}, app=passkey is None
+        db,
+        user,
+        session,
+        shown=set() if passkey is None else {passkey},
+        app=passkey is None,
+        by_keys=True,
     )
     user.second_step_proven = True
     await _audit_proven(db, user, actor_id=user.id)
@@ -634,8 +651,8 @@ async def vouch_for(db: AsyncSession, user: User, *, actor_id: uuid.UUID | None)
     a superadmin, or an operator on the server. Audited in the instance chain and emailed; whether
     there was a step to confirm. The caller locks ``user`` and commits.
 
-    Everything the step takes was made by whoever turned it on, or is a passkey that opens the
-    account's keys (``_begin``), so there is nothing to take away."""
+    Everything the step takes was made by whoever turned it on (``_begin``), so there is nothing to
+    take away."""
     user.keys_vouched = True
     if user.second_step_at is None or user.second_step_proven:
         return False

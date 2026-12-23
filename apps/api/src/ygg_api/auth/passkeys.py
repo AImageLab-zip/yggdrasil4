@@ -308,12 +308,13 @@ async def shown_in(db: AsyncSession, session: SessionRow) -> set[uuid.UUID]:
 
 
 async def drop_others(
-    db: AsyncSession, user: User, shown: set[uuid.UUID]
+    db: AsyncSession, user: User, shown: set[uuid.UUID], *, by_keys: bool
 ) -> tuple[set[uuid.UUID], list[str]]:
-    """Remove the account's passkeys but those in ``shown`` and those that hold a slot of keys the
-    mailbox did not make: any of the others may be somebody else's. Returns the ones kept and the
+    """Remove the account's passkeys but those in ``shown``, and with ``by_keys`` those that open
+    its keys, which whoever asks has just shown: any of the others may be somebody else's, who may
+    have made the keys too. Returns the ones kept and the
     names of the ones removed. Their sessions are the caller's to end."""
-    if user.keys_vouched:
+    if by_keys:
         shown = shown | await _unlocking_passkeys(db, user.id)
     # Locked first: a sign-in with one of them is then over, or finds it gone.
     rows = list(

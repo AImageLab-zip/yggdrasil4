@@ -129,7 +129,7 @@ async def test_a_passkey_the_owner_did_not_use_is_gone_once_the_step_is_on(
         assert (await register_passkey(thief, theirs)).status_code == 201
     # It is told as it happens.
     kinds = [s["kind"] for s in await queued(sessionmaker, "auth.send_second_step_email")]
-    assert kinds == ["passkey-added"]
+    assert kinds == ["keys", "passkey-added"]
     await set_up(owner.http, keysProof=await owner.proof())
     async with make_client(ip="10.7.0.4") as thief:
         assert (await passkey_sign_in(thief, theirs)).status_code == 400
@@ -221,7 +221,7 @@ async def test_an_authenticator_shown_with_the_keys_stays_and_the_rest_goes(
         )
         assert (again.status_code, again.json()["recoveryCodes"]) == (200, None)
     kinds = [s["kind"] for s in await queued(sessionmaker, "auth.send_second_step_email")]
-    assert kinds == ["on", "recovery-code", "proven"]
+    assert kinds == ["keys", "on", "recovery-code", "proven"]
 
 
 async def test_turning_it_on_with_a_passkey_takes_that_passkey(
@@ -261,13 +261,12 @@ async def test_turning_it_on_with_a_passkey_takes_that_passkey(
     assert mail["names"] == ["Laptop", "Laptop"]
 
 
-async def test_a_passkey_that_opens_the_keys_and_its_sessions_stay(
-    owner: Owner, make_client: ClientFactory
+async def give_slot(
+    http: httpx2.AsyncClient, identity: Identity, user_id: str, authenticator: SoftAuthenticator
 ) -> None:
-    """Only a change signed by the keys gives a passkey a slot: it is the owner's."""
-    laptop = SoftAuthenticator(WEB_ORIGIN)
-    registered = (await register_passkey(owner.http, laptop)).json()
-    current = (await owner.http.get("/v1/me/keys")).json()
+    """Register a passkey that opens the keys, as the app does while they are unlocked."""
+    registered = (await register_passkey(http, authenticator)).json()
+    current = (await http.get("/v1/me/keys")).json()
     slot = {
         "id": str(uuid.uuid7()),
         "kind": "passkey-prf",
@@ -275,18 +274,41 @@ async def test_a_passkey_that_opens_the_keys_and_its_sessions_stay(
         "credentialId": registered["credentialId"],
     }
     body = {k: current[k] for k in ("x25519", "ed25519", "bundle")}
-    kept = await owner.http.put(
-        "/v1/me/keys",
-        json=signed_change(
-            owner.identity, owner.id, current, {**body, "slots": [*current["slots"], slot]}
-        ),
-    )
+    slots = [*current["slots"], slot]
+    change = signed_change(identity, user_id, current, {**body, "slots": slots})
+    kept = await http.put("/v1/me/keys", json=change)
     assert kept.status_code == 200, kept.text
+
+
+async def test_a_passkey_that_opens_the_keys_and_its_sessions_stay(
+    owner: Owner, make_client: ClientFactory
+) -> None:
+    """Only a change signed by the keys gives a passkey a slot, and this request shows the keys."""
+    laptop = SoftAuthenticator(WEB_ORIGIN)
+    await give_slot(owner.http, owner.identity, owner.id, laptop)
     async with make_client(ip="10.7.1.6") as desk:
         assert (await passkey_sign_in(desk, laptop)).status_code == 200
-        _, codes = await set_up(owner.http)
-        assert codes is not None
+        await set_up(owner.http, keysProof=await owner.proof())
         assert (await desk.get("/v1/me")).status_code == 200
+
+
+async def test_keys_somebody_else_made_first_keep_no_passkey_of_theirs(
+    sign_in: SignIn, make_client: ClientFactory, queued_code: CodeReader, sessionmaker: Sessions
+) -> None:
+    """An admin who has no keys: whoever reads their mailbox makes the first ones, and a passkey
+    that opens them. The admin turns the step on without those keys, so nothing of theirs stays."""
+    http, body = await sign_in(is_superadmin=True)
+    user_id, email = body["user"]["id"], body["user"]["email"]
+    passkey, mine = SoftAuthenticator(WEB_ORIGIN), Identity()
+    async with make_client(ip="10.7.1.7") as thief:
+        await emailed(thief, email, queued_code)
+        assert (await thief.put("/v1/me/keys", json=identity_keys(mine))).status_code == 200
+        await give_slot(thief, mine, user_id, passkey)
+    kinds = [s["kind"] for s in await queued(sessionmaker, "auth.send_second_step_email")]
+    assert kinds == ["keys", "passkey-added"]
+    await set_up(http)
+    async with make_client(ip="10.7.1.8") as thief:
+        assert (await passkey_sign_in(thief, passkey)).status_code == 400
 
 
 # --- A person's word ------------------------------------------------------------------------------

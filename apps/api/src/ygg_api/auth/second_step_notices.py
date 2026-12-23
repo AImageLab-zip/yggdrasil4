@@ -27,6 +27,7 @@ Kind = Literal[
     "recovery-code",
     "passkey-added",
     "passkey-removed",
+    "keys",
 ]
 
 TEXTS = catalog(
@@ -49,6 +50,9 @@ TEXTS = catalog(
             "passkey-added.subject": "Passkey added",
             "passkey-added.body": "A passkey was added to your Yggdrasil account, {when}: {names}. "
             "It signs in without an emailed code.",
+            "keys.subject": "Data password set up",
+            "keys.body": "The keys of your Yggdrasil account were made, {when}. A data password "
+            "or a remembered browser opens them.",
             "passkey-removed.subject": "Passkey removed",
             "passkey-removed.body": "A passkey was removed from your Yggdrasil account, {when}: "
             "{names}.",
@@ -85,6 +89,9 @@ TEXTS = catalog(
             "passkey-added.subject": "Passkey aggiunta",
             "passkey-added.body": "Una passkey è stata aggiunta al tuo account Yggdrasil il "
             "{when}: {names}. Permette di accedere senza un codice via email.",
+            "keys.subject": "Password dei dati configurata",
+            "keys.body": "Le chiavi del tuo account Yggdrasil sono state create il {when}. Si "
+            "aprono con una password dei dati o da un browser ricordato.",
             "passkey-removed.subject": "Passkey rimossa",
             "passkey-removed.body": "Una passkey è stata rimossa dal tuo account Yggdrasil il "
             "{when}: {names}.",

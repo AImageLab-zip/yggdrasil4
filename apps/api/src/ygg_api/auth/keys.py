@@ -27,7 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from ygg_api import audit, jobs
-from ygg_api.auth import assurance, notices
+from ygg_api.auth import assurance, notices, second_step_notices
 from ygg_api.auth.models import DeviceApproval, KeyBundleVersion, KeySlot, SlotKind, User
 from ygg_api.auth.models import Session as SessionRow
 from ygg_api.auth.sessions import AppSettings, CurrentAuth, SettingUpAuth, now, revoke_user_sessions
@@ -437,6 +437,9 @@ async def _set_first_keys(
 ) -> StoredKeys:
     """Sets an identity on an account that has none (first setup, or after a reset)."""
     user.keys_vouched = assurance.makes_vouched_keys(user, session)
+    if user.key_generation == 0 and await assurance.is_admin(db, user):
+        # An emailed code is enough to make them, and they can show later whose a second step is.
+        await second_step_notices.notify(db, user, "keys")
     user.key_generation += 1
     # Invitations now wait for an admin to wrap the project key to these keys; in an open
     # project, the server lets the person in itself once these keys are stored.
