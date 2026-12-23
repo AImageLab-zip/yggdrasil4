@@ -29,6 +29,7 @@ from ygg_api.garage import GarageAdmin
 from ygg_api.instance import maintenance, users
 from ygg_api.instance.health import WORKER_ALIVE
 from ygg_api.logs import configure_logging
+from ygg_api.projects import policy
 from ygg_api.projects.models import Encryption, Project
 from ygg_api.projects.routes import CreateProject, create_shell
 from ygg_api.settings import Settings, get_settings
@@ -249,7 +250,7 @@ async def set_encryption(settings: Settings, slug: str, encryption: Encryption) 
         )
         if project is None:
             raise ProblemError(404, "not-found", f"No project {slug}.")
-        if project.epoch > 0 or project.open:
+        if project.epoch > 0 or policy.is_open(project):
             raise ProblemError(
                 409, "project-keyed", "The project has its key: its encryption never changes."
             )

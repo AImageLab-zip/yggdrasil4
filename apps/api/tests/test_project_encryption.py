@@ -110,7 +110,8 @@ async def test_an_end_to_end_project_is_its_admins_to_found(
     assert (project["status"], project["epoch"]) == ("shell", 0)
     assert (await ring.admin.get(f"{ring.url}/log")).json() == []
     await run_jobs()
-    [mail] = await mail_to((await ring.admin.get("/v1/me")).json()["email"])
+    mails = await mail_to((await ring.admin.get("/v1/me")).json()["email"])
+    [mail] = [mail for mail in mails if mail["Subject"].startswith("Set up your project")]
     assert "end-to-end encrypted" in mail["Text"] and "second admin" in mail["Text"]
 
     identity = ring.setup.identity
