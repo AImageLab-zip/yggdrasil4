@@ -275,7 +275,12 @@ async def appoint(
         )
     membership = await db.get(Membership, (project.id, user.id), with_for_update=True)
     if membership is None:
-        membership = Membership(project_id=project.id, user_id=user.id)
+        membership = Membership(
+            project_id=project.id,
+            user_id=user.id,
+            role=Role.ADMIN,
+            state=MembershipState.INVITED,
+        )
         db.add(membership)
         present = active = False
     else:
