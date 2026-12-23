@@ -144,7 +144,10 @@ async def needs_own_keys(db: AsyncSession, user: User) -> bool:
     end-to-end encrypted project, or invited to one; or they are in a server-encrypted one that
     still goes by their own keys and cannot give them another identity yet: they are an admin of it
     without a second step (also while they wait to be let back in after starting over), or no admin
-    has opened it since the server can sign there. Only what the app asks for hangs on it."""
+    has opened it since the server can sign there; or they are an admin with keys that could show
+    that their second step is theirs, and have not. Only what the app asks for hangs on it."""
+    if not has_proven_step(user) and _has_vouched_keys(user) and await is_admin(db, user):
+        return True
     unproven_admin = Membership.role == _ADMIN if not has_proven_step(user) else false()
     found = await db.scalar(
         select(Membership.project_id)
