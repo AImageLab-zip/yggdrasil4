@@ -86,7 +86,7 @@ export function KeyGate({
       </p>
     );
   }
-  const wayOut = !!me?.isSuperadmin && <ConsoleWayOut />;
+  const wayOut = !!me?.isSuperadmin && !me.secondStep?.withheld && <ConsoleWayOut />;
   if (keys.data === null) {
     return (
       <>

@@ -386,7 +386,7 @@ async def put_keys(
 ) -> StoredKeys:
     """Set the identity (first time), or replace the bundle and slots of the same identity with
     a change the identity signed (specs/ygg1 §11.5)."""
-    user = await db.get_one(User, auth.user.id, with_for_update=True)
+    user = await db.get_one(User, auth.user.id, with_for_update=True, populate_existing=True)
     stored = _identity(user)
     if stored and (body.previous is None or body.signature is None):
         raise ProblemError(
@@ -436,8 +436,7 @@ async def _set_first_keys(
     db: AsyncSession, user: User, body: Keys, session: SessionRow
 ) -> StoredKeys:
     """Sets an identity on an account that has none (first setup, or after a reset)."""
-    # New keys in place of others: what stands behind them is what stands behind the session.
-    user.keys_vouched = user.key_generation == 0 or assurance.vouches(user, session)
+    user.keys_vouched = assurance.makes_vouched_keys(user, session)
     user.key_generation += 1
     # Invitations now wait for an admin to wrap the project key to these keys; in an open
     # project, the server lets the person in itself once these keys are stored.
@@ -492,7 +491,7 @@ async def start_over(
     superadmin says it was them (``policy.needs_confirmation``). The account's other sessions stay
     signed in and show a notice, and its address gets one (specs/ygg1 §10, §14.4).
     """
-    user = await db.get_one(User, auth.user.id, with_for_update=True)
+    user = await db.get_one(User, auth.user.id, with_for_update=True, populate_existing=True)
     stored = _identity(user)
     if stored is None:
         raise ProblemError(404, "keys-not-set", "This account has no identity keys yet.")

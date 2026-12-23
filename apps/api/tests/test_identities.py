@@ -6,7 +6,7 @@ import asyncio
 import base64
 import logging
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +19,7 @@ from pydantic import SecretStr
 from signing import Identity, b64, register
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from test_auth_keys import identity_keys
 from test_members import Keyring, Member, audit_actions, new_email, open_wrap, replay
 from test_projects import problem_type
 from test_second_step import emailed, set_up, totp
@@ -69,6 +70,14 @@ async def with_own_keys(
 async def set_user(sessionmaker: Sessions, user_id: uuid.UUID, **values: Any) -> None:
     async with sessionmaker() as db:
         await db.execute(update(User).where(User.id == user_id).values(**values))
+        await db.commit()
+
+
+async def set_session(sessionmaker: Sessions, user_id: uuid.UUID, passed: datetime | None) -> None:
+    async with sessionmaker() as db:
+        await db.execute(
+            update(SessionRow).where(SessionRow.user_id == user_id).values(second_step_at=passed)
+        )
         await db.commit()
 
 
@@ -324,27 +333,23 @@ async def test_an_admin_keeps_their_own_keys_until_the_second_step_stands_in_for
     assert (await admin.http.get("/v1/me")).json()["needsOwnKeys"] is True
 
     # Whoever took their mailbox turns a second step on: it was not shown the account's keys.
-    async with make_client(ip="10.8.0.1") as thief:
-        assert (await emailed(thief, admin.email, queued_code)).status_code == 200
-        await set_up(thief)
-        refused = await ask_identity(thief, ring.url)
+    async with make_client(ip="10.8.0.1") as mailbox:
+        assert (await emailed(mailbox, admin.email, queued_code)).status_code == 200
+        await set_up(mailbox)
+        refused = await ask_identity(mailbox, ring.url)
         assert (refused.status_code, refused.json()) == (200, None)
-    assert (await ring.state()).head_seq == head
+        assert (await ring.state()).head_seq == head
 
-    # The admin's own is, and stands in for the data password from then on.
-    await set_user(sessionmaker, admin.id, second_step_proven=True)
-    async with sessionmaker() as db:
-        await db.execute(update(SessionRow).values(second_step_at=None))
-        await db.commit()
-    asked = await ask_identity(admin.http, ring.url)
-    assert (asked.status_code, problem_type(asked)) == (403, "second-step-required")
-    async with sessionmaker() as db:
-        await db.execute(update(SessionRow).values(second_step_at=datetime.now(UTC)))
-        await db.commit()
-    held = await held_identity(admin.http, ring.url)
-    assert held is not None
-    assert (await ring.state()).members[str(admin.id)].ed25519 == held.ed25519
-    assert (await admin.http.get("/v1/me")).json()["needsOwnKeys"] is False
+        # The admin's own is, and stands in for the data password from then on.
+        await set_user(sessionmaker, admin.id, second_step_proven=True)
+        await set_session(sessionmaker, admin.id, None)
+        asked = await ask_identity(mailbox, ring.url)
+        assert (asked.status_code, problem_type(asked)) == (403, "second-step-required")
+        await set_session(sessionmaker, admin.id, datetime.now(UTC))
+        held = await held_identity(mailbox, ring.url)
+        assert held is not None
+        assert (await ring.state()).members[str(admin.id)].ed25519 == held.ed25519
+        assert (await mailbox.get("/v1/me")).json()["needsOwnKeys"] is False
 
 
 async def test_an_admins_identity_is_never_given_to_a_session_without_their_second_step(
@@ -362,12 +367,15 @@ async def test_an_admins_identity_is_never_given_to_a_session_without_their_seco
     async with make_client(ip="10.8.0.2") as earlier:
         assert (await emailed(earlier, admin.email, queued_code)).status_code == 200
         secret, _ = await set_up(admin.http)
-        # A session an emailed code opened before that is asked for it.
-        refused = await ask_identity(earlier, ring.url)
-        assert (refused.status_code, problem_type(refused)) == (403, "second-step-required")
-        passed = await earlier.post("/v1/me/second-step/confirm", json={"code": totp(secret)})
-        assert passed.status_code == 204, passed.text
-        assert await held_identity(earlier, ring.url) is not None
+        # A session an emailed code opened before that is over.
+        assert (await ask_identity(earlier, ring.url)).status_code == 401
+    # One that has not passed the step is asked for it.
+    await set_session(sessionmaker, admin.id, None)
+    refused = await ask_identity(admin.http, ring.url)
+    assert (refused.status_code, problem_type(refused)) == (403, "second-step-required")
+    passed = await admin.http.post("/v1/me/second-step/confirm", json={"code": totp(secret)})
+    assert passed.status_code == 204, passed.text
+    assert await held_identity(admin.http, ring.url) is not None
 
 
 # --- End-to-end encrypted projects ----------------------------------------------------------------
@@ -530,3 +538,46 @@ async def test_the_servers_key_is_checked_at_start_up_and_an_offline_copy_by_com
             await asyncio.to_thread(check, str(tmp_path / name))
         assert said in str(refused.value.code)
         assert wrong not in str(refused.value.code)
+
+
+async def test_past_the_deadline_an_unproven_admin_has_the_identity_but_no_admins_power(
+    new_project: NewProject,
+    sign_in: SignIn,
+    make_client: ClientFactory,
+    queued_code: CodeReader,
+    sessionmaker: Sessions,
+) -> None:
+    """Somebody with keys of their own who joined as an annotator, and was made an admin later: the
+    server holds their identity already, so nothing asked for the second step's proof. A thief of
+    their mailbox gets what a thief of an annotator's gets, and nothing that only admins do."""
+    ring = await server_project(new_project)
+    await join_server(ring)
+    member = await invite(ring, sign_in)
+    kept = await member.http.put("/v1/me/keys", json=identity_keys(Identity()))
+    assert kept.status_code == 200, kept.text
+    assert await held_identity(member.http, ring.url) is not None
+    async with sessionmaker() as db:
+        await db.execute(
+            update(Membership).where(Membership.user_id == member.id).values(role="admin")
+        )
+        await db.commit()
+    await set_user(
+        sessionmaker, member.id, second_step_due=datetime.now(UTC) - timedelta(minutes=1)
+    )
+    async with make_client(ip="10.8.0.9") as thief:
+        assert (await emailed(thief, member.email, queued_code)).status_code == 200
+        await set_up(thief)
+        assert await held_identity(thief, ring.url) is not None
+        assert (await thief.get(ring.url)).json()["membership"]["heldBack"] is True
+        for path in ("members", "audit", "exports"):
+            refused = await thief.get(f"{ring.url}/{path}")
+            assert refused.status_code == 403, path
+        invitation = ring.sign(
+            "invitation",
+            invitationId=str(uuid.uuid7()),
+            email="accomplice@example.org",
+            role="admin",
+        )
+        assert (
+            await thief.post(f"{ring.url}/invitations", json={"record": invitation})
+        ).status_code == 403

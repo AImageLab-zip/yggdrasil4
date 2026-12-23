@@ -7,10 +7,14 @@ import {
   startAuthentication,
 } from "@simplewebauthn/browser";
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
+import { RpcError } from "@yggdrasil/plugin-api/rpc";
 import { ApiError, api, type Me, type Schemas, unwrap } from "../api/client.ts";
 import { KEYED, keysProof } from "../crypto/keys.ts";
 import { addPasskey } from "../crypto/passkeys.ts";
 import { meQuery, passkeysQuery } from "./session.ts";
+
+/** `projectsQuery`'s (`projects/data.ts`, which this must not load on the sign-in page). */
+const projectsQueryKey = ["projects"];
 
 export type SecondStepNeeded = Schemas["SecondStepResult"];
 export type MySecondStep = Schemas["MySecondStep"];
@@ -26,6 +30,11 @@ export const secondStepQuery = queryOptions({
 /** Whether the app asks this account to turn the second step on: an admin who has not. */
 export function asksSecondStep(me: Me): boolean {
   return !!me.secondStep && !me.secondStep.on && !!me.secondStep.due;
+}
+
+/** Whether the second step is on with nothing but the mailbox behind it (`ProveSecondStep.tsx`). */
+export function mustProveSecondStep(me: Me): boolean {
+  return !!me.secondStep?.unproven && !!me.secondStep.due;
 }
 
 /** How long "Later", on the sign-in page or in the app's notice, keeps that notice away. */
@@ -68,32 +77,49 @@ export async function settleSecondStep(
   { secondStep }: TurnedOn,
 ): Promise<void> {
   queryClient.setQueryData(secondStepQuery.queryKey, secondStep);
-  const { on, due, required } = secondStep;
+  const { on, due, required, unproven, byKeys, withheld } = secondStep;
+  const before = queryClient.getQueryData<Me | null>(meQuery.queryKey)?.secondStep?.withheld;
   queryClient.setQueryData(meQuery.queryKey, (me: Me | null | undefined) =>
-    me ? { ...me, secondStep: { on, due: due ?? null, required } } : me,
+    me ? { ...me, secondStep: { on, due: due ?? null, required, unproven, byKeys, withheld } } : me,
   );
   await queryClient.invalidateQueries({ queryKey: passkeysQuery.queryKey });
   // It may stand in for the data password from now on: whether they need one is asked again, and
   // so is the identity each project opens with (`projectIdentityQuery`).
   await queryClient.invalidateQueries({ queryKey: meQuery.queryKey, exact: true });
   queryClient.removeQueries({ queryKey: KEYED });
+  // What an admin may do in each project came or went with it.
+  if (before !== withheld) await queryClient.invalidateQueries({ queryKey: projectsQueryKey });
 }
 
 /**
- * Turns the second step on with a passkey: one the account has, or a new one made here. Follow it
- * with `settleSecondStep`.
+ * Turns the second step on with a passkey: one the account has, which is asked for, or a new one
+ * made here. The account's other passkeys go (the server says which). Follow it with
+ * `settleSecondStep`.
  */
 export async function usePasskeyAsSecondStep(
   queryClient: QueryClient,
   userId: string,
 ): Promise<TurnedOn> {
   const passkeys = await queryClient.fetchQuery({ ...passkeysQuery, staleTime: 0 });
-  if (passkeys.length === 0) {
+  const assertion = passkeys.length > 0 ? await confirmWithPasskey() : null;
+  if (!assertion) {
     const me = queryClient.getQueryData<Me | null>(meQuery.queryKey);
     await addPasskey(queryClient, userId, "", { opensData: !!me?.needsOwnKeys });
   }
-  const body = { keysProof: await keysProof(queryClient, userId) };
+  const body = { assertion, keysProof: await keysProof(queryClient, userId) };
   return unwrap(await api.POST("/v1/me/second-step/passkey", { body }));
+}
+
+/** Shows that the second step is the person's own: with the keys open here, and `proof` of it now. */
+export async function proveSecondStep(
+  queryClient: QueryClient,
+  userId: string,
+  proof: StepUpProof,
+): Promise<TurnedOn> {
+  const signature = await keysProof(queryClient, userId);
+  if (!signature) throw new RpcError("locked", "the account's keys are locked");
+  const body = { ...proof, keysProof: signature };
+  return unwrap(await api.POST("/v1/me/second-step/prove", { body }));
 }
 
 export async function startAuthenticator(): Promise<AuthenticatorSetup> {

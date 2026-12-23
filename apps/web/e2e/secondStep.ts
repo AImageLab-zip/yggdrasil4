@@ -6,7 +6,12 @@ import { expect, type Page } from "@playwright/test";
 const SHOTS = process.env.YGG_SIGN_IN_SHOTS;
 
 /** With `YGG_SIGN_IN_SHOTS`, the page as it is now, on a laptop and on a phone. */
-export async function picture(page: Page, name: string): Promise<void> {
+export async function picture(
+  page: Page,
+  name: string,
+  /** Off for a page that a phone does not show. */
+  { phone = true } = {},
+): Promise<void> {
   if (!SHOTS) return;
   mkdirSync(SHOTS, { recursive: true });
   // The axe sweep leaves the page in the other theme.
@@ -16,6 +21,7 @@ export async function picture(page: Page, name: string): Promise<void> {
     ["laptop", 1366, 768],
     ["phone", 390, 844],
   ] as const) {
+    if (size === "phone" && !phone) continue;
     await page.setViewportSize({ width, height });
     await page.waitForTimeout(150);
     await page.screenshot({ path: `${SHOTS}/${name}-${size}.png` });

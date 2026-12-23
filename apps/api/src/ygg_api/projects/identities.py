@@ -152,11 +152,13 @@ async def _admits(
     """What an admin shows before they get their identity: with a second step, that this session
     passed it, or that their keys are unlocked in it; without one, nothing more than their
     session if they never had keys here (they have until `second_step_due` to turn it on), else
-    their own keys, by going on with them (False)."""
+    their own keys, by going on with them (False). A step nobody vouches for moves nobody
+    (``POST /v1/me/second-step/prove`` makes it vouch).
+
+    Whoever goes by an identity already gets it with an unproven step too, their time over or not:
+    it opens what the mailbox opens for any other member, so that their own work goes on, and what
+    only admins do is refused by the server whatever signs it (``authz.held_back``)."""
     proven = proof is not None and user.keys_vouched and await keys.proves(db, user, proof)
-    if user.second_step_at is not None and proven:
-        # Turned on in a session whose keys were locked: now it vouches for the account.
-        user.second_step_proven = True
     if membership.held_ed25519 is None and not assurance.has_proven_step(user):
         return False
     if user.second_step_at is not None and session.second_step_at is None and not proven:
