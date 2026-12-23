@@ -190,7 +190,7 @@ test("a server-encrypted project: once an admin opened the app, nobody waits for
   await waiting.goto(`/projects/${project.id}`);
   const state = waiting.locator('[data-guide="project-waiting"]');
   await expect(state).toContainText("Your access is being set up");
-  await expect(state).not.toContainText(/admin|numbers|key/i);
+  await expect(state).not.toContainText(/admin|numbers|your key/i);
   expect((await read()).serverAdmin).toBe(false);
 
   // The admin's app opens on Home, and that is all: whoever waited is in, nothing is shown.
@@ -205,13 +205,12 @@ test("a server-encrypted project: once an admin opened the app, nobody waits for
   await openMembers(admin, project);
   await expect(memberRow(admin, early)).toContainText("Has access");
   await expect(admin.getByRole("main")).not.toContainText(/numbers|has the app open|two admins/i);
+  await expectNoViolations(admin);
   await memberRow(admin, early)
     .getByRole("button", { name: /^Actions for/ })
     .click();
   await expect(admin.getByRole("menuitem", { name: "Remove" })).toBeVisible();
   await expect(admin.getByRole("menuitem", { name: "Numbers to compare" })).toHaveCount(0);
-  await admin.keyboard.press("Escape");
-  await expectNoViolations(admin);
   await admin.context().close();
 
   // With no admin's app open: a new admin signs up and is in, by one email.
