@@ -1065,6 +1065,7 @@
   "askApproval.qrLabel": "Codice QR del collegamento di approvazione",
   "askApproval.scan": "Su quel browser apri Account › Sicurezza (o scansiona questo) e digita il codice.",
   "askApproval.verificationLabel": "Codice di verifica",
+  "assignments.areaAdmins": "Ancora nessuno: le aree le disegnano gli amministratori del progetto.",
   "assignments.correctorLoad": "{name}: {items, plural, one {# elemento} other {# elementi}} da correggere, {done} completati",
   "assignments.correctorsTitle": "Elementi per correttore",
   "assignments.intro": "Solo le persone assegnate annotano queste attività.",

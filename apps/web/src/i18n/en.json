@@ -1065,6 +1065,7 @@
   "askApproval.qrLabel": "QR code of the approval link",
   "askApproval.scan": "On that browser open Account › Security (or scan this) and type the code.",
   "askApproval.verificationLabel": "Verification code",
+  "assignments.areaAdmins": "Nobody yet: the project's admins draw the areas.",
   "assignments.correctorLoad": "{name}: {items, plural, one {# item} other {# items}} to correct, {done} done",
   "assignments.correctorsTitle": "Items per corrector",
   "assignments.intro": "Only the people assigned annotate these tasks.",
