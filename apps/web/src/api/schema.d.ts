@@ -2637,10 +2637,10 @@ export interface paths {
         /**
          * Create Own Project
          * @description Create a server-encrypted project with the caller as its first admin, for an account a
-         *     superadmin allowed to (403 `not-allowed-to-create`), while it has fewer than its limit of such projects
-         *     (409 `project-limit-reached`; superadmins have none). The slug comes from the title (a
-         *     number is added when another project has it) and the quotas are the installation's
-         *     defaults; the instance chain records `project.create` with the note `self`.
+         *     superadmin allowed to (403 `not-allowed-to-create`), while it has fewer than its limit of
+         *     such projects (409 `project-limit-reached`; superadmins have none). The slug comes from the
+         *     title (a number is added when another project has it) and the quotas are the installation's
+         *     defaults; the instance chain records `project.create` with a note that begins with `self`.
          */
         post: operations["projects_create_own_project"];
         delete?: never;
