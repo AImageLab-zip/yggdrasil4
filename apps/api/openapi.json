@@ -7753,11 +7753,14 @@
           "migrations": {
             "$ref": "#/components/schemas/MigrationState"
           },
+          "projectKeys": {
+            "$ref": "#/components/schemas/ProjectKeysHealth"
+          },
           "queue": {
             "$ref": "#/components/schemas/QueueHealth"
           },
           "status": {
-            "description": "`degraded` when any probe failed, no worker is alive, the export worker is configured\nbut not seen, or migrations are pending.",
+            "description": "`degraded` when any probe failed, no worker is alive, the export worker is configured\nbut not seen, the API or the worker lacks the key of open projects, or migrations are\npending.",
             "enum": [
               "ok",
               "degraded"
@@ -7785,6 +7788,7 @@
           "storageUse",
           "queue",
           "exportWorker",
+          "projectKeys",
           "email",
           "backup",
           "migrations"
@@ -12294,6 +12298,52 @@
           "siteId"
         ],
         "title": "ProjectJob",
+        "type": "object"
+      },
+      "ProjectKeysHealth": {
+        "additionalProperties": false,
+        "description": "Whether the server holds the key of its open projects (server-managed keys).",
+        "properties": {
+          "api": {
+            "description": "`missing`: a project names a key the API does not hold, so it cannot let members in.",
+            "enum": [
+              "ok",
+              "missing"
+            ],
+            "title": "Api",
+            "type": "string"
+          },
+          "projects": {
+            "description": "Open projects whose key the API or the worker does not hold.",
+            "title": "Projects",
+            "type": "integer"
+          },
+          "status": {
+            "description": "`missing` when `api` or `worker` is.",
+            "enum": [
+              "ok",
+              "missing"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "worker": {
+            "description": "`missing`: the job worker holds another key than the API's or a project's, or none, so\nautomatic processors do not start by themselves.",
+            "enum": [
+              "ok",
+              "missing"
+            ],
+            "title": "Worker",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "api",
+          "worker",
+          "projects"
+        ],
+        "title": "ProjectKeysHealth",
         "type": "object"
       },
       "ProjectNeeds": {
@@ -18993,7 +19043,7 @@
     },
     "/v1/admin/health": {
       "get": {
-        "description": "Probe the database, storage and SMTP server; report storage use, the job queue, the\nexport worker, the last backup and migrations.",
+        "description": "Probe the database, storage and SMTP server; report storage use, the job queue, the\nexport worker, the keys of open projects, the last backup and migrations.",
         "operationId": "admin_instance_health",
         "responses": {
           "200": {
