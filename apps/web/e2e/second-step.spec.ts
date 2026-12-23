@@ -344,7 +344,6 @@ test("a second step set up with the keys locked is confirmed with the data passw
   await picture(page, "console-waits");
   await page.locator('[data-guide="prove-second-step-password"]').click();
   await unlockWithPassword(page);
-  await page.getByRole("button", { name: "Remember this browser" }).click();
   await expect(page.getByLabel("Code from your authenticator app")).toBeVisible();
   await expect(page.getByRole("button", { name: "Use a recovery code" })).toHaveCount(0);
   await expectNoViolations(page);
