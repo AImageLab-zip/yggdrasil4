@@ -3,6 +3,7 @@ import { ok } from "../../../scripts/seed/client.ts";
 import { expectNoViolations } from "./axe.ts";
 import { Account, FreshProject } from "./fresh.ts";
 import {
+  finishSignIn,
   openOtherWays,
   readMail,
   setUpKeys,
@@ -170,6 +171,9 @@ async function startOver(browser: Browser, email: string): Promise<{ page: Page;
   await expect(confirm.getByRole("button", { name: "Start over" })).toBeEnabled();
   const asked = (await confirm.textContent()) ?? "";
   await confirm.getByRole("button", { name: "Start over" }).click();
+  // An admin's second step comes before the app, which then asks for the new data password.
+  await expect(unlockScreen(page)).toHaveCount(0);
+  await finishSignIn(page);
   await setUpKeys(page, "a new data password");
   return { page, asked };
 }
