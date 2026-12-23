@@ -310,6 +310,7 @@ async def test_who_may_let_an_admin_back_in(
     console = f"/v1/admin/projects/{ring.setup.id}"
     appointed = await superadmin.post(f"{console}/admins", json={"email": me["email"]})
     assert appointed.status_code == 200, appointed.text
+    await ring.resync()
     annotator = await invited(ring, sign_in, "annotator")
 
     async def generation(user_id: str) -> int:
@@ -356,6 +357,7 @@ async def test_who_may_let_an_admin_back_in(
     assert (nothing.status_code, problem_type(nothing)) == (409, "nothing-to-confirm")
 
     # Reset by an operator, an admin still waits: their email is all it takes to sign in again.
+    await ring.resync()
     other = await invited(ring, sign_in, "admin")
     await reset_account_identity(settings, other.email)
     other.http, _ = await sign_in(other.email)
