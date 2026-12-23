@@ -361,7 +361,7 @@ docker compose -f deploy/compose.yml up -d api
 
 ### Speech to text
 
-**Console → Settings → Speech to text** names a speech-to-text endpoint for the dictation that project setup will offer later; nothing uses it yet. It takes any server with the OpenAI-compatible transcription API (`POST {base}/audio/transcriptions`, a multipart `file` and `model`): OpenAI's own (`https://api.openai.com/v1`, model `whisper-1`), or one you run yourself, such as a Whisper server, so that audio never leaves your infrastructure. Enter the base URL, the model and, if it needs one, an API key; **Test connection** asks the server for its models (no audio) or, when it lists none, sends one second of silence. The environment's equivalents are `YGG_STT_BASE_URL`, `YGG_STT_MODEL` and `YGG_STT_API_KEY` (or `YGG_STT_API_KEY_FILE`).
+Readers dictate free-text answers through a [processor](/docs/processor-sdk/) you run, so their voice never leaves your infrastructure. Add one that transcribes to the catalog (**Console → Processors**), with its public keys, then choose it in **Console → Settings → Speech to text**, which shows whether it runs and in how many projects it is. A new project with a free-text task gets it when its admin publishes, unless they leave it out in the review; in an existing project, an admin adds it with one press on the Processors page. The server never adds it by itself: each project's admin signs for it. If you withdraw it from the catalog, the setting says so, and projects that have it keep it.
 
 ## Observability
 

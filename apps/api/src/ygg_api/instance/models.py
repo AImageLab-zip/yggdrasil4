@@ -5,8 +5,8 @@ read it to decide, so it is plaintext (spec §4 lists its columns). It never hol
 A maintenance window is the operator's announcement of a deploy (`instance.maintenance`), also
 plaintext. Feedback is what a signed-in user suggests or reports from the app (the rail's
 Feedback entry, `instance.feedback`): plaintext by design, the dialog says so. Installation
-settings (`instance.installation`) are what a superadmin set in the console in place of the
-environment: the LLM and speech-to-text endpoints, their API keys sealed by the server.
+settings (`instance.installation`) are what a superadmin set in the console: the LLM endpoint, in
+place of the environment's, its API key sealed by the server, and the dictation processor.
 """
 
 import uuid
@@ -193,10 +193,14 @@ class Feedback(IdMixin, TimestampMixin, Base):
     """The GitHub issue a superadmin opened from it, pasted back."""
 
 
+DICTATION = "dictation"
+"""The setting naming the catalog entry that is the installation's dictation processor."""
+
+
 class InstanceSetting(Base):
     """A group of installation settings a superadmin set in the console, taking precedence over
-    the environment (`instance.installation`): one row per group (`llm`, `speech-to-text`),
-    applied as a whole, so an endpoint and its key always change together.
+    the environment (`instance.installation`): one row per group (`llm`, `dictation`), applied as
+    a whole, so an endpoint and its key always change together.
 
     `value` null: the group is not set here (the environment, or the default, applies); a row
     keeps the last change for one Undo (`previous`). `secret` is the group's API key sealed with
