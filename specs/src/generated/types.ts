@@ -1393,6 +1393,10 @@ export interface BundledExportClaim {
    * The project's log root (the SHA-256 of its genesis record), lowercase hexadecimal: the bundled worker's trust anchor, taken from the server.
    */
   root: string;
+  /**
+   * The exact bytes of the export-worker descriptor the registration signed, when they are not the ones the worker announced: in an open project, a registration from before the worker was upgraded, whose exports it packages under that descriptor.
+   */
+  descriptorBytes?: Base64;
   lease: ExportLease;
 }
 /**

@@ -6152,7 +6152,7 @@ export interface components {
             changed: boolean;
             /**
              * Registrations
-             * @description Active registrations that name these keys.
+             * @description Active registrations it packages exports for.
              */
             registrations: number;
         };
@@ -6522,6 +6522,12 @@ export interface components {
          * @description `urn:ygg:schema:export:api:bundled-claim:1`.
          */
         BundledClaim: {
+            /**
+             * Descriptorbytes
+             * @description The exact descriptor bytes the registration signed, when they are not the announced ones:
+             *     an open project's registration from before the worker was upgraded.
+             */
+            descriptorBytes?: string | null;
             lease: components["schemas"]["ExportLease"];
             /**
              * Processor
