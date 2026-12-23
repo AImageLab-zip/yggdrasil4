@@ -29,6 +29,11 @@ const messages = defineMessages({
     defaultMessage:
       "No password, remembered browser or passkey left? Start over with a new password. In end-to-end encrypted projects an admin has to let you back in.",
   },
+  textAdmin: {
+    id: "startOver.textAdmin",
+    defaultMessage:
+      "No password, remembered browser or passkey left? Start over with a new password. Someone has to let you back in to the projects you are an admin of; the others open again at once.",
+  },
   button: { id: "startOver.button", defaultMessage: "I lost them: start over" },
   confirmTitle: { id: "startOver.confirmTitle", defaultMessage: "Start over?" },
   confirmText: {
@@ -46,6 +51,11 @@ const messages = defineMessages({
     id: "startOver.doneNextWaits",
     defaultMessage:
       "End-to-end encrypted projects show “Waiting for access” until an admin lets you back in. Keep your new password in a password manager so this does not happen again.",
+  },
+  doneNextAdmin: {
+    id: "startOver.doneNextAdmin",
+    defaultMessage:
+      "The projects you are an admin of open once another admin or this server's operator lets you back in. Keep your new password in a password manager so this does not happen again.",
   },
   addWay: { id: "startOver.addWay", defaultMessage: "Add a passkey" },
   confirm: { id: "startOver.confirm", defaultMessage: "Start over" },
@@ -69,6 +79,12 @@ const confirmWaits = defineMessage<{ projects: string }>({
     "You lose access to {projects} until one of its admins lets you back in; they will call you to confirm it's you. Your old password, passkeys and other browsers stop opening your data, and we email you a notice. You then choose a new password. This cannot be undone.",
 });
 
+const confirmAdmin = defineMessage<{ projects: string }>({
+  id: "startOver.confirmAdmin",
+  defaultMessage:
+    "You are an admin of {projects}: another admin or this server's operator has to let you back in there.",
+});
+
 /** The server refused: the account is the only admin of a project the server is no admin of. */
 export const isLastAdmin = (error: unknown): boolean =>
   error instanceof ApiError && error.slug === "last-admin";
@@ -77,7 +93,7 @@ export const isLastAdmin = (error: unknown): boolean =>
  * Starting over (specs/ygg1 §10): a new identity for a person who lost every way to unlock,
  * replacing the stored one. The email code that opened the session is all it takes, so the admins
  * of end-to-end encrypted projects accept the new keys only after comparing a safety code with the
- * person; server-encrypted projects take them at once.
+ * person; server-encrypted projects take them at once, but for their admins'.
  */
 export function StartOver({ bundle }: { bundle: StoredBundle }) {
   const intl = useIntl();
@@ -93,6 +109,11 @@ export function StartOver({ bundle }: { bundle: StoredBundle }) {
       project.membership &&
       !isVisitor(project) &&
       waitsForPeople(knownEncryption(queryClient, project)),
+  );
+  // Server-encrypted ones let everyone back in at once but their admins (`needs_confirmation` in
+  // the API's policy).
+  const administered = (projects.data ?? []).filter(
+    (project) => project.membership?.role === "admin" && !waiting.includes(project),
   );
   const titles = (of: readonly Project[]) =>
     intl.formatList(
@@ -113,7 +134,11 @@ export function StartOver({ bundle }: { bundle: StoredBundle }) {
       toasts.add({
         title: intl.formatMessage(messages.done),
         description: intl.formatMessage(
-          waiting.length > 0 ? messages.doneNextWaits : messages.doneNext,
+          waiting.length > 0
+            ? messages.doneNextWaits
+            : administered.length > 0
+              ? messages.doneNextAdmin
+              : messages.doneNext,
         ),
         tone: "warn",
         action: {
@@ -137,7 +162,13 @@ export function StartOver({ bundle }: { bundle: StoredBundle }) {
         <FormattedMessage {...messages.title} />
       </h2>
       <p className="text-sm text-fg-muted">
-        <FormattedMessage {...(waiting.length > 0 ? messages.textWaits : messages.text)} />
+        <FormattedMessage
+          {...(waiting.length > 0
+            ? messages.textWaits
+            : administered.length > 0
+              ? messages.textAdmin
+              : messages.text)}
+        />
       </p>
       <DialogTrigger>
         <Button variant="secondary" data-guide="start-over-button">
@@ -152,6 +183,11 @@ export function StartOver({ bundle }: { bundle: StoredBundle }) {
                     ? intl.formatMessage(confirmWaits, { projects: titles(waiting) })
                     : intl.formatMessage(messages.confirmText)}
                 </p>
+                {administered.length > 0 && (
+                  <p className="text-sm" data-guide="start-over-admin">
+                    {intl.formatMessage(confirmAdmin, { projects: titles(administered) })}
+                  </p>
+                )}
                 <p role="alert" className="text-xs text-error-fg empty:hidden">
                   {soleAdmin.length > 0
                     ? intl.formatMessage(lastAdminOfMessage, { projects: titles(soleAdmin) })

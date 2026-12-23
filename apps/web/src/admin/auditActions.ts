@@ -32,6 +32,10 @@ const labels = defineMessages({
     id: "admin.auditAction.memberAppoint",
     defaultMessage: "Admin added to a project",
   },
+  "member.confirm": {
+    id: "admin.auditAction.memberConfirm",
+    defaultMessage: "Admin let back in to a project",
+  },
   "project-request.approve": {
     id: "admin.auditAction.requestApprove",
     defaultMessage: "Request approved",

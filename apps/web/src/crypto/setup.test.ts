@@ -260,6 +260,19 @@ describe("project setup", () => {
       ed25519: reset.identity.ed25519.publicKey,
     };
     expect(await keys.reviewKey(log.projectId, candidate)).toEqual({ kind: "bound" });
+
+    // They start over again, and this admin says it was them: no code to compare in an open project.
+    const own = first.wraps.find((wrap) => wrap.recipientId !== log.projectId);
+    if (!own) throw new Error("no wrap");
+    await keys.openWrap(log.projectId, { epoch: 1, key: own.key, chain: [] });
+    const again = person().identity;
+    const admission = await keys.admitMember(
+      log.projectId,
+      { ...candidate, x25519: again.x25519.publicKey, ed25519: again.ed25519.publicKey },
+      { confirmed: true, withoutCode: true },
+    );
+    await log.push(admission.record);
+    expect((await sync(keys, log)).alert).toBeNull();
   });
 
   it("stops trusting an end-to-end encrypted project whose server signs as an admin", async () => {

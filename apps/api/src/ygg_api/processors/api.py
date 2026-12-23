@@ -789,7 +789,7 @@ async def _vouch(db: AsyncSession, settings: Settings, project: Project, job: Jo
     may start any job there anyway (1.14), so this grants nothing; ``created_by`` still says who
     asked. A session needs its member present, and an end-to-end encrypted project has no escrow
     signer: there the job stays refused."""
-    if not project.open or job.session or job.statement is None:
+    if not policy.is_open(project) or job.session or job.statement is None:
         return
     seed = escrow.signer_seed(settings)
     state = await log.log_state(db, project.id)

@@ -570,7 +570,7 @@ const pageTours = defineMessages({
   "guide.unlock.startOver": {
     id: "guide.unlock.startOver",
     defaultMessage:
-      "Forgot your password, with no device or passkey left? Start over with a new one. Only end-to-end encrypted projects then wait for an admin to call you.",
+      "Forgot your password, with no device or passkey left? Start over with a new one. Someone then has to let you back in to the projects you are an admin of, and to end-to-end encrypted ones.",
   },
   "guide.unlock.trust": {
     id: "guide.unlock.trust",

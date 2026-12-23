@@ -30,6 +30,11 @@ def upgrade() -> None:
         "users",
         sa.Column("keys_vouched", sa.Boolean(), server_default=sa.true(), nullable=False),
     )
+    # An admin who started over and still waits for a person goes on waiting (`projects.policy`).
+    op.execute(
+        "UPDATE users SET keys_vouched = false WHERE key_generation > 1 AND EXISTS "
+        "(SELECT 1 FROM memberships m WHERE m.user_id = users.id AND m.state = 'awaiting_key')"
+    )
     op.add_column("users", sa.Column("second_step_at", TIME))
     op.add_column("users", sa.Column("second_step_due", TIME))
     op.add_column(

@@ -1,5 +1,5 @@
 """The server as an admin of a server-encrypted project's log (specs/ygg1 1.16): once an admin's app
-made it one, nobody waits for another person, whatever happened to their account. And nothing of it
+made it one, nobody waits for another person but an admin who started over. And nothing of it
 in an end-to-end encrypted project, also when this server's own columns lie about the kind."""
 
 import base64
@@ -8,7 +8,7 @@ from typing import Any
 
 import httpx2
 import pytest
-from conftest import NewProject, SignIn
+from conftest import NewProject, SignIn, give_identity
 from signing import Identity, b64, register
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -16,8 +16,9 @@ from test_members import Keyring, Member, audit_actions, new_email, open_wrap, r
 from test_open_projects import escrowed, invited, make_open, name_signer, run_jobs, state_of
 from test_projects import problem_type
 from test_requests_users import mail_to
+from test_second_step import set_up
 
-from ygg_api.admin import reset_account_identity
+from ygg_api.admin import confirm_admin, reset_account_identity
 from ygg_api.auth.models import User
 from ygg_api.projects import escrow, log, notices, policy, server
 from ygg_api.projects.models import KeyWrap, LogRecord, Membership, Project
@@ -167,7 +168,8 @@ async def test_nobody_waits_in_a_converted_project(
     new_project: NewProject, sign_in: SignIn, sessionmaker: async_sessionmaker[AsyncSession]
 ) -> None:
     """Every account state and role: invited new or with an account, started over, reset by an
-    operator, removed and invited again, the last admin. None ever waits for a person."""
+    operator, removed and invited again. None ever waits for a person, but an admin who started over
+    (``policy.needs_confirmation``)."""
     ring = await server_project(new_project)
     await join_server(ring)
 
@@ -195,9 +197,13 @@ async def test_nobody_waits_in_a_converted_project(
         assert "Sign in at" in mail["Text"] and "it opens" in mail["Text"]
         assert "admins can let you in" not in mail["Text"]
 
-        # They start over: in again at once, with the keys they had retired.
+        # They start over: in again at once, but for an admin, whom another lets back in.
         new.identity, started = await start_over(new.http, new.id, sessionmaker)
         assert started.status_code == 200, started.text
+        if role == "admin":
+            assert await state_of(ring, new.id) == "awaiting_key"
+            admitted = await ring.admit(new, invitation=False)
+            assert admitted.status_code == 200, admitted.text
         assert (await new.http.get("/v1/me/invitations")).json() == []
         state = await opens(ring, new)
         assert len(state.retired_keys[str(new.id)]) == 1
@@ -229,26 +235,155 @@ async def test_an_operators_reset_waits_only_for_the_person(
 
 
 async def test_the_only_admin_starts_over(
-    new_project: NewProject, sessionmaker: async_sessionmaker[AsyncSession]
+    new_project: NewProject,
+    superadmin: httpx2.AsyncClient,
+    sessionmaker: async_sessionmaker[AsyncSession],
 ) -> None:
     """The last-admin rule is an end-to-end encrypted project's (and an unconverted one's, which
-    nobody else could let them back into)."""
+    nobody else could let them back into): here a superadmin lets them back in, with one press."""
     ring = await server_project(new_project)
     _, refused = await start_over(ring.admin, ring.setup.admin_id, sessionmaker)
     assert (refused.status_code, problem_type(refused)) == (409, "last-admin")
 
     await join_server(ring)
+    email = (await ring.admin.get("/v1/me")).json()["email"]
     fresh, started = await start_over(ring.admin, ring.setup.admin_id, sessionmaker)
     assert started.status_code == 200, started.text
+    # Whoever holds the mailbox got no further: nothing opens, whatever they ask for next.
+    head = (await opened_log(ring, sessionmaker)).head_seq
+    await run_jobs()
+    [waiting] = (await ring.admin.get("/v1/me/invitations")).json()
+    assert (waiting["open"], waiting["needsConfirmation"]) == (True, True)
+    for path in ("", "/wrap", "/log", "/members"):
+        assert (await ring.admin.get(f"{ring.url}{path}")).status_code == 404
+    assert (await opened_log(ring, sessionmaker)).head_seq == head
+
+    console = f"/v1/admin/projects/{ring.setup.id}"
+    [member] = (await superadmin.get(console)).json()["members"]
+    assert (member["state"], member["needsConfirmation"]) == ("awaiting_key", True)
+    url = f"{console}/members/{member['userId']}/confirm"
+    # The press names the keys it was shown: not those of someone who started over since.
+    stale = await superadmin.post(url, json={"keyGeneration": member["keyGeneration"] - 1})
+    assert (stale.status_code, problem_type(stale)) == (409, "keys-changed")
+    await run_jobs()
+    await mail_to(email)
+    confirmed = await superadmin.post(url, json={"keyGeneration": member["keyGeneration"]})
+    assert confirmed.status_code == 200, confirmed.text
+    await run_jobs()
+    assert [mail["Subject"] for mail in await mail_to(email)] == [
+        "You can open Glioma follow-up again"
+    ]
     ring.setup.identity = fresh
     assert (await ring.project())["membership"]["role"] == "admin"
     me = Member(ring.admin, ring.setup.admin_id, "", fresh, uuid.uuid7())
     state = await opens(ring, me)
     assert state.members[str(me.id)].role == "admin"
+    assert "member.confirm" in await audit_actions(ring.admin, ring.url)
+    instance = (await superadmin.get("/v1/admin/audit?order=desc&limit=5")).json()
+    assert "member.confirm" in {event["action"] for event in instance}
     # And manages the project with the new keys.
     await ring.resync()
     response, _ = await ring.invite(new_email(), "viewer")
     assert response.status_code == 201, response.text
+    again = await superadmin.post(url, json={"keyGeneration": member["keyGeneration"]})
+    assert (again.status_code, problem_type(again)) == (409, "nothing-to-confirm")
+
+
+@pytest.mark.parametrize("proven", [True, False])
+async def test_a_second_step_of_theirs_stands_in_for_the_confirmation(
+    new_project: NewProject, sessionmaker: async_sessionmaker[AsyncSession], proven: bool
+) -> None:
+    """An admin whose second sign-in step was on when they lost their keys is back in at once; one
+    turned on with nothing but the mailbox changes nothing (``auth.assurance``)."""
+    ring = await server_project(new_project)
+    await join_server(ring)
+    await set_up(ring.admin)
+    async with sessionmaker() as db:
+        await db.execute(
+            update(User).where(User.id == ring.setup.admin_id).values(second_step_proven=proven)
+        )
+        await db.commit()
+    _, started = await start_over(ring.admin, ring.setup.admin_id, sessionmaker)
+    assert started.status_code == 200, started.text
+    waiting = (await ring.admin.get("/v1/me/invitations")).json()
+    assert [w["needsConfirmation"] for w in waiting] == ([] if proven else [True])
+
+
+async def opened_log(ring: Keyring, sessionmaker: async_sessionmaker[AsyncSession]) -> LogState:
+    async with sessionmaker() as db:
+        state = await log.log_state(db, ring.setup.id)
+    assert state is not None
+    return state
+
+
+async def test_who_may_let_an_admin_back_in(
+    new_project: NewProject,
+    sign_in: SignIn,
+    superadmin: httpx2.AsyncClient,
+    sessionmaker: async_sessionmaker[AsyncSession],
+    settings: Settings,
+) -> None:
+    ring = await server_project(new_project)
+    await join_server(ring)
+    first_admin = (await ring.admin.get("/v1/me")).json()["email"]
+    me = (await superadmin.get("/v1/me")).json()
+    await give_identity(sessionmaker, uuid.UUID(me["id"]))
+    console = f"/v1/admin/projects/{ring.setup.id}"
+    appointed = await superadmin.post(f"{console}/admins", json={"email": me["email"]})
+    assert appointed.status_code == 200, appointed.text
+    await ring.resync()
+    annotator = await invited(ring, sign_in, "annotator")
+
+    async def generation(user_id: str) -> int:
+        members = (await superadmin.get(console)).json()["members"]
+        found = next(member for member in members if member["userId"] == user_id)
+        assert found["needsConfirmation"] is (found["state"] == "awaiting_key")
+        return int(found["keyGeneration"])
+
+    # A superadmin who starts over is not the one who says it was them.
+    _, started = await start_over(superadmin, uuid.UUID(me["id"]), sessionmaker)
+    assert started.status_code == 200, started.text
+    own = f"{console}/members/{me['id']}/confirm"
+    body = {"keyGeneration": await generation(me["id"])}
+    refused = await superadmin.post(own, json=body)
+    assert (refused.status_code, problem_type(refused)) == (409, "own-account")
+    # Nor does appointing themselves again get them in; nor may a project's admin use the Console.
+    around = await superadmin.post(f"{console}/admins", json={"email": me["email"]})
+    assert (around.status_code, problem_type(around)) == (409, "already-admin")
+    assert (await ring.admin.post(own, json=body)).status_code == 403
+    assert await state_of(ring, uuid.UUID(me["id"])) == "awaiting_key"
+    [listed] = [
+        member
+        for member in (await ring.admin.get(f"{ring.url}/members")).json()
+        if member["needsConfirmation"]
+    ]
+    assert listed["userId"] == me["id"]
+    # The operator, on the server; the project's other admins are told.
+    await run_jobs()
+    await mail_to(first_admin)
+    await confirm_admin(settings, ring.setup.body["slug"], me["email"])
+    assert await state_of(ring, uuid.UUID(me["id"])) == "active"
+    await run_jobs()
+    [told] = await mail_to(first_admin)
+    assert "is back in Glioma follow-up" in told["Subject"]
+
+    # An annotator waits for nobody, so there is nothing to confirm.
+    _, started = await start_over(annotator.http, annotator.id, sessionmaker)
+    assert started.status_code == 200, started.text
+    assert await state_of(ring, annotator.id) == "active"
+    nothing = await superadmin.post(
+        f"{console}/members/{annotator.id}/confirm",
+        json={"keyGeneration": await generation(str(annotator.id))},
+    )
+    assert (nothing.status_code, problem_type(nothing)) == (409, "nothing-to-confirm")
+
+    # Reset by an operator, an admin still waits: their email is all it takes to sign in again.
+    await ring.resync()
+    other = await invited(ring, sign_in, "admin")
+    await reset_account_identity(settings, other.email)
+    other.http, _ = await sign_in(other.email)
+    await set_keys(other.http, Identity())
+    assert await state_of(ring, other.id) == "awaiting_key"
 
 
 async def test_a_superadmin_appoints_an_admin(
@@ -407,6 +542,12 @@ async def test_the_server_is_no_admin_of_an_end_to_end_project(
             f"/v1/admin/projects/{ring.setup.id}/admins", json={"email": new_email()}
         )
         assert (appointed.status_code, problem_type(appointed)) == (409, "project-not-open")
+        for person in (waiting, admin):
+            confirmed = await superadmin.post(
+                f"/v1/admin/projects/{ring.setup.id}/members/{person.id}/confirm",
+                json={"keyGeneration": 1},
+            )
+            assert (confirmed.status_code, problem_type(confirmed)) == (409, "project-not-open")
         # The only admin still cannot start over, and nobody who waits gets in.
         _, refused = await start_over(ring.admin, ring.setup.admin_id, sessionmaker)
         assert (refused.status_code, problem_type(refused)) == (409, "last-admin")
@@ -428,6 +569,11 @@ async def test_the_server_is_no_admin_of_an_end_to_end_project(
     assert started.status_code == 200, started.text
     await run_jobs()
     assert await state_of(ring, member.id) == "awaiting_key"
+    late = await superadmin.post(
+        f"/v1/admin/projects/{ring.setup.id}/members/{member.id}/confirm",
+        json={"keyGeneration": 2},
+    )
+    assert (late.status_code, problem_type(late)) == (409, "project-not-open")
     # A removal still rotates, an admission still carries its wrap.
     removal = ring.sign("removal", advance=False, subjectId=str(member.id))
     response = await ring.admin.post(f"{ring.url}/removals", json={"record": removal})

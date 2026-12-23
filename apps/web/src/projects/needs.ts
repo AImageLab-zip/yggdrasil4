@@ -244,11 +244,10 @@ export function useNeeds(
   });
   // Waiting people: the People page's review of each one's keys (the crypto worker, on the
   // verified log), only where someone waits.
-  // End-to-end encrypted projects only: elsewhere the server lets people in.
-  const waitingIn = rows.filter(
-    ({ row, project }) =>
-      (row.awaitingKey ?? 0) > 0 && waitsForPeople(knownEncryption(queryClient, project)),
-  );
+  // Where the server holds the key it says itself who waits for a person: an admin who started
+  // over (`needsConfirmation`).
+  const waitingIn = rows.filter(({ row }) => (row.awaitingKey ?? 0) > 0);
+  const reviewed = (project: Project) => waitsForPeople(knownEncryption(queryClient, project));
   const waitingQueries = useQueries({
     queries: waitingIn.map(({ project }) => waitingQuery(project.id)),
   });
@@ -256,14 +255,21 @@ export function useNeeds(
     (waitingQueries[i]?.data ?? []).map((member) => ({ project, member })),
   );
   const reviewQueries = useQueries({
-    queries: waitingMembers.map(({ project, member }) => keyReviewQuery(project.id, member)),
+    queries: waitingMembers.map(({ project, member }) => ({
+      ...keyReviewQuery(project.id, member),
+      enabled: reviewed(project),
+    })),
   });
 
   const needs: Need[] = [];
   for (const { row, project } of rows) {
     if (row.awaitingKey != null) {
       const confirm = waitingMembers.filter(
-        (entry, i) => entry.project === project && reviewQueries[i]?.data?.kind === "confirm",
+        (entry, i) =>
+          entry.project === project &&
+          (reviewed(project)
+            ? reviewQueries[i]?.data?.kind === "confirm"
+            : entry.member.needsConfirmation),
       );
       const only = confirm.length === 1 ? confirm[0]?.member : undefined;
       const name = only && (memberName(only) ?? only.email);

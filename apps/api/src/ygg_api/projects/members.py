@@ -77,11 +77,15 @@ class MemberOut(ApiModel):
     """The signed record that last created or changed the membership."""
     keys: PublicKeys | None
     """The account's current public identity, to sign a `member-key` record and wrap to."""
+    needs_confirmation: bool
+    """An admin of a server-encrypted project who started over: they wait until another admin (this
+    list's reader) or a superadmin says it was them (``policy.needs_confirmation``). Only the list
+    of members says it."""
     created_at: datetime
     updated_at: datetime
 
     @classmethod
-    def of(cls, membership: Membership, user: User) -> MemberOut:
+    def of(cls, membership: Membership, user: User, needs_confirmation: bool = False) -> MemberOut:
         flags = flags_of(membership)
         return cls(
             user_id=user.id,
@@ -95,6 +99,7 @@ class MemberOut(ApiModel):
             invitation_id=membership.invitation_id,
             record_seq=membership.record_seq,
             keys=_public_keys(user),
+            needs_confirmation=needs_confirmation,
             created_at=membership.created_at,
             updated_at=membership.updated_at,
         )
@@ -154,6 +159,9 @@ class PendingMembership(ApiModel):
     open: bool
     """Whether the server holds the project's key: the client then speaks of access being set
     up, not of keys or safety codes."""
+    needs_confirmation: bool
+    """In such a project, the caller is an admin who started over: another admin or a superadmin
+    has to let them back in (``policy.needs_confirmation``)."""
     admins: list[ProjectAdmin]
     """The project's admins who hold keys: the invitee compares safety codes with one of them
     before that admin shares the project key (specs/ygg1 §15)."""
@@ -229,6 +237,16 @@ async def _member(
     return membership, user
 
 
+async def _needs_confirmation(
+    db: AsyncSession, project: Project, membership: Membership, user: User
+) -> bool:
+    """``policy.needs_confirmation`` of someone who waits; the log is read for them only."""
+    if membership.state is not MembershipState.AWAITING_KEY or membership.role != Role.ADMIN:
+        return False
+    state = await log.log_state(db, project.id)
+    return state is not None and policy.needs_confirmation(state, user)
+
+
 async def _out(db: AsyncSession, membership: Membership, user: User) -> MemberOut:
     await db.refresh(membership)
     return MemberOut.of(membership, user)
@@ -284,7 +302,13 @@ async def list_members(
         query = query.where(Membership.state == state)
     if after is not None:
         query = query.where(Membership.user_id > after)
-    return [MemberOut.of(membership, user) for membership, user in await db.execute(query)]
+    rows = (await db.execute(query)).all()
+    return [
+        MemberOut.of(
+            membership, user, await _needs_confirmation(db, access.project, membership, user)
+        )
+        for membership, user in rows
+    ]
 
 
 @router.post("/invitations", status_code=201)
@@ -575,7 +599,8 @@ async def list_my_invitations(
 ) -> list[PendingMembership]:
     """Projects the caller was invited to and still waits on: for identity keys (`invited`) or
     for an admin to share the project key (`awaiting_key`). Whoever waits with keys for an open
-    project is let in first, by the server (``server.admit_me``), so they never wait there."""
+    project is let in first, by the server (``server.admit_me``), so nobody waits there but an
+    admin who started over (`needsConfirmation`)."""
     if await server.admit_me(db, settings, auth.user):
         await db.commit()
     rows = await db.execute(
@@ -611,6 +636,7 @@ async def list_my_invitations(
             state=membership.state,
             updated_at=membership.updated_at,
             open=project.open,
+            needs_confirmation=await _needs_confirmation(db, project, membership, auth.user),
             admins=admins.get(project.id, []),
         )
         for membership, project in pending

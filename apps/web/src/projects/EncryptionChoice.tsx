@@ -16,7 +16,7 @@ const messages = defineMessages({
   serverText: {
     id: "encryptionChoice.serverText",
     defaultMessage:
-      "Files are stored encrypted. This server holds the key, so its operator can read them. People get in as soon as they sign in, and back in by themselves.",
+      "Files are stored encrypted. This server holds the key, so its operator can read them. People get in as soon as they sign in. After losing every way in, only an admin waits to be let back in.",
   },
   serverOff: {
     id: "encryptionChoice.serverOff",
