@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import jobs, mail
 from ygg_api.auth.models import User, UserStatus
+from ygg_api.auth.users import profile_of
 from ygg_api.i18n import catalog, pick
 from ygg_api.projects.authz import Role
 from ygg_api.projects.models import Membership, MembershipState, Project, ProjectStatus
@@ -31,7 +32,15 @@ logger = logging.getLogger(__name__)
 TASK = "projects.send_project_notice"
 
 Kind = Literal[
-    "granted", "removed", "suspended", "archived", "settings", "appointed", "appointed-you"
+    "granted",
+    "removed",
+    "suspended",
+    "archived",
+    "settings",
+    "appointed",
+    "appointed-you",
+    "confirmed",
+    "confirmed-you",
 ]
 
 TEXTS = catalog(
@@ -46,6 +55,12 @@ TEXTS = catalog(
             "appointed-you.subject": "You are now an admin of {title}",
             "appointed-you.body": "An operator made you an admin of the Yggdrasil project "
             "“{title}”.",
+            "confirmed.subject": "{person} is back in {title}",
+            "confirmed.body": "{person}, an admin of the Yggdrasil project “{title}”, started over "
+            "after losing access. An operator confirmed it was them and let them back in.",
+            "confirmed-you.subject": "You can open {title} again",
+            "confirmed-you.body": "An operator let you back in to the Yggdrasil project “{title}”, "
+            "as an admin, after your account started over.",
             "removed.subject": "You were removed from {title}",
             "removed.body": "An admin removed you from the Yggdrasil project “{title}”. You can "
             "no longer open it.",
@@ -74,6 +89,13 @@ TEXTS = catalog(
             "appointed-you.subject": "Ora sei amministratore di {title}",
             "appointed-you.body": "Un gestore ti ha reso amministratore del progetto Yggdrasil "
             "“{title}”.",
+            "confirmed.subject": "{person} è di nuovo in {title}",
+            "confirmed.body": "{person}, che amministra il progetto Yggdrasil “{title}”, ha "
+            "ricominciato dopo aver perso l'accesso. Un gestore ha verificato che fosse davvero "
+            "questa persona e l'ha riammessa.",
+            "confirmed-you.subject": "Puoi di nuovo aprire {title}",
+            "confirmed-you.body": "Un gestore ti ha riammesso al progetto Yggdrasil “{title}”, "
+            "come amministratore, dopo che il tuo account ha ricominciato.",
             "removed.subject": "Sei stato rimosso da {title}",
             "removed.body": "Un amministratore ti ha rimosso dal progetto Yggdrasil “{title}”. "
             "Non puoi più aprirlo.",
@@ -139,6 +161,12 @@ async def notify_members(
         await notify(db, project.id, user_id, "settings", version=version, note=note)
 
 
+def person_name(user: User) -> str:
+    """How an email names someone: their name, else their address."""
+    profile = profile_of(user)
+    return f"{profile.given_name} {profile.family_name}" if profile else user.email
+
+
 async def let_in(db: AsyncSession, membership: Membership) -> None:
     """Tell a person who is being let in, if they have waited a while (call it before the
     membership changes). One let in at once has the invitation's email or the page in front of
@@ -182,7 +210,7 @@ def _holds(kind: str, project: Project, membership: Membership | None, version: 
         return False
     if kind in ("suspended", "archived"):
         return membership.role == Role.ADMIN and project.status is ProjectStatus(kind)
-    if kind in ("appointed", "appointed-you"):
+    if kind in ("appointed", "appointed-you", "confirmed", "confirmed-you"):
         return membership.role == Role.ADMIN
     if kind == "settings":
         return (project.manifest_version or 0) >= (version or 0)
@@ -238,7 +266,7 @@ async def send_project_notice(
     if button:
         page += mail.button(url, texts["button"])
     page += f"<p>{html.escape(lines[-1])}</p>"
-    subject = texts[f"{kind}.subject"].format(title=name)
+    subject = texts[f"{kind}.subject"].format(title=name, person=person)
     msg = mail.message(settings, to=to, subject=subject, text=text, html=page, locale=locale)
     await mail.send(settings, msg)
     logger.info("Project notice sent", extra={"kind": kind})

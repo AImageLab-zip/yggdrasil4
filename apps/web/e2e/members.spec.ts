@@ -5,6 +5,7 @@ import { Account, FreshProject } from "./fresh.ts";
 import {
   readMail,
   setUpKeys,
+  signInAsSuperadmin,
   signInWithDevice,
   signInWithOtp,
   uniqueEmail,
@@ -224,24 +225,53 @@ test("a server-encrypted project: once an admin opened the app, nobody waits for
   await setUpKeys(person);
   await expectKey(person, project);
 
-  // They forget the password and have nothing else left: in again at once, with nobody's help.
-  const { page: phone, asked } = await startOver(browser, later);
+  // An annotator forgets the password and has nothing else left: in again at once.
+  const reader = uniqueEmail("reader");
+  await project.invite(reader, "annotator");
+  const annotator = await newPage(browser);
+  await signInWithOtp(annotator, reader);
+  await setUpKeys(annotator);
+  await expectKey(annotator, project);
+  const { page: phone, asked } = await startOver(browser, reader);
   expect(asked).toContain("your projects open again");
   expect(asked).not.toMatch(/admin|call/i);
   await expectKey(phone, project);
 });
 
-test("the only admin of a server-encrypted project starts over and still manages it", async ({
+test("an admin of a server-encrypted project who starts over waits for a person, never for good", async ({
   browser,
 }) => {
+  test.slow();
   const project = await FreshProject.create("sole-admin", { open: true });
   const admin = await adminPage(browser, project);
   await openMembers(admin, project);
   await expect(admin.locator('[data-guide="people-sole-admin"]')).toHaveCount(0);
   await admin.context().close();
 
-  const { page } = await startOver(browser, project.admin.email);
-  await expectKey(page, project);
+  // The email code alone does not make anyone an admin again: one plain line says who can.
+  const { page, asked } = await startOver(browser, project.admin.email);
+  expect(asked).toContain(`You are an admin of ${project.title}`);
+  await page.goto(`/projects/${project.id}`);
+  const waiting = page.locator('[data-guide="project-waiting"]');
+  await expect(waiting).toContainText("has to let you back in");
+  await expect(waiting).not.toContainText(/number|key/i);
+  await expectNoViolations(page);
+
+  // The project has no other admin: a superadmin lets them in, with one press.
+  const operator = await newPage(browser);
+  await signInAsSuperadmin(operator);
+  await operator.goto(`/admin/projects/${project.id}?tab=members`);
+  const row = operator.locator('[data-guide="console-started-over"]');
+  await expect(row).toContainText("Make sure it was them");
+  await expectNoViolations(operator);
+  await row.getByRole("button", { name: "Let back in" }).click();
+  await expect(row).toHaveCount(0);
+  const mail = await readMail(project.admin.email, /^You can open .* again$/);
+  expect(mail).toContain("An operator let you back in");
+  // The page they wait on opens by itself.
+  await expect(page.locator('[data-guide="project-protocol"]')).toContainText(project.protocol, {
+    timeout: 30_000,
+  });
   await page.locator('[data-guide="project-members"]').click();
   const invitee = uniqueEmail("invitee");
   await page.getByRole("button", { name: "Invite people" }).click();
@@ -266,6 +296,35 @@ test("the page of a project one is not in says nothing about it, but with which 
   await expect(state).toContainText(`You are signed in as ${stranger.email}.`);
   await expect(page.getByText(project.title)).toHaveCount(0);
   await expectNoViolations(page);
+});
+
+test("another admin lets an admin who started over back in, with nothing to compare", async ({
+  browser,
+}) => {
+  test.slow();
+  const project = await FreshProject.create("two-admins", { open: true });
+  const admin = await adminPage(browser, project);
+  await openMembers(admin, project);
+  const email = uniqueEmail("second");
+  await project.invite(email, "admin");
+  const second = await newPage(browser);
+  await signInWithOtp(second, email);
+  await setUpKeys(second);
+  await expectKey(second, project);
+  const { page } = await startOver(browser, email);
+
+  await admin.reload();
+  const item = admin.locator('[data-guide="needs-you-item"]');
+  await expect(item).toContainText("Let them back in if you know it was them.");
+  await expectNoViolations(admin);
+  await item.getByRole("button", { name: "Let back in" }).click();
+  const dialog = admin.getByRole("dialog", { name: /back in\?$/ });
+  await expect(dialog).not.toContainText(/number|digit|key/i);
+  await dialog.getByRole("button", { name: "Let back in" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(memberRow(admin, email)).toContainText("Has access");
+  await page.goto("/");
+  await expectKey(page, project);
 });
 
 test("a changed key waits for the admin to confirm the safety code", async ({ browser }) => {

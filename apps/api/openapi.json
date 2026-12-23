@@ -472,6 +472,11 @@
             "title": "Joinedat",
             "type": "string"
           },
+          "keyGeneration": {
+            "description": "How many identities the account has had: what a confirmation names.",
+            "title": "Keygeneration",
+            "type": "integer"
+          },
           "lastSeenAt": {
             "anyOf": [
               {
@@ -496,6 +501,11 @@
               }
             ],
             "title": "Lastsigninat"
+          },
+          "needsConfirmation": {
+            "description": "An admin of a server-encrypted project who started over and waits for a superadmin (`POST\n\u2026/members/{id}/confirm`) or another of its admins to say it was them.",
+            "title": "Needsconfirmation",
+            "type": "boolean"
           },
           "role": {
             "title": "Role",
@@ -527,6 +537,8 @@
           "email",
           "role",
           "state",
+          "needsConfirmation",
+          "keyGeneration",
           "flags",
           "siteId",
           "joinedAt",
@@ -3079,6 +3091,7 @@
           "member.invite",
           "member.key",
           "member.appoint",
+          "member.confirm",
           "member.role",
           "member.update",
           "member.remove",
@@ -3942,6 +3955,21 @@
           "lease"
         ],
         "title": "CompleteRequest",
+        "type": "object"
+      },
+      "Confirmation": {
+        "additionalProperties": false,
+        "properties": {
+          "keyGeneration": {
+            "description": "Their `keyGeneration` as the Console showed it: someone who starts over again after the\nsuperadmin made sure of the person is not let in by the same press.",
+            "title": "Keygeneration",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "keyGeneration"
+        ],
+        "title": "Confirmation",
         "type": "object"
       },
       "ConnectionCheck": {
@@ -10176,6 +10204,11 @@
             ],
             "description": "The account's current public identity, to sign a `member-key` record and wrap to."
           },
+          "needsConfirmation": {
+            "description": "An admin of a server-encrypted project who started over: they wait until another admin (this\nlist's reader) or a superadmin says it was them (``policy.needs_confirmation``). Only the list\nof members says it.",
+            "title": "Needsconfirmation",
+            "type": "boolean"
+          },
           "recordSeq": {
             "anyOf": [
               {
@@ -10230,6 +10263,7 @@
           "invitationId",
           "recordSeq",
           "keys",
+          "needsConfirmation",
           "createdAt",
           "updatedAt"
         ],
@@ -11682,6 +11716,11 @@
             "title": "Admins",
             "type": "array"
           },
+          "needsConfirmation": {
+            "description": "In such a project, the caller is an admin who started over: another admin or a superadmin\nhas to let them back in (``policy.needs_confirmation``).",
+            "title": "Needsconfirmation",
+            "type": "boolean"
+          },
           "open": {
             "description": "Whether the server holds the project's key: the client then speaks of access being set\nup, not of keys or safety codes.",
             "title": "Open",
@@ -11721,6 +11760,7 @@
           "state",
           "updatedAt",
           "open",
+          "needsConfirmation",
           "admins"
         ],
         "title": "PendingMembership",
@@ -21075,6 +21115,80 @@
         ]
       }
     },
+    "/v1/admin/projects/{project_id}/members/{user_id}/confirm": {
+      "post": {
+        "description": "Let an admin of a server-encrypted project who started over back in, once the superadmin\nmade sure it was them: until the second sign-in step for admins exists, an email code is all it\ntakes to start over. Never for oneself (409 `own-account`: another superadmin, or `ygg-admin\nconfirm-admin`), nor in an end-to-end encrypted project (409 `project-not-open`).",
+        "operationId": "admin_confirm_admin",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Confirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminProject"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Confirm Admin",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/v1/admin/projects/{project_id}/quotas": {
       "patch": {
         "description": "Change a project's storage (assets and export archives), member and processor quotas.",
@@ -23620,7 +23734,7 @@
     },
     "/v1/me/invitations": {
       "get": {
-        "description": "Projects the caller was invited to and still waits on: for identity keys (`invited`) or\nfor an admin to share the project key (`awaiting_key`). Whoever waits with keys for an open\nproject is let in first, by the server (``server.admit_me``), so they never wait there.",
+        "description": "Projects the caller was invited to and still waits on: for identity keys (`invited`) or\nfor an admin to share the project key (`awaiting_key`). Whoever waits with keys for an open\nproject is let in first, by the server (``server.admit_me``), so nobody waits there but an\nadmin who started over (`needsConfirmation`).",
         "operationId": "me_list_my_invitations",
         "responses": {
           "200": {
@@ -23841,7 +23955,7 @@
     },
     "/v1/me/keys/start-over": {
       "post": {
-        "description": "Replace the account's identity with a new one, for a person who lost every way to unlock\n(no trusted device, no passkey, no device to approve this one): the email code that opened\nthis session is all it takes, so the server cannot tell the person from someone who took over\ntheir mailbox. In end-to-end encrypted projects their memberships wait for an admin to\nconfirm the new keys after comparing a safety code with them (`awaiting_key`); in open ones\nthe server binds the new keys at once. The account's other sessions stay signed in and show\na notice, and its address gets one (specs/ygg1 \u00a710, \u00a714.4).",
+        "description": "Replace the account's identity with a new one, for a person who lost every way to unlock\n(no trusted device, no passkey, no device to approve this one): the email code that opened\nthis session is all it takes, so the server cannot tell the person from someone who took over\ntheir mailbox. In end-to-end encrypted projects their memberships wait for an admin to\nconfirm the new keys after comparing a safety code with them (`awaiting_key`); in open ones\nthe server binds the new keys at once, but for an admin's, which wait until another admin or a\nsuperadmin says it was them (``policy.needs_confirmation``). The account's other sessions stay\nsigned in and show a notice, and its address gets one (specs/ygg1 \u00a710, \u00a714.4).",
         "operationId": "me_start_over",
         "requestBody": {
           "content": {

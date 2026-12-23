@@ -100,6 +100,9 @@ class AuditAction(StrEnum):
     MEMBER_KEY = "member.key"
     MEMBER_APPOINT = "member.appoint"
     """A superadmin made someone an admin of a server-encrypted project (both chains)."""
+    MEMBER_CONFIRM = "member.confirm"
+    """A superadmin let an admin of a server-encrypted project who started over back in (both
+    chains)."""
     MEMBER_ROLE = "member.role"
     MEMBER_UPDATE = "member.update"
     MEMBER_REMOVE = "member.remove"

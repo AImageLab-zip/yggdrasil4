@@ -130,6 +130,7 @@ GATES: dict[str, GateSpec] = {
     "admin_update_quotas": Gate.SUPERADMIN,
     "admin_change_status": Gate.SUPERADMIN,
     "admin_appoint_admin": Gate.SUPERADMIN,
+    "admin_confirm_admin": Gate.SUPERADMIN,
     # The notices the terms promise.
     "admin_send_end_notice": Gate.SUPERADMIN,
     "admin_send_terms_notice": Gate.SUPERADMIN,

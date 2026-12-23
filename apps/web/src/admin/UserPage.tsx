@@ -319,6 +319,12 @@ const resetReshare = defineMessage<{ count: number }>({
     "{count, plural, =0 {Their projects open again once they sign in.} one {# end-to-end encrypted project waits for one of its admins to let them back in.} other {# end-to-end encrypted projects wait for one of their admins to let them back in.}}",
 });
 
+const resetAdmin = defineMessage<{ count: number }>({
+  id: "admin.user.resetAdmin",
+  defaultMessage:
+    "{count, plural, one {They are an admin of # server-encrypted project} other {They are an admin of # server-encrypted projects}}: once they have signed in, let them back in from its Members.",
+});
+
 export const membershipStates = defineMessages({
   invited: { id: "admin.user.membership.invited", defaultMessage: "Invited" },
   awaiting_key: { id: "admin.user.membership.awaitingKey", defaultMessage: "Waiting for the key" },
@@ -450,7 +456,10 @@ function ResetDialog({ user, close }: { user: AdminUserDetail; close: () => void
   const intl = useIntl();
   const queryClient = useQueryClient();
   // Only end-to-end encrypted projects wait for one of their admins.
-  const waiting = user.memberships.filter((m) => m.state === "active" && !m.open).length;
+  const active = user.memberships.filter((m) => m.state === "active");
+  const waiting = active.filter((m) => !m.open).length;
+  // In a server-encrypted one, an admin's new keys wait for a superadmin or another admin.
+  const administered = active.filter((m) => m.open && m.role === "admin").length;
   const [removePasskeys, setRemovePasskeys] = useState(false);
   const reset = useMutation({
     mutationFn: () => resetIdentity(queryClient, user.id, removePasskeys),
@@ -482,6 +491,11 @@ function ResetDialog({ user, close }: { user: AdminUserDetail; close: () => void
         <li data-guide="console-reset-reshare">
           <FormattedMessage {...resetReshare} values={{ count: waiting }} />
         </li>
+        {administered > 0 && (
+          <li data-guide="console-reset-admin">
+            <FormattedMessage {...resetAdmin} values={{ count: administered }} />
+          </li>
+        )}
         <li>
           <FormattedMessage {...messages.resetSessions} />
         </li>

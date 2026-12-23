@@ -18,9 +18,30 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ygg_api.auth.models import User
 from ygg_api.errors import ProblemError
 from ygg_api.projects import escrow, server
+from ygg_api.projects.authz import Role
 from ygg_api.projects.models import Project
 from ygg_api.settings import Settings
 from yggdrasil_processor.crypto import LogState
+
+
+def needs_confirmation(state: LogState, user: User) -> bool:
+    """Whether the new keys of ``user``, a member who started over (or whom an operator reset),
+    wait for a person in a project whose log the server is an admin of: a superadmin's press in the
+    Console (``server.confirm``), or another admin's app. Only an admin's do. An email code is all
+    it takes to start over, so without this whoever took an admin's mailbox would be an admin of
+    the project at once; annotators and viewers are let back in at once, and so is everyone at
+    their first invitation, whatever the role.
+
+    **The second sign-in step for admins removes this rule**: once starting over takes more than
+    the mailbox, make it return False, and drop the confirmation with it."""
+    member = state.members.get(str(user.id))
+    return (
+        state.server_is_admin()
+        and member is not None
+        and member.role == Role.ADMIN
+        and user.x25519_public is not None
+        and (member.x25519, member.ed25519) != (user.x25519_public, user.ed25519_public)
+    )
 
 
 class MemberHeld:
@@ -62,6 +83,17 @@ class MemberHeld:
     ) -> None:
         """Give the key to the full-access processors that lack it, if the server holds it."""
 
+    async def confirm(
+        self, db: AsyncSession, settings: Settings, project: Project, state: LogState, user: User
+    ) -> None:
+        """Let back in an admin who started over, for a superadmin who knows it was them
+        (``needs_confirmation``)."""
+        raise ProblemError(
+            409,
+            "project-not-open",
+            "Only its own admins let people back in to an end-to-end encrypted project.",
+        )
+
     async def appoint(
         self,
         db: AsyncSession,
@@ -79,7 +111,8 @@ class MemberHeld:
 
 
 class ServerHeld(MemberHeld):
-    """A server-encrypted project: the server holds the key, so nobody waits for a person."""
+    """A server-encrypted project: the server holds the key, so nobody waits for a person, but for
+    an admin who started over (``needs_confirmation``)."""
 
     active_admins = 1
     removal_rotates = False
@@ -107,6 +140,13 @@ class ServerHeld(MemberHeld):
         self, db: AsyncSession, settings: Settings, project: Project, state: LogState
     ) -> None:
         await server.share_with_processors(db, settings, project, state)
+
+    async def confirm(
+        self, db: AsyncSession, settings: Settings, project: Project, state: LogState, user: User
+    ) -> None:
+        if not needs_confirmation(state, user):
+            raise ProblemError(409, "nothing-to-confirm", "This person does not wait for that.")
+        await server.admit_waiting(db, settings, project, state, user.id, confirmed=True)
 
     async def appoint(
         self,

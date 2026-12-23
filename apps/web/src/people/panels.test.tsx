@@ -8,15 +8,19 @@ import type { Project, ProjectKeys } from "../projects/data.ts";
 import type { Member } from "../projects/members.ts";
 import { ActivationNotice, PeopleBoard } from "./panels.tsx";
 
+const admitted: unknown[] = [];
+
 vi.mock("../crypto/keys.ts", async (original) => ({
   ...(await original<typeof import("../crypto/keys.ts")>()),
   keyWorker: () => ({
     reviewKey: async () => ({ kind: "confirm", reason: "known-person", safetyCode: "12345" }),
+    admitMember: async (...args: unknown[]) => void admitted.push(args),
   }),
 }));
 
-const member = (userId: string, state: Member["state"], role = "annotator") =>
+const member = (userId: string, state: Member["state"], role = "annotator", back = false) =>
   ({
+    needsConfirmation: back,
     userId,
     email: `${userId}@example.org`,
     role,
@@ -38,11 +42,14 @@ const keysOf = (open: boolean) =>
   }) as unknown as ProjectKeys;
 
 /** The People page's board, with what the server says (`said`) and what the log does (`log`). */
-async function board(said: boolean, log: boolean) {
+async function board(said: boolean, log: boolean, back = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(["me"], { id: "ada" });
   client.setQueryData(["keyed", "p1", "keys"], keysOf(log));
-  const members = [member("ada", "active", "admin"), member("bruno", "awaiting_key")];
+  const members = [
+    member("ada", "active", "admin"),
+    member("bruno", "awaiting_key", back ? "admin" : "annotator", back),
+  ];
   render(
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages}>
@@ -74,6 +81,23 @@ describe("PeopleBoard", () => {
     await userEvent.click(screen.getByRole("button", { name: "Actions for bruno@example.org" }));
     expect(screen.queryByRole("menuitem", { name: "Numbers to compare" })).toBeNull();
     expect(screen.getByRole("menuitem", { name: "Remove" })).toBeTruthy();
+  });
+
+  test("asks who an admin of a server-encrypted one is before they are back, without numbers", async () => {
+    await board(true, true, true);
+    expect(document.body.textContent).toMatch(/Let bruno@example.org back in\?/);
+    expect(document.body.textContent).not.toMatch(WAITING);
+    await userEvent.click(screen.getAllByRole("button", { name: "Let back in" })[0] as HTMLElement);
+    expect(admitted).toEqual([]);
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.textContent).toMatch(/ask them first, by phone or in person/);
+    expect(dialog.textContent).not.toMatch(/number|key|digit/i);
+  });
+
+  test("still compares numbers in an end-to-end encrypted log whose server only asks for a word", async () => {
+    await board(true, false, true);
+    expect(document.body.textContent).toMatch(/Confirm it's really bruno/);
+    expect(screen.queryByRole("button", { name: "Let back in" })).toBeNull();
   });
 
   test("keeps every step of an end-to-end encrypted log the server calls its own", async () => {

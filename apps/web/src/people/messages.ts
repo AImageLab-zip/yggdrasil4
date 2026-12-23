@@ -54,6 +54,12 @@ export const messages = defineMessages({
     id: "members.needsYou.text",
     defaultMessage: "Call them and compare a few numbers before letting them in.",
   },
+  backText: {
+    id: "members.back.text",
+    defaultMessage:
+      "They started over after losing access. Let them back in if you know it was them.",
+  },
+  letBackIn: { id: "members.back.action", defaultMessage: "Let back in" },
   compareCode: { id: "members.needsYou.compare", defaultMessage: "Compare numbers" },
   rolesTitle: { id: "members.roles.title", defaultMessage: "Roles" },
   emails: { id: "members.emails", defaultMessage: "Emails" },
@@ -229,9 +235,20 @@ export const actionsLabel = defineMessage<{ email: string }>({
   defaultMessage: "Actions for {email}",
 });
 
+export const backTitleMessage = defineMessage<{ name: string }>({
+  id: "members.back.title",
+  defaultMessage: "Let {name} back in?",
+});
+
+export const backMessage = defineMessage<{ email: string }>({
+  id: "members.back.confirm",
+  defaultMessage:
+    "{email} started over after losing access, and is an admin here. Someone who took over their email could have done it: ask them first, by phone or in person.",
+});
+
 export type DialogState =
   | {
-      readonly kind: "role" | "access" | "remove" | "code";
+      readonly kind: "role" | "access" | "remove" | "code" | "back";
       readonly member: Member;
     }
   | { readonly kind: "confirm"; readonly member: Member; readonly review: ConfirmReview }
