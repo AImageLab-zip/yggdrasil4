@@ -118,8 +118,9 @@ async function openRestored(page: Page, state: DrillState): Promise<void> {
   near((await photo.sampleImage([5, 5])).rgb, [222, 180, 150]);
   // The annotation, decrypted: its author's own beside the picture, anybody else's among the opinions.
   if (!state.device) {
-    // Over a first visit's guide.
-    await page.getByRole("button", { name: "Close the guide" }).click();
+    // A first visit's guide is over the page; the restored account has seen it.
+    const guide = page.getByRole("button", { name: "Close the guide" });
+    await page.addLocatorHandler(guide, () => guide.click());
     await page.getByRole("button", { name: "Opinions" }).click();
   }
   await expect(page.getByText(NOTE).first()).toBeVisible({ timeout: 30_000 });
