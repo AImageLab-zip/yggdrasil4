@@ -329,6 +329,9 @@ test("with the assistant, a sentence becomes accepted changes and one proposal",
     await expect(decision(page, "readers")).toHaveAttribute("data-state", "proposed");
     await expect(page.locator('[data-guide="preview-task-outlines"]')).toContainText("Tumour");
     await expect(page.locator('[data-guide="guided-composer"]')).toBeVisible();
+    await expect(
+      page.locator('[data-guide="workspace-preview-shell"] [data-guide="volume-viewer"]'),
+    ).toHaveAttribute("data-loaded", "true", { timeout: 30_000 });
     await expectNoViolations(page);
   });
 
