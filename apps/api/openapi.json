@@ -2319,7 +2319,7 @@
             "type": "boolean"
           },
           "registrations": {
-            "description": "Active registrations that name these keys.",
+            "description": "Active registrations it packages exports for.",
             "title": "Registrations",
             "type": "integer"
           }
@@ -3287,6 +3287,19 @@
         "additionalProperties": false,
         "description": "`urn:ygg:schema:export:api:bundled-claim:1`.",
         "properties": {
+          "descriptorBytes": {
+            "anyOf": [
+              {
+                "contentEncoding": "base64",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The exact descriptor bytes the registration signed, when they are not the announced ones:\nan open project's registration from before the worker was upgraded.",
+            "title": "Descriptorbytes"
+          },
           "lease": {
             "$ref": "#/components/schemas/ExportLease"
           },
