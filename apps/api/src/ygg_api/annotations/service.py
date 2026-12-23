@@ -41,7 +41,7 @@ from ygg_api.annotations.models import (
 from ygg_api.data.models import Asset, AssetRole, AssetState, KeyMode, Patient, Series, Study
 from ygg_api.data.rows import not_in_pending_series
 from ygg_api.errors import InvalidParam, ProblemError
-from ygg_api.projects import log
+from ygg_api.projects import log, server
 from ygg_api.projects.epochs import SealedKey, check_current
 from ygg_api.projects.models import Project
 from ygg_api.schema import ApiModel, Base64Bytes, OutputSignature, byte_length
@@ -549,6 +549,7 @@ async def check_member_signature(
     state = await log.log_state(db, project.id)
     if state is None:
         raise ProblemError(409, "log-missing", "The project has no signed log.")
+    state = await server.signing_state(db, project.id, state, writer)
     try:
         crypto.verify_annotation(
             state,

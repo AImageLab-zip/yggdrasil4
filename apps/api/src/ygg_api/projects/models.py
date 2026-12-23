@@ -211,11 +211,19 @@ class Membership(TimestampMixin, Base):
     held_ed25519: Mapped[bytes | None] = mapped_column(LargeBinary)
     held_generation: Mapped[int] = mapped_column(server_default="0", default=0)
     """Which of the identities the server derives for this person here: the next one each time they
-    join."""
+    join, and when an operator resets their second sign-in step."""
+    held_resets: Mapped[int] = mapped_column(server_default="0", default=0)
+    """``users.second_step_resets`` when the server gave this identity (``held_stale``)."""
 
     def forget_identity(self) -> None:
         """Before joining again: the next identity is another one."""
         self.held_x25519 = self.held_ed25519 = None
+
+    def held_stale(self, user: User) -> bool:
+        """An operator reset the person's second step since the server gave them this identity:
+        somebody else may have it, so it signs nothing new, and the next one replaces it
+        (``server.renew``)."""
+        return self.held_ed25519 is not None and self.held_resets != user.second_step_resets
 
     def keys_of(self, user: User) -> tuple[bytes, bytes] | None:
         """The public keys this membership goes by (X25519, Ed25519): the ones the server holds for

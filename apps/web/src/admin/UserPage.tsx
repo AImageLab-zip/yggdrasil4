@@ -278,7 +278,7 @@ const messages = defineMessages({
   secondStepText: {
     id: "admin.user.secondStepText",
     defaultMessage:
-      "Only once you made sure it is them, by phone or in person. They sign in with the emailed code alone, and an admin sets the second step up again right after. They are emailed.",
+      "Only once you made sure it is them, by phone or in person. It signs them out everywhere and removes their passkeys. They sign in with the emailed code alone, and an admin sets the second step up again right after. They are emailed.",
   },
   secondStepConfirm: {
     id: "admin.user.secondStepConfirm",

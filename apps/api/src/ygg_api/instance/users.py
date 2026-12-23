@@ -80,6 +80,7 @@ from ygg_api.auth.users import AccountProfile, profile_of
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
 from ygg_api.instance import alerts
+from ygg_api.projects import server
 from ygg_api.projects.models import Membership, MembershipState, Project, ProjectStatus
 from ygg_api.schema import ApiModel
 from ygg_api.settings import Settings
@@ -639,6 +640,7 @@ async def reset_user_second_step(
     await _confirmed(db, settings, auth.user, body)
     await second_step.reset(db, await _locked(db, user_id), actor_id=auth.user.id)
     await db.commit()
+    await server.renew(db, settings, user_id)
     return await _detail(db, user_id)
 
 

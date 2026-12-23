@@ -112,6 +112,9 @@ class User(IdMixin, TimestampMixin, Base):
     other sessions show a notice."""
     keys_replaced_session: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
     """The session that started over, which needs no notice; null after an operator's reset."""
+    second_step_resets: Mapped[int] = mapped_column(server_default="0", default=0)
+    """How many times an operator reset the second step: each time the identities the server holds
+    for the person give way to new ones (``memberships.held_resets``)."""
     keys_vouched: Mapped[bool] = mapped_column(server_default=true(), default=True)
     """Whether more than the mailbox stands behind the account's current keys (``auth.assurance``):
     false once they replaced others from a session that only an emailed code opened. An admin of a

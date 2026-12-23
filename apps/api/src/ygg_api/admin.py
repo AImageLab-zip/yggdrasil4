@@ -31,7 +31,7 @@ from ygg_api.exports import sweep as export_sweep
 from ygg_api.garage import GarageAdmin
 from ygg_api.instance import actions, maintenance, users
 from ygg_api.logs import configure_logging
-from ygg_api.projects import escrow, policy
+from ygg_api.projects import escrow, policy, server
 from ygg_api.projects.models import Encryption, Project
 from ygg_api.projects.routes import CreateProject, create_shell
 from ygg_api.settings import Settings, get_settings
@@ -318,6 +318,8 @@ async def reset_account_identity(
             await users.remove_passkeys(session, user, None)
         await reset_identity(session, user, actor_id=None, force=force)
         await session.commit()
+        # Had the passkeys been their second step, that was a reset of it.
+        await server.renew(session, settings, user.id)
         return str(user.id)
 
     user_id = await _in_session(settings, run)
@@ -337,6 +339,7 @@ async def reset_account_second_step(settings: Settings, email: str) -> None:
             raise ProblemError(404, "not-found", f"No account {email}.")
         await second_step.reset(session, user, actor_id=None)
         await session.commit()
+        await server.renew(session, settings, user.id)
         return str(user.id)
 
     user_id = await _in_session(settings, run)

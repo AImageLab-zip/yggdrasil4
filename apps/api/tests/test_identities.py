@@ -12,7 +12,7 @@ from typing import Any
 
 import httpx2
 import pytest
-from conftest import ClientFactory, CodeReader, NewProject, SignIn, give_identity
+from conftest import WEB_ORIGIN, ClientFactory, CodeReader, NewProject, SignIn, give_identity
 from held import ask_identity, before_the_move, held_identity
 from nacl.public import PrivateKey
 from pydantic import SecretStr
@@ -20,14 +20,20 @@ from signing import Identity, b64, register
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from test_auth_keys import identity_keys
+from test_auth_passkeys import passkey_sign_in
+from test_auth_passkeys import register as register_passkey
 from test_members import Keyring, Member, audit_actions, new_email, open_wrap, replay
 from test_projects import problem_type
 from test_second_step import emailed, set_up, totp
 from test_server_admin import join_server, server_project, start_over
+from webauthn_soft import SoftAuthenticator
 
 from ygg_api import admin
+from ygg_api.annotations.models import TargetKind
+from ygg_api.annotations.service import MemberSignature, Payload, Target, check_member_signature
 from ygg_api.auth.models import Session as SessionRow
 from ygg_api.auth.models import User
+from ygg_api.errors import ProblemError
 from ygg_api.projects import escrow, log
 from ygg_api.projects.models import Membership, Project
 from ygg_api.settings import Settings
@@ -246,6 +252,8 @@ async def test_an_annotator_moves_the_first_time_their_app_asks_and_loses_nothin
     assert legacy[ring.epoch].private_key == bytes(ring.epochs[ring.epoch])
     keys = open_wrap(ring.setup.id, held, await wrap(member.http, ring.url, held=True), state)
     assert keys[ring.epoch].private_key == bytes(ring.epochs[ring.epoch])
+    assert await admits(sessionmaker, ring, member, own, state.root)
+    assert await admits(sessionmaker, ring, member, held, state.root)
     # Asked again, nothing is signed again.
     await held_identity(member.http, ring.url)
     assert (await ring.state()).head_seq == state.head_seq
@@ -581,3 +589,108 @@ async def test_past_the_deadline_an_unproven_admin_has_the_identity_but_no_admin
         assert (
             await thief.post(f"{ring.url}/invitations", json={"record": invitation})
         ).status_code == 403
+
+
+async def admits(
+    sessionmaker: Sessions, ring: Keyring, member: Member, key: Identity, root: bytes
+) -> bool:
+    """Whether the API takes a new annotation of the member's signed with ``key``."""
+    signed, by_key = signature(ring, root, member, key, ring.epoch)
+    async with sessionmaker() as db:
+        project = await db.get_one(Project, ring.setup.id)
+        try:
+            await check_member_signature(
+                db,
+                project,
+                writer=member.id,
+                author=member.id,
+                annotation_id=uuid.UUID(ANNOTATION),
+                revision=1,
+                target=Target(kind=TargetKind.SERIES, id=uuid.UUID(SERIES)),
+                task_ref="finding@1",
+                consensus=None,
+                derived_from=[],
+                payload=Payload.model_construct(
+                    enc=signed.payload,
+                    epoch=ring.epoch,
+                    signed_by=MemberSignature.model_construct(user=member.id, signature=by_key),
+                ),
+            )
+        except ProblemError as error:
+            assert error.status == 422
+            return False
+    return True
+
+
+@pytest.mark.parametrize("by", ["console", "command"])
+async def test_after_a_reset_the_identity_somebody_took_signs_nothing_new(
+    new_project: NewProject,
+    sign_in: SignIn,
+    make_client: ClientFactory,
+    queued_code: CodeReader,
+    sessionmaker: Sessions,
+    settings: Settings,
+    by: str,
+) -> None:
+    """Whoever turned the second step on with an admin's mailbox took the identity the server holds
+    for them. An operator resets the step: what they took is nobody's any more."""
+    ring = await server_project(new_project)
+    await join_server(ring)
+    owner = await invite(ring, sign_in, "admin")
+    async with make_client(ip="10.8.1.1") as thief:
+        assert (await emailed(thief, owner.email, queued_code)).status_code == 200
+        laptop = SoftAuthenticator(WEB_ORIGIN)
+        assert (await register_passkey(thief, laptop)).status_code == 201
+        assert (await thief.post("/v1/me/second-step/passkey", json={})).status_code == 200
+        taken = await held_identity(thief, ring.url)
+        assert taken is not None
+        before = await ring.state()
+        signed, earlier = signature(ring, before.root, owner, taken, ring.epoch)
+        assert await admits(sessionmaker, ring, owner, taken, before.root)
+
+        if by == "console":
+            operator, _ = await sign_in(is_superadmin=True)
+            secret, _ = await set_up(operator)
+            reset = await operator.post(
+                f"/v1/admin/users/{owner.id}/second-step/reset", json={"code": totp(secret)}
+            )
+            assert reset.status_code == 200, reset.text
+        else:
+            await admin.reset_account_second_step(settings, owner.email)
+        # At once, not when the person is back. What they had open ends, and the passkey they made.
+        state = await ring.state()
+        assert (state.head_seq, state.epoch) == (before.head_seq + 1, before.epoch)
+        assert state.members[str(owner.id)].ed25519 != taken.ed25519
+        assert (await thief.get("/v1/me")).status_code == 401
+        assert (await passkey_sign_in(thief, laptop)).status_code == 400
+    assert not await admits(sessionmaker, ring, owner, taken, state.root)
+    # What was signed before stays theirs.
+    verify_annotation(state, signed, earlier)
+
+    async with make_client(ip="10.8.1.2") as back:
+        assert (await emailed(back, owner.email, queued_code)).status_code == 200
+        await set_up(back)
+        new = await held_identity(back, ring.url)
+        assert new is not None and new.ed25519 == state.members[str(owner.id)].ed25519
+        assert await admits(sessionmaker, ring, owner, new, state.root)
+        # The project's key is the same.
+        keys = open_wrap(ring.setup.id, new, await wrap(back, ring.url, held=True), state)
+        assert keys[ring.epoch].private_key == bytes(ring.epochs[ring.epoch])
+        assert (await ring.state()).head_seq == state.head_seq
+
+
+async def test_an_identity_a_reset_could_not_replace_signs_nothing_until_it_is(
+    new_project: NewProject, sign_in: SignIn, sessionmaker: Sessions, settings: Settings
+) -> None:
+    """The command ran without the projects' key, say: the member's next request replaces it."""
+    ring = await server_project(new_project)
+    await join_server(ring)
+    member = await invite(ring, sign_in, "admin")
+    taken = await held_identity(member.http, ring.url)
+    assert taken is not None
+    await set_up(member.http)
+    without = settings.model_copy(update={"open_projects_key": None})
+    await admin.reset_account_second_step(without, member.email)
+    state = await ring.state()
+    assert state.members[str(member.id)].ed25519 == taken.ed25519
+    assert not await admits(sessionmaker, ring, member, taken, state.root)

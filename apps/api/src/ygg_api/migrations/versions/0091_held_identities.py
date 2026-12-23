@@ -28,6 +28,13 @@ def upgrade() -> None:
         "memberships",
         sa.Column("held_generation", sa.Integer(), server_default="0", nullable=False),
     )
+    op.add_column(
+        "memberships",
+        sa.Column("held_resets", sa.Integer(), server_default="0", nullable=False),
+    )
+    op.add_column(
+        "users", sa.Column("second_step_resets", sa.Integer(), server_default="0", nullable=False)
+    )
     op.create_check_constraint(
         op.f("ck_memberships_held_together"),
         "memberships",
@@ -39,5 +46,6 @@ def downgrade() -> None:
     # The logs go on naming the server-held identities of whoever moved: only an admin's app of the
     # earlier release, or the server's `member-key` records, would bind the account's keys again.
     op.drop_constraint(op.f("ck_memberships_held_together"), "memberships", type_="check")
-    for column in ("held_generation", "held_ed25519", "held_x25519"):
+    op.drop_column("users", "second_step_resets")
+    for column in ("held_resets", "held_generation", "held_ed25519", "held_x25519"):
         op.drop_column("memberships", column)

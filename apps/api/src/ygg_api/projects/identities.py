@@ -12,6 +12,11 @@ says what the server states: that this member wrote it.
 crypto worker made for this one answer, so that nothing between the two holds it: not the page, a
 log or a cache. It is the member's identity in that project and nowhere else.
 
+**Replaced.** An operator's reset of a person's second sign-in step means that somebody else may
+have been given their identities: the next one takes the place of each at once (``server.renew``).
+What the earlier one signed keeps verifying; the server takes nothing new signed with it
+(``server.signing_state``).
+
 **Moving.** A member who still goes by the account's keys moves the first time their updated app
 asks. What they signed before keeps verifying (the log retires keys), jobs and releases that wait
 are vouched for by the server or keep their former admin's signature (specs/ygg1 1.14, 1.15), the
@@ -122,7 +127,7 @@ async def get_identity(
         db, user, auth.session, membership, body.keys_proof
     ):
         return None
-    if membership.held_ed25519 is None:
+    if membership.held_ed25519 is None or membership.held_stale(user):
         state = await server.move(db, settings, project, state, membership, user)
     identity = escrow.member_identity(settings, membership)
     if identity is None or (identity.x25519, identity.ed25519) != membership.keys_of(user):

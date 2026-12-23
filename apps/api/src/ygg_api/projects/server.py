@@ -22,6 +22,7 @@ can never gain one.
 import logging
 import secrets
 import uuid
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -109,7 +110,7 @@ async def _sign(
     return await log.append(db, project, signed, record)
 
 
-def hold(settings: Settings, membership: Membership) -> None:
+def hold(settings: Settings, membership: Membership, user: User) -> None:
     """Give the member the next identity the server holds for them in this project
     (``escrow.member_identity``), which the caller binds in the log."""
     membership.held_generation += 1
@@ -117,6 +118,7 @@ def hold(settings: Settings, membership: Membership) -> None:
     if identity is None:  # pragma: no cover - the callers checked the log against this server's key
         raise ProblemError(409, "escrow-key-missing", "The server holds no signing key.")
     membership.held_x25519, membership.held_ed25519 = identity.x25519, identity.ed25519
+    membership.held_resets = user.second_step_resets
 
 
 async def move(
@@ -127,11 +129,13 @@ async def move(
     membership: Membership,
     user: User,
 ) -> LogState:
-    """Bind an identity the server holds in place of the account's keys of an active member
-    (``identities``), and wrap the current epoch key to it. What they signed before keeps verifying:
+    """Bind the next identity the server holds for an active member in place of the keys they go by
+    (``identities``): the account's, or one an operator's reset made stale; and wrap the current
+    epoch key to it. What they signed before keeps verifying:
     the log retires keys, it does not forget them. The caller holds the project row lock and
     commits."""
-    hold(settings, membership)
+    renewed = membership.held_stale(user)
+    hold(settings, membership, user)
     after = await _bind(db, settings, project, state, membership, user, confirmed=False)
     if after is None:  # pragma: no cover - an active member of a log the server is an admin of
         raise ProblemError(409, "account-keys", "The server may not bind keys in this project.")
@@ -140,12 +144,74 @@ async def move(
     await audit.append(
         db,
         audit.AuditAction.MEMBER_KEY,
-        actor_id=user.id,
+        actor_id=None if renewed else user.id,
         object_id=user.id,
         project_id=project.id,
-        note="held by the server",
+        note="replaced after a second-step reset" if renewed else "held by the server",
     )
     return after
+
+
+async def renew(db: AsyncSession, settings: Settings, user_id: uuid.UUID) -> None:
+    """After an operator reset the person's second step, and committed it: replace the identities it
+    made stale, each project locked by itself in ID order. One that cannot be replaced now (this
+    process holds no key, or another) signs nothing new either (``signing_state``), and is replaced
+    when the person's app next asks for it (``identities``). Commits."""
+    project_ids = list(
+        await db.scalars(
+            select(Membership.project_id)
+            .join(User, User.id == Membership.user_id)
+            .where(
+                Membership.user_id == user_id,
+                Membership.state == MembershipState.ACTIVE,
+                Membership.held_ed25519.is_not(None),
+                Membership.held_resets != User.second_step_resets,
+            )
+            .order_by(Membership.project_id)
+        )
+    )
+    for project_id in project_ids:
+        project = await db.scalar(select(Project).where(Project.id == project_id).with_for_update())
+        membership = await db.get(
+            Membership, (project_id, user_id), with_for_update=True, populate_existing=True
+        )
+        user = await db.get(User, user_id, with_for_update=True, populate_existing=True)
+        state = await log.log_state(db, project_id)
+        if (
+            project is not None
+            and user is not None
+            and membership is not None
+            and membership.state is MembershipState.ACTIVE
+            and membership.held_stale(user)
+            and state is not None
+            and is_admin(settings, state)
+        ):
+            await move(db, settings, project, state, membership, user)
+        await db.commit()
+
+
+async def signing_state(
+    db: AsyncSession, project_id: uuid.UUID, state: LogState, user_id: uuid.UUID
+) -> LogState:
+    """The log as something **new** the member signs is checked against it. The log's own rule takes
+    keys it retired too, so that what an app from before the move signs is still theirs
+    (specs/ygg1 §6.5). Of a member who goes by an identity the server holds, that is the account's
+    own key alone: an earlier identity was replaced because somebody else may have it."""
+    row = (
+        await db.execute(
+            select(Membership, User)
+            .join(User, User.id == Membership.user_id)
+            .where(Membership.project_id == project_id, Membership.user_id == user_id)
+        )
+    ).one_or_none()
+    if row is None or row[0].held_ed25519 is None:
+        return state
+    membership, user = row
+    member = str(user_id)
+    own = tuple(k for k in state.retired_keys.get(member, ()) if k.ed25519 == user.ed25519_public)
+    stale = membership.held_stale(user)
+    members = {m: entry for m, entry in state.members.items() if m != member or not stale}
+    return replace(state, members=members, retired_keys={**state.retired_keys, member: own})
 
 
 async def _bind(
@@ -161,7 +227,7 @@ async def _bind(
     """The log with the keys ``user``'s membership goes by bound to it; None if the server may not
     bind them there (yet)."""
     if policy.takes_held_identity(settings, state, membership, user, confirmed=confirmed):
-        hold(settings, membership)
+        hold(settings, membership, user)
     current = membership.keys_of(user)
     if current is None:
         return None

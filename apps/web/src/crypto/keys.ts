@@ -298,7 +298,8 @@ export async function setDataPassword(
 /**
  * The identity's signature of its stored keys, unchanged, when this tab holds them: it shows the
  * server that more than the mailbox is behind the request, so that a second step turned on then can
- * vouch for the account later (`auth/secondStep.ts`), or an admin's session for itself. Null while the keys are locked or not set up.
+ * vouch for the account later (`auth/secondStep.ts`), an admin's session for itself, or a removed
+ * passkey be added again. Null while the keys are locked or not set up.
  */
 export async function keysProof(queryClient: QueryClient, userId: string): Promise<string | null> {
   const status = queryClient.getQueryData(keyStatusQuery.queryKey);
@@ -307,7 +308,7 @@ export async function keysProof(queryClient: QueryClient, userId: string): Promi
     const bundle = await queryClient.fetchQuery({ ...keysQuery(userId), staleTime: 0 });
     return bundle ? toBase64(await keyWorker().signBundleChange(bundle, bundle)) : null;
   } catch {
-    // Without it the step is turned on all the same; it only vouches for less.
+    // The request goes on without it, and does less, or says what it needs.
     return null;
   }
 }
