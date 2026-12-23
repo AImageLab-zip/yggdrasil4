@@ -374,8 +374,10 @@ test("NIfTI pairs, multi-file and hex NRRD, radiograph letters, 16-bit PNG, link
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     for (let i = 0; i < 3; i++) await page.mouse.wheel(0, -100);
     await expect.poll(stackZ).not.toBeCloseTo(before, 1);
-    const led = await stackZ();
-    for (const id of [t1, t2]) await expect.poll(() => z(id)).toBeCloseTo(led, 1);
+    // Read together each time: the stack may still have a step of the wheel to make.
+    for (const id of [t1, t2]) {
+      await expect.poll(async () => (await z(id)) - (await stackZ())).toBeCloseTo(0, 1);
+    }
     await expectNoViolations(page);
 
     // Each cell keeps its view in the address: zoom the FLAIR stack, reload, and every cell
