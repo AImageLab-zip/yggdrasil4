@@ -42,5 +42,6 @@ def _users(pattern: str) -> set[str]:
 
 def test_only_the_policy_asks_which_kind_a_project_is() -> None:
     assert _users(r"\bstate\.(escrow|escrow_signer|server_is_admin)\b") <= READS_LOG
-    assert _users(r"\bproject\.open\b") <= READS_COLUMN
+    # Not the audit action of that name.
+    assert _users(r"(?<!\")\bproject\.open\b") <= READS_COLUMN
     assert _users(r"\bProject\.open\b") <= QUERIES_COLUMN

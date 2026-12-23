@@ -292,7 +292,9 @@ async def test_a_superadmin_appoints_an_admin(
     await run_jobs()
     [mine] = await mail_to(annotator.email)
     assert mine["Subject"] == "You are now an admin of Glioma follow-up"
-    assert len(await mail_to(first_admin)) == len(await mail_to(email)) == 1
+    for admin in (first_admin, email):  # Each other admin, the one just appointed included.
+        subjects = [mail["Subject"] for mail in await mail_to(admin)]
+        assert subjects.count("Glioma follow-up has a new admin") == 1
     again = await superadmin.post(url, json={"email": annotator.email})
     assert (again.status_code, problem_type(again)) == (409, "already-admin")
 
