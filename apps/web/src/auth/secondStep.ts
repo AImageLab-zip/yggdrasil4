@@ -16,7 +16,7 @@ export type SecondStepNeeded = Schemas["SecondStepResult"];
 export type MySecondStep = Schemas["MySecondStep"];
 export type AuthenticatorSetup = Schemas["AuthenticatorSetup"];
 /** What passes the second step again: a code, or a passkey's assertion. */
-export type StepUpProof = Schemas["Confirmation"];
+export type StepUpProof = Schemas["StepUp"];
 
 export const secondStepQuery = queryOptions({
   queryKey: ["me", "second-step"],

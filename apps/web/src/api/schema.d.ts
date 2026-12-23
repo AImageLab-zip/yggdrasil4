@@ -7187,6 +7187,15 @@ export interface components {
              */
             lease: string;
         };
+        /** Confirmation */
+        Confirmation: {
+            /**
+             * Keygeneration
+             * @description Their `keyGeneration` as the Console showed it: someone who starts over again after the
+             *     superadmin made sure of the person is not let in by the same press.
+             */
+            keyGeneration: number;
+        };
         /** ConnectionCheck */
         ConnectionCheck: {
             /**
@@ -13724,6 +13733,19 @@ export interface components {
             status: "submitted";
         };
         /**
+         * StepUp
+         * @description Either of the two.
+         */
+        StepUp: {
+            /**
+             * @description An assertion by one of the caller's passkeys, over a challenge from
+             *     `POST /v1/me/passkeys/confirm/options`.
+             */
+            assertion?: components["schemas"]["PasskeyAssertion"] | null;
+            /** Code */
+            code?: string | null;
+        };
+        /**
          * StorageShare
          * @description Live assets of one modality entry and role.
          */
@@ -14569,19 +14591,6 @@ export interface components {
             /** Wrapped */
             wrapped: string;
         };
-        /**
-         * Confirmation
-         * @description Either of the two.
-         */
-        ygg_api__auth__second_step__Confirmation: {
-            /**
-             * @description An assertion by one of the caller's passkeys, over a challenge from
-             *     `POST /v1/me/passkeys/confirm/options`.
-             */
-            assertion?: components["schemas"]["PasskeyAssertion"] | null;
-            /** Code */
-            code?: string | null;
-        };
         /** Slot */
         ygg_api__data__assets__Slot: {
             /**
@@ -14608,15 +14617,6 @@ export interface components {
             bytes: number;
             /** Objects */
             objects: number;
-        };
-        /** Confirmation */
-        ygg_api__instance__actions__Confirmation: {
-            /**
-             * Keygeneration
-             * @description Their `keyGeneration` as the Console showed it: someone who starts over again after the
-             *     superadmin made sure of the person is not let in by the same press.
-             */
-            keyGeneration: number;
         };
         /** ClaimRequest */
         ygg_api__processors__api__ClaimRequest: {
@@ -16234,7 +16234,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ygg_api__instance__actions__Confirmation"];
+                "application/json": components["schemas"]["Confirmation"];
             };
         };
         responses: {
@@ -19123,7 +19123,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ygg_api__auth__second_step__Confirmation"];
+                "application/json": components["schemas"]["StepUp"];
             };
         };
         responses: {

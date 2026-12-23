@@ -4090,6 +4090,21 @@
         "title": "CompleteRequest",
         "type": "object"
       },
+      "Confirmation": {
+        "additionalProperties": false,
+        "properties": {
+          "keyGeneration": {
+            "description": "Their `keyGeneration` as the Console showed it: someone who starts over again after the\nsuperadmin made sure of the person is not let in by the same press.",
+            "title": "Keygeneration",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "keyGeneration"
+        ],
+        "title": "Confirmation",
+        "type": "object"
+      },
       "ConnectionCheck": {
         "additionalProperties": false,
         "properties": {
@@ -17209,6 +17224,38 @@
         "title": "StatusIn",
         "type": "object"
       },
+      "StepUp": {
+        "additionalProperties": false,
+        "description": "Either of the two.",
+        "properties": {
+          "assertion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PasskeyAssertion"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An assertion by one of the caller's passkeys, over a challenge from\n`POST /v1/me/passkeys/confirm/options`."
+          },
+          "code": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          }
+        },
+        "title": "StepUp",
+        "type": "object"
+      },
       "StorageShare": {
         "additionalProperties": false,
         "description": "Live assets of one modality entry and role.",
@@ -18951,38 +18998,6 @@
         "title": "Slot",
         "type": "object"
       },
-      "ygg_api__auth__second_step__Confirmation": {
-        "additionalProperties": false,
-        "description": "Either of the two.",
-        "properties": {
-          "assertion": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/PasskeyAssertion"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "An assertion by one of the caller's passkeys, over a challenge from\n`POST /v1/me/passkeys/confirm/options`."
-          },
-          "code": {
-            "anyOf": [
-              {
-                "maxLength": 40,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Code"
-          }
-        },
-        "title": "Confirmation",
-        "type": "object"
-      },
       "ygg_api__data__assets__Slot": {
         "additionalProperties": false,
         "properties": {
@@ -19056,21 +19071,6 @@
           "bytes"
         ],
         "title": "Counters",
-        "type": "object"
-      },
-      "ygg_api__instance__actions__Confirmation": {
-        "additionalProperties": false,
-        "properties": {
-          "keyGeneration": {
-            "description": "Their `keyGeneration` as the Console showed it: someone who starts over again after the\nsuperadmin made sure of the person is not let in by the same press.",
-            "title": "Keygeneration",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "keyGeneration"
-        ],
-        "title": "Confirmation",
         "type": "object"
       },
       "ygg_api__processors__api__ClaimRequest": {
@@ -21666,7 +21666,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ygg_api__instance__actions__Confirmation"
+                "$ref": "#/components/schemas/Confirmation"
               }
             }
           },
@@ -25352,7 +25352,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ygg_api__auth__second_step__Confirmation"
+                "$ref": "#/components/schemas/StepUp"
               }
             }
           },

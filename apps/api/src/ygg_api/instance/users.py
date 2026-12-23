@@ -69,7 +69,7 @@ from ygg_api.auth.models import (
 )
 from ygg_api.auth.models import Session as SessionRow
 from ygg_api.auth.passkeys import PasskeyAssertion
-from ygg_api.auth.second_step import Code, Confirmation, step_up
+from ygg_api.auth.second_step import Code, StepUp, step_up
 from ygg_api.auth.sessions import (
     AppSettings,
     Superadmin,
@@ -384,7 +384,7 @@ async def _confirmed(
 ) -> None:
     """The caller's step-up before an act an unattended session must not do: their passkey, or a
     code from their authenticator app (a recovery code is for getting in, not for this)."""
-    given = Confirmation(assertion=body.assertion, code=body.code)
+    given = StepUp(assertion=body.assertion, code=body.code)
     await step_up(db, settings, user, given, recovery=False)
 
 

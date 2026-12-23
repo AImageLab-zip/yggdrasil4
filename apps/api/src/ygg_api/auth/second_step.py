@@ -510,7 +510,7 @@ async def renew_recovery_codes(auth: SettingUpAuth, db: Session) -> RecoveryCode
     return RecoveryCodes(recovery_codes=codes)
 
 
-class Confirmation(ApiModel):
+class StepUp(ApiModel):
     """Either of the two."""
 
     code: Code | None = None
@@ -523,7 +523,7 @@ async def step_up(
     db: AsyncSession,
     settings: Settings,
     user: User,
-    confirmation: Confirmation | None,
+    confirmation: StepUp | None,
     *,
     recovery: bool,
 ) -> None:
@@ -545,7 +545,7 @@ async def step_up(
 
 @me_router.post("/confirm", status_code=204, response_class=Response)
 async def confirm(
-    body: Confirmation, auth: SettingUpAuth, db: Session, settings: AppSettings
+    body: StepUp, auth: SettingUpAuth, db: Session, settings: AppSettings
 ) -> Response:
     """Pass the second step again in this session, before a change of it."""
     _require_on(auth.user)
