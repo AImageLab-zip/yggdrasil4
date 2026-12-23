@@ -1177,9 +1177,12 @@ describe("ShapeOverlay, the area to annotate", () => {
     expect(views.frame()).toBe(false);
   });
 
-  it("holds on every plane of a slide", () => {
+  it("holds on every plane of a slide, and on no other slide", () => {
     const area = {
-      shapes: [areaBox("one", "a", [10, 20], [50, 40])],
+      shapes: [
+        areaBox("one", "a", [10, 20], [50, 40]),
+        areaBox("another slide's", "elsewhere", [10, 20], [50, 40]),
+      ],
       shown: true,
       views: new AreaViews(),
     };
@@ -1187,6 +1190,7 @@ describe("ShapeOverlay, the area to annotate", () => {
       seriesImage: true,
       image: () => ({ ...image, frame: 3 }) as never,
     });
-    expect(container.querySelector('[data-guide="area-shade"]')).not.toBeNull();
+    const shade = container.querySelector('[data-guide="area-shade"]');
+    expect(shade?.getAttribute("data-shapes")).toBe("1");
   });
 });

@@ -8,6 +8,9 @@
  * - Once drawn, both see the rest dimmed on the cells' task, though the area's own task is
  *   independent; the card and Shift+Z frame it, Shift+Q hides it for a moment.
  * - A stroke outside is kept, with one notice.
+ *
+ * The project's settings offer it on a drawn task of 2D images: the task that draws the area is
+ * added before it, drawn by the project's admins until someone is assigned.
  */
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { pixelGeometry, readLabelmap } from "../../../packages/cornerstone/src/labelmapFile.ts";
@@ -19,6 +22,7 @@ import { Account, FreshProject } from "./fresh.ts";
 import {
   annotating,
   expectSynced,
+  openFullEditor,
   showTask,
   signInWithOtp,
   uniqueEmail,
@@ -218,4 +222,36 @@ test("a coordinator marks the area, an annotator sees it and paints inside", asy
   await reader.context().close();
   await coordinator.context().close();
   expect(errors.flat()).toEqual([]);
+});
+
+test("the settings add the area to a drawn task of 2D images", async ({ page }) => {
+  test.setTimeout(90_000);
+  const project = await FreshProject.createShell("area-setup");
+  await signInWithOtp(page, project.admin.email);
+  await unlockWithDeviceKey(page, project.admin.device);
+  const card = page.locator('[data-guide="project-card"]').filter({ hasText: project.title });
+  await card.locator('[data-guide="project-setup"]').click();
+  await openFullEditor(page);
+  await page.locator('[data-guide="wizard-step-modalities"]').click();
+  await page.getByRole("button", { name: "Add 2D images" }).click();
+  await page.locator('[data-guide="wizard-step-tasks"]').click();
+  const adder = page.locator('[data-guide="add-task"]');
+  await adder.getByRole("button", { name: /Task type$/ }).click();
+  await page.getByRole("option", { name: "Outline", exact: true }).click();
+  await adder.getByRole("button", { name: "Add task" }).click();
+  const task = page.locator('[data-guide="task-0"]');
+  await task.getByRole("textbox", { name: "Name", exact: true }).first().fill("Cells");
+  await task.locator('[data-guide="task-within"]').getByRole("button").click();
+  await page.getByRole("option", { name: "A part I draw on each image" }).click();
+  // Its own task comes first; the cells name it.
+  await expect(page.locator('[data-guide^="task-row-"]')).toHaveCount(2);
+  await page.locator('[data-guide="task-row-1"]').click();
+  await expect(page.locator('[data-guide="task-within"]')).toContainText(
+    "The part drawn in Area to annotate",
+  );
+  await expectNoViolations(page);
+  await page.locator('[data-guide="task-row-0"]').click();
+  await expect(page.locator('[data-guide="task-draws-area"]')).toContainText("Cells");
+  await expect(page.locator('[data-guide="task-within"]')).toHaveCount(0);
+  await expect(page.locator('[data-guide="task-assignment"]')).toContainText("Assigned people");
 });

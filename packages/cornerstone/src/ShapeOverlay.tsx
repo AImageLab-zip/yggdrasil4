@@ -422,11 +422,11 @@ export function useShapeEditing(drafts: Drafts): boolean {
 }
 
 /** Shapes whose target is the series or one of its assets. */
-export function seriesShapes(
-  shapes: readonly Shape[],
+export function seriesShapes<T extends Pick<Shape, "target">>(
+  shapes: readonly T[],
   seriesId: string,
   assets: readonly ViewerAsset[],
-): Shape[] {
+): T[] {
   const ids = new Set(assets.map(({ id }) => id));
   return shapes.filter(
     ({ target }) =>
@@ -794,7 +794,7 @@ function Overlay({
   const area = layer.area;
   const areaRings: Vec3[][] = [];
   const areaOutlines: string[] = [];
-  for (const { target, selector } of plane && area ? area.shapes : []) {
+  for (const { target, selector } of seriesShapes(area?.shapes ?? [], seriesId, assets)) {
     const here =
       view.seriesImage && image && selector.space === "pixel"
         ? { ...selector, frame: image.frame }
