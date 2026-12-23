@@ -316,7 +316,7 @@ const removeNamed = defineMessage<{ name: string }>({
 const resetReshare = defineMessage<{ count: number }>({
   id: "admin.user.resetReshare",
   defaultMessage:
-    "{count, plural, =0 {Their projects open again once they sign in.} one {# end-to-end encrypted project waits for one of its admins to let them back in; the others open once they sign in.} other {# end-to-end encrypted projects wait for one of their admins to let them back in; the others open once they sign in.}}",
+    "{count, plural, =0 {Their projects open again once they sign in.} one {# end-to-end encrypted project waits for one of its admins to let them back in.} other {# end-to-end encrypted projects wait for one of their admins to let them back in.}}",
 });
 
 export const membershipStates = defineMessages({

@@ -889,7 +889,7 @@
   "admin.user.resetKeys": "Le sue chiavi vengono eliminate e i suoi dispositivi non aprono più i dati.",
   "admin.user.resetPasskeys": "Rimuovi anche le sue passkey",
   "admin.user.resetPasskeysHelp": "Per un dispositivo perso. Si riregistra con un codice email.",
-  "admin.user.resetReshare": "{count, plural, =0 {I suoi progetti si riaprono appena accede.} one {# progetto con cifratura end-to-end aspetta che uno dei suoi amministratori lo riammetta; gli altri si aprono appena accede.} other {# progetti con cifratura end-to-end aspettano che uno dei loro amministratori lo riammetta; gli altri si aprono appena accede.}}",
+  "admin.user.resetReshare": "{count, plural, =0 {I suoi progetti si riaprono appena accede.} one {# progetto con cifratura end-to-end aspetta che uno dei suoi amministratori lo riammetta.} other {# progetti con cifratura end-to-end aspettano che uno dei loro amministratori lo riammetta.}}",
   "admin.user.resetSessions": "Tutte le sessioni terminano. Le passkey restano valide.",
   "admin.user.resetSetup": "Nuove chiavi al prossimo accesso. Riceve una notifica.",
   "admin.user.resetTitle": "Reimpostare l’identità?",

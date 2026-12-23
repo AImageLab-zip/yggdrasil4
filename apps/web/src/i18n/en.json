@@ -889,7 +889,7 @@
   "admin.user.resetKeys": "Their keys are deleted, and their devices stop opening data.",
   "admin.user.resetPasskeys": "Also remove their passkeys",
   "admin.user.resetPasskeysHelp": "For a lost device. They re-register with an email code.",
-  "admin.user.resetReshare": "{count, plural, =0 {Their projects open again once they sign in.} one {# end-to-end encrypted project waits for one of its admins to let them back in; the others open once they sign in.} other {# end-to-end encrypted projects wait for one of their admins to let them back in; the others open once they sign in.}}",
+  "admin.user.resetReshare": "{count, plural, =0 {Their projects open again once they sign in.} one {# end-to-end encrypted project waits for one of its admins to let them back in.} other {# end-to-end encrypted projects wait for one of their admins to let them back in.}}",
   "admin.user.resetSessions": "All sessions end. Passkeys keep working.",
   "admin.user.resetSetup": "New keys are set up at next sign-in. They are notified.",
   "admin.user.resetTitle": "Reset identity?",
