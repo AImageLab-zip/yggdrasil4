@@ -714,7 +714,7 @@ const pageTours = defineMessages({
   "guide.console.settings.speech": {
     id: "guide.console.settings.speech",
     defaultMessage:
-      "Speech to text: any server with the OpenAI-compatible transcription API. Nothing uses it yet; dictation comes later.",
+      "The processor that hears readers dictate: whether it runs, in how many projects it is, and the choice of another. A project gets it only when its admin adds it.",
   },
   "guide.console.health.status": {
     id: "guide.console.health.status",

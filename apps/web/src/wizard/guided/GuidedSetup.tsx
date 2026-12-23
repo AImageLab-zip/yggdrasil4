@@ -34,6 +34,7 @@ import { TOURS } from "../../guides/tours.ts";
 import { useLocale } from "../../i18n/index.ts";
 import { registry } from "../../plugins.ts";
 import { projectOffersQuery } from "../../processors/catalog.ts";
+import { transcribes } from "../../processors/dictationSetup.ts";
 import type { Project } from "../../projects/data.ts";
 import { stable } from "../canonical.ts";
 import { normaliseContext } from "../enter.tsx";
@@ -144,7 +145,9 @@ function useModelOffers(projectId: string, text: string): ModelOffer[] {
   const offered = useQuery({ ...projectOffersQuery(projectId), retry: false });
   return useMemo(() => {
     const plugins = new Set(readDraft(text).modalities.map((entry) => entry.plugin));
+    // Dictation writes no first version: the review says whether the project gets it.
     return (offered.data ?? [])
+      .filter((offer) => !transcribes(offer.parsed.descriptor))
       .filter((offer) => offer.parsed.descriptor.inputs.modalities.some((ref) => plugins.has(ref)))
       .map((offer) => ({
         id: offer.id,

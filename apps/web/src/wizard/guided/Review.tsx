@@ -10,6 +10,12 @@ import { ArrowLeft, Send } from "lucide-react";
 import { useMemo } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { registry } from "../../plugins.ts";
+import {
+  DictationChoice,
+  useAddSetupDictation,
+  useSetupDictation,
+} from "../../processors/Dictation.tsx";
+import type { DictationPlan } from "../../processors/dictationSetup.ts";
 import { blocksPublishing, type DraftProblem } from "../check.ts";
 import { useText } from "../items.tsx";
 import { readDraft } from "../model.ts";
@@ -96,11 +102,17 @@ export function Review({
     ...manifestCheckQuery(project, wizard.text),
     enabled: clientBlocking.length === 0 && !readOnly,
   });
+  const dictation = useSetupDictation(project, wizard.text);
+  const addDictation = useAddSetupDictation(project.id);
   const create = useMutation({
-    mutationFn: () => publish(queryClient, project.id, wizard.text, 1, wizard.encryptText),
-    onSuccess: async () => {
+    // What to add is fixed at the press: publishing ends the draft it comes from.
+    mutationFn: ({ manifest }: { manifest: string; dictation: DictationPlan | null }) =>
+      publish(queryClient, project.id, manifest, 1, wizard.encryptText),
+    onSuccess: async (_, chosen) => {
       await deleteConversation(queryClient, project.id).catch(() => undefined);
       await navigate({ to: "/projects/$projectId", params: { projectId: project.id } });
+      // From the project's page: this one is gone once version 1 is published.
+      await addDictation(chosen.dictation, chosen.manifest);
     },
     onError: (error) => wizard.refuse(serverProblems(error)),
   });
@@ -165,6 +177,13 @@ export function Review({
               <p key={sentence}>{sentence}</p>
             ))}
           </div>
+          {dictation && (
+            <DictationChoice
+              plan={dictation}
+              isSelected={wizard.dictation}
+              onChange={wizard.setDictation}
+            />
+          )}
         </section>
         <section aria-labelledby="guided-review-before" className="flex flex-col gap-2">
           <h3 id="guided-review-before" className="text-sm font-semibold">
@@ -212,7 +231,12 @@ export function Review({
             variant="primary"
             isDisabled={blocked}
             isPending={create.isPending}
-            onPress={() => create.mutate()}
+            onPress={() =>
+              create.mutate({
+                manifest: wizard.text,
+                dictation: wizard.dictation ? dictation : null,
+              })
+            }
             data-guide="guided-create"
           >
             <Send aria-hidden />

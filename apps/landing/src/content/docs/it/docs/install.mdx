@@ -359,7 +359,7 @@ docker compose -f deploy/compose.yml up -d api
 
 ### Da voce a testo
 
-**Console → Impostazioni → Da voce a testo** indica un endpoint di trascrizione vocale per la dettatura che l'impostazione dei progetti offrirà più avanti; ancora nulla lo usa. Accetta qualsiasi server con l'API di trascrizione compatibile con OpenAI (`POST {base}/audio/transcriptions`, con `file` e `model` in multipart): quello di OpenAI (`https://api.openai.com/v1`, modello `whisper-1`), oppure uno che esegui tu, come un server Whisper, così l'audio non lascia mai la tua infrastruttura. Inserisci l'URL di base, il modello e, se serve, una chiave API; **Prova il collegamento** chiede al server i suoi modelli (senza audio) oppure, se non ne elenca, invia un secondo di silenzio. Gli equivalenti nell'ambiente sono `YGG_STT_BASE_URL`, `YGG_STT_MODEL` e `YGG_STT_API_KEY` (o `YGG_STT_API_KEY_FILE`).
+I lettori dettano le risposte a testo libero tramite un [processore](/it/docs/processor-sdk/) che gestisci tu, così la loro voce non lascia mai la tua infrastruttura. Aggiungine uno che trascrive al catalogo (**Console → Processori**), con le sue chiavi pubbliche, poi sceglilo in **Console → Impostazioni → Da voce a testo**, che mostra se è in funzione e in quanti progetti è. Un nuovo progetto con un'attività a testo libero lo riceve quando il suo amministratore lo pubblica, se non lo esclude nella revisione; in un progetto esistente, un amministratore lo aggiunge con un clic dalla pagina Processori. Il server non lo aggiunge mai da solo: per ogni progetto firma il suo amministratore. Se lo ritiri dal catalogo, l'impostazione lo dice, e i progetti che lo hanno lo tengono.
 
 ## Osservabilità
 

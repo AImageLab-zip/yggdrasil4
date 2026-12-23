@@ -717,6 +717,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/settings/dictation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Apply Dictation Setting
+         * @description Choose the installation's dictation processor: a catalog entry offered to every project
+         *     that transcribes and that this installation runs (422 `not-a-dictation-processor`), or none.
+         *     No project changes: each one's admin adds it, signed in their browser.
+         */
+        put: operations["admin_apply_dictation_setting"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/settings/dictation/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo Dictation Setting
+         * @description Undo the last change of the dictation processor.
+         */
+        post: operations["admin_undo_dictation_setting"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/settings/llm": {
         parameters: {
             query?: never;
@@ -780,73 +822,6 @@ export interface paths {
          * @description Undo the last change of the LLM settings (not one that replaced or removed the key).
          */
         post: operations["admin_undo_llm_setting"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/settings/speech-to-text": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Apply Speech To Text Setting
-         * @description Set the speech-to-text endpoint here (OpenAI-compatible `POST {base}/audio/
-         *     transcriptions`), in place of the environment's. Nothing uses it yet.
-         */
-        put: operations["admin_apply_speech_to_text_setting"];
-        post?: never;
-        /**
-         * Reset Speech To Text Setting
-         * @description Use the environment's speech-to-text settings again (or none).
-         */
-        delete: operations["admin_reset_speech_to_text_setting"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/settings/speech-to-text/test": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Test Speech To Text Setting
-         * @description Check the speech-to-text endpoint being edited: `GET {base}/models` (no audio), then,
-         *     when that does not list the model, one second of silence to `{base}/audio/transcriptions`.
-         *     Nothing is stored. A few per hour.
-         */
-        post: operations["admin_test_speech_to_text_setting"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/settings/speech-to-text/undo": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Undo Speech To Text Setting
-         * @description Undo the last change of the speech-to-text settings.
-         */
-        post: operations["admin_undo_speech_to_text_setting"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2020,7 +1995,8 @@ export interface paths {
          * List Offered
          * @description The entries this installation offers to its projects, newest first, and with
          *     ``project`` those it offers to that project only (to its members and superadmins).
-         *     Withdrawn entries are not listed.
+         *     Withdrawn entries are not listed. ``dictation`` marks the installation's dictation
+         *     processor.
          */
         get: operations["catalog_list_offered"];
         put?: never;
@@ -4902,27 +4878,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/speech-to-text": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Speech To Text
-         * @description Whether this installation has a speech-to-text endpoint, and which. Nothing uses it
-         *     yet.
-         */
-        get: operations["instance_get_speech_to_text"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/users/{user_id}/public-keys": {
         parameters: {
             query?: never;
@@ -6608,63 +6563,6 @@ export interface components {
             project?: string | null;
             publicKeys?: components["schemas"]["ProcessorPublicKeys"] | null;
         };
-        /**
-         * CatalogEntryOut
-         * @description An entry on offer, as project admins see it.
-         */
-        CatalogEntryOut: {
-            /**
-             * Createdat
-             * Format: date-time
-             */
-            createdAt: string;
-            /**
-             * Descriptor
-             * @description The descriptor (`urn:ygg:schema:processor:descriptor:1`) the bytes parse to.
-             */
-            descriptor: {
-                [key: string]: unknown;
-            };
-            /**
-             * Descriptorbytes
-             * @description The descriptor file's exact bytes: picking the entry uses these, and a registration
-             *     commits to their SHA-256.
-             */
-            descriptorBytes: string;
-            /** Descriptorsha256 */
-            descriptorSha256: string;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /**
-             * Image
-             * @description The container image to run, pinned by digest, when the entry names one.
-             */
-            image: string | null;
-            /**
-             * Note
-             * @description Who runs it and how to get it.
-             */
-            note: string | null;
-            /**
-             * Project
-             * @description Offered to this project only (a project-specific processor); null for every project.
-             */
-            project?: string | null;
-            /**
-             * @description The public keys of the processor this installation runs for the entry: projects that add
-             *     it register that processor when they publish the manifest. Null for a descriptor others
-             *     run.
-             */
-            publicKeys: components["schemas"]["ProcessorPublicKeys"] | null;
-            /**
-             * Updatedat
-             * Format: date-time
-             */
-            updatedAt: string;
-        };
         /** CeremonyOptions */
         CeremonyOptions: {
             /**
@@ -7252,6 +7150,62 @@ export interface components {
              * @description The account's device slot this browser holds; null: none.
              */
             slotId: string | null;
+        };
+        /** DictationApply */
+        DictationApply: {
+            /**
+             * Entry
+             * @description The catalog entry; null for none.
+             */
+            entry: string | null;
+        };
+        /**
+         * DictationProcessor
+         * @description A catalog entry that transcribes, as the installation's dictation processor or one that
+         *     could be.
+         */
+        DictationProcessor: {
+            /**
+             * Entry
+             * Format: uuid
+             */
+            entry: string;
+            /**
+             * Lastseenat
+             * @description When it last reached the server, for the catalog or for any project; null: never.
+             */
+            lastSeenAt: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Projects
+             * @description Projects with an active registration of it.
+             */
+            projects: number;
+            /**
+             * State
+             * @description `offered`: projects can add it. `not-run-here`: the entry names no public keys, so an
+             *     admin's browser cannot register it. `withdrawn`: no longer in the catalog (or deleted from
+             *     it); projects that added it keep it.
+             * @enum {string}
+             */
+            state: "offered" | "not-run-here" | "withdrawn";
+            /** Version */
+            version: string;
+        };
+        /** DictationSetting */
+        DictationSetting: {
+            changed: components["schemas"]["SettingChanged"] | null;
+            /**
+             * Choices
+             * @description The entries offered to every project that transcribe, by name; those `not-run-here`
+             *     cannot be chosen.
+             */
+            choices: components["schemas"]["DictationProcessor"][];
+            /** @description Null: none chosen. */
+            processor: components["schemas"]["DictationProcessor"] | null;
+            /** Undoable */
+            undoable: boolean;
         };
         /** DiscardOut */
         DiscardOut: {
@@ -8594,8 +8548,8 @@ export interface components {
         InputObject: components["schemas"]["EntityObject"] | components["schemas"]["AssetObject"] | components["schemas"]["AnnotationObject"];
         /** InstallationSettings */
         InstallationSettings: {
+            dictation: components["schemas"]["DictationSetting"];
             llm: components["schemas"]["LlmSetting"];
-            speechToText: components["schemas"]["SttSetting"];
         };
         /**
          * InstalledFile
@@ -10171,6 +10125,65 @@ export interface components {
         OfferRequest: {
             /** Run */
             run: string | null;
+        };
+        /** OfferedCatalogEntry */
+        OfferedCatalogEntry: {
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /**
+             * Descriptor
+             * @description The descriptor (`urn:ygg:schema:processor:descriptor:1`) the bytes parse to.
+             */
+            descriptor: {
+                [key: string]: unknown;
+            };
+            /**
+             * Descriptorbytes
+             * @description The descriptor file's exact bytes: picking the entry uses these, and a registration
+             *     commits to their SHA-256.
+             */
+            descriptorBytes: string;
+            /** Descriptorsha256 */
+            descriptorSha256: string;
+            /**
+             * Dictation
+             * @description The installation's dictation processor: proposed to projects with free-text tasks.
+             */
+            dictation: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Image
+             * @description The container image to run, pinned by digest, when the entry names one.
+             */
+            image: string | null;
+            /**
+             * Note
+             * @description Who runs it and how to get it.
+             */
+            note: string | null;
+            /**
+             * Project
+             * @description Offered to this project only (a project-specific processor); null for every project.
+             */
+            project?: string | null;
+            /**
+             * @description The public keys of the processor this installation runs for the entry: projects that add
+             *     it register that processor when they publish the manifest. Null for a descriptor others
+             *     run.
+             */
+            publicKeys: components["schemas"]["ProcessorPublicKeys"] | null;
+            /**
+             * Updatedat
+             * Format: date-time
+             */
+            updatedAt: string;
         };
         /** OnlineUser */
         OnlineUser: {
@@ -13045,21 +13058,6 @@ export interface components {
              */
             statement: components["schemas"]["SignedStatement"];
         };
-        /** SpeechToTextInfo */
-        SpeechToTextInfo: {
-            /**
-             * Enabled
-             * @description Whether the installation has a speech-to-text endpoint.
-             */
-            enabled: boolean;
-            /**
-             * Host
-             * @description Where audio would go: the endpoint's host.
-             */
-            host: string | null;
-            /** Model */
-            model: string | null;
-        };
         /** Splits */
         Splits: {
             /**
@@ -13227,47 +13225,6 @@ export interface components {
             updatedAt: string;
             /** X25519 */
             x25519: string;
-        };
-        /** SttApply */
-        SttApply: {
-            /** Apikey */
-            apiKey?: string | null;
-            /**
-             * Baseurl
-             * @description Null: no speech-to-text endpoint.
-             */
-            baseUrl: string | null;
-            /** Model */
-            model?: string | null;
-            /**
-             * Removeapikey
-             * @default false
-             */
-            removeApiKey: boolean;
-        };
-        /** SttSetting */
-        SttSetting: {
-            changed: components["schemas"]["SettingChanged"] | null;
-            environment: components["schemas"]["SttValues"] | null;
-            /**
-             * Source
-             * @enum {string}
-             */
-            source: "default" | "environment" | "set-here";
-            /** Undoable */
-            undoable: boolean;
-            value: components["schemas"]["SttValues"];
-        };
-        /** SttValues */
-        SttValues: {
-            apiKey: components["schemas"]["KeyState"];
-            /**
-             * Baseurl
-             * @description Null: no speech-to-text endpoint.
-             */
-            baseUrl: string | null;
-            /** Model */
-            model: string | null;
         };
         /** StudyIn */
         StudyIn: {
@@ -15701,6 +15658,86 @@ export interface operations {
             };
         };
     };
+    admin_apply_dictation_setting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DictationApply"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DictationSetting"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_undo_dictation_setting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DictationSetting"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     admin_apply_llm_setting: {
         parameters: {
             query?: never;
@@ -15839,166 +15876,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LlmSetting"];
-                };
-            };
-            /** @description Client error */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Server error */
-            "5XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    admin_apply_speech_to_text_setting: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SttApply"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SttSetting"];
-                };
-            };
-            /** @description Client error */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Server error */
-            "5XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    admin_reset_speech_to_text_setting: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SttSetting"];
-                };
-            };
-            /** @description Client error */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Server error */
-            "5XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    admin_test_speech_to_text_setting: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SttApply"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ConnectionTest"];
-                };
-            };
-            /** @description Client error */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Server error */
-            "5XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    admin_undo_speech_to_text_setting: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SttSetting"];
                 };
             };
             /** @description Client error */
@@ -18477,7 +18354,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CatalogEntryOut"][];
+                    "application/json": components["schemas"]["OfferedCatalogEntry"][];
                 };
             };
             /** @description Client error */
@@ -25711,44 +25588,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EpochWrap"];
-                };
-            };
-            /** @description Client error */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Server error */
-            "5XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    instance_get_speech_to_text: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SpeechToTextInfo"];
                 };
             };
             /** @description Client error */

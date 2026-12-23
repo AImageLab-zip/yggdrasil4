@@ -66,11 +66,13 @@ export function useGuidedDraft(project: Project): GuidedDraft {
   const [refused, setRefused] = useState<{ text: string; problems: readonly DraftProblem[] }>();
   // A controlled field must re-render with its new text within the keystroke's event.
   const [, rerender] = useReducer((n: number) => n + 1, 0);
-  const save = (manifest: string, encrypt: boolean) => {
+  const dictation = !stored?.noDictation;
+  const save = (manifest: string, encrypt: boolean, dictate = dictation) => {
     if (readOnly) return Promise.resolve();
     const write = saveDraft(queryClient, project.id, remote, {
       manifest,
       encryptText: encrypt,
+      ...(!dictate && { noDictation: true }),
     });
     rerender();
     return write.catch((error: unknown) =>
@@ -92,6 +94,8 @@ export function useGuidedDraft(project: Project): GuidedDraft {
     setEncryptText: (on) => void save(text, on),
     note: "",
     setNote: () => {},
+    dictation,
+    setDictation: (on) => void save(text, encryptText, on),
     problems,
     shown: problems,
     touch: () => {},
