@@ -888,6 +888,9 @@ importers:
 
   packages/ingest:
     dependencies:
+      '@yggdrasil/cornerstone':
+        specifier: workspace:*
+        version: link:../cornerstone
       '@yggdrasil/deid':
         specifier: workspace:*
         version: link:../deid
@@ -901,9 +904,6 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.4
-      '@yggdrasil/cornerstone':
-        specifier: workspace:*
-        version: link:../cornerstone
       '@yggdrasil/scripts':
         specifier: workspace:*
         version: link:../../scripts

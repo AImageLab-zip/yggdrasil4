@@ -13,6 +13,7 @@
  * and `identify` de-identify or read that header alone; only `prepare` reads and de-identifies
  * the whole file, once per upload of it.
  */
+import { checkImageSize } from "@yggdrasil/cornerstone/image-size";
 import {
   DeidError,
   type DeidResult,
@@ -102,6 +103,7 @@ import {
   text,
 } from "./dicom.ts";
 import { assignEntry, candidateEntries, deidOf, matchSequence, sourceFolder } from "./match.ts";
+import { type PictureSize, pictureSize } from "./pictureSize.ts";
 import { decodeHeic, decodePicture, dicomPicture, NoPreview } from "./preview.ts";
 
 /** Why a file the plugin was given is not ingested (`ScanResult.rejected`). */
@@ -117,6 +119,8 @@ export type RejectCode =
   | "not-part10"
   /** Larger than {@link MAX_FILE_BYTES}, which de-identification cannot hold in memory. */
   | "too-large"
+  /** An image with more pixels, or a longer side, than a browser shows (`checkImageSize`). */
+  | "image-size"
   /** A DICOM Modality the plugin does not take. */
   | "modality"
   /**
@@ -203,6 +207,17 @@ const RISK_FLAGS: Partial<Record<FileFormat, readonly string[]>> = {
  * `@yggdrasil/deid` refuses to inflate past 2 GiB (`MAX_INFLATED`) as well.
  */
 export const MAX_FILE_BYTES = 2 ** 31;
+
+/** Why an image of this size is refused, if it is: no viewer could show it once uploaded. */
+function tooLarge(size: PictureSize | undefined): Problem | undefined {
+  if (!size) return undefined;
+  try {
+    checkImageSize(size.width, size.height);
+    return undefined;
+  } catch (error) {
+    return { code: "image-size", detail: errorDetail(error) };
+  }
+}
 
 /** Formats whose pixels a thumbnail is made from, DICOM besides. */
 const PICTURES: ReadonlySet<FileFormat> = new Set(["png", "jpeg", "heic"]);
@@ -761,7 +776,9 @@ export function createIngest(config: IngestConfig): IngestPipeline {
           }
         }
         if (format !== "dicom") {
-          singles.push({ file: index, format, files: [index] });
+          const problem = tooLarge(await pictureSize(format, file, head));
+          if (problem) rejected.push({ file: index, ...problem });
+          else singles.push({ file: index, format, files: [index] });
           return;
         }
         if (!dicomLayout(head, file.size)) {
@@ -769,8 +786,14 @@ export function createIngest(config: IngestConfig): IngestPipeline {
           return;
         }
         let info: DicomFileInfo;
+        let size: PictureSize;
         try {
-          info = fileInfo(readPart10(await readHeader(index, head), true).dict);
+          const { dict } = readPart10(await readHeader(index, head), true);
+          info = fileInfo(dict);
+          size = {
+            width: Number(dict["00280011"]?.Value?.[0]) || 0,
+            height: Number(dict["00280010"]?.Value?.[0]) || 0,
+          };
         } catch (error) {
           rejected.push({ file: index, code: "unreadable", detail: errorDetail(error) });
           return;
@@ -781,6 +804,12 @@ export function createIngest(config: IngestConfig): IngestPipeline {
         }
         if (await pixelsCutShort(index, head).catch(() => false)) {
           rejected.push({ file: index, code: "truncated" });
+          return;
+        }
+        // A slide's levels are shown by their tiles, whatever their size.
+        const large = info.modality === "SM" ? undefined : tooLarge(size);
+        if (large) {
+          rejected.push({ file: index, ...large });
           return;
         }
         if (info.modality === "SM") {

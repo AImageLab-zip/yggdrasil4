@@ -1,4 +1,6 @@
 /** The files an upload leaves out, grouped by why, each reason in one line that opens to its files. */
+
+import { MAX_IMAGE_PIXELS, MAX_IMAGE_SIDE } from "@yggdrasil/cornerstone/image-size";
 import { defineMessage, type IntlShape, useIntl } from "react-intl";
 import { pluginMessage } from "../pluginText.ts";
 import type { HostScan } from "./ingest.ts";
@@ -10,6 +12,7 @@ type RejectReason =
   | "not-part10"
   | "modality"
   | "too-large"
+  | "image-size"
   | "unreadable"
   | "truncated"
   | "duplicate"
@@ -29,6 +32,7 @@ const REASONS: Readonly<Record<string, RejectReason>> = {
   "not-part10": "not-part10",
   modality: "modality",
   "too-large": "too-large",
+  "image-size": "image-size",
   unreadable: "unreadable",
   truncated: "truncated",
   duplicate: "duplicate",
@@ -43,80 +47,94 @@ const REASONS: Readonly<Record<string, RejectReason>> = {
   "wfdb-data": "wfdb",
 };
 
+/** Every message gets them all; the limits are the viewers' own. */
+interface RejectValues extends Record<string, string | number> {
+  count: number;
+  names: string;
+  megapixels: number;
+  side: number;
+}
+const LIMITS = { megapixels: Math.floor(MAX_IMAGE_PIXELS / 1e6), side: MAX_IMAGE_SIDE };
+
 const rejectMessages = {
-  empty: defineMessage<{ count: number; names: string }>({
+  empty: defineMessage<RejectValues>({
     id: "upload.rejectedEmpty",
     defaultMessage: "{count, plural, one {# file is} other {# files are}} empty (0 bytes): {names}",
   }),
-  format: defineMessage<{ count: number; names: string }>({
+  format: defineMessage<RejectValues>({
     id: "upload.unrecognized",
     defaultMessage:
       "{count, plural, one {# file} other {# files}} not readable: damaged, or not a format this project accepts: {names}",
   }),
-  "not-part10": defineMessage<{ count: number; names: string }>({
+  "not-part10": defineMessage<RejectValues>({
     id: "upload.rejectedPart10",
     defaultMessage: "{count, plural, one {# file is} other {# files are}} not valid DICOM: {names}",
   }),
-  modality: defineMessage<{ count: number; names: string }>({
+  modality: defineMessage<RejectValues>({
     id: "upload.rejectedModality",
     defaultMessage:
       "{count, plural, one {# DICOM file has} other {# DICOM files have}} an unaccepted Modality: {names}",
   }),
-  "too-large": defineMessage<{ count: number; names: string }>({
+  "too-large": defineMessage<RejectValues>({
     id: "upload.rejectedTooLarge",
     defaultMessage:
       "{count, plural, one {# file} other {# files}} over 2 GiB. Split or compress, or use the ygg command line: {names}",
   }),
-  unreadable: defineMessage<{ count: number; names: string }>({
+  "image-size": defineMessage<RejectValues>({
+    id: "upload.rejectedImageSize",
+    defaultMessage:
+      "{count, plural, one {# image} other {# images}} too large for a browser (at most {megapixels, number} million pixels, {side, number} a side). Upload {count, plural, one {it} other {them}} in smaller parts: {names}",
+  }),
+  unreadable: defineMessage<RejectValues>({
     id: "upload.rejected",
     defaultMessage: "{count, plural, one {# file} other {# files}} could not be read: {names}",
   }),
-  truncated: defineMessage<{ count: number; names: string }>({
+  truncated: defineMessage<RejectValues>({
     id: "upload.rejectedTruncated",
     defaultMessage:
       "{count, plural, one {# DICOM file is} other {# DICOM files are}} cut short (image data missing). Copy {count, plural, one {it} other {them}} again: {names}",
   }),
-  duplicate: defineMessage<{ count: number; names: string }>({
+  duplicate: defineMessage<RejectValues>({
     id: "upload.rejectedDuplicate",
     defaultMessage:
       "{count, plural, one {# duplicate DICOM instance} other {# duplicate DICOM instances}}: {names}",
   }),
-  partner: defineMessage<{ count: number; names: string }>({
+  partner: defineMessage<RejectValues>({
     id: "upload.rejectedPartner",
     defaultMessage:
       "{count, plural, one {# file lacks} other {# files lack}} its pair (NRRD header/data, .hdr/.img): {names}",
   }),
-  bzip2: defineMessage<{ count: number; names: string }>({
+  bzip2: defineMessage<RejectValues>({
     id: "upload.rejectedBzip2",
     defaultMessage:
       "{count, plural, one {# NRRD file uses} other {# NRRD files use}} bzip2. Use raw or gzip: {names}",
   }),
-  avi: defineMessage<{ count: number; names: string }>({
+  avi: defineMessage<RejectValues>({
     id: "upload.rejectedAvi",
     defaultMessage:
       "{count, plural, one {# AVI file} other {# AVI files}} not supported. Convert to MP4 or WebM: {names}",
   }),
-  slide: defineMessage<{ count: number; names: string }>({
+  slide: defineMessage<RejectValues>({
     id: "upload.rejectedSlide",
     defaultMessage:
       "{count, plural, one {# slide} other {# slides}} in an unsupported form. Convert to pyramidal TIFF/OME-TIFF with JPEG tiles: {names}",
   }),
-  slideLabel: defineMessage<{ count: number; names: string }>({
+  slideLabel: defineMessage<RejectValues>({
     id: "upload.rejectedSlideLabel",
     defaultMessage:
       "{count, plural, one {# label/overview image} other {# label/overview images}} left out (may show identifiers): {names}",
   }),
-  mesh: defineMessage<{ count: number; names: string }>({
+  mesh: defineMessage<RejectValues>({
     id: "upload.rejectedMesh",
     defaultMessage:
       "{count, plural, one {# mesh} other {# meshes}} unreadable. Export as binary STL or PLY with faces: {names}",
   }),
-  signal: defineMessage<{ count: number; names: string }>({
+  signal: defineMessage<RejectValues>({
     id: "upload.rejectedSignal",
     defaultMessage:
       "{count, plural, one {# recording} other {# recordings}} in an unsupported form. Convert to continuous EDF or WFDB 16: {names}",
   }),
-  wfdb: defineMessage<{ count: number; names: string }>({
+  wfdb: defineMessage<RejectValues>({
     id: "upload.rejectedWfdb",
     defaultMessage:
       "{count, plural, one {# WFDB file lacks} other {# WFDB files lack}} its header or signal. Select them together: {names}",
@@ -200,6 +218,7 @@ export function LeftOut({ scan }: { readonly scan: HostScan | undefined }) {
                     names: names(rejection.files),
                   })
                 : intl.formatMessage(rejectMessages[rejection.reason], {
+                    ...LIMITS,
                     count: rejection.files.length,
                     names: names(rejection.files),
                   })}

@@ -98,7 +98,7 @@ Ogni file immagine è una serie a sé. Metti le foto di un paziente nella sua ca
 
 Trascina file o una cartella, oppure sceglili. Una sola barra mostra i file inviati e il tempo rimasto, sopra l'elenco dei pazienti con lo pseudonimo assegnato a ciascuno; tieni aperta la pagina fino alla fine. La pagina si ferma prima solo se le serve una risposta: di chi sono i file, quale modalità, il centro o un campo clinico richiesto dal progetto. Chiede solo dei file interessati, e carica appena lo sa.
 
-- **I file che non si possono leggere** vengono esclusi ed elencati con il motivo; gli altri vengono caricati. Le immagini che il progetto ha già (DICOM) non vengono inviate di nuovo.
+- **I file che non si possono leggere** vengono esclusi ed elencati con il motivo, come le immagini troppo grandi per essere mostrate da un browser (più di 268 milioni di pixel, o 32.767 su un lato; le immagini whole-slide non hanno questo limite); gli altri vengono caricati. Le immagini che il progetto ha già (DICOM) non vengono inviate di nuovo.
 - **Annulla** ferma subito. Poi puoi continuare, tenere ciò che è stato inviato o eliminarlo. Dopo un caricamento, **Elimina ciò che è stato inviato** lo toglie tutto, finché non lasci la pagina.
 - **Dopo un ricaricamento della pagina o un blocco**, scegli di nuovo gli stessi file: il caricamento riprende da dove si era fermato.
 

@@ -79,6 +79,9 @@ test("a folder uploads at once: a patient per ID, unreadable files named, and it
   test.setTimeout(150_000);
   const project = await open(page, "direct", manifest([CT, photo("photo", "Clinical photo")]));
   await expect(page.locator('[data-guide="upload-site"]')).toHaveCount(0);
+  // A picture no browser could show, by the size its header states.
+  const wide = png();
+  new DataView(wide.buffer, wide.byteOffset).setUint32(16, 40_000);
   await expectNoViolations(page);
   await choose(page, testInfo, "export", [
     ...["MRN-1", "MRN-2", "MRN-3"].flatMap((id) =>
@@ -86,6 +89,7 @@ test("a folder uploads at once: a patient per ID, unreadable files named, and it
     ),
     ["MRN-1/lesion.png", png()],
     ["report.docx", new TextEncoder().encode("not an image")],
+    ["MRN-1/wide.png", wide],
   ]);
   await complete(page);
   await expect(page.locator('[data-guide="upload-done-summary"]')).toHaveText(
@@ -97,6 +101,11 @@ test("a folder uploads at once: a patient per ID, unreadable files named, and it
     /MRN-3.*MODENA-0003.*Done/,
   ]);
   await expect(page.locator('[data-guide="upload-rejected"]')).toContainText("report.docx");
+  await expect(
+    page.locator('[data-guide="upload-rejected-reason"][data-reason="image-size"] summary'),
+  ).toHaveText(
+    /^1 image too large for a browser \(at most 268 million pixels, 32,767 a side\)\. Upload it in smaller parts: .*wide\.png$/,
+  );
   await expectNoViolations(page);
   expect(await project.seriesList()).toHaveLength(4);
 

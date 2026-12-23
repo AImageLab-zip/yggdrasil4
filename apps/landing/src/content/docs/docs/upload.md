@@ -98,7 +98,7 @@ Each image file is a series of its own. Put one patient's pictures in their fold
 
 Drop files or a folder, or choose them. One bar shows the files sent and the time left, over the list of patients with the pseudonym each one got; keep the page open until it ends. The page stops first only if it needs an answer: whose files they are, which modality, the site, or a clinical field the project requires. It asks about the files concerned only, and uploads as soon as it knows.
 
-- **Files that cannot be read** are left out and listed with the reason; the others go. Images the project already holds (DICOM) are not sent again.
+- **Files that cannot be read** are left out and listed with the reason, as are images too large for a browser to show (more than 268 million pixels, or 32,767 on a side; whole-slide images have no such limit); the others go. Images the project already holds (DICOM) are not sent again.
 - **Cancel** stops at once. You can then continue, keep what was sent, or delete it. After an upload, **Delete what was sent** takes it all back, until you leave the page.
 - **After a reload or a crash**, choose the same files again: the upload goes on where it stopped.
 

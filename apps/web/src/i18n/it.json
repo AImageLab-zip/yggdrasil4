@@ -4539,6 +4539,7 @@
   "upload.rejectedBzip2": "{count, plural, one {# file NRRD usa} other {# file NRRD usano}} bzip2. Usa raw o gzip: {names}",
   "upload.rejectedDuplicate": "{count, plural, one {# istanza DICOM duplicata} other {# istanze DICOM duplicate}}: {names}",
   "upload.rejectedEmpty": "{count, plural, one {# file è vuoto} other {# file sono vuoti}} (0 byte): {names}",
+  "upload.rejectedImageSize": "{count, plural, one {# immagine troppo grande} other {# immagini troppo grandi}} per un browser (al massimo {megapixels, number} milioni di pixel, {side, number} per lato). {count, plural, one {Caricala} other {Caricale}} in parti più piccole: {names}",
   "upload.rejectedMesh": "{count, plural, one {# mesh illeggibile} other {# mesh illeggibili}}. Esporta come STL o PLY binario con facce: {names}",
   "upload.rejectedModality": "{count, plural, one {# file DICOM ha} other {# file DICOM hanno}} una Modality non accettata: {names}",
   "upload.rejectedPart10": "{count, plural, one {# file non è} other {# file non sono}} DICOM validi: {names}",
