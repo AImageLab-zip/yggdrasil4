@@ -4783,6 +4783,7 @@
   "viewer.cause.access": "No access to the file.",
   "viewer.cause.connection": "The connection failed.",
   "viewer.cause.damaged": "The file is damaged.",
+  "viewer.cause.tooLarge": "It is too large for a browser (at most 268 million pixels, 32,767 a side). Upload it in smaller parts.",
   "viewerShell.activateCell": "{label}: make active",
   "viewerShell.cheatSheet.close": "Close",
   "viewerShell.cheatSheet.none": "No shortcuts.",

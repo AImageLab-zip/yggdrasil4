@@ -44,6 +44,7 @@ export {
 } from "./hanging.tsx";
 export {
   applyDiff,
+  BLOCK,
   type BrushMode,
   bounded,
   type CanvasPoint,

@@ -1191,10 +1191,11 @@ export function TaskPanel({
       : null,
   );
   const resize = (factor: number) => () => {
-    const { size } = labelmaps.brush;
+    if (!brushTarget) return;
+    const { size, max } = labelmaps.brushSize(brushTarget.target);
     let next = Math.round(size * factor);
     if (next === size) next += factor > 1 ? 1 : -1;
-    labelmaps.setBrush({ size: Math.min(BRUSH_SIZES.max, Math.max(BRUSH_SIZES.min, next)) });
+    labelmaps.setBrushSize(brushTarget.target, Math.min(max, Math.max(BRUSH_SIZES.min, next)));
   };
   useShortcut(
     labelmaps.tool
