@@ -6,8 +6,8 @@ log's `escrow` and `escrow-signer` records name. An admin's app makes it one wit
 records, once and without asking anything (``encryption.make_server_admin``), or the server
 founded the project itself (``found``), as every project created since. From then on the server
 signs what a member would otherwise wait for: it admits everyone invited, admins included,
-binds the new keys of a member who started over, and appoints an admin for a superadmin
-(``appoint``).
+binds the new keys of a member who started over (an admin's once a person confirmed that it was
+them, ``policy.needs_confirmation``), and appoints an admin for a superadmin (``appoint``).
 
 A project whose admins have not opened the app since still has only the `escrow-signer`: there the
 server admits invitees who are not admins, with `escrow-admission` records, and the rest waits for
@@ -32,7 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ygg_api import audit, jobs
 from ygg_api.auth.models import User
 from ygg_api.errors import ProblemError
-from ygg_api.projects import escrow, log, notices, status
+from ygg_api.projects import escrow, log, notices, policy, status
 from ygg_api.projects.authz import Role
 from ygg_api.projects.models import (
     KeyEpoch,
@@ -110,6 +110,8 @@ async def _bind(
     state: LogState,
     membership: Membership,
     user: User,
+    *,
+    confirmed: bool,
 ) -> LogState | None:
     """The log with ``user``'s current keys bound to their membership; None if the server may not
     bind them there (yet)."""
@@ -121,6 +123,8 @@ async def _bind(
         if (member.x25519, member.ed25519) == (user.x25519_public, user.ed25519_public):
             return state
         if not is_admin(settings, state):
+            return None
+        if policy.needs_confirmation(state, user) and not confirmed:
             return None
         return await _sign(
             db,
@@ -153,10 +157,14 @@ async def admit_waiting(
     project: Project,
     state: LogState,
     user_id: uuid.UUID | None = None,
+    *,
+    confirmed: bool = False,
 ) -> LogState:
     """Let in the members who wait with keys (``user_id``: only that one): their keys are bound in
     the log, the current epoch key is wrapped to them from the escrow. As an admin of the log the
-    server lets in everyone; before that, only invitees who are not admins (specs/ygg1 1.11).
+    server lets in everyone but an admin who started over, who waits until a person has
+    ``confirmed`` that it was them (``policy.needs_confirmation``); before that, only invitees who
+    are not admins (specs/ygg1 1.11).
     Those who waited for a while are emailed (``notices.let_in``). The caller holds the project row
     lock (as ``log.append`` needs) and commits. Returns the state after the records."""
     if state.escrow is None or not _signs(settings, state) or project.epoch == 0:
@@ -176,10 +184,11 @@ async def admit_waiting(
     if user_id is not None:
         query = query.where(Membership.user_id == user_id)
     for membership, user in (await db.execute(query)).all():
-        after = await _bind(db, settings, project, state, membership, user)
+        after = await _bind(db, settings, project, state, membership, user, confirmed=confirmed)
         if after is None:
             continue
-        await notices.let_in(db, membership)
+        if not confirmed:  # That has an email of its own.
+            await notices.let_in(db, membership)
         if after.head_seq != state.head_seq:
             membership.record_seq = after.head_seq
         state = after

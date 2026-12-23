@@ -2594,19 +2594,22 @@ export function createKeyService() {
 
     /**
      * Binds `candidate`'s keys with a `member-key` record and wraps the current epoch key to
-     * them. Keys that are not `auto` need `confirmed`: the admin compared the safety code.
+     * them. Keys that are not `auto` need `confirmed`: the admin compared the safety code, or, with
+     * `withoutCode`, says it was them. The latter only in a project the verified log makes open,
+     * whose server could bind the keys itself: elsewhere the code is what rules out other keys.
      */
     async admitMember(
       projectId: string,
       candidate: KeyCandidate,
-      { confirmed }: { confirmed: boolean },
+      { confirmed, withoutCode = false }: { confirmed: boolean; withoutCode?: boolean },
     ): Promise<Admission> {
       const project = requireProject(projectId);
       const verdict = await review(project, candidate);
       if (verdict.kind === "bound" || verdict.kind === "unknown") {
         throw keyError("record-refused", `nothing to admit: the keys are ${verdict.kind}`);
       }
-      if (verdict.kind === "confirm" && !confirmed) {
+      const enough = confirmed && (!withoutCode || !!project.trust.state.escrow);
+      if (verdict.kind === "confirm" && !enough) {
         throw keyError("confirmation-required", "compare the safety code first");
       }
       const key = currentKey(project);

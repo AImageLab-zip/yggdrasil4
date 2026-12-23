@@ -679,6 +679,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/projects/{project_id}/members/{user_id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm Admin
+         * @description Let an admin of a server-encrypted project who started over back in, once the superadmin
+         *     made sure it was them: until the second sign-in step for admins exists, an email code is all it
+         *     takes to start over. Never for oneself (409 `own-account`: another superadmin, or `ygg-admin
+         *     confirm-admin`), nor in an end-to-end encrypted project (409 `project-not-open`).
+         */
+        post: operations["admin_confirm_admin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/projects/{project_id}/quotas": {
         parameters: {
             query?: never;
@@ -1608,7 +1631,8 @@ export interface paths {
          * List My Invitations
          * @description Projects the caller was invited to and still waits on: for identity keys (`invited`) or
          *     for an admin to share the project key (`awaiting_key`). Whoever waits with keys for an open
-         *     project is let in first, by the server (``server.admit_me``), so they never wait there.
+         *     project is let in first, by the server (``server.admit_me``), so nobody waits there but an
+         *     admin who started over (`needsConfirmation`).
          */
         get: operations["me_list_my_invitations"];
         put?: never;
@@ -1683,8 +1707,9 @@ export interface paths {
          *     this session is all it takes, so the server cannot tell the person from someone who took over
          *     their mailbox. In end-to-end encrypted projects their memberships wait for an admin to
          *     confirm the new keys after comparing a safety code with them (`awaiting_key`); in open ones
-         *     the server binds the new keys at once. The account's other sessions stay signed in and show
-         *     a notice, and its address gets one (specs/ygg1 §10, §14.4).
+         *     the server binds the new keys at once, but for an admin's, which wait until another admin or a
+         *     superadmin says it was them (``policy.needs_confirmation``). The account's other sessions stay
+         *     signed in and show a notice, and its address gets one (specs/ygg1 §10, §14.4).
          */
         post: operations["me_start_over"];
         delete?: never;
@@ -5298,12 +5323,23 @@ export interface components {
              */
             joinedAt: string;
             /**
+             * Keygeneration
+             * @description How many identities the account has had: what a confirmation names.
+             */
+            keyGeneration: number;
+            /**
              * Lastseenat
              * @description The latest refresh of any of the account's sessions.
              */
             lastSeenAt: string | null;
             /** Lastsigninat */
             lastSignInAt: string | null;
+            /**
+             * Needsconfirmation
+             * @description An admin of a server-encrypted project who started over and waits for a superadmin (`POST
+             *     …/members/{id}/confirm`) or another of its admins to say it was them.
+             */
+            needsConfirmation: boolean;
             /** Role */
             role: string;
             /** Siteid */
@@ -6536,7 +6572,7 @@ export interface components {
          * AuditAction
          * @enum {string}
          */
-        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.encryption" | "project.open" | "project.escrow-signer" | "project.server-admin" | "project.demo" | "project.public-tasks" | "join.request" | "join.dismiss" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "project.end-notice" | "member.invite" | "member.key" | "member.appoint" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "pipeline.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "patient.migrate" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "series.chain" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "banner.upload" | "banner.delete" | "annotation.create" | "annotation.import" | "annotation.supersede" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "annotation.undelete" | "annotation.publish" | "annotation.dismiss" | "annotation.restore" | "annotation.archive" | "annotation.migrate" | "annotation-session.start" | "annotation-session.end" | "annotation-session.discard" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "processor.claim" | "processor.offer" | "processor.pairing-create" | "processor.pairing-redeem" | "processor.pairing-complete" | "processor.pairing-cancel" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "job.seen" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "snapshot.create" | "snapshot.delete" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.superadmin-grant" | "user.superadmin-revoke" | "user.sessions-revoke" | "user.passkey-remove" | "user.projects-grant" | "user.projects-revoke" | "user.project-limit" | "user.purge" | "user.delete" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw" | "processor-catalog.delete" | "plugin.add" | "plugin.enable" | "plugin.disable" | "plugin.remove" | "instance.terms-notice" | "instance.backup" | "maintenance.schedule" | "maintenance.reschedule" | "maintenance.cancel" | "maintenance.end" | "maintenance.missed" | "feedback.close" | "feedback.reopen" | "setting.apply" | "setting.reset" | "setting.undo";
+        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.encryption" | "project.open" | "project.escrow-signer" | "project.server-admin" | "project.demo" | "project.public-tasks" | "join.request" | "join.dismiss" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "project.end-notice" | "member.invite" | "member.key" | "member.appoint" | "member.confirm" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "pipeline.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "patient.migrate" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "series.chain" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "banner.upload" | "banner.delete" | "annotation.create" | "annotation.import" | "annotation.supersede" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "annotation.undelete" | "annotation.publish" | "annotation.dismiss" | "annotation.restore" | "annotation.archive" | "annotation.migrate" | "annotation-session.start" | "annotation-session.end" | "annotation-session.discard" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "processor.claim" | "processor.offer" | "processor.pairing-create" | "processor.pairing-redeem" | "processor.pairing-complete" | "processor.pairing-cancel" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "job.seen" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "snapshot.create" | "snapshot.delete" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.superadmin-grant" | "user.superadmin-revoke" | "user.sessions-revoke" | "user.passkey-remove" | "user.projects-grant" | "user.projects-revoke" | "user.project-limit" | "user.purge" | "user.delete" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw" | "processor-catalog.delete" | "plugin.add" | "plugin.enable" | "plugin.disable" | "plugin.remove" | "instance.terms-notice" | "instance.backup" | "maintenance.schedule" | "maintenance.reschedule" | "maintenance.cancel" | "maintenance.end" | "maintenance.missed" | "feedback.close" | "feedback.reopen" | "setting.apply" | "setting.reset" | "setting.undo";
         /**
          * AuditEventOut
          * @description One audit event, with the hashes that chain it.
@@ -6892,6 +6928,15 @@ export interface components {
              * Format: uuid
              */
             lease: string;
+        };
+        /** Confirmation */
+        Confirmation: {
+            /**
+             * Keygeneration
+             * @description Their `keyGeneration` as the Console showed it: someone who starts over again after the
+             *     superadmin made sure of the person is not let in by the same press.
+             */
+            keyGeneration: number;
         };
         /** ConnectionCheck */
         ConnectionCheck: {
@@ -10017,6 +10062,13 @@ export interface components {
             /** @description The account's current public identity, to sign a `member-key` record and wrap to. */
             keys: components["schemas"]["PublicKeys"] | null;
             /**
+             * Needsconfirmation
+             * @description An admin of a server-encrypted project who started over: they wait until another admin (this
+             *     list's reader) or a superadmin says it was them (``policy.needs_confirmation``). Only the list
+             *     of members says it.
+             */
+            needsConfirmation: boolean;
+            /**
              * Recordseq
              * @description The signed record that last created or changed the membership.
              */
@@ -10745,6 +10797,12 @@ export interface components {
              *     before that admin shares the project key (specs/ygg1 §15).
              */
             admins: components["schemas"]["ProjectAdmin"][];
+            /**
+             * Needsconfirmation
+             * @description In such a project, the caller is an admin who started over: another admin or a superadmin
+             *     has to let them back in (``policy.needs_confirmation``).
+             */
+            needsConfirmation: boolean;
             /**
              * Open
              * @description Whether the server holds the project's key: the client then speaks of access being set
@@ -15714,6 +15772,51 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NoticeSent"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_confirm_admin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Confirmation"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminProject"];
                 };
             };
             /** @description Client error */

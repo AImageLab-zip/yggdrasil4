@@ -43,6 +43,8 @@ import { RoleName, roleMessages } from "../projects/ProjectBadges.tsx";
 import { toasts } from "../toasts.ts";
 import { normalizeEmail } from "./email.ts";
 import {
+  backMessage,
+  backTitleMessage,
   type ConfirmReview,
   codeTextMessage,
   compareMessage,
@@ -773,6 +775,51 @@ export function ConfirmKeyDialog({
         <Button variant="primary" onPress={() => share.mutate()} isPending={share.isPending}>
           <ShieldCheck aria-hidden />
           <FormattedMessage {...messages.shareKey} />
+        </Button>
+      </Actions>
+    </MemberDialog>
+  );
+}
+
+/**
+ * Letting an admin of a server-encrypted project who started over back in: another admin says it
+ * was them. No numbers here: the server could bind any keys itself (`policy.needs_confirmation` in
+ * the API, which the second sign-in step removes, and this dialog with it).
+ */
+export function LetBackInDialog({
+  projectId,
+  member,
+  close,
+}: {
+  projectId: string;
+  member: Member;
+  close: () => void;
+}) {
+  const intl = useIntl();
+  const queryClient = useQueryClient();
+  const share = useMutation({
+    mutationFn: async () => {
+      const candidate = candidateOf(member);
+      if (!candidate) throw new Error("the member has no keys");
+      return admit(queryClient, projectId, candidate, "without-code");
+    },
+    onSuccess: () => done(queryClient, projectId, intl.formatMessage(messages.keyShared), close),
+  });
+  return (
+    <MemberDialog
+      title={intl.formatMessage(backTitleMessage, { name: memberName(member) ?? member.email })}
+      isOpen
+      close={close}
+      guide="let-back-in-dialog"
+    >
+      <p className="text-sm">
+        <FormattedMessage {...backMessage} values={{ email: member.email }} />
+      </p>
+      <Failure error={share.error} />
+      <Actions onCancel={close}>
+        <Button variant="primary" onPress={() => share.mutate()} isPending={share.isPending}>
+          <ShieldCheck aria-hidden />
+          <FormattedMessage {...messages.letBackIn} />
         </Button>
       </Actions>
     </MemberDialog>

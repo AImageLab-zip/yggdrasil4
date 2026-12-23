@@ -33,6 +33,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   UserMinus,
+  UserRoundCheck,
   UserRoundCog,
   UserRoundPlus,
 } from "lucide-react";
@@ -60,6 +61,7 @@ import {
   ConfirmKeyDialog,
   Failure,
   InviteDialog,
+  LetBackInDialog,
   RemoveDialog,
   RoleDialog,
   SafetyCodeDialog,
@@ -67,6 +69,7 @@ import {
 } from "./dialogs.tsx";
 import {
   actionsLabel,
+  backTitleMessage,
   type ConfirmReview,
   type DialogState,
   FLAGS,
@@ -125,12 +128,14 @@ function MemberState({
   member,
   waits,
   onConfirm,
+  onLetBackIn,
 }: {
   projectId: string;
   member: Member;
   /** Whether people wait for one another here: only then is there a key to review. */
   waits: boolean;
   onConfirm: (review: ConfirmReview) => void;
+  onLetBackIn: () => void;
 }) {
   const intl = useIntl();
   const waiting = waits && member.state === "awaiting_key" && !!member.keys;
@@ -156,6 +161,18 @@ function MemberState({
       <Badge tone="info">
         <FormattedMessage {...messages.stateNoKeys} />
       </Badge>
+    );
+  }
+  if (!waits && member.needsConfirmation) {
+    return (
+      <Button
+        onPress={onLetBackIn}
+        className="h-7 border-warn/50 bg-warn/10 px-2 text-xs text-warn-fg hover:bg-warn/20"
+        data-guide="member-let-back-in"
+      >
+        <UserRoundCheck aria-hidden />
+        <FormattedMessage {...messages.letBackIn} />
+      </Button>
     );
   }
   if (review.isError) return <Failure error={review.error} />;
@@ -262,13 +279,18 @@ function Person({ member, isMe }: { member: Member; isMe: boolean }) {
  */
 function NeedsYou({
   items,
+  back,
   onConfirm,
+  onLetBackIn,
 }: {
   items: readonly { member: Member; review: ConfirmReview }[];
+  /** Admins of a server-encrypted project who started over: nothing to compare. */
+  back: readonly Member[];
   onConfirm: (member: Member, review: ConfirmReview) => void;
+  onLetBackIn: (member: Member) => void;
 }) {
   const intl = useIntl();
-  if (items.length === 0) return null;
+  if (items.length === 0 && back.length === 0) return null;
   return (
     <ul
       aria-label={intl.formatMessage(messages.needsYouTitle)}
@@ -293,6 +315,26 @@ function NeedsYou({
           <Button variant="primary" onPress={() => onConfirm(member, review)}>
             <ShieldCheck aria-hidden />
             <FormattedMessage {...messages.compareCode} />
+          </Button>
+        </li>
+      ))}
+      {back.map((member) => (
+        <li
+          key={member.userId}
+          className="flex flex-wrap items-center gap-3 rounded-panel border border-warn/40 bg-warn/10 px-4 py-3"
+          data-guide="needs-you-item"
+        >
+          <UserRoundCheck aria-hidden className="size-5 shrink-0 text-warn-fg" />
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="wrap-anywhere text-sm font-medium" title={member.email}>
+              {intl.formatMessage(backTitleMessage, { name: memberName(member) ?? member.email })}
+            </span>
+            <span className="text-xs text-fg-muted">
+              <FormattedMessage {...messages.backText} />
+            </span>
+          </div>
+          <Button variant="primary" onPress={() => onLetBackIn(member)}>
+            <FormattedMessage {...messages.letBackIn} />
           </Button>
         </li>
       ))}
@@ -396,7 +438,9 @@ export function PeopleBoard({
     <>
       <NeedsYou
         items={needsYou}
+        back={waits ? [] : members.filter((member) => member.needsConfirmation)}
         onConfirm={(member, review) => setDialog({ kind: "confirm", member, review })}
+        onLetBackIn={(member) => setDialog({ kind: "back", member })}
       />
       <div
         className={cn(
@@ -449,6 +493,7 @@ export function PeopleBoard({
                     member={member}
                     waits={waits}
                     onConfirm={(review) => setDialog({ kind: "confirm", member, review })}
+                    onLetBackIn={() => setDialog({ kind: "back", member })}
                   />
                 </Cell>
                 <Cell className="whitespace-nowrap text-fg-muted max-2xl:hidden">
@@ -519,6 +564,9 @@ export function PeopleBoard({
       )}
       {dialog?.kind === "code" && (
         <SafetyCodeDialog projectId={project.id} member={dialog.member} close={close} />
+      )}
+      {dialog?.kind === "back" && (
+        <LetBackInDialog projectId={project.id} member={dialog.member} close={close} />
       )}
       {dialog?.kind === "confirm" && (
         <ConfirmKeyDialog

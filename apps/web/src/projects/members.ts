@@ -284,16 +284,20 @@ export function rotateKey(queryClient: QueryClient, projectId: string) {
 
 /**
  * Binds `candidate`'s keys and wraps the project key to them. Unless the worker's policy allows
- * it without asking, the admin must have `confirmed` the safety code.
+ * it without asking, the admin must have `confirmed` the safety code; in a server-encrypted
+ * project (`"without-code"`) it is enough that they say it was them.
  */
 export function admit(
   queryClient: QueryClient,
   projectId: string,
   candidate: KeyCandidate,
-  confirmed: boolean,
+  confirmed: boolean | "without-code",
 ) {
   return onLatestLog(queryClient, projectId, async () => {
-    const admission = await keyWorker().admitMember(projectId, candidate, { confirmed });
+    const admission = await keyWorker().admitMember(projectId, candidate, {
+      confirmed: confirmed !== false,
+      withoutCode: confirmed === "without-code",
+    });
     return unwrap(
       await api.POST("/v1/projects/{project_id}/members/{user_id}/key", {
         params: memberPath(projectId, candidate.userId),

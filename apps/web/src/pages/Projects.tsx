@@ -101,6 +101,11 @@ const messages = defineMessages({
     id: "projects.settingUpText",
     defaultMessage: "Your access is being set up. This page updates by itself.",
   },
+  backInText: {
+    id: "projects.backInText",
+    defaultMessage:
+      "You started over, and you are an admin here: another admin or this server's operator has to let you back in. This page updates by itself.",
+  },
   waiting: { id: "projects.waiting", defaultMessage: "Waiting" },
 });
 
@@ -179,9 +184,11 @@ function InvitationItem({ invitation, card = false }: { invitation: Invitation; 
         <FormattedMessage
           {...(!awaiting
             ? messages.invitedText
-            : invitation.open
-              ? messages.settingUpText
-              : messages.awaitingKeyText)}
+            : invitation.needsConfirmation
+              ? messages.backInText
+              : invitation.open
+                ? messages.settingUpText
+                : messages.awaitingKeyText)}
         />
       </p>
       {awaiting && <InvitationEncryption invitation={invitation} />}

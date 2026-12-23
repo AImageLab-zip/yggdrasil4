@@ -1,4 +1,10 @@
-import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import {
   Badge,
@@ -30,6 +36,7 @@ import {
   useIntl,
 } from "react-intl";
 import { ApiError } from "../api/client.ts";
+import { meQuery } from "../auth/session.ts";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
@@ -38,6 +45,7 @@ import { modalityName } from "../pluginText.ts";
 import { AccessBadge } from "../processors/ProcessorBadges.tsx";
 import { DemoBadge } from "../projects/demo.tsx";
 import { ConsoleEncryptionBadge, RoleName, StatusBadge } from "../projects/ProjectBadges.tsx";
+import { toasts } from "../toasts.ts";
 import { AuditTable, ExportButton, shortId } from "./AuditTable.tsx";
 import { ConsolePage } from "./ConsolePage.tsx";
 import { BarList, DailyColumns, fillDays, lastDays, StatTile } from "./charts.tsx";
@@ -45,6 +53,7 @@ import {
   type AdminProject,
   type AdminProjectDetail,
   adminProjectQuery,
+  confirmMember,
   projectAuditQuery,
 } from "./data.ts";
 import { formatBytes, formatWhen } from "./format.ts";
@@ -440,6 +449,63 @@ export function matchMembers<T extends { email: string; displayName?: string | n
   );
 }
 
+const backMessages = defineMessages({
+  button: { id: "admin.project.letBackIn", defaultMessage: "Let back in" },
+  text: {
+    id: "admin.project.startedOver",
+    defaultMessage: "Started over. Make sure it was them, by phone or in person.",
+  },
+  own: {
+    id: "admin.project.startedOverOwn",
+    defaultMessage: "You started over: another superadmin has to let you back in.",
+  },
+  done: { id: "admin.project.letBackInDone", defaultMessage: "Back in. They are emailed." },
+});
+
+/**
+ * An admin of a server-encrypted project who started over, whom the superadmin lets back in with
+ * one press (`policy.needs_confirmation` in the API, which the second sign-in step removes, and
+ * this with it).
+ */
+function LetBackIn({
+  projectId,
+  member,
+}: {
+  projectId: string;
+  member: AdminProjectDetail["members"][number];
+}) {
+  const intl = useIntl();
+  const queryClient = useQueryClient();
+  const { data: me } = useQuery(meQuery);
+  const confirm = useMutation({
+    mutationFn: () => confirmMember(queryClient, projectId, member),
+    onSuccess: () =>
+      toasts.add({ title: intl.formatMessage(backMessages.done), tone: "ok" }, { timeout: 5000 }),
+  });
+  const own = me?.id === member.userId;
+  return (
+    <div className="flex max-w-56 flex-col items-start gap-1" data-guide="console-started-over">
+      <p className="text-xs whitespace-normal text-fg-muted">
+        <FormattedMessage {...(own ? backMessages.own : backMessages.text)} />
+      </p>
+      {!own && (
+        <Button
+          onPress={() => confirm.mutate()}
+          isPending={confirm.isPending}
+          data-guide="console-let-back-in"
+        >
+          <FormattedMessage {...backMessages.button} />
+        </Button>
+      )}
+      {confirm.error && (
+        <p role="alert" className="text-xs whitespace-normal text-error-fg">
+          {errorMessage(intl, confirm.error)}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function Members({ project }: { project: AdminProjectDetail }) {
   const intl = useIntl();
   const sites = new Map(project.sites.map((site) => [site.id, site.name]));
@@ -503,9 +569,13 @@ function Members({ project }: { project: AdminProjectDetail }) {
                   <RoleName role={member.role} />
                 </Cell>
                 <Cell>
-                  <Badge tone={member.state === "awaiting_key" ? "warn" : "neutral"}>
-                    <FormattedMessage {...membershipStates[member.state]} />
-                  </Badge>
+                  {member.needsConfirmation ? (
+                    <LetBackIn projectId={project.id} member={member} />
+                  ) : (
+                    <Badge tone={member.state === "awaiting_key" ? "warn" : "neutral"}>
+                      <FormattedMessage {...membershipStates[member.state]} />
+                    </Badge>
+                  )}
                 </Cell>
                 <Cell>
                   {member.siteId

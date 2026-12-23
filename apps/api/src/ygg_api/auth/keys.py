@@ -9,8 +9,8 @@ through a reset: the person starts over (``POST /v1/me/keys/start-over``, signed
 code and nothing else), or an operator resets it (``reset_identity``, which also ends the
 account's sessions). Project admins then re-share each project key to the new identity once they
 have compared a safety code with the person, which is what stops someone who took over the
-mailbox (specs/ygg1 §14.4), except in open projects, where the server does it at once; the
-account's other sessions and its email address are told.
+mailbox (specs/ygg1 §14.4), except in open projects, where the server does it at once for everyone
+but their admins; the account's other sessions and its email address are told.
 """
 
 import base64
@@ -212,8 +212,8 @@ async def _keep_version(
 
 async def _sole_admin_of(db: AsyncSession, user_id: uuid.UUID) -> list[str]:
     """The titles of the projects ``user_id`` is the only active admin of, but for those the
-    server is an admin of too (``policy``), which binds their new keys itself. Locks those projects'
-    rows (by ID, as the chains are locked), so two admins cannot both reset at once."""
+    server is an admin of too (``policy``), where a superadmin can let them back in. Locks those
+    projects' rows (by ID, as the chains are locked), so two admins cannot both reset at once."""
     projects = list(
         await db.scalars(
             select(Project)
@@ -267,8 +267,8 @@ async def reset_identity(
 
     Refused (409 `last-admin`) while the account is the only active admin of a project, unless
     ``force``: nobody could confirm its new keys, so the project would be left without an admin
-    for good. Not in an open project the server is an admin of (specs/ygg1 1.16), which lets
-    them back in itself.
+    for good. Not in an open project the server is an admin of (specs/ygg1 1.16), where a
+    superadmin can let them back in.
     """
     if not force and (sole := await _sole_admin_of(db, user.id)):
         raise ProblemError(
@@ -464,8 +464,9 @@ async def start_over(
     this session is all it takes, so the server cannot tell the person from someone who took over
     their mailbox. In end-to-end encrypted projects their memberships wait for an admin to
     confirm the new keys after comparing a safety code with them (`awaiting_key`); in open ones
-    the server binds the new keys at once. The account's other sessions stay signed in and show
-    a notice, and its address gets one (specs/ygg1 §10, §14.4).
+    the server binds the new keys at once, but for an admin's, which wait until another admin or a
+    superadmin says it was them (``policy.needs_confirmation``). The account's other sessions stay
+    signed in and show a notice, and its address gets one (specs/ygg1 §10, §14.4).
     """
     user = await db.get_one(User, auth.user.id, with_for_update=True)
     stored = _identity(user)
