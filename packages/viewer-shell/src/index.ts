@@ -1,4 +1,11 @@
 export {
+  type AnnotationArea,
+  type AreaShape,
+  AreaViews,
+  outsideArea,
+  strokeOutsideArea,
+} from "./area.ts";
+export {
   type AssistBox,
   type AssistLayer,
   AssistLayerContext,

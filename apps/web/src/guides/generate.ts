@@ -8,6 +8,8 @@
 import { type PluginRegistry, shapeKind, type TextLookup } from "@yggdrasil/plugin-api";
 import type { Manifest, Name, Task, Text, Tour, TourStep, TourText } from "@yggdrasil/specs";
 import {
+  AREA_KEY,
+  AREA_ZOOM_KEY,
   HOLE_KEY,
   INTERPOLATE_KEY,
   MAGNETIC_KEY,
@@ -341,6 +343,13 @@ export function workspaceTour(options: WorkspaceTourOptions): Tour {
     const brush = painted && !brushTaken;
     if (painted) brushTaken = true;
     return [
+      ...(task.within === undefined
+        ? []
+        : step(
+            "area-section",
+            [message("task.area", { zoom: keyText(AREA_ZOOM_KEY), hide: keyText(AREA_KEY) })],
+            { within: `task-${task.id}` },
+          )),
       ...taskSteps(task, options, canWrite ? { tool, brush } : {}),
       ...regionSteps(task, options),
     ];
