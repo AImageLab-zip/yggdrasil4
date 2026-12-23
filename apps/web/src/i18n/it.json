@@ -955,6 +955,8 @@
   "aiTools.visitors": "I visitatori non possono usare gli strumenti di IA",
   "annotate.acceptNotice": "{count, plural, one {Inviando accetti il contorno che lasci com'è: diventa parte della tua risposta.} other {Inviando accetti i # contorni che lasci come sono: diventano parte della tua risposta.}} Prima modifica o rietichetta quelli sbagliati.",
   "annotate.acceptNotice.dismiss": "Ho capito",
+  "annotate.assigned.nobody": "Nessuno è ancora assegnato a questa attività. Puoi guardarla, ma non modificarla.",
+  "annotate.assigned.people": "Per gli annotatori assegnati a questa attività. Puoi guardarla, ma non modificarla.",
   "annotate.conflict.changed": "Modificata altrove.",
   "annotate.conflict.deleted": "Eliminata altrove.",
   "annotate.deviceDraftsOff": "Nessuna bozza locale su questo browser.",

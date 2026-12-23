@@ -72,6 +72,7 @@ import {
   taskIdOf,
 } from "../annotate/api.ts";
 import { areaTasks, useWorkspaceArea } from "../annotate/area.ts";
+import { useOthersTasks } from "../annotate/assigned.ts";
 import { useAiAssist } from "../annotate/assist.ts";
 import { apiBackend, syncIo } from "../annotate/backend.ts";
 import { calibrationOf, storeCalibration } from "../annotate/calibration.ts";
@@ -1426,6 +1427,8 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   }, [located, index.data, manifest, entries, studyEntry]);
   // Labels drawn on closed shapes: the reader's choice of this browser, else each task's default.
   const readerLabels = useReaderLabelsOnShapes();
+  // Tasks assigned to other people: their cards say so, and nothing of theirs changes here.
+  const others = useOthersTasks(project, manifest, userId);
   const shapes = useWorkspaceShapes({
     session,
     manifest,
@@ -1435,6 +1438,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     userId,
     opinions: mode === "opinions",
     canWrite: annotating,
+    others,
     seriesId: series?.id,
     image: series ? asset : undefined,
     onImage,
@@ -1714,6 +1718,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     seriesId: series?.id,
     modality: series?.modality,
     canWrite: annotating,
+    others,
     undo,
   });
   // The time axis the panel's temporal fields mark: the video player, or the waveform viewer.
@@ -1737,6 +1742,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     modality: series?.modality,
     player,
     canWrite: annotating,
+    others,
     undo,
   });
   const frameRate = annotationFrameRate(
@@ -2254,6 +2260,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                               }
                               shapes={shapes}
                               area={area}
+                              others={others}
                               labelmaps={labelmaps}
                               media={media}
                               signal={signals.services}

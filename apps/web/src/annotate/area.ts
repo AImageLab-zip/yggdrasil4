@@ -8,8 +8,7 @@
  * The area of an image is every submitted shape of the area task on it, whoever drew it, and the
  * reader's own at once. The server shows those to every annotator (`independence.area_shapes`).
  */
-import { useQuery } from "@tanstack/react-query";
-import type { Manifest, Selector, Task } from "@yggdrasil/specs";
+import type { Manifest, Selector } from "@yggdrasil/specs";
 import {
   type AreaShape,
   AreaViews,
@@ -20,9 +19,7 @@ import {
 } from "@yggdrasil/viewer-shell";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { defineMessages, useIntl } from "react-intl";
-import type { Project } from "../projects/data.ts";
 import { toasts } from "../toasts.ts";
-import { assignmentsQuery } from "./Assignments.tsx";
 import type { OpenedAnnotation } from "./api.ts";
 import type { AnnotationSession, SlotState } from "./session.ts";
 import { selectorOf } from "./shapes.ts";
@@ -204,45 +201,4 @@ export function useWorkspaceArea({
       };
     },
   };
-}
-
-/**
- * The area tasks the member does not draw: those only assigned people annotate, when they are not
- * among them (while nobody is, the project's admins draw them, as the server has it).
- * Undefined until the assignments are known.
- */
-export function useOthersAreas(
-  project: Project,
-  manifest: Manifest | undefined,
-  userId: string,
-): ReadonlySet<string> | undefined {
-  const areas = areaTasks(manifest);
-  const assigned = (manifest?.tasks ?? []).filter(
-    (task) => areas.has(task.id) && task.assignment === "assigned",
-  );
-  const assignments = useQuery({
-    ...assignmentsQuery(project.id),
-    enabled: assigned.length > 0,
-  });
-  const admin = project.membership?.role === "admin";
-  if (assigned.length > 0 && assignments.isPending && assignments.fetchStatus !== "paused") {
-    return undefined;
-  }
-  return new Set(
-    assigned
-      .filter((task) => !drawsArea(task, assignments.data ?? [], userId, admin))
-      .map(({ id }) => id),
-  );
-}
-
-/** Whether a member draws area task `task`, given the project's task assignments. */
-export function drawsArea(
-  task: Pick<Task, "id" | "assignment">,
-  assignments: readonly { readonly task: string; readonly userIds: readonly string[] }[],
-  userId: string,
-  admin: boolean,
-): boolean {
-  if (task.assignment !== "assigned") return true;
-  const people = assignments.find((entry) => entry.task === task.id)?.userIds ?? [];
-  return people.length > 0 ? people.includes(userId) : admin;
 }

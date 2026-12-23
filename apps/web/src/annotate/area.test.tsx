@@ -8,7 +8,7 @@ import { IntlProvider } from "react-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { toasts } from "../toasts.ts";
 import type { OpenedAnnotation } from "./api.ts";
-import { areaInForce, areaShapes, drawsArea, useWorkspaceArea } from "./area.ts";
+import { areaInForce, areaShapes, useWorkspaceArea } from "./area.ts";
 import type { AnnotationSession, SlotState } from "./session.ts";
 
 const task = (id: string, extra: Partial<Task> = {}) =>
@@ -99,18 +99,6 @@ describe("areaShapes", () => {
     ];
     expect(keys(rows, slots)).toEqual(["k2"]);
     expect(areaShapes("area", rows, new Map(slots))[0]?.selector).toEqual(moved.selector);
-  });
-});
-
-describe("drawsArea", () => {
-  it("is for the people assigned, and the admins until someone is", () => {
-    const area = { id: "area", assignment: "assigned" } as const;
-    expect(drawsArea(area, [], "me", true)).toBe(true);
-    expect(drawsArea(area, [], "me", false)).toBe(false);
-    const assigned = [{ task: "area", userIds: ["other"] }];
-    expect(drawsArea(area, assigned, "other", false)).toBe(true);
-    expect(drawsArea(area, assigned, "me", true)).toBe(false);
-    expect(drawsArea({ id: "area" }, assigned, "me", false)).toBe(true);
   });
 });
 
