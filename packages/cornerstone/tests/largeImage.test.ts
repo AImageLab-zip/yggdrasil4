@@ -225,7 +225,8 @@ describe("a large picture's mask", () => {
       const { polygon: _, ...slow } = shape;
       imageFill(image, new LabelmapEdit(tested), slow, plane, 1);
       expect(tested.isEmpty()).toBe(false);
-      expect(filled.voxels).toEqual(tested.voxels);
+      // Voxel by voxel here: `toEqual` takes seconds over so many.
+      expect(filled.voxels.findIndex((value, n) => value !== tested.voxels[n])).toBe(-1);
     }
   });
 });
