@@ -124,6 +124,14 @@ export function adminSet(state: LogState): Map<string, Uint8Array> {
 }
 
 /**
+ * Whether the server is an admin of the log (YGG1 1.16): the member whose ID is the project's own,
+ * which replay accepts only in an open project's log.
+ */
+export function serverIsAdmin(state: LogState): boolean {
+  return state.members.get(state.projectId)?.role === ADMIN;
+}
+
+/**
  * Replays signed records in log order, verifying every signature against the admin set and
  * applying the rules of §14.1. All-or-nothing: on error, `options.state` is left as it was.
  */
@@ -320,6 +328,20 @@ export async function replayLog(
 
   if (!root) throw rejected("the log has no genesis record");
   if (anchorSigner && !anchored) throw rejected("no record is signed by the anchor key");
+  // The project's own ID as a member is the server (1.16): only in an open project's log, and only
+  // with the keys its `escrow` and `escrow-signer` records name.
+  const server = members.get(projectId);
+  if (
+    server &&
+    !(
+      escrow &&
+      escrowSigner &&
+      equalBytes(server.x25519, escrow) &&
+      equalBytes(server.ed25519, escrowSigner)
+    )
+  ) {
+    throw rejected("the server is a member only of an open project, with the keys it names");
+  }
   return {
     projectId,
     root,
