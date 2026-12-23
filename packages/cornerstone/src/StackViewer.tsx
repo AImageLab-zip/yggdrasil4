@@ -57,7 +57,7 @@ import { defineMessage, defineMessages, useIntl } from "react-intl";
 import { AssistOverlay } from "./AssistOverlay.tsx";
 import { Calibration } from "./Calibration.tsx";
 import { applyCamera, isMirrored, type ShownCamera, setMirrored, shownCamera } from "./camera.ts";
-import { listenClickZoom } from "./clickZoom.ts";
+import { centreOn, listenClickZoom } from "./clickZoom.ts";
 import { followSize, renderingEngine, startCornerstone } from "./engine.ts";
 import { causeMessages, type FailureCause, failureCause } from "./failure.ts";
 import { dicomVolume } from "./geometry.ts";
@@ -690,6 +690,7 @@ function StackView({
             return true;
           },
         }),
+        centreOn: (point, factor) => centreOn(viewport, [...point], factor),
         half: () => half,
         // A stack of several images, not a video's or a cine loop's frames.
         sliced: images.length > 1 && timing.size === 0,

@@ -221,6 +221,8 @@ export interface AnnotateSectionProps {
   toolKeys: ReadonlyMap<string, string>;
   /** Why nobody can do a task as it is set up, said in its card in place of its tools. */
   misplaced?: (task: Task) => string | null;
+  /** What a drawn task's card says first about the area to annotate, if anything. */
+  area?: (task: Task) => ReactNode;
   /** Labelmap tasks, the brush and the reader's masks. */
   labelmaps: WorkspaceLabelmaps;
   /** The patient's annotations, opened (processor proposals, readers' annotations to correct). */
@@ -294,6 +296,7 @@ export function AnnotateSection({
   shapes,
   toolKeys,
   misplaced,
+  area,
   labelmaps,
   annotations,
   children,
@@ -909,6 +912,7 @@ export function AnnotateSection({
                 data-active={active === key || undefined}
                 onFocusCapture={() => onActivate(key)}
               >
+                {area?.(task)}
                 <ShapeTaskField
                   projectId={projectId}
                   task={task}
@@ -997,6 +1001,7 @@ export function AnnotateSection({
                 data-active={active === key || undefined}
                 onFocusCapture={() => onActivate(key)}
               >
+                {area?.(task)}
                 <LabelmapTaskField
                   projectId={projectId}
                   task={task}

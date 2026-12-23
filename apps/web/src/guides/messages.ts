@@ -1268,6 +1268,11 @@ const generated = defineMessages({
     defaultMessage:
       "Press Dictate and speak: the text appears in the box as you talk, with a sound wave and the time beside the button. Press it again to stop; the text stays in your answer and saves as you go.",
   },
+  "guide.task.area": {
+    id: "guide.task.area",
+    defaultMessage:
+      "Only a part of each image is annotated here: the rest is dimmed. {zoom} zooms to the area, {hide} hides it for a moment. An image without its area is not ready yet.",
+  },
   "guide.task.regionTitle": {
     id: "guide.task.regionTitle",
     defaultMessage: "{task}: region tasks",
