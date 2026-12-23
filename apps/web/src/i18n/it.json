@@ -4601,6 +4601,7 @@
   "viewer.cause.access": "Nessun accesso al file.",
   "viewer.cause.connection": "La connessione non è riuscita.",
   "viewer.cause.damaged": "Il file è danneggiato.",
+  "viewer.cause.tooLarge": "È troppo grande per un browser (al massimo 268 milioni di pixel, 32.767 per lato). Caricala in parti più piccole.",
   "viewerShell.activateCell": "{label}: rendi attiva",
   "viewerShell.cheatSheet.close": "Chiudi",
   "viewerShell.cheatSheet.none": "Nessuna scorciatoia.",

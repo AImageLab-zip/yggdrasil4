@@ -217,6 +217,8 @@ export interface ViewImage {
   readonly pixels: PixelFrame;
   /** Its columns and rows. */
   readonly size?: readonly [number, number];
+  /** The pixels of the reduced copy drawn of a large image (`largeImage.ts`): its edges' grid. */
+  readonly drawn?: PixelFrame;
 }
 
 /** What the overlay uses of a Cornerstone viewport, stack or volume. */
@@ -1008,8 +1010,9 @@ function Overlay({
   const edgesNow = (ready: () => void): EdgeCost | undefined => {
     const { viewport } = view;
     const decoded = viewport.getCornerstoneImage?.();
-    const size = view.image()?.size;
-    if (!decoded || !size || decoded.columns !== size[0] || decoded.rows !== size[1]) {
+    const image = view.image();
+    const whole = decoded?.columns === image?.size?.[0] && decoded?.rows === image?.size?.[1];
+    if (!decoded || !image || !(whole || image.drawn)) {
       return undefined;
     }
     return edgeCostFor(decoded, viewport.getProperties?.()?.voiRange, ready);
@@ -1021,8 +1024,7 @@ function Overlay({
   });
 
   /** One image pixel in world units (for the redraw's simplification), and in screen pixels. */
-  const pixelSizes = (): { world: number; screen: number } => {
-    const pixels = view.image()?.pixels;
+  const pixelSizes = (pixels = view.image()?.pixels): { world: number; screen: number } => {
     if (pixels) {
       const o = pixels.toWorld([0, 0]);
       const steps = [pixels.toWorld([1, 0]), pixels.toWorld([0, 1])];
@@ -1113,11 +1115,12 @@ function Overlay({
     if (!stroke.wire && current.current.magnetic) {
       // Magnetic from the moment the image's edges are known.
       const edges = edgesNow(() => {});
-      const pixels = view.image()?.pixels;
+      const image = view.image();
+      const pixels = image?.drawn ?? image?.pixels;
       const from = stroke.path[stroke.path.length - 1];
       if (edges && pixels && from) {
         stroke.wire = {
-          wire: new Wire(edges, pixels.fromWorld(from), wireOptions(pixelSizes().screen)),
+          wire: new Wire(edges, pixels.fromWorld(from), wireOptions(pixelSizes(pixels).screen)),
           pixels,
           before: stroke.path.slice(0, -1).concat([from]),
         };
