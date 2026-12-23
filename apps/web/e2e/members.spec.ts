@@ -3,6 +3,7 @@ import { ok } from "../../../scripts/seed/client.ts";
 import { expectNoViolations } from "./axe.ts";
 import { Account, FreshProject } from "./fresh.ts";
 import {
+  openOtherWays,
   readMail,
   setUpKeys,
   signInAsSuperadmin,
@@ -161,6 +162,7 @@ test("an open admin's app lets in a person with an account, and their emailed li
 async function startOver(browser: Browser, email: string): Promise<{ page: Page; asked: string }> {
   const page = await newPage(browser);
   await signInWithOtp(page, email);
+  await openOtherWays(page);
   await page.getByRole("button", { name: "I lost them: start over" }).click();
   const confirm = page.getByRole("alertdialog", { name: "Start over?" });
   // Once the projects are read: what follows depends on them.
@@ -431,6 +433,7 @@ test("a member who starts over waits for the safety code; the other session and 
   await signInWithOtp(phone, email);
   await expect(unlockScreen(phone)).toBeVisible();
   const asked = new Date(Date.now() - 1000);
+  await openOtherWays(phone);
   await phone.getByRole("button", { name: "I lost them: start over" }).click();
   const confirm = phone.getByRole("alertdialog", { name: "Start over?" });
   await expect(confirm).toContainText("until one of its admins lets you back in");

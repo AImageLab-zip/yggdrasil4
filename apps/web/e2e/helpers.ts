@@ -202,14 +202,15 @@ export async function readOtp(email: string, after = new Date(0)): Promise<strin
  */
 export async function addVirtualAuthenticator(
   page: Page,
-  { prf = true } = {},
+  { prf = true, roaming = false } = {},
 ): Promise<CDPSession> {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("WebAuthn.enable");
   await cdp.send("WebAuthn.addVirtualAuthenticator", {
     options: {
       protocol: "ctap2",
-      transport: "internal",
+      // Built into the computer, or a security key carried from one to another.
+      transport: roaming ? "usb" : "internal",
       hasResidentKey: true,
       hasUserVerification: true,
       isUserVerified: true,

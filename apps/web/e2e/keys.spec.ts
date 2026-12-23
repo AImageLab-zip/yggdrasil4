@@ -8,6 +8,7 @@ import {
   approveDevice,
   choosePassword,
   createUser,
+  openOtherWays,
   setUpKeys,
   signInWithOtp,
   uniqueEmail,
@@ -124,6 +125,7 @@ test("codes that differ approve nothing", async ({ browser, page }) => {
   const context = await browser.newContext();
   const other = await context.newPage();
   await signInWithOtp(other, email);
+  await openOtherWays(other);
   await other.getByRole("button", { name: "Approve from another device" }).click();
   const code = (await other.locator('[data-guide="approval-code"]').textContent()) ?? "";
 
@@ -183,8 +185,7 @@ test("a new browser opens with the data password; changing it keeps the keys", a
   await unlockWithPassword(other, "not the data password");
   await expect(other.getByText("Wrong password.")).toBeVisible();
   await unlockWithPassword(other, "first data password");
-  // Offered to be remembered, as after a passkey.
-  await other.getByRole("button", { name: "Not now" }).click();
+  // Remembered, as the box ticked at sign-in said: nothing asks again.
   await expect(projects(other)).toBeVisible();
   expect(await tryKeyOperation(other)).toBe("ok");
 
@@ -199,7 +200,6 @@ test("a new browser opens with the data password; changing it keeps the keys", a
   await unlockWithPassword(third, "first data password");
   await expect(third.getByText("Wrong password.")).toBeVisible();
   await unlockWithPassword(third, "second data password");
-  await third.getByRole("button", { name: "Not now" }).click();
   await expect(projects(third)).toBeVisible();
   // The same identity, opened by the new password: it signs a change of the stored bundle.
   expect(await publicKeys(third)).toEqual(identity);
@@ -216,7 +216,7 @@ test("a shared computer is forgotten at sign-out; the data password opens it aga
   await setUpKeys(page);
   await accountMenu(page, email, "Sign out");
   await expect(page).toHaveURL("/sign-in");
-  await signInWithOtp(page, email);
+  await signInWithOtp(page, email, { remember: false });
   await expect(unlockScreen(page)).toBeVisible();
   await expect(page.getByRole("button", { name: "Continue on this browser" })).toHaveCount(0);
   await unlockWithPassword(page);
@@ -229,7 +229,8 @@ test("a shared computer is forgotten at sign-out; the data password opens it aga
 test("a passkey unlocks an untrusted browser, from sign-in or from the unlock screen", async ({
   page,
 }) => {
-  await addVirtualAuthenticator(page);
+  // A key of the computer itself remembers the browser unasked; one carried around does not.
+  await addVirtualAuthenticator(page, { roaming: true });
   const email = createUser(uniqueEmail());
   await signInWithOtp(page, email);
   await setUpKeys(page);
@@ -350,6 +351,7 @@ test("a device key whose slot is gone is kept until the user forgets it", async 
   await expect(page).toHaveURL(/\/sign-in/);
   await signInWithOtp(page, email);
   await expect(unlockScreen(page)).toBeVisible();
+  await openOtherWays(page);
   await expect(
     page.getByText("This browser is no longer one of your devices", { exact: false }),
   ).toBeVisible();
