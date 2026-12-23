@@ -33,6 +33,8 @@ import { enableViewerHooks, LOCAL_SERVICES_ARGS, viewerHook } from "./viewer.ts"
 
 const MANIFEST = JSON.stringify({
   manifestVersion: 1,
+  // The app's default, which `FreshProject` turns off: the area is there as soon as it is drawn.
+  settings: { submission: "auto" },
   modalities: [
     {
       id: "histology",
@@ -254,7 +256,7 @@ test("the settings add the area to a drawn task of 2D images", async ({ page }) 
   await expect(page.locator('[data-guide^="task-row-"]')).toHaveCount(2);
   await page.locator('[data-guide="task-row-1"]').click();
   await expect(page.locator('[data-guide="task-within"]')).toContainText(
-    "The part drawn in Area to annotate",
+    "The part drawn in “Area to annotate”",
   );
   await expectNoViolations(page);
   await page.locator('[data-guide="task-row-0"]').click();

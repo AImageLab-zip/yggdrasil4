@@ -224,12 +224,12 @@ const confidenceOfMessage = defineMessage<{ task: string }>({
 
 const areaFromMessage = defineMessage<{ task: string }>({
   id: "wizard.tasks.areaFrom",
-  defaultMessage: "The part drawn in {task}",
+  defaultMessage: "The part drawn in “{task}”",
 });
 const drawsAreaMessage = defineMessage<{ tasks: string }>({
   id: "wizard.tasks.drawsArea",
   defaultMessage:
-    "Draws the area {tasks} is annotated in. With “Assigned people” and nobody assigned yet, the project's admins draw it.",
+    "What is drawn here is the area to annotate for {tasks}. Set to “Assigned people”, the project's admins draw it until you assign someone.",
 });
 
 const confidenceName = defineMessage<{ task: string }>({
