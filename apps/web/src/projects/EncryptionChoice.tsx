@@ -87,7 +87,7 @@ export function EncryptionChoice({
       className="flex flex-col gap-1.5"
       data-guide="encryption-choice"
     >
-      <Label className="text-sm font-medium">
+      <Label className="text-xs font-medium">
         <FormattedMessage {...messages.label} />
       </Label>
       <Choice
