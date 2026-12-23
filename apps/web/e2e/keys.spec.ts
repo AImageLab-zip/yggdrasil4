@@ -11,12 +11,12 @@ import {
   setUpKeys,
   signInWithOtp,
   uniqueEmail,
+  unlockScreen,
   unlockWithDeviceKey,
   unlockWithPassword,
 } from "./helpers.ts";
 
 const projects = (page: Page) => page.getByRole("heading", { name: "Projects" });
-const unlockScreen = (page: Page) => page.getByRole("heading", { name: "Confirm it's you" });
 
 /** The account's public identity keys as the server holds them. */
 function publicKeys(page: Page): Promise<{ x25519: string; ed25519: string }> {
@@ -212,7 +212,7 @@ test("a shared computer is forgotten at sign-out; the data password opens it aga
   page,
 }) => {
   const email = createUser(uniqueEmail());
-  await signInWithOtp(page, email, { sharedComputer: true });
+  await signInWithOtp(page, email, { remember: false });
   await setUpKeys(page);
   await accountMenu(page, email, "Sign out");
   await expect(page).toHaveURL("/sign-in");
@@ -252,7 +252,7 @@ test("a passkey unlocks an untrusted browser, from sign-in or from the unlock sc
   // The sign-in ceremony also evaluates PRF: no second prompt.
   await accountMenu(page, email, "Sign out");
   await expect(page).toHaveURL("/sign-in");
-  await page.getByRole("button", { name: "Sign in with passkey" }).click();
+  await page.getByRole("button", { name: "Sign in with a passkey" }).click();
   await expect(page.getByRole("heading", { name: "Remember this browser?" })).toBeVisible();
   await page.getByRole("button", { name: "Not now" }).click();
   await expect(projects(page)).toBeVisible();

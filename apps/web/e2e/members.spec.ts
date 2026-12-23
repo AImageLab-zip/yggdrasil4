@@ -8,6 +8,7 @@ import {
   signInWithDevice,
   signInWithOtp,
   uniqueEmail,
+  unlockScreen,
   unlockWithDeviceKey,
   yggAdmin,
 } from "./helpers.ts";
@@ -369,7 +370,7 @@ test("a member who starts over waits for the safety code; the other session and 
   // On another browser, with no way to unlock, the member starts over with the email code alone.
   const phone = await newPage(browser);
   await signInWithOtp(phone, email);
-  await expect(phone.getByRole("heading", { name: "Confirm it's you" })).toBeVisible();
+  await expect(unlockScreen(phone)).toBeVisible();
   const asked = new Date(Date.now() - 1000);
   await phone.getByRole("button", { name: "I lost them: start over" }).click();
   const confirm = phone.getByRole("alertdialog", { name: "Start over?" });
@@ -390,7 +391,7 @@ test("a member who starts over waits for the safety code; the other session and 
   await expect(laptop.locator('[data-guide="keys-replaced"]')).toContainText(
     "This account started over on",
   );
-  await expect(laptop.getByRole("heading", { name: "Confirm it's you" })).toBeVisible();
+  await expect(unlockScreen(laptop)).toBeVisible();
   await expectNoViolations(laptop);
   const mail = await readMail(email, /^Your Yggdrasil account started over$/, asked);
   expect(mail).toContain("chose to start over");

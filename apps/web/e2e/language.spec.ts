@@ -3,7 +3,7 @@
  * account's choice follows it across reloads and to its other browsers.
  */
 import { expect, test } from "@playwright/test";
-import { createUser, setUpKeys, signInWithOtp, uniqueEmail } from "./helpers.ts";
+import { createUser, setUpKeys, signInWithOtp, uniqueEmail, unlockScreen } from "./helpers.ts";
 
 test.describe("an Italian browser", () => {
   test.use({ locale: "it-IT" });
@@ -45,7 +45,7 @@ test("the account keeps its language across reloads and browsers", async ({ page
     // And back to English from there.
     await second.getByRole("button", { name: email }).click();
     await second.getByRole("menuitem", { name: "Cambia la lingua in English" }).click();
-    await expect(second.getByRole("heading", { name: "Confirm it's you" })).toBeVisible();
+    await expect(unlockScreen(second)).toBeVisible();
   } finally {
     await other.close();
   }
