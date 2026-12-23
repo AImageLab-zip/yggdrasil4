@@ -29,17 +29,13 @@ import {
   deidentifySlide,
   deidentifyWebm,
   dicomHeaderLength,
-  dicomMaskProblem,
   dicomReceipt,
   fileReceipt,
   gunzipHead,
   importUidKey,
-  maskPng,
   NIFTI_REVIEW_BYTES,
   nrrdDataFiles,
   nrrdEncoding,
-  type PixelRect,
-  pngMaskProblem,
   readPart10,
   remapUid,
   reviewNifti,
@@ -84,7 +80,7 @@ import type {
   ScannedSeries,
 } from "@yggdrasil/plugin-api";
 import { transfer } from "@yggdrasil/plugin-api/rpc";
-import type { AssetMeta, DicomAssetStructure } from "@yggdrasil/specs";
+import type { AssetMeta } from "@yggdrasil/specs";
 import {
   acceptRules,
   type FileFormat,
@@ -105,7 +101,7 @@ import {
   studyOf,
   text,
 } from "./dicom.ts";
-import { candidateEntries, deidOf, matchEntry, matchSequence, sourceFolder } from "./match.ts";
+import { assignEntry, candidateEntries, deidOf, matchSequence, sourceFolder } from "./match.ts";
 import { decodeHeic, decodePicture, dicomPicture, NoPreview } from "./preview.ts";
 
 /** Why a file the plugin was given is not ingested (`ScanResult.rejected`). */
@@ -208,18 +204,8 @@ const RISK_FLAGS: Partial<Record<FileFormat, readonly string[]>> = {
  */
 export const MAX_FILE_BYTES = 2 ** 31;
 
-/** Formats whose pixels the review previews for OCR and masks, DICOM besides. */
+/** Formats whose pixels a thumbnail is made from, DICOM besides. */
 const PICTURES: ReadonlySet<FileFormat> = new Set(["png", "jpeg", "heic"]);
-
-/** Masks asked of pixels that would have to be encoded again to take them. */
-function refuseMasks(masks: readonly PixelRect[] | undefined, format: string): void {
-  if (masks?.length) {
-    throw new DeidError(
-      "mask",
-      `Masks are not applied to ${format.toUpperCase()} files: that would encode their pixels again. Convert them to PNG or uncompressed DICOM first.`,
-    );
-  }
-}
 
 /** The DICOM fields the pseudonym is written over. */
 const PSEUDONYM_FIELDS = ["PatientName", "PatientID"] as const;
@@ -281,17 +267,6 @@ function splitAttributes(
       keywords.map((keyword) => [keyword, values.map((value) => value[keyword] ?? "")]),
     ),
   };
-}
-
-/**
- * An ultrasound image's calibrated regions and size, which the review shows as a hint of where
- * burned-in text lies; undefined for images without regions.
- */
-function scanOf(structure: DicomAssetStructure): AssetReview["scan"] {
-  const { columns, rows, ultrasoundRegions } = structure;
-  return columns && rows && ultrasoundRegions
-    ? { columns, rows, regions: ultrasoundRegions }
-    : undefined;
 }
 
 /** A file left out (`ScanResult.rejected`): the code, and what reading it threw (`detail`). */
@@ -533,8 +508,6 @@ export function createIngest(config: IngestConfig): IngestPipeline {
     if (first === undefined) throw new Error(`No asset ${index} in ${series.key}`);
     const format = series.format as FileFormat;
     const meta = { kind: "asset" as const, format, mediaType: MEDIA_TYPES[format] };
-    // Masks rewrite only pixels stored as they are: native DICOM, PNG.
-    if (format !== "dicom" && format !== "png") refuseMasks(context.masks, format);
     const input = format === "dicom" ? await readDicom(first) : await read(first);
     switch (format) {
       case "edf": {
@@ -592,12 +565,7 @@ export function createIngest(config: IngestConfig): IngestPipeline {
           const source = bufferSource(input);
           await dicomFrameIndex(source, await readDicomSlide(source), { basicOnly: true });
         }
-        if (slide || signals) refuseMasks(context.masks, "slide or waveform");
-        const result = await deidentifyPart10(
-          input,
-          await dicomSettings(context),
-          context.masks ?? [],
-        );
+        const result = await deidentifyPart10(input, await dicomSettings(context));
         const bytes = new Uint8Array(result.bytes);
         const structure = structureOf(result.dataset.dict);
         // An MR instance's b-value only in its vendor's private attributes, which the profile
@@ -660,11 +628,7 @@ export function createIngest(config: IngestConfig): IngestPipeline {
           ...(width && height ? { width, height } : {}),
           ...(orientation ? { orientation } : {}),
         };
-        const bytes =
-          format === "png" && context.masks?.length
-            ? maskPng(result.bytes, context.masks)
-            : result.bytes;
-        return { bytes, changes: result.changes, meta: { ...meta, image } };
+        return { bytes: result.bytes, changes: result.changes, meta: { ...meta, image } };
       }
       case "tiff": {
         const result = await deidentifySlide(input);
@@ -964,8 +928,9 @@ export function createIngest(config: IngestConfig): IngestPipeline {
       ) => {
         const candidates = candidateEntries(entries, format);
         // Several entries may take the format (three of 2D images, all PNG): the path chooses.
-        const entry = matchEntry(candidates, dicomModality, paths[groupFiles[0] ?? -1] ?? "");
-        if (!entry) {
+        const match = assignEntry(candidates, dicomModality, paths[groupFiles[0] ?? -1] ?? "");
+        const entry = match?.entry;
+        if (!match || !entry) {
           for (const file of groupFiles) rejected.push({ file, code: "no-entry" });
           return undefined;
         }
@@ -973,6 +938,7 @@ export function createIngest(config: IngestConfig): IngestPipeline {
         return {
           modality: entry.id,
           entries: candidates.map(({ id }) => id),
+          matched: match.matched,
           ...(sequence ? { sequence } : {}),
         };
       };
@@ -1062,21 +1028,16 @@ export function createIngest(config: IngestConfig): IngestPipeline {
       for (const [index, asset] of series.assets.entries()) {
         // DICOM: the header alone, so the whole file is read and de-identified only to upload.
         const first = asset[0];
-        let scan: AssetReview["scan"];
         let changes: AssetChange[];
         if (series.format === "dicom" && first !== undefined) {
-          const header = await deidentifyHeader(first, context);
-          changes = dicomChanges(header);
-          scan = scanOf(structureOf(header.dataset.dict));
+          changes = dicomChanges(await deidentifyHeader(first, context));
         } else if (series.format === "nifti" || series.format === "nrrd") {
           // The header alone too: a large (4D) volume is read and inflated only to upload it.
-          refuseMasks(context.masks, series.format);
           changes = await reviewVolumeFile(series.format, asset);
         } else changes = (await deidentifyAsset(series, index, context)).changes;
         reviews.push({
           files: asset.map((file) => paths[file] ?? ""),
           changes: unique(changes),
-          ...(scan && { scan }),
         });
       }
       return reviews;
@@ -1101,36 +1062,22 @@ export function createIngest(config: IngestConfig): IngestPipeline {
       if (!series.pixels || first === undefined) throw new NoPreview("No preview of these pixels");
       const format = series.format as FileFormat;
       let picture: Awaited<ReturnType<typeof decodeHeic>>;
-      let maskProblem: PixelPreview["maskProblem"];
       if (format === "dicom") {
-        const dicom = readPart10(await readDicom(first));
-        picture = await dicomPicture(dicom);
-        maskProblem = dicomMaskProblem(dicom);
+        picture = await dicomPicture(readPart10(await readDicom(first)));
       } else if (format === "png") {
         // The de-identified file, as uploaded: without metadata, nothing turns it.
         const bytes = new Uint8Array(deidentifyPng(await read(first)).bytes);
         picture = await decodePicture(bytes, "image/png");
-        maskProblem = pngMaskProblem(bytes);
       } else if (format === "jpeg") {
         const bytes = new Uint8Array(deidentifyJpeg(await read(first)).bytes);
         picture = await decodePicture(bytes, "image/jpeg");
-        maskProblem = "compressed";
       } else if (format === "heic") {
         picture = await decodeHeic(await read(first));
-        maskProblem = "compressed";
       } else {
         throw new NoPreview("No preview of these pixels");
       }
       const rgba = picture.rgba.buffer;
-      return transfer(
-        {
-          width: picture.width,
-          height: picture.height,
-          rgba,
-          ...(maskProblem ? { maskProblem } : {}),
-        },
-        [rgba],
-      );
+      return transfer({ width: picture.width, height: picture.height, rgba }, [rgba]);
     },
 
     async prepare(series, index, context): Promise<PreparedAsset> {

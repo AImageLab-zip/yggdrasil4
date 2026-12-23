@@ -425,8 +425,8 @@ export function workspaceTour(options: WorkspaceTourOptions): Tour {
 }
 
 /**
- * The upload tour: what to drop (each modality entry's formats and sequences), pseudonyms, the
- * clinical form, timepoints and required series, then review and upload.
+ * The upload tour: what to drop (each modality entry's formats and sequences) and what the folded
+ * options hold.
  */
 export function uploadTour(options: GenerateOptions): Tour {
   const { manifest, registry, text, list } = options;
@@ -448,44 +448,13 @@ export function uploadTour(options: GenerateOptions): Tour {
         : []),
     ];
   });
-  const structure = manifest.structure;
-  const fields = (structure?.clinicalForm ?? []).map((field) => nameOf(text, field.name, field.id));
-  const timepoints = (structure?.timepoints ?? []).map((timepoint) =>
-    nameOf(text, timepoint.name, timepoint.id),
-  );
-  const required = (structure?.requiredSeries ?? []).map((rule) => {
-    const entry = manifest.modalities.find((candidate) => candidate.id === rule.modality);
-    const sequence = entry?.sequences?.find((candidate) => candidate.id === rule.sequence);
-    const name = entry ? entryName(entry) : rule.modality;
-    return sequence ? `${name} ${nameOf(text, sequence.name, sequence.id)}` : name;
-  });
   const steps: TourStep[] = [
     ...(imaging.length > 0
-      ? step("upload-drop", [message("upload.drop"), ...entries, message("upload.scan")])
+      ? [
+          ...step("upload-drop", [message("upload.drop"), ...entries]),
+          ...step("upload-options", [message("upload.options")]),
+        ]
       : step("upload-add-patient", [message("upload.addPatient")])),
-    ...step("upload-pseudonym", [message("upload.pseudonym")]),
-    ...step("upload-import-mapping", [message("upload.mapping")]),
-    ...(fields.length > 0
-      ? step("upload-form", [message("upload.form", { fields: list(fields) })])
-      : []),
-    ...(timepoints.length > 0
-      ? step("upload-timepoint", [message("upload.timepoint", { timepoints: list(timepoints) })])
-      : []),
-    ...(required.length > 0
-      ? step("upload-study", [message("upload.required", { series: list(required) })])
-      : []),
-    ...(imaging.length > 0 ? step("upload-series-modality", [message("upload.assign")]) : []),
-    ...(imaging.length > 0 ? step("upload-review", [message("upload.review")]) : []),
-    // Shown only for ultrasound images with calibrated regions.
-    ...(imaging.some(
-      (entry) => registry.modality(entry.plugin)?.descriptor.category === "ultrasound",
-    )
-      ? step("upload-review-scan", [message("upload.scanRegions")])
-      : []),
-    // Shown for series whose pixels can be previewed: pictures and image DICOM.
-    ...(imaging.length > 0 ? step("upload-review-pixels", [message("upload.pixels")]) : []),
-    ...step("upload-start", [message("upload.start")]),
-    ...(imaging.length > 0 ? step("upload-resume", [message("upload.kept")]) : []),
   ];
   return { id: "upload", steps: steps as Tour["steps"] };
 }

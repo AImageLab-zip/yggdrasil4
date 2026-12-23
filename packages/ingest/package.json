@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./accept": "./src/accept.ts",
+    "./match": "./src/match.ts",
     "./thumbnail": "./src/thumbnail.ts"
   },
   "scripts": {
