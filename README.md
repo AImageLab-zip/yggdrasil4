@@ -1,3 +1,13 @@
+# This repository has moved
+
+**Yggdrasil 4 now lives at [github.com/AImageLab-zip/Yggdrasil](https://github.com/AImageLab-zip/Yggdrasil)**, with its whole history, its releases and version 3. This copy is archived: please open issues and pull requests there.
+
+```bash
+git remote set-url origin https://github.com/AImageLab-zip/Yggdrasil
+```
+
+---
+
 # Yggdrasil
 
 **Yggdrasil by AImageLab** is an open-source, patient-centred platform to collect, view, annotate, process and export 2D and 3D medical images. Files are de-identified and end-to-end encrypted in the browser, so the hosting operator stores only ciphertext.
